@@ -38,7 +38,7 @@ terraform_image := "hashicorp/terraform:" + trim(read(justfile_directory() / "in
 # Run from infra/, so a root is `-chdir=<root>`. The roots' `.terraform/` provider caches land
 # on the host, git-ignored, so later runs do not download the providers again.
 terraform := if env("CI", "") != "" { "terraform" } else {
-    "docker run --rm --volume " + quote(justfile_directory()) + ":/repo --workdir /repo/infra --user \"${HOST_UID}:${HOST_GID}\" --env HOME=/tmp --env TF_IN_AUTOMATION=1 " + terraform_image
+    "docker run --rm --volume " + quote(justfile_directory()) + ":/repo --workdir /repo/infra --user \"${HOST_UID}:${HOST_GID}\" --env HOME=/tmp " + terraform_image
 }
 
 [private]
@@ -237,7 +237,9 @@ check-infra:
     #!/usr/bin/env bash
     set -euo pipefail
     {{ terraform }} fmt -check -recursive -diff
-    for root in $(just _infra-roots); do
+    roots="$(just _infra-roots)"
+    [[ -n "${roots}" ]] || { echo "no Terraform root under infra/" >&2; exit 1; }
+    for root in ${roots}; do
         echo "check-infra: ${root}"
         {{ terraform }} -chdir="${root}" init -backend=false -input=false -lockfile=readonly
         {{ terraform }} -chdir="${root}" validate
@@ -250,7 +252,9 @@ check-infra:
 lock-infra:
     #!/usr/bin/env bash
     set -euo pipefail
-    for root in $(just _infra-roots); do
+    roots="$(just _infra-roots)"
+    [[ -n "${roots}" ]] || { echo "no Terraform root under infra/" >&2; exit 1; }
+    for root in ${roots}; do
         {{ terraform }} -chdir="${root}" providers lock \
             -platform=linux_amd64 -platform=darwin_arm64 -platform=linux_arm64
     done
@@ -259,7 +263,13 @@ lock-infra:
 [private]
 [working-directory('infra')]
 _infra-roots:
-    @for dir in */; do compgen -G "${dir}*.tf" > /dev/null && echo "${dir%/}"; done; true
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for dir in */; do
+        if compgen -G "${dir}*.tf" > /dev/null; then
+            echo "${dir%/}"
+        fi
+    done
 
 # Write the generated files to the checkout: `.sqlx/`, `openapi.json` and the TS API types
 gen: gen-backend gen-frontend

@@ -99,8 +99,10 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   }
 
   # Only this repository's tokens are exchanged at all; its ID guards against a recreated or
-  # renamed repository taking over the name.
-  attribute_condition = "assertion.repository_id == \"${var.github_repository_id}\" && assertion.repository == \"${var.github_repository}\""
+  # renamed repository taking over the name. `pull_request_target` jobs share the
+  # `:pull_request` subject but run with fork pull requests' input, so their tokens are refused
+  # and fork pull requests never reach the state (ADR 0004).
+  attribute_condition = "assertion.repository_id == \"${var.github_repository_id}\" && assertion.repository == \"${var.github_repository}\" && assertion.event_name != \"pull_request_target\""
 }
 
 resource "google_service_account" "tf_plan" {

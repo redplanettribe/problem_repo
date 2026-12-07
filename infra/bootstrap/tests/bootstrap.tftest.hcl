@@ -103,8 +103,8 @@ run "workload_identity_provider_trusts_only_this_repo" {
   }
 
   assert {
-    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository_id == \"1487281127\" && assertion.repository == \"redplanettribe/problem_repo\""
-    error_message = "The provider must accept tokens from redplanettribe/problem_repo, by ID and name, only."
+    condition     = google_iam_workload_identity_pool_provider.github.attribute_condition == "assertion.repository_id == \"1487281127\" && assertion.repository == \"redplanettribe/problem_repo\" && assertion.event_name != \"pull_request_target\""
+    error_message = "The provider must accept tokens from redplanettribe/problem_repo, by ID and name, only, and none from pull_request_target jobs."
   }
 
   assert {
