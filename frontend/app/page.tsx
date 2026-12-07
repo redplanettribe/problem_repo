@@ -31,7 +31,7 @@ async function listProblems() {
     cache: "no-store",
   });
   if (!data) {
-    throw new Error(`GET /api/v1/problems answered ${response.status}`);
+    throw new Error(`Listing Problems answered ${response.status}`);
   }
   return data.items;
 }
