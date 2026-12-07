@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The public GHCR package Sevalla pulls without a registry credential (ADR 0008).
+  # The GHCR package Sevalla pulls without a registry credential (ADR 0008). The first push
+  # creates it private; a maintainer makes it public once.
   IMAGE: ghcr.io/redplanettribe/problem_repo
 
 jobs:
@@ -28,8 +29,9 @@ jobs:
     permissions:
       contents: read
       packages: write # push the image and the attestation to GHCR
-      # Sigstore's signing certificate for the attestation. No service account trusts this job's
-      # `ref:refs/heads/main` subject (infra/bootstrap/), so the token reaches no cloud credential.
+      # Sigstore's signing certificate for the attestation. Neither service account in
+      # infra/bootstrap/ trusts this job's token: tf-plan wants a pull_request or schedule run,
+      # tf-apply the `production` environment. Never give this job `environment: production`.
       id-token: write
       attestations: write # record the attestation on the repository
     outputs:
@@ -45,6 +47,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # The same build as ci.yml's `image` job, plus the push; change both together.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
