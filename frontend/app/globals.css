@@ -120,3 +120,12 @@ a {
   font-weight: 600;
   color: var(--accent);
 }
+
+.server-error-reference {
+  color: var(--muted);
+}
+
+.server-error-reference code {
+  overflow-wrap: anywhere;
+  color: var(--text);
+}

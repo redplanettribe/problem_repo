@@ -5,7 +5,7 @@ use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::{error, health, problems};
+use crate::{error, health, problems, telemetry};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -36,7 +36,7 @@ fn documented_routes() -> OpenApiRouter<AppState> {
 
 pub fn router(state: AppState) -> Router {
     let (router, document) = documented_routes().split_for_parts();
-    router
+    let router = router
         .route(
             OPENAPI_PATH,
             get(move || {
@@ -46,7 +46,8 @@ pub fn router(state: AppState) -> Router {
         )
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
-        .with_state(state)
+        .with_state(state);
+    telemetry::with_request_id(router)
 }
 
 /// The API contract, generated from the handlers.

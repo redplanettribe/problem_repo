@@ -17,6 +17,7 @@
     "status": "Error 500",
     "title": "Algo salió mal",
     "body": "No pudimos cargar esta página por un error en el servidor. Inténtalo de nuevo en unos minutos.",
+    "reference": "Código de referencia:",
     "home": "Volver al inicio"
   }
 }

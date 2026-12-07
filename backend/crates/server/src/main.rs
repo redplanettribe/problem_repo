@@ -4,10 +4,9 @@
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use api::{AppState, Config, MIGRATOR, router};
+use api::{AppState, Config, LogFormat, MIGRATOR, init_logging, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
-use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "usage: backend <migrate|serve>";
 
@@ -19,9 +18,8 @@ const VERSION: &str = match option_env!("GIT_SHA") {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+    // JSON lines unless LOG_FORMAT=pretty, filtered by RUST_LOG (observability decision #29).
+    init_logging(LogFormat::from_env()?).context("cannot install the logger")?;
 
     let command = std::env::args().nth(1);
     match command.as_deref() {

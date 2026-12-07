@@ -3,7 +3,9 @@ import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { locale } from "@/i18n/locale";
+import { currentRequestId } from "@/lib/request-context";
 import { siteUrl } from "@/lib/site-url";
+import { RequestIdProvider } from "./request-id";
 import "./globals.css";
 
 // Every page renders on each request, never from a cache (ADR 0001). Set on the root layout so
@@ -20,12 +22,22 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const requestId = await currentRequestId();
   return (
     <html lang={locale}>
       <body>
-        {/* Gives the Client Components (the error page) the server's locale and messages. */}
-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
+        {/* Gives the Client Components (the error page) the server's locale and messages,
+            and the request id the 500 page shows. */}
+        <NextIntlClientProvider>
+          <RequestIdProvider requestId={requestId}>
+            {children}
+          </RequestIdProvider>
+        </NextIntlClientProvider>
       </body>
     </html>
   );

@@ -7,7 +7,13 @@ import { ServerErrorPage } from "./server-error-page";
 import "./globals.css";
 
 // An error in the root layout replaces it, so this renders its own document and provider.
-export default function GlobalError() {
+// Without the layout there is no request id; the error's digest, which the "uncaught server
+// error" log line carries too, is the reference code instead.
+export default function GlobalError({
+  error,
+}: {
+  error: Error & { digest?: string };
+}) {
   return (
     <html lang={locale}>
       <body>
@@ -16,7 +22,7 @@ export default function GlobalError() {
           timeZone={timeZone}
           messages={messages}
         >
-          <ServerErrorPage />
+          <ServerErrorPage reference={error.digest} />
         </NextIntlClientProvider>
       </body>
     </html>

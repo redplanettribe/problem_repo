@@ -29,6 +29,7 @@ services:
       DATABASE_URL: postgres://postgres:postgres@db:5432/problem_repo
       API_BIND_ADDR: 0.0.0.0:8081
       RUST_LOG: ${RUST_LOG:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-pretty}
       # Query macros read the committed `.sqlx/` data, so the backend builds before the database
       # is migrated. `just gen` rewrites it after a query or migration changes.
       SQLX_OFFLINE: "true"
@@ -70,6 +71,7 @@ services:
       API_INTERNAL_URL: http://backend:8081
       # The canonical origin for metadata, sitemap.xml and robots.txt (domain decision #26).
       SITE_URL: ${SITE_URL:-http://localhost:${WEB_PORT:-3000}}
+      LOG_FORMAT: ${LOG_FORMAT:-pretty}
     command: ["sh", "-c", "pnpm install && exec pnpm exec next dev --hostname 0.0.0.0 --port 3000"]
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"

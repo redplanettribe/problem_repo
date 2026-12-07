@@ -1,0 +1,167 @@
+//! The request id and the log lines a request leaves behind, through the axum `Router` and the
+//! same subscriber the `backend` binary installs, writing to a buffer instead of stdout.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use api::{AppState, LogFormat, router, subscriber};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use serde_json::{Map, Value};
+use sqlx::postgres::PgPoolOptions;
+use tower::ServiceExt;
+
+/// Every byte the subscriber writes, shared with the test.
+#[derive(Clone, Default)]
+struct Buffer(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Buffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Buffer {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    /// Each line parsed as one JSON object.
+    fn lines(&self) -> Vec<Map<String, Value>> {
+        self.text()
+            .lines()
+            .map(|line| match serde_json::from_str(line) {
+                Ok(Value::Object(object)) => object,
+                _ => panic!("not a JSON object: {line}"),
+            })
+            .collect()
+    }
+}
+
+/// Sends `request` through the router while `format` logs at `directives` into a buffer.
+async fn send(
+    format: LogFormat,
+    directives: &str,
+    request: Request<Body>,
+) -> (axum::response::Response, Buffer) {
+    let buffer = Buffer::default();
+    let writer = buffer.clone();
+    let _guard =
+        tracing::subscriber::set_default(subscriber(format, directives, move || writer.clone()));
+    // The OpenAPI document never touches the database.
+    let pool = PgPoolOptions::new()
+        .acquire_timeout(Duration::from_millis(500))
+        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
+        .unwrap();
+    let response = router(AppState {
+        pool,
+        version: "dev",
+    })
+    .oneshot(request)
+    .await
+    .unwrap();
+    (response, buffer)
+}
+
+fn request_id(response: &axum::response::Response) -> &str {
+    response
+        .headers()
+        .get("x-request-id")
+        .expect("the response carries x-request-id")
+        .to_str()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_incoming_request_id_is_echoed_and_on_every_log_line() {
+    let request = Request::get("/api/v1/openapi.json")
+        .header("x-request-id", "from-node-123")
+        .body(Body::empty())
+        .unwrap();
+
+    let (response, logs) = send(LogFormat::Json, "info", request).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(request_id(&response), "from-node-123");
+    let lines = logs.lines();
+    assert!(!lines.is_empty(), "the request is logged");
+    for line in &lines {
+        assert_eq!(line["request_id"], "from-node-123", "{line:?}");
+        assert_eq!(line["service"], "backend", "{line:?}");
+        assert!(line["message"].is_string(), "{line:?}");
+        assert!(line["timestamp"].is_string(), "{line:?}");
+    }
+    let finished = lines
+        .iter()
+        .find(|line| line["message"] == "request finished")
+        .expect("a line reports the response");
+    assert_eq!(finished["level"], "info");
+    assert_eq!(finished["status"], 200);
+    assert_eq!(finished["method"], "GET");
+    assert_eq!(finished["uri"], "/api/v1/openapi.json");
+    assert!(finished["duration_ms"].is_u64());
+}
+
+#[tokio::test]
+async fn a_request_id_is_generated_when_none_arrives() {
+    let request = Request::get("/no-such-path").body(Body::empty()).unwrap();
+
+    let (response, logs) = send(LogFormat::Json, "info", request).await;
+
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let id = request_id(&response).to_owned();
+    assert!(!id.is_empty());
+    let lines = logs.lines();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|line| line["request_id"] == id.as_str()));
+}
+
+#[tokio::test]
+async fn health_probes_are_logged_only_at_debug() {
+    let probe = || {
+        Request::get("/api/health/live")
+            .body(Body::empty())
+            .unwrap()
+    };
+
+    let (_, at_info) = send(LogFormat::Json, "info", probe()).await;
+    let (_, at_debug) = send(LogFormat::Json, "debug", probe()).await;
+
+    assert_eq!(at_info.text(), "");
+    assert!(
+        at_debug
+            .lines()
+            .iter()
+            .any(|line| line["message"] == "request finished")
+    );
+}
+
+#[tokio::test]
+async fn pretty_output_is_human_readable_text_with_the_request_id() {
+    let request = Request::get("/api/v1/openapi.json")
+        .header("x-request-id", "from-node-123")
+        .body(Body::empty())
+        .unwrap();
+
+    let (_, logs) = send(LogFormat::Pretty, "info", request).await;
+
+    let text = logs.text();
+    assert!(text.contains("request finished"), "{text}");
+    assert!(text.contains("from-node-123"), "{text}");
+    assert!(serde_json::from_str::<Value>(text.lines().next().unwrap()).is_err());
+}
+
+#[test]
+fn log_format_is_json_or_pretty() {
+    assert_eq!("json".parse::<LogFormat>().unwrap(), LogFormat::Json);
+    assert_eq!("pretty".parse::<LogFormat>().unwrap(), LogFormat::Pretty);
+    assert!("yaml".parse::<LogFormat>().is_err());
+}
