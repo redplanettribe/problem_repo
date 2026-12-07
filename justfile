@@ -113,8 +113,8 @@ prod-local *flags: _env
     prod rm --stop --force prod prod-db
     prod up --detach --wait prod-db
     # The production pre-deploy job's command (ADR 0007), in a throwaway container of the same
-    # image; the Terraform job in the deploy spec must run the same `backend migrate`. When it
-    # fails, `set -e` stops here and the web container never starts.
+    # image. The `migrate` job in infra/production/main.tf runs the same `backend migrate`;
+    # change both together. When it fails, `set -e` stops here and the web container never starts.
     prod run --rm --no-deps prod backend migrate
     if [[ "${seed}" == true ]]; then
         prod exec -T prod-db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo \
@@ -244,6 +244,33 @@ check-infra:
         {{ terraform }} -chdir="${root}" init -backend=false -input=false -lockfile=readonly
         {{ terraform }} -chdir="${root}" validate
         {{ terraform }} -chdir="${root}" test
+        just _infra-refused "${root}"
+    done
+
+# The test files under a root's tests/refused/ must fail: each passes only when Terraform refuses
+# its plan with the message on its `# refused-with:` line, as it does a destroy of a
+# prevent_destroy resource. `terraform test` itself has no way to expect an error.
+[private]
+[working-directory('infra')]
+_infra-refused root:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    for file in {{ root }}/tests/refused/*.tftest.hcl; do
+        expected="$(sed -n 's/^# refused-with: //p' "${file}")"
+        [[ -n "${expected}" ]] || { echo "${file} has no '# refused-with:' line" >&2; exit 1; }
+        echo "check-infra: ${file} must be refused with: ${expected}"
+        # -json keeps each diagnostic on one line, unwrapped.
+        if output="$({{ terraform }} -chdir={{ root }} test -json -test-directory=tests/refused \
+            -filter="tests/refused/${file##*/}")"; then
+            echo "${file} passed, but Terraform must refuse it" >&2
+            exit 1
+        fi
+        grep -qF -- "${expected}" <<<"${output}" || {
+            echo "${file} failed, but not with: ${expected}" >&2
+            echo "${output}" >&2
+            exit 1
+        }
     done
 
 # Rewrite every root's `.terraform.lock.hcl` from its exact provider pins, hashed for each
