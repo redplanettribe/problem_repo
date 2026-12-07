@@ -135,7 +135,8 @@ resource "google_service_account_iam_member" "tf_apply_workload_identity" {
   member             = each.value
 }
 
-# Both read and write state: a plan takes the state lock, which is an object in the bucket.
+# Both read and write state: Terraform takes the state lock, an object in the bucket, unless run
+# with -lock=false, as ci.yml's pull request plan is.
 resource "google_storage_bucket_iam_member" "state_object_user" {
   for_each = {
     tf-plan  = google_service_account.tf_plan.member

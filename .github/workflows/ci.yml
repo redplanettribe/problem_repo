@@ -234,6 +234,7 @@ jobs:
           WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
           STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          SEVALLA_CI_PLAN_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
         run: |
           if [[ "${SAME_REPO}" != true ]]; then
             message="Fork pull requests get no OIDC token and no secrets, so the production plan is skipped; a maintainer reviews it on a branch of this repository."
@@ -242,13 +243,15 @@ jobs:
             echo "plan=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          # Set by the bootstrap wizard from infra/bootstrap/'s outputs.
+          # Set by the bootstrap wizard: the variables from infra/bootstrap/'s outputs, the secret
+          # from infra/access/'s ci_plan_token. Checked here, before any credential is minted.
           missing=()
           [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
           [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_PLAN_SERVICE_ACCOUNT)
           [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
+          [[ -n "${SEVALLA_CI_PLAN_KEY}" ]] || missing+=("SEVALLA_CI_PLAN_KEY (secret)")
           if (( ${#missing[@]} > 0 )); then
-            echo "::error::Repository variables missing for the production plan: ${missing[*]}"
+            echo "::error::Repository settings missing for the production plan: ${missing[*]}"
             exit 1
           fi
           echo "plan=true" >> "${GITHUB_OUTPUT}"
@@ -272,10 +275,6 @@ jobs:
           SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
           STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          if [[ -z "${SEVALLA_API_KEY}" ]]; then
-            echo "::error::The SEVALLA_CI_PLAN_KEY repository secret (the ci-plan key from infra/access/) is missing."
-            exit 1
-          fi
           terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
           plan="${RUNNER_TEMP}/production.tfplan"
           status=0

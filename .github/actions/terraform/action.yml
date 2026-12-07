@@ -1,7 +1,7 @@
 # Terraform from infra/.terraform-version and, when a service account is given, Google Cloud
-# credentials for the state bucket through Workload Identity Federation (ADR 0004). Every workflow
-# that runs Terraform uses it: the `infra` plan in ci.yml, the apply in deploy.yml and the weekly
-# drift check. The calling job needs `id-token: write` only when it passes a service account.
+# credentials for the state bucket through Workload Identity Federation (ADR 0004). ci.yml's
+# `infra` plan uses it; the apply in deploy.yml and the weekly drift check are meant to as well.
+# The calling job needs `id-token: write` only when it passes a service account.
 
 name: terraform
 description: Install the pinned Terraform and optionally impersonate a Terraform service account.
@@ -38,7 +38,7 @@ runs:
         PROVIDER: ${{ inputs.workload-identity-provider }}
       run: |
         if [[ -z "${PROVIDER}" ]]; then
-          echo "::error::workload-identity-provider is empty: set the GCP_WORKLOAD_IDENTITY_PROVIDER repository variable from infra/bootstrap/'s output."
+          echo "::error::The terraform action got a service-account without a workload-identity-provider."
           exit 1
         fi
     # Short-lived credentials only: the job's OIDC token is exchanged for the service account's
