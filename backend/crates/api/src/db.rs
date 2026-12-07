@@ -26,10 +26,12 @@ pub enum SchemaError {
 /// (expand/contract). Only reads; applying migrations is `backend migrate`'s job.
 pub async fn check_schema(pool: &PgPool) -> Result<(), SchemaError> {
     let table = &MIGRATOR.table_name;
-    let table_exists: bool = sqlx::query_scalar("SELECT to_regclass($1) IS NOT NULL")
-        .bind(table.as_ref())
-        .fetch_one(pool)
-        .await?;
+    let table_exists = sqlx::query_scalar!(
+        r#"SELECT to_regclass($1) IS NOT NULL AS "exists!""#,
+        table.as_ref()
+    )
+    .fetch_one(pool)
+    .await?;
     let applied: HashSet<i64> = if table_exists {
         // The table name is sqlx's constant, not input.
         sqlx::query_scalar(AssertSqlSafe(format!(

@@ -62,7 +62,10 @@ enum ReadyStatus {
     ),
 )]
 async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Ready>) {
-    match sqlx::query("SELECT 1").execute(&state.pool).await {
+    match sqlx::query_scalar!(r#"SELECT 1 AS "one!""#)
+        .fetch_one(&state.pool)
+        .await
+    {
         Ok(_) => (
             StatusCode::OK,
             Json(Ready {
