@@ -1,0 +1,287 @@
+# Every code check on pull requests (ADR 0008, CI decision #23). `ci-ok` is the one required
+# check: it aggregates the jobs `changes` selected, so a skipped job never leaves it pending.
+# Each check job runs the same `just` recipe a contributor runs, natively here.
+# Nothing in this workflow uses a repository secret, so fork pull requests pass as well.
+
+name: ci
+
+on:
+  pull_request:
+    # labeled/unlabeled re-run `migrations-immutable` when `migration-fix` is added or removed.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Which jobs a pull request's paths need. Changes to the workflows, the justfile, compose or the
+  # toolchain pins run everything; a docs-only pull request runs only this job and `ci-ok`.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      cargo-lock: ${{ steps.filter.outputs.cargo-lock }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+      migrations: ${{ steps.filter.outputs.migrations }}
+      image: ${{ steps.filter.outputs.image }}
+      dependencies: ${{ steps.filter.outputs.dependencies }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            shared: &shared
+              - ".github/workflows/**"
+              - justfile
+              - compose.yaml
+              - .env.example
+              - backend/rust-toolchain.toml
+              - frontend/.node-version
+              - frontend/package.json
+            backend:
+              - *shared
+              - "backend/**"
+            # RustSec advisories run only when the lockfile or the policy changes (#24).
+            cargo-lock:
+              - backend/Cargo.lock
+              - backend/deny.toml
+            frontend:
+              - *shared
+              - "frontend/**"
+              # The TS API types are generated from it.
+              - backend/openapi.json
+            migrations:
+              - *shared
+              - "backend/migrations/**"
+            image:
+              - *shared
+              - "backend/**"
+              - "frontend/**"
+              - "docker/**"
+              - Dockerfile
+              - .dockerignore
+            dependencies:
+              - ".github/workflows/**"
+              - .github/dependency-review-config.yml
+              - "backend/**/Cargo.toml"
+              - backend/Cargo.lock
+              - frontend/package.json
+              - frontend/pnpm-lock.yaml
+            workflows:
+              - ".github/**"
+              - justfile
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      # The same Postgres as compose.yaml's `db`.
+      postgres:
+        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: problem_repo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d problem_repo"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/problem_repo
+      # The checkout is the pull request's merge commit; its first parent is the base branch.
+      MIGRATIONS_BASE: HEAD^1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        working-directory: backend
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend
+          # Pull requests only read the cache; main writes it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      # The same versions as the Dockerfile's backend-dev stage.
+      # renovate: datasource=crate depName=sqlx-cli
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: sqlx-cli@0.9.1
+      # renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-deny@0.22.3
+      - name: Install squawk
+        env:
+          # renovate: datasource=github-releases depName=sbdchd/squawk extractVersion=^v(?<version>.*)$
+          SQUAWK_VERSION: 2.74.0
+        run: |
+          mkdir -p "${HOME}/.local/bin"
+          curl -fsSL -o "${HOME}/.local/bin/squawk" \
+            "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-x64"
+          chmod 755 "${HOME}/.local/bin/squawk"
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+      - run: just check-backend
+      - if: needs.changes.outputs.cargo-lock == 'true'
+        run: just check-advisories
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm from package.json's packageManager, Node from .node-version.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.node-version
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      - run: just check-frontend
+
+  # Applied migrations are immutable (ADR 0007): modifying, renaming or deleting one fails unless
+  # a maintainer adds the `migration-fix` label, which fork authors cannot do.
+  migrations-immutable:
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Existing migrations are unchanged
+        env:
+          MIGRATION_FIX: ${{ contains(github.event.pull_request.labels.*.name, 'migration-fix') }}
+        run: |
+          # The checkout is the merge commit; its first parent is the base branch.
+          changed="$(git diff --name-status --no-renames --diff-filter=DMT HEAD^1 HEAD -- backend/migrations)"
+          if [[ -z "${changed}" ]]; then
+            echo "No existing migration is modified or deleted."
+            exit 0
+          fi
+          echo "${changed}"
+          if [[ "${MIGRATION_FIX}" == true ]]; then
+            echo "::warning::Existing migrations change under the migration-fix label."
+            exit 0
+          fi
+          echo "::error::Existing migrations are immutable (ADR 0007): add a new migration instead. A maintainer may apply the migration-fix label to allow this change."
+          exit 1
+
+  # The production image builds; the deploy pipeline pushes it.
+  image:
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: false
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # New dependencies in every ecosystem (cargo, npm, actions): no high or critical advisory and
+  # only licenses from the shared allowlist (supply-chain decision #24).
+  dependency-review:
+    needs: changes
+    if: needs.changes.outputs.dependencies == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          config-file: ./.github/dependency-review-config.yml
+
+  # actionlint and zizmor over the workflows.
+  workflows:
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      - run: just check-workflows
+        env:
+          # zizmor's online audits; read-only, and present on fork pull requests too.
+          GH_TOKEN: ${{ github.token }}
+
+  # The one required check. Skipped jobs pass; a failed or cancelled one fails it.
+  ci-ok:
+    needs:
+      - changes
+      - backend
+      - frontend
+      - migrations-immutable
+      - image
+      - dependency-review
+      - workflows
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every needed job passed or was skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "${RESULTS}"
+          exit 1

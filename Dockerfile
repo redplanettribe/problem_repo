@@ -21,7 +21,7 @@ RUN ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
 
 FROM rust-base AS backend-dev
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+    && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils \
     && rm -rf /var/lib/apt/lists/*
 # renovate: datasource=github-releases depName=watchexec/watchexec extractVersion=^v(?<version>.*)$
 ARG WATCHEXEC_VERSION=2.8.0
@@ -35,6 +35,20 @@ ARG SQLX_CLI_VERSION=0.9.1
 RUN cargo install sqlx-cli --version "${SQLX_CLI_VERSION}" --locked \
         --no-default-features --features postgres,completions \
     && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
+# cargo-deny checks the dependencies' licenses, bans, sources and advisories (backend/deny.toml).
+# ci.yml installs the same version.
+# renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
+ARG CARGO_DENY_VERSION=0.22.3
+RUN target="$(uname -m)-unknown-linux-musl" \
+    && curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-${target}.tar.gz" \
+    | tar -xz --strip-components=1 -C /usr/local/bin "cargo-deny-${CARGO_DENY_VERSION}-${target}/cargo-deny"
+# squawk lints new migrations (backend/.squawk.toml). ci.yml installs the same version.
+# renovate: datasource=github-releases depName=sbdchd/squawk extractVersion=^v(?<version>.*)$
+ARG SQUAWK_VERSION=2.74.0
+RUN arch="$(dpkg --print-architecture | sed 's/^amd64$/x64/')" \
+    && curl -fsSL -o /usr/local/bin/squawk \
+        "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-${arch}" \
+    && chmod 755 /usr/local/bin/squawk
 RUN rustup component add rustfmt clippy \
     && mkdir -p /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev \
     && chmod 777 /usr/local/cargo /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev

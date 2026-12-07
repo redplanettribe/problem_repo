@@ -9,4 +9,7 @@ CREATE TABLE problems (
 );
 
 -- Lists are newest first, with the id breaking ties between equal timestamps.
+-- The table is created empty in this same transaction, so building the index locks nothing
+-- anyone else uses and needs no timeouts.
+-- squawk-ignore require-lock-timeout, require-statement-timeout
 CREATE INDEX problems_created_at_id_idx ON problems (created_at DESC, id DESC);

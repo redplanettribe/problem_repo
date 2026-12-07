@@ -25,7 +25,8 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | Command | What it does |
 |---|---|
 | `just wait-ready` | Block until every service answers its readiness check |
-| `just check` | Run every check CI runs: formatting, lints, type checks and tests |
+| `just check` | Run every check CI runs: formatting, lints, type checks, tests, the production build, dependency licenses and sources, new migrations and the GitHub workflows |
+| `just check-advisories` | Check `Cargo.lock` against the RustSec advisories; CI runs it when `Cargo.lock` changes and daily |
 | `just logs` | Follow the logs of every service; `just logs backend` follows one |
 | `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |
 | `just seed` | Load the sample **Problems** again; running it twice changes nothing |

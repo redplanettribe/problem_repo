@@ -23,6 +23,12 @@ sqlx_scratch_db := 'export DATABASE_URL="${DATABASE_URL%/*}/problem_repo_sqlx" S
 
 frontend := if env("CI", "") != "" { "" } else { compose + " run --rm --no-deps frontend" }
 
+# The workflow linters run from their images everywhere, CI included.
+# renovate: datasource=docker depName=rhysd/actionlint
+actionlint_image := "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+# renovate: datasource=docker depName=ghcr.io/zizmorcore/zizmor
+zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
+
 [private]
 default:
     @just --list
@@ -153,19 +159,49 @@ smoke $url $version=`git rev-parse HEAD`:
     echo "smoke: ok: /api/health/live reports version ${version}"
 
 # Run every check CI runs
-check: check-backend check-frontend
+check: check-backend check-frontend check-workflows
 
-# Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data.
+# Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data,
+# dependency licenses, bans and sources (`deny.toml`), squawk on the migrations the branch adds.
 # Clippy and the tests build offline from the committed `.sqlx/`, locally and in CI alike.
 [working-directory('backend')]
-check-backend: _mountpoints
+check-backend: _mountpoints && _lint-new-migrations
     {{ backend }} cargo fmt --all --check
     {{ backend }} env SQLX_OFFLINE=true cargo clippy --workspace --all-targets --locked -- -D warnings
     {{ backend }} env SQLX_OFFLINE=true cargo test --workspace --locked
     {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace --check'
+    {{ backend }} cargo deny --locked check --hide-inclusion-graph licenses bans sources
+
+# squawk on the migrations added since the branch left MIGRATIONS_BASE (default origin/main),
+# committed or not. Migrations already on main are immutable (ADR 0007), so they are not linted.
+[private]
+[working-directory('backend')]
+_lint-new-migrations:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base_ref="${MIGRATIONS_BASE:-origin/main}"
+    base="$(git merge-base "${base_ref}" HEAD)" ||
+        { echo "squawk: cannot find ${base_ref}; set MIGRATIONS_BASE to the branch's base" >&2; exit 1; }
+    mapfile -t migrations < <(
+        {
+            git diff --name-only --diff-filter=A --relative "${base}" -- migrations
+            git ls-files --others --exclude-standard -- migrations
+        } | grep '\.sql$' | sort -u || true
+    )
+    if [[ "${#migrations[@]}" -eq 0 ]]; then
+        echo "squawk: no new migrations"
+        exit 0
+    fi
+    {{ backend }} squawk "${migrations[@]}"
+
+# RustSec advisories against `Cargo.lock`. Not in `check`: a new advisory would fail unrelated
+# branches. CI runs it on pull requests that change `Cargo.lock`, and daily on main.
+[working-directory('backend')]
+check-advisories: _mountpoints
+    {{ backend }} cargo deny --locked check advisories
 
 # Frontend: generated API types in step with `backend/openapi.json`, no Route Handlers or Server
-# Functions (ADR 0001), ESLint, Prettier, TypeScript
+# Functions (ADR 0001), ESLint, Prettier, TypeScript, the production build
 [working-directory('frontend')]
 check-frontend: _mountpoints
     {{ frontend }} pnpm install --frozen-lockfile
@@ -174,6 +210,13 @@ check-frontend: _mountpoints
     {{ frontend }} pnpm lint
     {{ frontend }} pnpm format:check
     {{ frontend }} pnpm typecheck
+    {{ frontend }} pnpm build
+
+# GitHub workflows: actionlint, then zizmor's security audits (supply-chain decision #24). zizmor
+# also runs its online audits when GH_TOKEN is set, as it is in CI.
+check-workflows:
+    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
+    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
 
 # Write the generated files to the checkout: `.sqlx/`, `openapi.json` and the TS API types
 gen: gen-backend gen-frontend

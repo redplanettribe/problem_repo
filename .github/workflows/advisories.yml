@@ -1,0 +1,37 @@
+# RustSec advisories against main's Cargo.lock, daily (supply-chain decision #24). Pull requests
+# check them only when Cargo.lock changes, so a new advisory surfaces here; a failing run
+# notifies through GitHub's standard failed-workflow email.
+
+name: advisories
+
+on:
+  schedule:
+    # 06:23 in America/Guayaquil.
+    - cron: "23 11 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  advisories:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-deny reads the dependency graph through cargo.
+      - name: Install the Rust toolchain from rust-toolchain.toml
+        working-directory: backend
+        run: rustup toolchain install
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      # renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: cargo-deny@0.22.3
+      - run: just check-advisories
