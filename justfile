@@ -85,18 +85,31 @@ check-backend: _mountpoints
     {{ backend }} env SQLX_OFFLINE=true cargo test --workspace --locked
     {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace --check'
 
-# Frontend: ESLint, Prettier, TypeScript
+# Frontend: generated API types in step with `backend/openapi.json`, ESLint, Prettier, TypeScript
 [working-directory('frontend')]
 check-frontend: _mountpoints
     {{ frontend }} pnpm install --frozen-lockfile
+    {{ frontend }} pnpm check:api
     {{ frontend }} pnpm lint
     {{ frontend }} pnpm format:check
     {{ frontend }} pnpm typecheck
 
-# Write the generated files to the checkout: the `.sqlx/` offline data for sqlx's query macros
+# Write the generated files to the checkout: `.sqlx/`, `openapi.json` and the TS API types
+gen: gen-backend gen-frontend
+
+# The `.sqlx/` offline data for sqlx's query macros, then the API contract `openapi.json`
+[private]
 [working-directory('backend')]
-gen: _mountpoints
+gen-backend: _mountpoints
     {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace'
+    {{ backend }} env SQLX_OFFLINE=true cargo run --locked --bin openapi
+
+# The TS API types the typed client in `lib/api.ts` uses, from `backend/openapi.json`
+[private]
+[working-directory('frontend')]
+gen-frontend: _mountpoints
+    {{ frontend }} pnpm install --frozen-lockfile
+    {{ frontend }} pnpm gen:api
 
 # Load the idempotent dev seed of sample Problems into the migrated local database
 seed:

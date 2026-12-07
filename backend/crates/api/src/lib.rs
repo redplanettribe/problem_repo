@@ -8,6 +8,6 @@ mod health;
 mod pagination;
 mod problems;
 
-pub use app::{AppState, router};
+pub use app::{AppState, openapi, openapi_json, router};
 pub use config::{Config, ConfigError};
 pub use db::MIGRATOR;

@@ -13,6 +13,8 @@ sqlx.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]

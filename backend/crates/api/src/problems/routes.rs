@@ -1,18 +1,42 @@
+use axum::Json;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
-use axum::routing::get;
-use axum::{Json, Router};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
 
 use super::models::Problem;
 use super::queries;
 use crate::app::AppState;
-use crate::error::AppError;
+use crate::error::{AppError, ProblemDetails};
 use crate::pagination::{Page, PageParams, PageRequest};
 
-pub fn routes() -> Router<AppState> {
-    Router::new().route("/", get(list))
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(list))
 }
 
+/// One page of Problems, newest first.
+#[utoipa::path(
+    get,
+    path = "",
+    tag = "problems",
+    operation_id = "listProblems",
+    params(PageParams),
+    responses(
+        (status = OK, description = "A page of Problems", body = Page<Problem>),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
 async fn list(
     State(state): State<AppState>,
     params: Result<Query<PageParams>, QueryRejection>,

@@ -2,6 +2,7 @@
 //! `{ items, page, perPage, total }` (backend decision #7).
 
 use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 
 use crate::error::AppError;
 
@@ -9,10 +10,15 @@ const DEFAULT_PER_PAGE: u32 = 20;
 const MAX_PER_PAGE: u32 = 100;
 
 /// The raw query string; both parameters are optional and 1-based.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, IntoParams)]
 #[serde(rename_all = "camelCase")]
+#[into_params(parameter_in = Query)]
 pub struct PageParams {
+    /// The 1-based page number; defaults to 1.
+    #[param(minimum = 1)]
     page: Option<u32>,
+    /// Items per page; defaults to 20, and values above 100 are capped to 100.
+    #[param(minimum = 1)]
     per_page: Option<u32>,
 }
 
@@ -54,12 +60,14 @@ impl PageRequest {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Page<T> {
     pub items: Vec<T>,
     pub page: u32,
+    /// The page size actually used, after the cap.
     pub per_page: u32,
+    /// The number of items across every page.
     pub total: i64,
 }
 

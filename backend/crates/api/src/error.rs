@@ -5,6 +5,7 @@ use axum::extract::rejection::QueryRejection;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
+use utoipa::ToSchema;
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -27,12 +28,15 @@ impl From<QueryRejection> for AppError {
 }
 
 /// An RFC 9457 problem with the `about:blank` type, so `title` is the HTTP status phrase.
-#[derive(Serialize)]
-struct ProblemDetails {
+#[derive(Serialize, ToSchema)]
+pub struct ProblemDetails {
+    /// Always `about:blank`.
     #[serde(rename = "type")]
     kind: &'static str,
+    /// The HTTP status phrase.
     title: &'static str,
     status: u16,
+    /// What went wrong, for the client.
     detail: String,
 }
 

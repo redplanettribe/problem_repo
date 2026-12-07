@@ -27,7 +27,7 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | `just wait-ready` | Block until every service answers its readiness check |
 | `just check` | Run every check CI runs: formatting, lints, type checks and tests |
 | `just logs` | Follow the logs of every service; `just logs backend` follows one |
-| `just gen` | Write the generated files (the `.sqlx/` offline query data) to the checkout |
+| `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |
 | `just seed` | Load the sample **Problems** again; running it twice changes nothing |
 | `just db-reset` | Drop the local database and rebuild it from the migrations and the seed |
 | `just down` | Stop the stack, keeping its volumes |
