@@ -1,0 +1,15 @@
+# Normalise line endings to LF in the repository and in every checkout, so scripts run in the
+# Linux containers and formatters agree across machines (Windows contributors use WSL2, ADR 0005).
+* text=auto eol=lf
+
+# Binary files are never diffed or normalised.
+*.jpeg binary
+*.jpg binary
+*.png binary
+*.ico binary
+*.webp binary
+
+# Generated files: collapsed in GitHub diffs and left out of language statistics.
+backend/Cargo.lock linguist-generated
+backend/.sqlx/** linguist-generated
+frontend/pnpm-lock.yaml linguist-generated

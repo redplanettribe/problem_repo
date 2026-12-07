@@ -1,0 +1,27 @@
+# Shared editor settings; https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# rustfmt's default indent
+[*.rs]
+indent_size = 4
+
+# Recipes and their embedded scripts are indented with four spaces
+[justfile]
+indent_size = 4
+
+[{Dockerfile,*.sh,*.sql}]
+indent_size = 4
+
+# The license text is copied verbatim from gnu.org
+[LICENSE]
+indent_style = unset
+indent_size = unset
+trim_trailing_whitespace = unset
