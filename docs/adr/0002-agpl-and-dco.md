@@ -16,4 +16,6 @@ We accept that some companies (Google publicly) ban AGPL, since corporate contri
 - With DCO and no CLA, contributors keep their copyright, so this license is effectively permanent once outside contributions land.
 - Every commit carries `Signed-off-by`, enforced by the DCO GitHub App as a required check, with web-commit sign-off required at org level.
 - AI agents never sign off: an agent commits under the human contributor's identity and that human signs off, certifying the DCO and taking responsibility for the change (following the Linux kernel's coding-assistants policy).
+  Amended 2026-12-07: the agent may add that human's sign-off itself (`git commit -s` under the human's identity), and the human certifies the DCO by reviewing the commits before they leave their machine (for `ralph`, before `ralph publish`).
+  An agent never signs off under its own identity.
 - Dependencies must be AGPL-compatible; GPL-2.0-only dependencies are not allowed (enforceable with `cargo-deny` and an npm equivalent).
