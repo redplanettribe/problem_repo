@@ -3,23 +3,27 @@
 
 name: problem-repo
 
+# The database both stacks run: dev's `db` and prod-local's `prod-db`.
+x-postgres: &postgres
+  image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  environment:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: problem_repo
+  healthcheck:
+    test: ["CMD", "pg_isready", "-U", "postgres", "-d", "problem_repo"]
+    interval: 5s
+    start_period: 30s
+    start_interval: 1s
+
 services:
   db:
-    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: problem_repo
+    <<: *postgres
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       # Postgres 18 images keep their data under /var/lib/postgresql/<major>.
       - db-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "problem_repo"]
-      interval: 5s
-      start_period: 30s
-      start_interval: 1s
 
   backend:
     build:
@@ -96,19 +100,10 @@ services:
   # The production image (ADR 0003), built and run by `just prod-local` (ADR 0007). Its database
   # lives in memory, so every run starts empty, as production does.
   prod-db:
+    <<: *postgres
     profiles: [prod]
-    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: problem_repo
     tmpfs:
       - /var/lib/postgresql
-    healthcheck:
-      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "problem_repo"]
-      interval: 5s
-      start_period: 30s
-      start_interval: 1s
 
   prod:
     profiles: [prod]

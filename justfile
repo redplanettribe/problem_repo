@@ -104,8 +104,9 @@ prod-local *flags: _env
         echo "Seeded the sample Problems."
     fi
     prod up --detach --wait --no-build prod
-    echo "Ready: http://localhost:$(prod port prod 8080 | cut -d: -f2)"
-    echo "Check it with: just smoke http://localhost:$(prod port prod 8080 | cut -d: -f2)"
+    url="http://localhost:$(prod port prod 8080 | cut -d: -f2)"
+    echo "Ready: ${url}"
+    echo "Check it with: just smoke ${url}"
 
 # Check a running site answers like a healthy deploy of `version` (the checked-out commit)
 smoke $url $version=`git rev-parse HEAD`:

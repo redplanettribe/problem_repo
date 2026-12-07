@@ -30,10 +30,10 @@ use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormattedFields, MakeWrit
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
+use crate::client_ip::{FORWARDED_FOR_HEADER, TrustedProxies};
+
 /// The header that carries the request id between the browser, Node and Rust.
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
-
-use crate::client_ip::{FORWARDED_FOR_HEADER, TrustedProxies};
 
 /// The `service` key on every line, telling Rust's lines from Node's (`frontend`).
 const SERVICE: &str = "backend";
