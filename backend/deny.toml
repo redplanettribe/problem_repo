@@ -1,6 +1,6 @@
 # cargo-deny's policy for the backend's dependencies (supply-chain decision #24).
 # `just check` runs `licenses`, `bans` and `sources`; `advisories` runs in CI when Cargo.lock
-# changes and daily on main (`just check-advisories`).
+# or this file changes, and daily on main (`just check-advisories`).
 
 [graph]
 all-features = true

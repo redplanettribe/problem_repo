@@ -26,7 +26,7 @@ jobs:
       pull-requests: read
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
-      cargo-lock: ${{ steps.filter.outputs.cargo-lock }}
+      advisories: ${{ steps.filter.outputs.advisories }}
       frontend: ${{ steps.filter.outputs.frontend }}
       migrations: ${{ steps.filter.outputs.migrations }}
       image: ${{ steps.filter.outputs.image }}
@@ -49,7 +49,7 @@ jobs:
               - *shared
               - "backend/**"
             # RustSec advisories run only when the lockfile or the policy changes (#24).
-            cargo-lock:
+            advisories:
               - backend/Cargo.lock
               - backend/deny.toml
             frontend:
@@ -115,7 +115,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: backend
-          # Pull requests only read the cache; main writes it.
+          # Pull requests only read the cache; only main writes it (#23). ci.yml never runs on
+          # main, so the cache stays cold until a main workflow runs cargo with this action.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # renovate: datasource=github-releases depName=casey/just
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
@@ -141,7 +142,7 @@ jobs:
           chmod 755 "${HOME}/.local/bin/squawk"
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
       - run: just check-backend
-      - if: needs.changes.outputs.cargo-lock == 'true'
+      - if: needs.changes.outputs.advisories == 'true'
         run: just check-advisories
 
   frontend:
