@@ -13,5 +13,6 @@
 backend/Cargo.lock linguist-generated
 backend/.sqlx/** linguist-generated
 backend/openapi.json linguist-generated
+infra/**/.terraform.lock.hcl linguist-generated
 frontend/lib/api-types.ts linguist-generated
 frontend/pnpm-lock.yaml linguist-generated

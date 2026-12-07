@@ -29,6 +29,18 @@ actionlint_image := "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47
 # renovate: datasource=docker depName=ghcr.io/zizmorcore/zizmor
 zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
 
+# Terraform's version lives in infra/.terraform-version alone (mirrored in each root's exact
+# `required_version`); CI installs that version natively. The digest must be that tag's: when it
+# is not, the container's Terraform refuses every root's `required_version`.
+# renovate: datasource=docker depName=hashicorp/terraform
+terraform_digest := "sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f"
+terraform_image := "hashicorp/terraform:" + trim(read(justfile_directory() / "infra/.terraform-version")) + "@" + terraform_digest
+# Run from infra/, so a root is `-chdir=<root>`. The roots' `.terraform/` provider caches land
+# on the host, git-ignored, so later runs do not download the providers again.
+terraform := if env("CI", "") != "" { "terraform" } else {
+    "docker run --rm --volume " + quote(justfile_directory()) + ":/repo --workdir /repo/infra --user \"${HOST_UID}:${HOST_GID}\" --env HOME=/tmp --env TF_IN_AUTOMATION=1 " + terraform_image
+}
+
 [private]
 default:
     @just --list
@@ -159,7 +171,7 @@ smoke $url $version=`git rev-parse HEAD`:
     echo "smoke: ok: /api/health/live reports version ${version}"
 
 # Run every check CI runs
-check: check-backend check-frontend check-workflows
+check: check-backend check-frontend check-workflows check-infra
 
 # Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data,
 # dependency licenses, bans and sources (`deny.toml`), squawk on the migrations the branch adds.
@@ -217,6 +229,37 @@ check-frontend: _mountpoints
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
+
+# Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
+# run against `mock_provider` blocks, so no root needs credentials or its backend.
+[working-directory('infra')]
+check-infra:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{ terraform }} fmt -check -recursive -diff
+    for root in $(just _infra-roots); do
+        echo "check-infra: ${root}"
+        {{ terraform }} -chdir="${root}" init -backend=false -input=false -lockfile=readonly
+        {{ terraform }} -chdir="${root}" validate
+        {{ terraform }} -chdir="${root}" test
+    done
+
+# Rewrite every root's `.terraform.lock.hcl` from its exact provider pins, hashed for each
+# platform contributors and CI run on (supply-chain decision #24). Run it after bumping a pin.
+[working-directory('infra')]
+lock-infra:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for root in $(just _infra-roots); do
+        {{ terraform }} -chdir="${root}" providers lock \
+            -platform=linux_amd64 -platform=darwin_arm64 -platform=linux_arm64
+    done
+
+# The root modules: the directories directly under infra/ that hold `.tf` files.
+[private]
+[working-directory('infra')]
+_infra-roots:
+    @for dir in */; do compgen -G "${dir}*.tf" > /dev/null && echo "${dir%/}"; done; true
 
 # Write the generated files to the checkout: `.sqlx/`, `openapi.json` and the TS API types
 gen: gen-backend gen-frontend
