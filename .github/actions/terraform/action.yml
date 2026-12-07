@@ -1,7 +1,7 @@
 # Terraform from infra/.terraform-version and, when a service account is given, Google Cloud
 # credentials for the state bucket through Workload Identity Federation (ADR 0004). ci.yml's
-# `infra` plan (as tf-plan) and deploy.yml's `apply` (as tf-apply) use it; the weekly drift check
-# is meant to as well.
+# `infra` plan and scheduled.yml's `drift` (as tf-plan) and deploy.yml's `apply` (as tf-apply) use
+# it.
 # The calling job needs `id-token: write` only when it passes a service account.
 
 name: terraform

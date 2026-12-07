@@ -68,6 +68,21 @@ Open the failed run under **Actions** > **deploy** and start from the first red 
 Once build-push has passed, re-running a run's failed jobs never rebuilds: the deploy ships the digest that run pushed.
 Re-run only the newest run: re-running an older one after a newer merge went live would apply that older tree and deploy its image over the newer one.
 
+## Weekly checks
+
+`.github/workflows/scheduled.yml` runs on Mondays at 07:17 Ecuador time; a failed run reaches the maintainer through GitHub's failed-workflow email.
+
+- **drift** plans `infra/production/` as the `tf-plan` service account with the `ci-plan` key (the repository secret `SEVALLA_CI_PLAN_KEY`) and fails on any change; the plan is in the job summary. Then it queries each record of the `dns_records` output with `dig` and fails when the live values differ from the output's, as when the `_acme-challenge` TXT record is deleted and Sevalla's next certificate renewal would fail.
+- **key-expiry** fails when a key's `expires_at` in `infra/access/main.tf` is 30 days away or less. `just check-key-expiry` runs the same check locally.
+
+| Failed check | What to do |
+|---|---|
+| Terraform drift | Read the plan. A change made in the Sevalla dashboard is undone by the next merge's apply, or by a maintainer-local apply; a change worth keeping goes into `infra/production/` in a pull request. |
+| DNS records | Restore the record the log names on Namecheap, with the type, host and value from `terraform output dns_records` in `infra/production/`. |
+| Key expiry | Rotate the key the log names as `infra/access/main.tf`'s header says: bump its `expires_at` 12 months out, apply `infra/access/` locally and copy the new token into its GitHub secret. |
+
+**Run workflow** on the workflow runs only key-expiry: `tf-plan` trusts scheduled runs, not dispatched ones. To check drift again, re-run the latest scheduled run's drift job.
+
 ## License
 
 [AGPL-3.0-only](LICENSE).

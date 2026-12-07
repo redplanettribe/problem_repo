@@ -231,7 +231,8 @@ check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
-# run against `mock_provider` blocks, so no root needs credentials or its backend.
+# run against `mock_provider` blocks, so no root needs credentials or its backend. Last, the tests
+# of infra/scripts/, the weekly checks' scripts, against their fixtures.
 [working-directory('infra')]
 check-infra:
     #!/usr/bin/env bash
@@ -246,6 +247,13 @@ check-infra:
         {{ terraform }} -chdir="${root}" test
         just _infra-refused "${root}"
     done
+    echo "check-infra: the weekly checks' scripts"
+    scripts/tests/run.sh
+
+# Fail when a Sevalla CI key in infra/access/ expires within 30 days. scheduled.yml runs it weekly.
+[working-directory('infra')]
+check-key-expiry:
+    scripts/key-expiry.sh access/main.tf
 
 # The test files under a root's tests/refused/ must fail: each passes only when Terraform refuses
 # its plan with the message on its `# refused-with:` line, as it does a destroy of a
