@@ -10,13 +10,12 @@ import { REQUEST_ID_HEADER } from "./request-id";
 // generates from `backend/openapi.json`, so a contract change is a type error here.
 export const api = createClient<paths>({ baseUrl: apiInternalUrl });
 
-// When each call in flight started, by openapi-fetch's per-call id.
-const started = new Map<string, number>();
+// When each call in flight started. Weak, so a call that never settles leaves nothing behind.
+const started = new WeakMap<Request, number>();
 
-function callFields(request: Request, id: string) {
+function callFields(request: Request) {
   const { pathname, search } = new URL(request.url);
-  const start = started.get(id);
-  started.delete(id);
+  const start = started.get(request);
   return {
     request_id: request.headers.get(REQUEST_ID_HEADER) ?? undefined,
     method: request.method,
@@ -29,19 +28,19 @@ function callFields(request: Request, id: string) {
 // Every call forwards the id of the request being rendered, so Rust logs it too, and leaves one
 // line saying how the API answered.
 api.use({
-  async onRequest({ request, id }) {
+  async onRequest({ request }) {
     const requestId = await currentRequestId();
     if (requestId) request.headers.set(REQUEST_ID_HEADER, requestId);
-    started.set(id, performance.now());
+    started.set(request, performance.now());
     return request;
   },
-  onResponse({ request, response, id }) {
+  onResponse({ request, response }) {
     logger.info(
-      { ...callFields(request, id), status: response.status },
+      { ...callFields(request), status: response.status },
       "API call finished",
     );
   },
-  onError({ request, error, id }) {
-    logger.error({ ...callFields(request, id), error }, "API call failed");
+  onError({ request, error }) {
+    logger.error({ ...callFields(request), error }, "API call failed");
   },
 });

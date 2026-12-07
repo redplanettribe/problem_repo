@@ -34,9 +34,6 @@ pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id"
 /// The `service` key on every line, telling Rust's lines from Node's (`frontend`).
 const SERVICE: &str = "backend";
 
-/// Keys the JSON line writes itself; a field with one of these names is dropped.
-const RESERVED_KEYS: [&str; 5] = ["timestamp", "level", "service", "message", "target"];
-
 /// How log lines are written, from `LOG_FORMAT`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {
@@ -179,12 +176,12 @@ where
         let metadata = event.metadata();
         let timestamp = OffsetDateTime::now_utc()
             .format(&Rfc3339)
-            .map_err(|_| fmt::Error)?;
+            .map_err(fmt_error)?;
         let message = fields.remove("message").unwrap_or_default();
 
         let mut line = Vec::new();
         let mut serializer = serde_json::Serializer::new(&mut line);
-        let mut object = serializer.serialize_map(None).map_err(|_| fmt::Error)?;
+        let mut object = serializer.serialize_map(None).map_err(fmt_error)?;
         let fixed: [(&str, Value); 5] = [
             ("timestamp", timestamp.into()),
             (
@@ -196,18 +193,24 @@ where
             ("target", metadata.target().into()),
         ];
         for (key, value) in &fixed {
-            object.serialize_entry(key, value).map_err(|_| fmt::Error)?;
+            object.serialize_entry(key, value).map_err(fmt_error)?;
         }
+        // A field named like one of the fixed keys is dropped.
         for (key, value) in &fields {
-            if !RESERVED_KEYS.contains(&key.as_str()) {
-                object.serialize_entry(key, value).map_err(|_| fmt::Error)?;
+            if !fixed.iter().any(|(fixed_key, _)| fixed_key == key) {
+                object.serialize_entry(key, value).map_err(fmt_error)?;
             }
         }
-        SerializeMap::end(object).map_err(|_| fmt::Error)?;
+        SerializeMap::end(object).map_err(fmt_error)?;
 
-        writer.write_str(std::str::from_utf8(&line).map_err(|_| fmt::Error)?)?;
+        writer.write_str(std::str::from_utf8(&line).map_err(fmt_error)?)?;
         writeln!(writer)
     }
+}
+
+/// The formatter can only report that it failed, not why.
+fn fmt_error<E>(_: E) -> fmt::Error {
+    fmt::Error
 }
 
 /// Records an event's fields as JSON values.
