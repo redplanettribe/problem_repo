@@ -1,0 +1,114 @@
+# syntax=docker/dockerfile:1
+
+# Every toolchain is pinned here and in its native pin file (ADR 0005, layout decision #19).
+# Images are digest-pinned; Renovate refreshes the digests.
+
+FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-base
+
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-slim
+
+FROM node-slim AS node-base
+# Corepack is gone from Node 25+, so pnpm comes from pnpm's official image.
+COPY --from=ghcr.io/pnpm/pnpm:12.26.0@sha256:a786cedd8eb12b4952d107fc1fd803b1f5dbd09bbe6b3ff324bdbabcb582e842 /opt/pnpm /opt/pnpm
+RUN ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
+
+# ---------------------------------------------------------------------------------------------
+# Dev stages: used by compose.yaml. The repo is bind-mounted at /app, build artifacts live in
+# named volumes, and the containers run as the host user so generated files land on the host
+# owned by them. Directories that named volumes mount over are world-writable in the image so
+# the volumes inherit that on first use.
+# ---------------------------------------------------------------------------------------------
+
+FROM rust-base AS backend-dev
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils \
+    && rm -rf /var/lib/apt/lists/*
+# renovate: datasource=github-releases depName=watchexec/watchexec extractVersion=^v(?<version>.*)$
+ARG WATCHEXEC_VERSION=2.8.0
+RUN target="$(uname -m)-unknown-linux-gnu" \
+    && curl -fsSL "https://github.com/watchexec/watchexec/releases/download/v${WATCHEXEC_VERSION}/watchexec-${WATCHEXEC_VERSION}-${target}.tar.xz" \
+    | tar -xJ --strip-components=1 -C /usr/local/bin "watchexec-${WATCHEXEC_VERSION}-${target}/watchexec"
+# sqlx-cli writes the committed `.sqlx/` offline query data (`just gen`) and checks it is fresh.
+# Keep it on the same minor version as the sqlx crate in backend/Cargo.toml.
+# renovate: datasource=crate depName=sqlx-cli
+ARG SQLX_CLI_VERSION=0.9.1
+RUN cargo install sqlx-cli --version "${SQLX_CLI_VERSION}" --locked \
+        --no-default-features --features postgres,completions \
+    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
+# cargo-deny checks the dependencies' licenses, bans, sources and advisories (backend/deny.toml).
+# ci.yml installs the same version.
+# renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
+ARG CARGO_DENY_VERSION=0.22.3
+RUN target="$(uname -m)-unknown-linux-musl" \
+    && curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/cargo-deny-${CARGO_DENY_VERSION}-${target}.tar.gz" \
+    | tar -xz --strip-components=1 -C /usr/local/bin "cargo-deny-${CARGO_DENY_VERSION}-${target}/cargo-deny"
+# squawk lints new migrations (backend/.squawk.toml). ci.yml installs the same version.
+# renovate: datasource=github-releases depName=sbdchd/squawk extractVersion=^v(?<version>.*)$
+ARG SQUAWK_VERSION=2.74.0
+RUN arch="$(dpkg --print-architecture | sed 's/^amd64$/x64/')" \
+    && curl -fsSL -o /usr/local/bin/squawk \
+        "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-${arch}" \
+    && chmod 755 /usr/local/bin/squawk
+RUN rustup component add rustfmt clippy \
+    && mkdir -p /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev \
+    && chmod 777 /usr/local/cargo /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev
+ENV HOME=/home/dev
+WORKDIR /app/backend
+
+FROM node-base AS frontend-dev
+RUN mkdir -p /app/frontend/node_modules /app/frontend/.next /home/dev/.local/share/pnpm \
+    && chmod -R 777 /app/frontend/node_modules /app/frontend/.next /home/dev
+ENV HOME=/home/dev \
+    NEXT_TELEMETRY_DISABLED=1 \
+    pnpm_config_store_dir=/home/dev/.local/share/pnpm/store
+WORKDIR /app/frontend
+
+# ---------------------------------------------------------------------------------------------
+# Production stages (ADR 0003): one image, Node.js on $PORT in front of the Rust API on
+# 127.0.0.1:8081, both started by docker/entrypoint.sh under tini. Each build stage copies only
+# its own side of the repo, so separate backend and frontend targets stay a small addition.
+# ---------------------------------------------------------------------------------------------
+
+FROM rust-base AS backend-build
+WORKDIR /app/backend
+COPY backend/ ./
+# The build's git SHA, reported by /api/health/live; `dev` when unset.
+ARG GIT_SHA=""
+# Queries are checked against the committed `.sqlx/` data, with no database at build time.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/backend/target \
+    SQLX_OFFLINE=true GIT_SHA="${GIT_SHA}" cargo build --release --locked --bin backend \
+    && cp target/release/backend /usr/local/bin/backend
+
+FROM node-base AS frontend-build
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
+COPY frontend/ ./
+RUN pnpm build
+
+FROM node-slim AS runtime
+# tini comes from the digest-pinned base's Debian release, which only takes security fixes.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=8080 \
+    API_BIND_ADDR=127.0.0.1:8081 \
+    API_INTERNAL_URL=http://127.0.0.1:8081
+WORKDIR /app
+# Next's standalone server with the dependencies it traced, plus the assets it does not copy.
+COPY --from=frontend-build --chown=node:node /app/frontend/.next/standalone ./
+COPY --from=frontend-build --chown=node:node /app/frontend/.next/static ./.next/static
+COPY --from=backend-build /usr/local/bin/backend /usr/local/bin/backend
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint
+USER node
+EXPOSE 8080
+# tini is PID 1: it reaps zombies and forwards signals to the command. The default command runs
+# both processes; `backend migrate` in its place is the pre-deploy job (ADR 0007).
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/usr/local/bin/entrypoint"]

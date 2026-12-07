@@ -1,0 +1,4 @@
+# squawk lints the migrations a branch adds (`just check`, ADR 0007).
+pg_version = "18.0"
+# sqlx runs each migration in a transaction.
+assume_in_transaction = true

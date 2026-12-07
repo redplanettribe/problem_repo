@@ -1,0 +1,23 @@
+{
+  "Metadata": {
+    "siteName": "Problem Repository"
+  },
+  "HomePage": {
+    "title": "Problemas de la comunidad",
+    "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
+    "heading": "Problemas de la comunidad",
+    "intro": "Lo que necesitan las personas de Quito, del más reciente al más antiguo.",
+    "publishedOn": "Publicado el {date}",
+    "empty": {
+      "title": "Aún no hay Problemas",
+      "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
+    }
+  },
+  "ServerError": {
+    "status": "Error 500",
+    "title": "Algo salió mal",
+    "body": "No pudimos cargar esta página por un error en el servidor. Inténtalo de nuevo en unos minutos.",
+    "reference": "Código de referencia:",
+    "home": "Volver al inicio"
+  }
+}

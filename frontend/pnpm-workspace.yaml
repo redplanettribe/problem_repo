@@ -1,0 +1,18 @@
+# pnpm settings only: this is a single package, so there is no `packages` key.
+
+# Save exact versions (supply-chain decision #24).
+savePrefix: ""
+
+# Only install versions published at least 3 days ago (in minutes).
+minimumReleaseAge: 4320
+# Next.js security releases are taken immediately (ADR 0001). `next` pins its own `@next/*`
+# packages to the same version, so they are excluded with it.
+minimumReleaseAgeExclude:
+  - next
+  - "@next/*"
+
+# Install scripts pnpm must not run. next-intl pulls these in for its optional message
+# extractor, which this project does not use; both ship prebuilt binaries anyway.
+allowBuilds:
+  "@parcel/watcher": false
+  "@swc/core": false

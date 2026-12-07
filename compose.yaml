@@ -1,0 +1,146 @@
+# Local development (ADR 0005). Start it with `just dev`; ports come from the root `.env`.
+# The `prod` profile is the production image on its own database; `just prod-local` runs it.
+
+name: problem-repo
+
+# The database both stacks run: dev's `db` and prod-local's `prod-db`.
+x-postgres: &postgres
+  image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+  environment:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: problem_repo
+  healthcheck:
+    test: ["CMD", "pg_isready", "-U", "postgres", "-d", "problem_repo"]
+    interval: 5s
+    start_period: 30s
+    start_interval: 1s
+
+services:
+  db:
+    <<: *postgres
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18 images keep their data under /var/lib/postgresql/<major>.
+      - db-data:/var/lib/postgresql
+
+  backend:
+    build:
+      context: .
+      target: backend-dev
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/problem_repo
+      API_BIND_ADDR: 0.0.0.0:8081
+      RUST_LOG: ${RUST_LOG:-info}
+      LOG_FORMAT: ${LOG_FORMAT:-pretty}
+      # Query macros read the committed `.sqlx/` data, so the backend builds before the database
+      # is migrated. `just gen` rewrites it after a query or migration changes.
+      SQLX_OFFLINE: "true"
+    # Every restart applies pending migrations before serving (ADR 0007).
+    command:
+      - watchexec
+      - --restart
+      - --exts=rs,toml,sql,json
+      - --watch=crates
+      - --watch=Cargo.toml
+      - --watch=migrations
+      - --watch=.sqlx
+      - --
+      # Not --locked: adding a dependency updates Cargo.lock on the host checkout.
+      - cargo build --bin backend && target/debug/backend migrate && exec target/debug/backend serve
+    ports:
+      - "127.0.0.1:${API_PORT:-8081}:8081"
+    volumes:
+      - .:/app
+      - backend-target:/app/backend/target
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-git:/usr/local/cargo/git
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8081/api/health/ready"]
+      interval: 10s
+      # The first build compiles every dependency, so give it time before failures count.
+      start_period: 15m
+      start_interval: 2s
+
+  frontend:
+    build:
+      context: .
+      target: frontend-dev
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    environment:
+      API_INTERNAL_URL: http://backend:8081
+      # The canonical origin for metadata, sitemap.xml and robots.txt (domain decision #26).
+      SITE_URL: ${SITE_URL:-http://localhost:${WEB_PORT:-3000}}
+      LOG_FORMAT: ${LOG_FORMAT:-pretty}
+    command: ["sh", "-c", "pnpm install && exec pnpm exec next dev --hostname 0.0.0.0 --port 3000"]
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    volumes:
+      - .:/app
+      - frontend-node-modules:/app/frontend/node_modules
+      - frontend-next:/app/frontend/.next
+      - pnpm-store:/home/dev/.local/share/pnpm
+    # Readiness goes through Next's `/api/*` rewrite, so it proves the frontend, the rewrite
+    # and the backend together.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:3000/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      start_period: 15m
+      start_interval: 2s
+
+  # The production image (ADR 0003), built and run by `just prod-local` (ADR 0007). Its database
+  # lives in memory, so every run starts empty, as production does.
+  prod-db:
+    <<: *postgres
+    profiles: [prod]
+    tmpfs:
+      - /var/lib/postgresql
+
+  prod:
+    profiles: [prod]
+    build:
+      context: .
+      target: runtime
+      args:
+        GIT_SHA: ${GIT_SHA:-}
+    image: problem-repo-prod:local
+    environment:
+      # Sevalla sets PORT; Rust stays on the image's 127.0.0.1:8081 and never reads it.
+      PORT: "8080"
+      DATABASE_URL: postgres://postgres:postgres@prod-db:5432/problem_repo
+      SITE_URL: http://localhost:${PROD_WEB_PORT:-8080}
+    ports:
+      - "127.0.0.1:${PROD_WEB_PORT:-8080}:8080"
+    depends_on:
+      prod-db:
+        condition: service_healthy
+    # Readiness through Node's `/api/*` rewrite, like Sevalla's probe.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:8080/api/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    # Sevalla's: SIGTERM, then SIGKILL 30 s later.
+    stop_grace_period: 30s
+
+volumes:
+  db-data:
+  backend-target:
+  cargo-registry:
+  cargo-git:
+  frontend-node-modules:
+  frontend-next:
+  pnpm-store:
