@@ -3,6 +3,9 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import prettier from "eslint-config-prettier/flat";
 
+const useTheTypedClient =
+  "Call the API through the typed client `api` from @/lib/api instead.";
+
 export default defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -24,8 +27,7 @@ export default defineConfig([
         "error",
         {
           name: "fetch",
-          message:
-            "Call the API through the typed client `api` from @/lib/api instead.",
+          message: useTheTypedClient,
         },
       ],
       "no-restricted-properties": [
@@ -33,8 +35,7 @@ export default defineConfig([
         ...["globalThis", "window", "self"].map((object) => ({
           object,
           property: "fetch",
-          message:
-            "Call the API through the typed client `api` from @/lib/api instead.",
+          message: useTheTypedClient,
         })),
       ],
     },

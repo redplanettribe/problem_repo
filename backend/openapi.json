@@ -276,10 +276,17 @@
         ],
         "properties": {
           "status": {
-            "type": "string",
-            "description": "`ready` when the database answers, `unavailable` otherwise."
+            "$ref": "#/components/schemas/ReadyStatus"
           }
         }
+      },
+      "ReadyStatus": {
+        "type": "string",
+        "description": "`ready` when the database answers, `unavailable` otherwise.",
+        "enum": [
+          "ready",
+          "unavailable"
+        ]
       }
     }
   }

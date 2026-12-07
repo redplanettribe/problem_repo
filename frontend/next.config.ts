@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-import { apiInternalUrl } from "./lib/api";
+import { apiInternalUrl } from "./lib/api-internal-url";
 
 const nextConfig: NextConfig = {
   output: "standalone",

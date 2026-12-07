@@ -128,9 +128,13 @@ export interface components {
             type: string;
         };
         Ready: {
-            /** @description `ready` when the database answers, `unavailable` otherwise. */
-            status: string;
+            status: components["schemas"]["ReadyStatus"];
         };
+        /**
+         * @description `ready` when the database answers, `unavailable` otherwise.
+         * @enum {string}
+         */
+        ReadyStatus: "ready" | "unavailable";
     };
     responses: never;
     parameters: never;

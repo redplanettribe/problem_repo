@@ -11,8 +11,6 @@ use utoipa_axum::routes;
 
 use crate::app::AppState;
 
-const TAG: &str = "health";
-
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(live))
@@ -29,7 +27,7 @@ struct Live {
 #[utoipa::path(
     get,
     path = "/live",
-    tag = TAG,
+    tag = "health",
     operation_id = "getLive",
     responses((status = OK, description = "The process is alive", body = Live)),
 )]
@@ -41,15 +39,22 @@ async fn live(State(state): State<AppState>) -> Json<Live> {
 
 #[derive(Serialize, ToSchema)]
 struct Ready {
-    /// `ready` when the database answers, `unavailable` otherwise.
-    status: &'static str,
+    status: ReadyStatus,
+}
+
+/// `ready` when the database answers, `unavailable` otherwise.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+enum ReadyStatus {
+    Ready,
+    Unavailable,
 }
 
 /// Readiness: the database answers `SELECT 1`.
 #[utoipa::path(
     get,
     path = "/ready",
-    tag = TAG,
+    tag = "health",
     operation_id = "getReady",
     responses(
         (status = OK, description = "The database answers", body = Ready),
@@ -58,13 +63,18 @@ struct Ready {
 )]
 async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Ready>) {
     match sqlx::query("SELECT 1").execute(&state.pool).await {
-        Ok(_) => (StatusCode::OK, Json(Ready { status: "ready" })),
+        Ok(_) => (
+            StatusCode::OK,
+            Json(Ready {
+                status: ReadyStatus::Ready,
+            }),
+        ),
         Err(error) => {
             tracing::warn!(%error, "readiness check failed: database unavailable");
             (
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(Ready {
-                    status: "unavailable",
+                    status: ReadyStatus::Unavailable,
                 }),
             )
         }
