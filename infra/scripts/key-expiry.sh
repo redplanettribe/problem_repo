@@ -51,20 +51,21 @@ epoch_of_match() {
 deadline=$((now_epoch + warning_days * 86400))
 keys=0
 problems=0
-resource="(no resource)"
+key="(unnamed key)"
 line_number=0
 while IFS= read -r line || [[ -n "${line}" ]]; do
     line_number=$((line_number + 1))
     if [[ "${line}" =~ ^resource[[:space:]]+\"[^\"]+\"[[:space:]]+\"([^\"]+)\" ]]; then
-        resource="${BASH_REMATCH[1]}"
+        key="${BASH_REMATCH[1]}"
+    # The key's own name, when the block gives one, names it in the report.
     elif [[ "${line}" =~ ^[[:space:]]*name[[:space:]]*=[[:space:]]*\"([^\"]+)\" ]]; then
-        resource="${BASH_REMATCH[1]}"
+        key="${BASH_REMATCH[1]}"
     fi
     [[ "${line}" =~ ^[[:space:]]*expires_at[[:space:]]*= ]] || continue
     keys=$((keys + 1))
     if ! [[ "${line}" =~ ^[[:space:]]*expires_at[[:space:]]*=[[:space:]]*${literal}[[:space:]]*$ ]] ||
         ! expires_epoch="$(epoch_of_match)"; then
-        echo "FAIL: ${file} line ${line_number} (${resource}): expires_at is not an RFC 3339 literal like \"2027-01-01T00:00:00Z\"" >&2
+        echo "FAIL: ${file} line ${line_number} (${key}): expires_at is not an RFC 3339 literal like \"2027-01-01T00:00:00Z\"" >&2
         problems=$((problems + 1))
         continue
     fi
@@ -72,13 +73,13 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
     expires="${expires%%\"*}"
     days_left=$(((expires_epoch - now_epoch) / 86400))
     if ((expires_epoch <= now_epoch)); then
-        echo "FAIL: ${resource} expired at ${expires}; rotate it now" >&2
+        echo "FAIL: ${key} expired at ${expires}; rotate it now" >&2
         problems=$((problems + 1))
     elif ((expires_epoch <= deadline)); then
-        echo "FAIL: ${resource} expires ${expires}, in ${days_left} days (within ${warning_days}); rotate it" >&2
+        echo "FAIL: ${key} expires ${expires}, in ${days_left} days (within ${warning_days}); rotate it" >&2
         problems=$((problems + 1))
     else
-        echo "ok: ${resource} expires ${expires}, in ${days_left} days"
+        echo "ok: ${key} expires ${expires}, in ${days_left} days"
     fi
 done < "${file}"
 

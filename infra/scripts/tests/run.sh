@@ -15,6 +15,7 @@ trap 'rm -rf "${scratch}"' EXIT
 # expect <pass|fail> <description> <output pattern> -- <command...>
 expect() {
     local want="$1" description="$2" pattern="$3"
+    [[ "$4" == -- ]] || { echo "expect: '${description}' has no -- before its command" >&2; exit 2; }
     shift 4
     local got=pass output
     output="$("$@" 2>&1)" || got=fail
@@ -109,6 +110,13 @@ expect fail "the A record points elsewhere" 'soluciones.redplanettribe.org.*198.
 zone "${good[@]}" 'A soluciones.redplanettribe.org 198.51.100.7'
 expect fail "an extra A record next to the expected one" 'soluciones.redplanettribe.org.*198.51.100.7' -- \
     dns_records "${fixtures}/dns-records.tsv"
+printf 'CNAME\twww.redplanettribe.org\ttarget.example.net.\n' > "${scratch}/cname.tsv"
+zone 'CNAME www.redplanettribe.org target.example.net.'
+expect pass "a CNAME answer and value with trailing dots" 'www.redplanettribe.org is target.example.net$' -- \
+    dns_records "${scratch}/cname.tsv"
+zone 'CNAME www.redplanettribe.org other.example.net.'
+expect fail "a CNAME pointing elsewhere" 'expected target.example.net, found other.example.net' -- \
+    dns_records "${scratch}/cname.tsv"
 zone "${good[@]}"
 expect fail "an empty dns_records output" 'no DNS records' -- \
     dns_records /dev/null

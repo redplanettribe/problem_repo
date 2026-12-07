@@ -8,7 +8,8 @@
 #                terraform output -json dns_records | jq -r '.[] | [.type, .name, .value] | @tsv'
 #
 # Each distinct type and name is queried once with `dig +short`; its answers must be the
-# output's values for it, no more and no fewer. TXT answers are unquoted and their chunks joined.
+# output's values for it, no more and no fewer. TXT answers are unquoted and their chunks joined;
+# a trailing dot (dig prints `target.` for a CNAME) is dropped on both sides.
 set -euo pipefail
 
 (($# == 1)) || { echo "usage: dns-records.sh <records.tsv>" >&2; exit 2; }
@@ -24,7 +25,7 @@ while IFS= read -r line || [[ -n "${line}" ]]; do
         echo "dns-records: ${file} line ${line_number} is not <type>, <name> and <value> separated by tabs" >&2
         exit 2
     fi
-    records+=("${type}"$'\t'"${name}"$'\t'"${value}")
+    records+=("${type}"$'\t'"${name}"$'\t'"${value%.}")
 done < "${file}"
 
 if ((${#records[@]} == 0)); then
@@ -42,7 +43,13 @@ unquote_txt() {
     sed -e 's/^"//' -e 's/"$//' -e 's/" "//g'
 }
 
+# A name or host answer with its trailing dot dropped, as the output writes it.
+without_trailing_dot() {
+    sed -e 's/\.$//'
+}
+
 problems=0
+# The type/name pairs already queried, space-separated: bash 3.2 (macOS) has no associative arrays.
 checked=" "
 for record in "${records[@]}"; do
     IFS=$'\t' read -r type name _ <<<"${record}"
@@ -59,6 +66,8 @@ for record in "${records[@]}"; do
         { echo "FAIL: dig ${type} ${name} failed" >&2; problems=$((problems + 1)); continue; }
     if [[ "${type}" == TXT ]]; then
         answers="$(unquote_txt <<<"${answers}")"
+    else
+        answers="$(without_trailing_dot <<<"${answers}")"
     fi
     found="$(sed '/^$/d' <<<"${answers}" | sorted)"
 

@@ -81,7 +81,8 @@ Re-run only the newest run: re-running an older one after a newer merge went liv
 | DNS records | Restore the record the log names on Namecheap, with the type, host and value from `terraform output dns_records` in `infra/production/`. |
 | Key expiry | Rotate the key the log names as `infra/access/main.tf`'s header says: bump its `expires_at` 12 months out, apply `infra/access/` locally and copy the new token into its GitHub secret. |
 
-**Run workflow** on the workflow runs only key-expiry: `tf-plan` trusts scheduled runs, not dispatched ones. To check drift again, re-run the latest scheduled run's drift job.
+**Run workflow** on the workflow runs only key-expiry: `tf-plan` trusts scheduled runs, not dispatched ones. To check drift again, re-run the latest scheduled run's drift job, but only when nothing has merged to `main` since: a re-run checks out that run's commit, so after a merge it would compare an older `infra/production/` with the newer state.
+The DNS check fails while `dns_records` is empty, so drift is red until the domain is created and Sevalla lists its records; the bootstrap does that before the first deploy.
 
 ## License
 
