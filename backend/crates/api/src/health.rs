@@ -1,5 +1,5 @@
 //! Probes outside the versioned API contract (ADR 0003): `live` never touches the database,
-//! `ready` checks it with `SELECT 1`.
+//! `ready` checks it with a compile-checked `SELECT 1`.
 
 use axum::Json;
 use axum::extract::State;
@@ -62,6 +62,7 @@ enum ReadyStatus {
     ),
 )]
 async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Ready>) {
+    // Aliased because the macros need a valid column name, not `?column?`; the value is unused.
     match sqlx::query_scalar!(r#"SELECT 1 AS "one!""#)
         .fetch_one(&state.pool)
         .await
