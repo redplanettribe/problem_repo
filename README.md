@@ -63,9 +63,10 @@ Open the failed run under **Actions** > **deploy** and start from the first red 
 | build-push | The previous version; nothing changed. | Read the build log. A broken build is fixed in a pull request; a registry or network error is a **Re-run failed jobs**. |
 | apply | The previous version, with any infra change the apply made before it stopped. | Read the plan and the error in the log. A refused permission means the change needs a maintainer-local apply (the CI keys cannot create or destroy resources). If the state lock is left held by a cancelled run, a maintainer releases it with `terraform force-unlock <lock id>` in `infra/production/`. Then fix forward in a pull request, or re-run the failed jobs. |
 | deploy | The previous version, unless Sevalla finished after the 40 minute timeout. | Open the deployment in the Sevalla dashboard: the `migrate` job's logs show a failed migration, the web process's logs a failed start. Fix forward with a new migration or code change ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md): applied migrations are never edited). A Sevalla outage is a **Re-run failed jobs**, which deploys the same digest again. |
-| smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs, then fix forward, or, if the site is down, redeploy the last good commit's `sha-<commit>` image from the Sevalla dashboard. Expand/contract keeps the older image working against the new schema. |
+| smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs and fix forward in a pull request. ADR 0008's rollback dispatch, which redeploys an earlier commit's image by digest, is not built yet; expand/contract is what will keep an older image working against the new schema. |
 
 Once build-push has passed, re-running a run's failed jobs never rebuilds: the deploy ships the digest that run pushed.
+Re-run only the newest run: re-running an older one after a newer merge went live would apply that older tree and deploy its image over the newer one.
 
 ## License
 

@@ -90,8 +90,8 @@ jobs:
     environment: production
     permissions:
       contents: read
-      # The Workload Identity Federation token for `tf-apply`; the one job in this workflow
-      # that reaches a cloud credential.
+      # The Workload Identity Federation token; the one job in this workflow that can
+      # impersonate `tf-apply` (build-push's token only signs the attestation).
       id-token: write
     outputs:
       # Terraform's outputs, so the deploy and the smoke check follow the state, not a copy.
@@ -102,19 +102,22 @@ jobs:
         with:
           persist-credentials: false
       # Set by the bootstrap wizard: the variables from infra/bootstrap/'s outputs, the secret from
-      # infra/access/'s ci_apply_token. Checked here, before any credential is minted.
+      # infra/access/'s ci_apply_token and ci_deploy_token. Checked here, before any credential is
+      # minted, so a missing deploy key fails before the apply rather than after it.
       - name: Check the production settings
         env:
           WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
           STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           SEVALLA_CI_APPLY_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
+          SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
         run: |
           missing=()
           [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
           [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_APPLY_SERVICE_ACCOUNT)
           [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
           [[ -n "${SEVALLA_CI_APPLY_KEY}" ]] || missing+=("SEVALLA_CI_APPLY_KEY (production environment secret)")
+          [[ -n "${SEVALLA_CI_DEPLOY_KEY}" ]] || missing+=("SEVALLA_CI_DEPLOY_KEY (production environment secret)")
           if (( ${#missing[@]} > 0 )); then
             echo "::error::Settings missing for the production apply: ${missing[*]}"
             exit 1
@@ -126,7 +129,8 @@ jobs:
           service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
           workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       # The plan is saved and posted to the job summary, then exactly that plan is applied. The
-      # apply holds the state lock; ci.yml's pull request plans never take it.
+      # apply holds the state lock; ci.yml's pull request plans never take it. The init and the
+      # summary mirror ci.yml's `infra` plan; change both together.
       - name: Apply infra/production/
         working-directory: infra/production
         env:
@@ -146,8 +150,15 @@ jobs:
         id: outputs
         working-directory: infra/production
         run: |
-          echo "application-id=$(terraform output -raw application_id)" >> "${GITHUB_OUTPUT}"
-          echo "site-url=$(terraform output -raw site_url)" >> "${GITHUB_OUTPUT}"
+          # Assigned first, so a failing `terraform output` fails the step instead of writing "".
+          application_id="$(terraform output -raw application_id)"
+          site_url="$(terraform output -raw site_url)"
+          [[ -n "${application_id}" && -n "${site_url}" ]] || {
+            echo "::error::infra/production/ has no application_id or site_url output."
+            exit 1
+          }
+          echo "application-id=${application_id}" >> "${GITHUB_OUTPUT}"
+          echo "site-url=${site_url}" >> "${GITHUB_OUTPUT}"
 
   # Ships the image build-push pushed, by digest, never a tag (ADR 0008). Sevalla first runs the
   # `migrate` beforeDeployment job from that image (ADR 0007); a failed migration or deploy fails
