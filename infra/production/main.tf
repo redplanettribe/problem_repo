@@ -42,6 +42,20 @@ locals {
   secret_env = sensitive({
     DATABASE_URL = local.database_url
   })
+
+  # The records Sevalla asks for, each with its full name whether the API gives it full, with a
+  # trailing dot, or relative to the zone. Null until Sevalla needs records.
+  dns_records = [
+    for record in(
+      sevalla_application_domain.site.dns_records == null ? [] : jsondecode(sevalla_application_domain.site.dns_records)
+      ) : merge(record, {
+        name = (
+          trimsuffix(record.name, ".") == local.zone || endswith(trimsuffix(record.name, "."), ".${local.zone}")
+          ? trimsuffix(record.name, ".")
+          : "${trimsuffix(record.name, ".")}.${local.zone}"
+        )
+    })
+  ]
 }
 
 data "sevalla_clusters" "all" {}
@@ -140,7 +154,7 @@ resource "sevalla_database" "main" {
   type         = "postgresql"
   version      = "18"
   cluster_id   = module.placement.cluster_id
-  # Resizing a DB1 database on OCI deletes its backups (ADR 0004).
+  # DB1; see ./placement before changing it.
   resource_type_id = module.placement.database_size_id
   db_name          = local.db_name
   db_user          = local.db_user

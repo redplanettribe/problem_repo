@@ -43,11 +43,6 @@ run "region" {
   command = apply
 
   assert {
-    condition     = module.placement.location == "us-ashburn-1"
-    error_message = "Production must run in us-ashburn-1."
-  }
-
-  assert {
     condition     = sevalla_application.app.cluster_id == "cluster-ashburn"
     error_message = "The application must run in us-ashburn-1."
   }
@@ -209,5 +204,26 @@ run "domain" {
       { type = "A", name = "soluciones.redplanettribe.org", host = "soluciones", value = "203.0.113.10" },
     ]
     error_message = "dns_records must list each record's type, full name, Namecheap host and value."
+  }
+}
+
+# Names relative to the zone, or with a trailing dot, come out the same.
+run "dns_records_with_relative_names" {
+  command = apply
+
+  override_resource {
+    target = sevalla_application_domain.site
+    values = {
+      dns_records = "[{\"type\":\"TXT\",\"name\":\"_cf-custom-hostname.soluciones\",\"value\":\"ownership-token\"},{\"type\":\"TXT\",\"name\":\"_acme-challenge.soluciones.redplanettribe.org.\",\"value\":\"acme-token\"},{\"type\":\"A\",\"name\":\"soluciones\",\"value\":\"203.0.113.10\"}]"
+    }
+  }
+
+  assert {
+    condition = output.dns_records == [
+      { type = "TXT", name = "_cf-custom-hostname.soluciones.redplanettribe.org", host = "_cf-custom-hostname.soluciones", value = "ownership-token" },
+      { type = "TXT", name = "_acme-challenge.soluciones.redplanettribe.org", host = "_acme-challenge.soluciones", value = "acme-token" },
+      { type = "A", name = "soluciones.redplanettribe.org", host = "soluciones", value = "203.0.113.10" },
+    ]
+    error_message = "dns_records must give full names whatever form Sevalla returns them in."
   }
 }

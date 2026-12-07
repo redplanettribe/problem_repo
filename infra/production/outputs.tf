@@ -6,12 +6,10 @@ output "dns_records" {
     pointing `A` record only once the TXT records verify the domain; apply again then.
   EOT
   value = [
-    for record in(
-      sevalla_application_domain.site.dns_records == null ? [] : jsondecode(sevalla_application_domain.site.dns_records)
-      ) : {
+    for record in local.dns_records : {
       type  = record.type
-      name  = trimsuffix(record.name, ".")
-      host  = trimsuffix(trimsuffix(record.name, "."), ".${local.zone}")
+      name  = record.name
+      host  = record.name == local.zone ? "@" : trimsuffix(record.name, ".${local.zone}")
       value = record.value
     }
   ]

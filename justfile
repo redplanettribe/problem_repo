@@ -256,12 +256,12 @@ _infra-refused root:
     #!/usr/bin/env bash
     set -euo pipefail
     shopt -s nullglob
-    for file in {{ root }}/tests/refused/*.tftest.hcl; do
+    for file in {{ quote(root) }}/tests/refused/*.tftest.hcl; do
         expected="$(sed -n 's/^# refused-with: //p' "${file}")"
         [[ -n "${expected}" ]] || { echo "${file} has no '# refused-with:' line" >&2; exit 1; }
         echo "check-infra: ${file} must be refused with: ${expected}"
         # -json keeps each diagnostic on one line, unwrapped.
-        if output="$({{ terraform }} -chdir={{ root }} test -json -test-directory=tests/refused \
+        if output="$({{ terraform }} -chdir={{ quote(root) }} test -json -test-directory=tests/refused \
             -filter="tests/refused/${file##*/}")"; then
             echo "${file} passed, but Terraform must refuse it" >&2
             exit 1

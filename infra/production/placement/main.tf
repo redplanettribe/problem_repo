@@ -26,16 +26,16 @@ locals {
   # Resizing a DB1 database on OCI deletes its backups (ADR 0004).
   database_size = "db1"
 
-  clusters_here = [for cluster in var.clusters : cluster.id if cluster.location == local.location]
-  web_sizes     = [for size in var.process_sizes : size.id if size.name == local.web_size]
-  database_ids  = [for size in var.database_sizes : size.id if size.name == local.database_size]
+  cluster_ids       = [for cluster in var.clusters : cluster.id if cluster.location == local.location]
+  web_size_ids      = [for size in var.process_sizes : size.id if size.name == local.web_size]
+  database_size_ids = [for size in var.database_sizes : size.id if size.name == local.database_size]
 
   # The migration job runs on the smallest process size (ADR 0007): least memory, then least CPU.
   least_memory = min([for size in var.process_sizes : size.memory_limit]...)
   least_cpu = min([
     for size in var.process_sizes : size.cpu_limit if size.memory_limit == local.least_memory
   ]...)
-  smallest_sizes = [
+  smallest_size_ids = [
     for size in var.process_sizes : size.id
     if size.memory_limit == local.least_memory && size.cpu_limit == local.least_cpu
   ]
@@ -48,32 +48,36 @@ output "location" {
 
 output "cluster_id" {
   description = "The cluster in that location."
-  value       = local.clusters_here[0]
+  value       = local.cluster_ids[0]
   precondition {
-    condition     = length(local.clusters_here) == 1
-    error_message = "Sevalla lists ${length(local.clusters_here)} clusters in ${local.location}, not exactly one."
+    condition     = length(local.cluster_ids) == 1
+    error_message = "Sevalla lists ${length(local.cluster_ids)} clusters in ${local.location}, not exactly one."
   }
 }
 
 output "web_size_id" {
   description = "The web process's size."
-  value       = local.web_sizes[0]
+  value       = local.web_size_ids[0]
   precondition {
-    condition     = length(local.web_sizes) == 1
-    error_message = "Sevalla lists ${length(local.web_sizes)} process sizes named ${local.web_size}, not exactly one."
+    condition     = length(local.web_size_ids) == 1
+    error_message = "Sevalla lists ${length(local.web_size_ids)} process sizes named ${local.web_size}, not exactly one."
   }
 }
 
 output "job_size_id" {
   description = "The smallest process size, for the migration job."
-  value       = local.smallest_sizes[0]
+  value       = local.smallest_size_ids[0]
+  precondition {
+    condition     = length(var.process_sizes) > 0
+    error_message = "Sevalla lists no process sizes."
+  }
 }
 
 output "database_size_id" {
   description = "The database's size."
-  value       = local.database_ids[0]
+  value       = local.database_size_ids[0]
   precondition {
-    condition     = length(local.database_ids) == 1
-    error_message = "Sevalla lists ${length(local.database_ids)} database sizes named ${local.database_size}, not exactly one."
+    condition     = length(local.database_size_ids) == 1
+    error_message = "Sevalla lists ${length(local.database_size_ids)} database sizes named ${local.database_size}, not exactly one."
   }
 }
