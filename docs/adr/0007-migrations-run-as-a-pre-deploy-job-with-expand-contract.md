@@ -1,6 +1,6 @@
 # Migrations run as a pre-deploy job, forward-only, with expand/contract
 
-Production migrations run in a Sevalla `beforeDeployment` job process that executes `exec /app/problem-repo migrate` from the same image tag being deployed, so a failed migration aborts the deploy and the previous version keeps serving.
+Production migrations run in a Sevalla `beforeDeployment` job process that executes `exec backend migrate` from the same image tag being deployed, so a failed migration aborts the deploy and the previous version keeps serving.
 Because Sevalla deploys are zero-downtime and rollback means redeploying an earlier image, old code always runs against the new schema for a while, so every migration must be compatible with the code currently in production (expand/contract).
 A migration is immutable once it has applied in production; one that failed there and rolled back may be fixed in place.
 Production gets no seed data: the walking skeleton shows an empty state until real **Problems** arrive with the posting feature.
