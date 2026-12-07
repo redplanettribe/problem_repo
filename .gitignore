@@ -1,0 +1,11 @@
+# Local configuration (copied from .env.example)
+.env
+
+# Build artifacts, kept in named Docker volumes; the empty mount points live here
+backend/target/
+frontend/node_modules/
+frontend/.next/
+frontend/next-env.d.ts
+frontend/*.tsbuildinfo
+# Next.js telemetry creates its preferences store at <cwd>/cache whenever it runs in Docker
+frontend/cache/
