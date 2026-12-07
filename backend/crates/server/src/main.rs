@@ -9,6 +9,8 @@ use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
+const USAGE: &str = "usage: backend serve";
+
 const VERSION: &str = match option_env!("GIT_SHA") {
     Some(sha) if !sha.is_empty() => sha,
     _ => "dev",
@@ -23,8 +25,8 @@ async fn main() -> anyhow::Result<()> {
     let command = std::env::args().nth(1);
     match command.as_deref() {
         Some("serve") => serve().await,
-        Some(other) => bail!("unknown command `{other}`; usage: backend serve"),
-        None => bail!("missing command; usage: backend serve"),
+        Some(other) => bail!("unknown command `{other}`; {USAGE}"),
+        None => bail!("missing command; {USAGE}"),
     }
 }
 
@@ -38,7 +40,7 @@ async fn serve() -> anyhow::Result<()> {
         .connect_lazy(&config.database_url)
         .context("invalid DATABASE_URL")?;
 
-    let listener = TcpListener::bind(&config.bind_addr)
+    let listener = TcpListener::bind(config.bind_addr)
         .await
         .with_context(|| format!("cannot bind {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, version = VERSION, "listening");
