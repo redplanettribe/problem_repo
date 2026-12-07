@@ -1,7 +1,8 @@
 # Every code check on pull requests (ADR 0008, CI decision #23). `ci-ok` is the one required
 # check: it aggregates the jobs `changes` selected, so a skipped job never leaves it pending.
 # Each check job runs the same `just` recipe a contributor runs, natively here.
-# Nothing in this workflow uses a repository secret, so fork pull requests pass as well.
+# Only the `infra` plan uses a repository secret, and it is skipped on fork pull requests, so they
+# pass as well.
 
 name: ci
 
@@ -207,8 +208,11 @@ jobs:
           echo "::error::Existing migrations are immutable (ADR 0007): add a new migration instead. A maintainer may apply the migration-fix label to allow this change."
           exit 1
 
-  # Terraform: fmt, validate and the mocked `terraform test` on every root under infra/. No
-  # credentials, so fork pull requests run it too.
+  # Terraform: fmt, validate and the mocked `terraform test` on every root under infra/, for
+  # everyone. On same-repo pull requests it then plans the `production` root as `tf-plan` (ADR 0004)
+  # with the `ci-plan` Sevalla key and posts the plan to the job summary. Fork pull requests get
+  # no OIDC token and no secrets, so their plan is skipped with a notice and the job still passes.
+  # Never move the plan to pull_request_target: the workload identity provider refuses it.
   infra:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
@@ -216,23 +220,76 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      # The plan's Workload Identity Federation token; the one job in this workflow holding it.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The one place the version is pinned; the roots' `required_version` mirrors it.
-      - name: Read the Terraform version from infra/.terraform-version
-        id: terraform-version
-        run: echo "version=$(< infra/.terraform-version)" >> "${GITHUB_OUTPUT}"
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      # The plan runs only where GitHub hands out the OIDC token and the repository secret.
+      - name: Decide whether to plan
+        id: plan-gate
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if [[ "${SAME_REPO}" != true ]]; then
+            message="Fork pull requests get no OIDC token and no secrets, so the production plan is skipped; a maintainer reviews it on a branch of this repository."
+            echo "::notice title=Infra plan skipped::${message}"
+            printf '### %s plan skipped\n\n%s\n' "<code>production</code>" "${message}" >> "${GITHUB_STEP_SUMMARY}"
+            echo "plan=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # Set by the bootstrap wizard from infra/bootstrap/'s outputs.
+          missing=()
+          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
+          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_PLAN_SERVICE_ACCOUNT)
+          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Repository variables missing for the production plan: ${missing[*]}"
+            exit 1
+          fi
+          echo "plan=true" >> "${GITHUB_OUTPUT}"
+      # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
+      # On pull_request both resolve to the pull request's own tree.
+      - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
         with:
-          terraform_version: ${{ steps.terraform-version.outputs.version }}
-          terraform_wrapper: false
+          service-account: ${{ steps.plan-gate.outputs.plan == 'true' && vars.GCP_TF_PLAN_SERVICE_ACCOUNT || '' }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       # renovate: datasource=github-releases depName=casey/just
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
         with:
           tool: just@1.59.0
       - run: just check-infra
+      # Read-only: -lock=false, so a pull request never holds the state lock a deploy's apply
+      # needs. Sensitive values stay redacted in the plan output.
+      - name: Plan infra/production/ into the job summary
+        if: steps.plan-gate.outputs.plan == 'true'
+        working-directory: infra/production
+        env:
+          SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          if [[ -z "${SEVALLA_API_KEY}" ]]; then
+            echo "::error::The SEVALLA_CI_PLAN_KEY repository secret (the ci-plan key from infra/access/) is missing."
+            exit 1
+          fi
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
+          plan="${RUNNER_TEMP}/production.tfplan"
+          status=0
+          terraform plan -input=false -lock=false -detailed-exitcode -out="${plan}" || status=$?
+          case "${status}" in
+            0) heading="No changes" ;;
+            2) heading="Changes" ;;
+            *) echo "::error::terraform plan failed; its output is in this step's log."; exit 1 ;;
+          esac
+          {
+            printf '### %s plan: %s\n\n<details open><summary>terraform show</summary>\n\n~~~text\n' "<code>production</code>" "${heading}"
+            terraform show -no-color "${plan}"
+            printf '~~~\n\n</details>\n'
+          } >> "${GITHUB_STEP_SUMMARY}"
 
   # The production image builds; the deploy pipeline pushes it.
   image:
