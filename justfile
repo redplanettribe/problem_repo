@@ -16,6 +16,11 @@ compose := "docker compose --project-directory " + quote(justfile_directory())
 backend := if env("CI", "") != "" { "" } else {
     compose + " run --rm -e CARGO_TARGET_DIR=/app/backend/target/oneshot backend"
 }
+# `cargo sqlx prepare` describes the queries against a scratch database built from the
+# migrations alone, never against the dev data. It runs in the container's shell, on the same
+# server as DATABASE_URL.
+sqlx_scratch_db := 'export DATABASE_URL="${DATABASE_URL%/*}/problem_repo_sqlx" SQLX_OFFLINE=false && sqlx database reset -y --source migrations'
+
 frontend := if env("CI", "") != "" { "" } else { compose + " run --rm --no-deps frontend" }
 
 [private]
@@ -26,6 +31,7 @@ default:
 dev: _env _mountpoints
     {{ compose }} up -d --build
     just wait-ready
+    just seed
     @echo "Ready: http://localhost:$({{ compose }} port frontend 3000 | cut -d: -f2)"
 
 # Block until every service answers its readiness check
@@ -70,12 +76,14 @@ down:
 # Run every check CI runs
 check: check-backend check-frontend
 
-# Backend: formatting, clippy with the workspace lints, tests
+# Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data.
+# Compose sets SQLX_OFFLINE, so everything builds from the committed `.sqlx/`; CI sets it too.
 [working-directory('backend')]
 check-backend: _mountpoints
     {{ backend }} cargo fmt --all --check
     {{ backend }} cargo clippy --workspace --all-targets --locked -- -D warnings
     {{ backend }} cargo test --workspace --locked
+    {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace --check'
 
 # Frontend: ESLint, Prettier, TypeScript
 [working-directory('frontend')]
@@ -84,6 +92,25 @@ check-frontend: _mountpoints
     {{ frontend }} pnpm lint
     {{ frontend }} pnpm format:check
     {{ frontend }} pnpm typecheck
+
+# Write the generated files to the checkout: the `.sqlx/` offline data for sqlx's query macros
+[working-directory('backend')]
+gen: _mountpoints
+    {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace'
+
+# Load the idempotent dev seed of sample Problems into the migrated local database
+seed:
+    {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
+    @echo "Seeded the sample Problems."
+
+# Drop the local database and rebuild it from scratch: migrations, then the dev seed
+[working-directory('backend')]
+db-reset: _env _mountpoints
+    {{ compose }} up -d --wait db
+    {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d postgres \
+        -c 'DROP DATABASE IF EXISTS problem_repo WITH (FORCE)' -c 'CREATE DATABASE problem_repo'
+    {{ backend }} cargo run --locked --bin backend -- migrate
+    just seed
 
 [private]
 _env:

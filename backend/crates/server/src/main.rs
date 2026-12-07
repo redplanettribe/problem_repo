@@ -1,16 +1,17 @@
-//! The `backend` binary. `backend serve` runs the HTTP API.
+//! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
+//! `backend serve` runs the HTTP API.
 
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use api::{AppState, Config, router};
+use api::{AppState, Config, MIGRATOR, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-/// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
-const USAGE: &str = "usage: backend serve";
+const USAGE: &str = "usage: backend <migrate|serve>";
 
+/// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
     Some(sha) if !sha.is_empty() => sha,
     _ => "dev",
@@ -24,10 +25,30 @@ async fn main() -> anyhow::Result<()> {
 
     let command = std::env::args().nth(1);
     match command.as_deref() {
+        Some("migrate") => migrate().await,
         Some("serve") => serve().await,
         Some(other) => bail!("unknown command `{other}`; {USAGE}"),
         None => bail!("missing command; {USAGE}"),
     }
+}
+
+/// Applies every embedded migration not yet applied, each in its own transaction, then exits.
+/// The same command runs on every backend restart in dev and as the production pre-deploy job.
+async fn migrate() -> anyhow::Result<()> {
+    let config = Config::from_env()?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(10))
+        .connect(&config.database_url)
+        .await
+        .context("cannot connect to the database")?;
+    MIGRATOR.run(&pool).await.context("migration failed")?;
+    tracing::info!(
+        embedded = MIGRATOR.iter().count(),
+        "database schema is up to date"
+    );
+    pool.close().await;
+    Ok(())
 }
 
 async fn serve() -> anyhow::Result<()> {

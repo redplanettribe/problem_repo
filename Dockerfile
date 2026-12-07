@@ -26,6 +26,13 @@ ARG WATCHEXEC_VERSION=2.8.0
 RUN target="$(uname -m)-unknown-linux-gnu" \
     && curl -fsSL "https://github.com/watchexec/watchexec/releases/download/v${WATCHEXEC_VERSION}/watchexec-${WATCHEXEC_VERSION}-${target}.tar.xz" \
     | tar -xJ --strip-components=1 -C /usr/local/bin "watchexec-${WATCHEXEC_VERSION}-${target}/watchexec"
+# sqlx-cli writes the committed `.sqlx/` offline query data (`just gen`) and checks it is fresh.
+# Keep it on the same minor version as the sqlx crate in backend/Cargo.toml.
+# renovate: datasource=crate depName=sqlx-cli
+ARG SQLX_CLI_VERSION=0.9.1
+RUN cargo install sqlx-cli --version "${SQLX_CLI_VERSION}" --locked \
+        --no-default-features --features postgres,completions \
+    && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 RUN rustup component add rustfmt clippy \
     && mkdir -p /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev \
     && chmod 777 /usr/local/cargo /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev

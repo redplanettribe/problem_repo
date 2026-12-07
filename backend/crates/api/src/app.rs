@@ -1,7 +1,7 @@
 use axum::Router;
 use sqlx::PgPool;
 
-use crate::health;
+use crate::{error, health, problems};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -14,5 +14,8 @@ pub struct AppState {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .nest("/api/health", health::routes())
+        .nest("/api/v1/problems", problems::routes())
+        .fallback(error::not_found)
+        .method_not_allowed_fallback(error::method_not_allowed)
         .with_state(state)
 }
