@@ -85,11 +85,13 @@ check-backend: _mountpoints
     {{ backend }} env SQLX_OFFLINE=true cargo test --workspace --locked
     {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace --check'
 
-# Frontend: generated API types in step with `backend/openapi.json`, ESLint, Prettier, TypeScript
+# Frontend: generated API types in step with `backend/openapi.json`, no Route Handlers or Server
+# Functions (ADR 0001), ESLint, Prettier, TypeScript
 [working-directory('frontend')]
 check-frontend: _mountpoints
     {{ frontend }} pnpm install --frozen-lockfile
     {{ frontend }} pnpm check:api
+    {{ frontend }} pnpm check:render-only
     {{ frontend }} pnpm lint
     {{ frontend }} pnpm format:check
     {{ frontend }} pnpm typecheck

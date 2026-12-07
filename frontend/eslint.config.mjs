@@ -40,5 +40,26 @@ export default defineConfig([
       ],
     },
   },
+  {
+    // Route Handlers, and metadata routes generated from code, are Route Handlers too. Only
+    // app/sitemap.ts and app/robots.ts may exist; `pnpm check:render-only` asserts the same.
+    files: [
+      "**/route.{js,jsx,ts,tsx,mjs,mts,cjs,cts}",
+      "**/{manifest,icon,apple-icon,opengraph-image,twitter-image}*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}",
+      "**/{sitemap,robots}*.{js,jsx,ts,tsx,mjs,mts,cjs,cts}",
+      "pages/api/**",
+    ],
+    ignores: ["app/sitemap.ts", "app/robots.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Program",
+          message:
+            "Route Handlers are not used besides app/sitemap.ts and app/robots.ts; call the Rust API instead (ADR 0001).",
+        },
+      ],
+    },
+  },
   globalIgnores([".next/**", "next-env.d.ts", "lib/api-types.ts"]),
 ]);

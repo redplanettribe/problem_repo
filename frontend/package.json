@@ -13,10 +13,12 @@
     "format:check": "prettier --check .",
     "typecheck": "next typegen && tsc --noEmit",
     "gen:api": "openapi-typescript ../backend/openapi.json --output lib/api-types.ts",
-    "check:api": "pnpm gen:api --check"
+    "check:api": "pnpm gen:api --check",
+    "check:render-only": "node scripts/check-render-only.mjs"
   },
   "dependencies": {
     "next": "16.5.1",
+    "next-intl": "4.16.3",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
