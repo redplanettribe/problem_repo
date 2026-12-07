@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::AppError;
 
 const DEFAULT_PER_PAGE: u32 = 20;
-pub const MAX_PER_PAGE: u32 = 100;
+const MAX_PER_PAGE: u32 = 100;
 
 /// The raw query string; both parameters are optional and 1-based.
 #[derive(Debug, Deserialize)]

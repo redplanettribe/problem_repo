@@ -13,13 +13,13 @@ use tower::ServiceExt;
 
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
-struct Response {
+struct TestResponse {
     status: StatusCode,
     content_type: String,
     body: Value,
 }
 
-async fn request(pool: PgPool, method: Method, uri: &str) -> Response {
+async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
     let response = router(AppState {
         pool,
         version: "dev",
@@ -40,14 +40,14 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> Response {
         .map(|value| value.to_str().unwrap().to_owned())
         .unwrap_or_default();
     let body = response.into_body().collect().await.unwrap().to_bytes();
-    Response {
+    TestResponse {
         status,
         content_type,
         body: serde_json::from_slice(&body).unwrap(),
     }
 }
 
-async fn get(pool: PgPool, uri: &str) -> Response {
+async fn get(pool: PgPool, uri: &str) -> TestResponse {
     request(pool, Method::GET, uri).await
 }
 

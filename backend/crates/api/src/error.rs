@@ -38,18 +38,17 @@ struct ProblemDetails {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        let status = match &self {
-            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
-            Self::NotFound => StatusCode::NOT_FOUND,
-            Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        let detail = match &self {
+        let (status, detail) = match self {
             Self::Database(error) => {
                 tracing::error!(%error, "database error");
-                "The server could not complete the request.".to_owned()
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "The server could not complete the request.".to_owned(),
+                )
             }
-            other => other.to_string(),
+            Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
+            other @ Self::NotFound => (StatusCode::NOT_FOUND, other.to_string()),
+            other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),
         };
         let body = ProblemDetails {
             kind: "about:blank",

@@ -18,6 +18,7 @@ pub async fn list(pool: &PgPool, page: PageRequest) -> Result<Vec<Problem>, sqlx
     .await
 }
 
+/// The number of Problems across every page.
 pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar!(r#"SELECT count(*) AS "count!" FROM problems"#)
         .fetch_one(pool)

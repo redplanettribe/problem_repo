@@ -77,12 +77,12 @@ down:
 check: check-backend check-frontend
 
 # Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data.
-# Compose sets SQLX_OFFLINE, so everything builds from the committed `.sqlx/`; CI sets it too.
+# Clippy and the tests build offline from the committed `.sqlx/`, locally and in CI alike.
 [working-directory('backend')]
 check-backend: _mountpoints
     {{ backend }} cargo fmt --all --check
-    {{ backend }} cargo clippy --workspace --all-targets --locked -- -D warnings
-    {{ backend }} cargo test --workspace --locked
+    {{ backend }} env SQLX_OFFLINE=true cargo clippy --workspace --all-targets --locked -- -D warnings
+    {{ backend }} env SQLX_OFFLINE=true cargo test --workspace --locked
     {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace --check'
 
 # Frontend: ESLint, Prettier, TypeScript
