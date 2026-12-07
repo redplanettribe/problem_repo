@@ -68,6 +68,10 @@ run "no_key_creates_or_deletes" {
     ])
     error_message = "No CI key may create or delete anything: that stays a maintainer-local apply."
   }
+}
+
+run "no_key_holds_a_role" {
+  command = apply
 
   assert {
     condition = alltrue([
@@ -97,8 +101,8 @@ run "expiry" {
   command = apply
 
   # At most 12 months out (366 days, for a leap year), and a valid RFC 3339 timestamp, which
-  # timecmp refuses otherwise. A key that is due expires through the weekly expiry check, not
-  # through this test, so `just check` never turns red on a date alone.
+  # timecmp refuses otherwise. There is no lower bound: the weekly expiry check flags a key that
+  # is due, so `just check` never turns red on a date alone.
   assert {
     condition = alltrue([
       for key in [sevalla_api_key.ci_plan, sevalla_api_key.ci_apply, sevalla_api_key.ci_deploy] :
@@ -123,5 +127,30 @@ run "tokens" {
       && output.ci_deploy_token == sevalla_api_key.ci_deploy.token
     )
     error_message = "Each token output must carry its own key's token."
+  }
+}
+
+# The weekly expiry check reads main.tf without running Terraform, so each key's expiry must be
+# a literal on its own line, `expires_at = "<RFC 3339>"`, and those literals must be the keys'.
+run "expiry_is_a_literal" {
+  command = apply
+
+  variables {
+    # Every `expires_at =` line in main.tf, and those whose value is an RFC 3339 literal.
+    assignments = "(?m)^\\s*expires_at\\s*=.*$"
+    literals    = "(?m)^\\s*expires_at\\s*=\\s*\"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)\"\\s*$"
+  }
+
+  assert {
+    condition = (
+      length(regexall(var.assignments, file("main.tf"))) == 3
+      && length(regexall(var.literals, file("main.tf"))) == 3
+      && toset(flatten(regexall(var.literals, file("main.tf")))) == toset([
+        sevalla_api_key.ci_plan.expires_at,
+        sevalla_api_key.ci_apply.expires_at,
+        sevalla_api_key.ci_deploy.expires_at,
+      ])
+    )
+    error_message = "Each key's expires_at must be an RFC 3339 literal on its own line in main.tf, which the weekly expiry check reads."
   }
 }
