@@ -39,6 +39,34 @@ Edit the ports in `.env` if they clash with something else on your machine.
 
 `just` on its own lists every recipe.
 
+## Deploys
+
+Every merge to `main` deploys the merged tree to `https://soluciones.redplanettribe.org` through `.github/workflows/deploy.yml` ([ADR 0008](docs/adr/0008-every-merge-to-main-deploys-the-tested-tree.md)).
+Its four jobs run in order, each only when the one before it passed:
+
+1. **build-push** builds the production image, pushes it to `ghcr.io/redplanettribe/problem_repo` tagged `sha-<commit>` and `main`, and attaches a signed build provenance attestation and an SBOM.
+2. **apply** runs `terraform apply` on `infra/production/` in the `production` environment, as the `tf-apply` service account and with the `ci-apply` Sevalla key, so new env vars exist before the code that reads them ([ADR 0004](docs/adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)). The plan it applied is in the job summary.
+3. **deploy** asks Sevalla to deploy that image by digest with the `ci-deploy` key and waits for it to finish, for up to 40 minutes. Sevalla first runs the `migrate` job from the new image; if it fails, the deploy stops and the previous version keeps serving ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
+4. **smoke** runs `just smoke` against the public URL and the merged commit: readiness, retried for about a minute, the home page's title and meta tags, and the version `/api/health/live` reports.
+
+A running deploy is never cancelled; of the merges waiting behind it, only the newest deploys, and it carries every change before it.
+Nothing retries or reverts on its own: a failed job turns `main` red until someone acts.
+
+The workflow reads the repository variables `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_TF_APPLY_SERVICE_ACCOUNT` and `TF_STATE_BUCKET` (from `infra/bootstrap/`'s outputs) and the `production` environment secrets `SEVALLA_CI_APPLY_KEY` and `SEVALLA_CI_DEPLOY_KEY` (from `infra/access/`'s outputs); `apply` names any that is missing.
+
+### When a deploy fails
+
+Open the failed run under **Actions** > **deploy** and start from the first red job.
+
+| Failed job | What is live | What to do |
+|---|---|---|
+| build-push | The previous version; nothing changed. | Read the build log. A broken build is fixed in a pull request; a registry or network error is a **Re-run failed jobs**. |
+| apply | The previous version, with any infra change the apply made before it stopped. | Read the plan and the error in the log. A refused permission means the change needs a maintainer-local apply (the CI keys cannot create or destroy resources). If the state lock is left held by a cancelled run, a maintainer releases it with `terraform force-unlock <lock id>` in `infra/production/`. Then fix forward in a pull request, or re-run the failed jobs. |
+| deploy | The previous version, unless Sevalla finished after the 40 minute timeout. | Open the deployment in the Sevalla dashboard: the `migrate` job's logs show a failed migration, the web process's logs a failed start. Fix forward with a new migration or code change ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md): applied migrations are never edited). A Sevalla outage is a **Re-run failed jobs**, which deploys the same digest again. |
+| smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs, then fix forward, or, if the site is down, redeploy the last good commit's `sha-<commit>` image from the Sevalla dashboard. Expand/contract keeps the older image working against the new schema. |
+
+Once build-push has passed, re-running a run's failed jobs never rebuilds: the deploy ships the digest that run pushed.
+
 ## License
 
 [AGPL-3.0-only](LICENSE).

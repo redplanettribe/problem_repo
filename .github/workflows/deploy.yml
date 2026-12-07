@@ -1,5 +1,6 @@
-# Every push to main deploys the tested tree (ADR 0008): it builds and pushes the release image,
-# which the deploy then ships by digest. Docs-only merges run it too, so no app change is ever
+# Every push to main deploys the tested tree (ADR 0008): build-push, apply, deploy, smoke, each
+# gated on the one before. A failed job stops the pipeline and turns `main` red; the README's
+# "Deploys" section says what to do then. Docs-only merges run it too, so no app change is ever
 # lost behind a cancelled run.
 
 name: deploy
@@ -75,3 +76,117 @@ jobs:
           push-to-registry: true
           # A storage record would need `artifact-metadata: write` and adds nothing to verifying.
           create-storage-record: false
+
+  # `terraform apply` on infra/production/ before the deploy, so new env vars exist before the
+  # code that reads them, and any drift is corrected (ADR 0008). It runs as `tf-apply`, which
+  # trusts only this repository's `production` environment, with the `ci-apply` Sevalla key: read
+  # and update on the app and database, so it can neither create nor destroy (ADR 0004).
+  apply:
+    needs: build-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Only `main` may use the environment; its secrets are SEVALLA_CI_APPLY_KEY and
+    # SEVALLA_CI_DEPLOY_KEY.
+    environment: production
+    permissions:
+      contents: read
+      # The Workload Identity Federation token for `tf-apply`; the one job in this workflow
+      # that reaches a cloud credential.
+      id-token: write
+    outputs:
+      # Terraform's outputs, so the deploy and the smoke check follow the state, not a copy.
+      application-id: ${{ steps.outputs.outputs.application-id }}
+      site-url: ${{ steps.outputs.outputs.site-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Set by the bootstrap wizard: the variables from infra/bootstrap/'s outputs, the secret from
+      # infra/access/'s ci_apply_token. Checked here, before any credential is minted.
+      - name: Check the production settings
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          SEVALLA_CI_APPLY_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
+        run: |
+          missing=()
+          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
+          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_APPLY_SERVICE_ACCOUNT)
+          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
+          [[ -n "${SEVALLA_CI_APPLY_KEY}" ]] || missing+=("SEVALLA_CI_APPLY_KEY (production environment secret)")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Settings missing for the production apply: ${missing[*]}"
+            exit 1
+          fi
+      # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
+      # On push both resolve to the pushed commit.
+      - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
+        with:
+          service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      # The plan is saved and posted to the job summary, then exactly that plan is applied. The
+      # apply holds the state lock; ci.yml's pull request plans never take it.
+      - name: Apply infra/production/
+        working-directory: infra/production
+        env:
+          SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
+          plan="${RUNNER_TEMP}/production.tfplan"
+          terraform plan -input=false -out="${plan}"
+          {
+            printf '### %s apply\n\n<details><summary>terraform show</summary>\n\n~~~text\n' "<code>production</code>"
+            terraform show -no-color "${plan}"
+            printf '~~~\n\n</details>\n'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          terraform apply -input=false "${plan}"
+      - name: Read the application ID and site URL
+        id: outputs
+        working-directory: infra/production
+        run: |
+          echo "application-id=$(terraform output -raw application_id)" >> "${GITHUB_OUTPUT}"
+          echo "site-url=$(terraform output -raw site_url)" >> "${GITHUB_OUTPUT}"
+
+  # Ships the image build-push pushed, by digest, never a tag (ADR 0008). Sevalla first runs the
+  # `migrate` beforeDeployment job from that image (ADR 0007); a failed migration or deploy fails
+  # this job, turns `main` red and leaves the previous version serving. Nothing retries or reverts.
+  deploy:
+    needs: [build-push, apply]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: production
+    # The action talks only to Sevalla's API with the `ci-deploy` key: read and update on the app.
+    permissions: {}
+    steps:
+      - uses: sevalla/sevalla-deploy@7c7c950159d77e43488336811480126850d5abb3 # v3.0.0
+        with:
+          action: deploy-app
+          sevalla-token: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
+          app-id: ${{ needs.apply.outputs.application-id }}
+          # The digest of the image index build-push pushed (linux/amd64 plus its SBOM).
+          docker-image: ${{ env.IMAGE }}@${{ needs.build-push.outputs.digest }}
+          wait-for-finish: true
+
+  # The same `just smoke` a contributor runs against `just prod-local`, here against the public
+  # URL and this commit: readiness (retried for about 60 s while the new version warms up), the
+  # home page's title and meta tags, and the version /api/health/live reports.
+  smoke:
+    needs: [apply, deploy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      - name: Smoke-check the deployed site
+        env:
+          SITE_URL: ${{ needs.apply.outputs.site-url }}
+        run: just smoke "${SITE_URL}" "${GITHUB_SHA}"
