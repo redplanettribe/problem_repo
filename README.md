@@ -1,10 +1,10 @@
 # Problem Repository
 
 Un catálogo comunitario donde las personas de Quito publican los problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.
-Este repositorio contiene la plataforma: una API en Rust sobre Postgres y una página en Next.js, todo en español.
+Este repositorio contiene la plataforma: una API en Rust sobre Postgres y un sitio en Next.js en español.
 
 A community catalogue where people in Quito post the **Problems** they have and find or request open-source **Solutions** to them.
-This repository holds the platform: a Rust API over Postgres and a server-rendered Next.js frontend.
+This repository holds the platform: a Rust API over Postgres and a server-rendered Next.js site in Spanish.
 `GLOSSARY.md` defines the domain language and `docs/adr/` records the decisions behind the code.
 
 ## Quickstart
@@ -37,4 +37,4 @@ Edit the ports in `.env` if they clash with something else on your machine.
 ## License
 
 [AGPL-3.0-only](LICENSE).
-Contributions are accepted under the [Developer Certificate of Origin](https://developercertificate.org): sign off every commit with `git commit -s` ([ADR 0002](docs/adr/0002-agpl-and-dco.md)).
+Contributions are accepted under the Developer Certificate of Origin; see [ADR 0002](docs/adr/0002-agpl-and-dco.md).

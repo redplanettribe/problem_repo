@@ -9,15 +9,9 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 2
 
-# rustfmt's default indent
-[*.rs]
-indent_size = 4
-
-# Recipes and their embedded scripts are indented with four spaces
-[justfile]
-indent_size = 4
-
-[{Dockerfile,*.sh,*.sql}]
+# Four-space indents: rustfmt's default, the justfile recipes, the Dockerfile, shell, SQL and
+# the Python `ralph` wrapper
+[{*.rs,justfile,Dockerfile,*.sh,*.sql,*.py,ralph}]
 indent_size = 4
 
 # The license text is copied verbatim from gnu.org
