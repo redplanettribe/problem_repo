@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use api::{AppState, router};
+use api::{AppState, TrustedProxies, router};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
@@ -14,10 +14,14 @@ use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
 async fn get(pool: PgPool, version: &'static str, uri: &str) -> (StatusCode, Value) {
-    let response = router(AppState { pool, version })
-        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+    let response = router(AppState {
+        pool,
+        version,
+        trusted_proxies: TrustedProxies::default(),
+    })
+    .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+    .await
+    .unwrap();
     let status = response.status();
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, serde_json::from_slice(&body).unwrap())

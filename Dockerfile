@@ -5,7 +5,9 @@
 
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-base
 
-FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-base
+FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-slim
+
+FROM node-slim AS node-base
 # Corepack is gone from Node 25+, so pnpm comes from pnpm's official image.
 COPY --from=ghcr.io/pnpm/pnpm:12.26.0@sha256:a786cedd8eb12b4952d107fc1fd803b1f5dbd09bbe6b3ff324bdbabcb582e842 /opt/pnpm /opt/pnpm
 RUN ln -s /opt/pnpm/pnpm /usr/local/bin/pnpm
@@ -46,3 +48,53 @@ ENV HOME=/home/dev \
     NEXT_TELEMETRY_DISABLED=1 \
     pnpm_config_store_dir=/home/dev/.local/share/pnpm/store
 WORKDIR /app/frontend
+
+# ---------------------------------------------------------------------------------------------
+# Production stages (ADR 0003): one image, Node.js on $PORT in front of the Rust API on
+# 127.0.0.1:8081, both started by docker/entrypoint.sh under tini. Each build stage copies only
+# its own side of the repo, so separate backend and frontend targets stay a small addition.
+# ---------------------------------------------------------------------------------------------
+
+FROM rust-base AS backend-build
+WORKDIR /app/backend
+COPY backend/ ./
+# The build's git SHA, reported by /api/health/live; `dev` when unset.
+ARG GIT_SHA=""
+# Queries are checked against the committed `.sqlx/` data, with no database at build time.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/backend/target \
+    SQLX_OFFLINE=true GIT_SHA="${GIT_SHA}" cargo build --release --locked --bin backend \
+    && cp target/release/backend /usr/local/bin/backend
+
+FROM node-base AS frontend-build
+ENV NEXT_TELEMETRY_DISABLED=1
+WORKDIR /app/frontend
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
+COPY frontend/ ./
+RUN pnpm build
+
+FROM node-slim AS runtime
+# tini comes from the digest-pinned base's Debian release, which only takes security fixes.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=8080 \
+    API_BIND_ADDR=127.0.0.1:8081 \
+    API_INTERNAL_URL=http://127.0.0.1:8081
+WORKDIR /app
+# Next's standalone server with the dependencies it traced, plus the assets it does not copy.
+COPY --from=frontend-build --chown=node:node /app/frontend/.next/standalone ./
+COPY --from=frontend-build --chown=node:node /app/frontend/.next/static ./.next/static
+COPY --from=backend-build /usr/local/bin/backend /usr/local/bin/backend
+COPY docker/entrypoint.sh /usr/local/bin/entrypoint
+USER node
+EXPOSE 8080
+# tini is PID 1: it reaps zombies and forwards signals to the command. The default command runs
+# both processes; `backend migrate` in its place is the pre-deploy job (ADR 0007).
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/usr/local/bin/entrypoint"]

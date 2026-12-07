@@ -5,6 +5,7 @@ use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
+use crate::client_ip::TrustedProxies;
 use crate::{error, health, problems, telemetry};
 
 /// Shared state handed to every handler.
@@ -13,6 +14,8 @@ pub struct AppState {
     pub pool: PgPool,
     /// The build's git SHA, or `dev` for local builds.
     pub version: &'static str,
+    /// Whose `X-Forwarded-For` names the client in the request log (ADR 0003).
+    pub trusted_proxies: TrustedProxies,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
@@ -36,6 +39,7 @@ fn documented_routes() -> OpenApiRouter<AppState> {
 
 pub fn router(state: AppState) -> Router {
     let (router, document) = documented_routes().split_for_parts();
+    let trusted_proxies = state.trusted_proxies.clone();
     let router = router
         .route(
             OPENAPI_PATH,
@@ -47,7 +51,7 @@ pub fn router(state: AppState) -> Router {
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
         .with_state(state);
-    telemetry::with_request_id(router)
+    telemetry::with_request_id(router, trusted_proxies)
 }
 
 /// The API contract, generated from the handlers.

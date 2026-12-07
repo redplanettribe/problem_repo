@@ -1,10 +1,12 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
-//! `backend serve` runs the HTTP API.
+//! `backend serve` checks every embedded migration is applied, then runs the HTTP API.
 
+use std::net::SocketAddr;
+use std::process::ExitCode;
 use std::time::Duration;
 
-use anyhow::{Context, bail};
-use api::{AppState, Config, LogFormat, MIGRATOR, init_logging, router};
+use anyhow::{Context, anyhow};
+use api::{AppState, Config, LogFormat, MIGRATOR, check_schema, init_logging, router};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
@@ -17,17 +19,26 @@ const VERSION: &str = match option_env!("GIT_SHA") {
 };
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<ExitCode> {
     // JSON lines unless LOG_FORMAT=pretty, filtered by RUST_LOG (observability decision #29).
     init_logging(LogFormat::from_env()?).context("cannot install the logger")?;
 
     let command = std::env::args().nth(1);
-    match command.as_deref() {
+    let result = match command.as_deref() {
         Some("migrate") => migrate().await,
         Some("serve") => serve().await,
-        Some(other) => bail!("unknown command `{other}`; {USAGE}"),
-        None => bail!("missing command; {USAGE}"),
-    }
+        Some(other) => Err(anyhow!("unknown command `{other}`; {USAGE}")),
+        None => Err(anyhow!("missing command; {USAGE}")),
+    };
+    // A failure is a log line like any other, so the platform's log viewer shows why the
+    // process exited.
+    Ok(match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            tracing::error!(error = format!("{error:#}"), "backend failed");
+            ExitCode::FAILURE
+        }
+    })
 }
 
 /// Applies every embedded migration not yet applied, each in its own transaction, then exits.
@@ -52,12 +63,17 @@ async fn migrate() -> anyhow::Result<()> {
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
 
-    // Connect lazily so the process starts and answers liveness while the database is down;
-    // readiness reports the database separately.
+    // Connect lazily: after startup, a database blip fails readiness, not the process.
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_secs(3))
         .connect_lazy(&config.database_url)
         .context("invalid DATABASE_URL")?;
+
+    // Never serve against a schema older than the binary (ADR 0007): exit before binding, so
+    // the container never becomes ready and the previous release keeps serving.
+    check_schema(&pool)
+        .await
+        .context("the database schema check failed")?;
 
     let listener = TcpListener::bind(config.bind_addr)
         .await
@@ -69,7 +85,10 @@ async fn serve() -> anyhow::Result<()> {
         router(AppState {
             pool,
             version: VERSION,
-        }),
+            trusted_proxies: config.trusted_proxies,
+        })
+        // The TCP peer, which the request log reads the client's address from (ADR 0003).
+        .into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await

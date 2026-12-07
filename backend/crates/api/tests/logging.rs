@@ -4,11 +4,13 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use std::io;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use api::{AppState, LogFormat, router, subscriber};
+use api::{AppState, LogFormat, TrustedProxies, router, subscriber};
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
 use serde_json::{Map, Value};
 use sqlx::postgres::PgPoolOptions;
@@ -46,12 +48,20 @@ impl Buffer {
     }
 }
 
-/// Sends `request` through the router while `format` logs at `directives` into a buffer.
+/// Node's address as Rust sees it in the production container.
+const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
+
+/// Sends `request` through the router, as if from Node on loopback, while `format` logs at
+/// `directives` into a buffer.
 async fn send(
     format: LogFormat,
     directives: &str,
-    request: Request<Body>,
+    mut request: Request<Body>,
 ) -> (axum::response::Response, Buffer) {
+    // What `backend serve` provides through `into_make_service_with_connect_info`.
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(NODE_PEER)));
     let buffer = Buffer::default();
     let writer = buffer.clone();
     let _guard =
@@ -64,6 +74,7 @@ async fn send(
     let response = router(AppState {
         pool,
         version: "dev",
+        trusted_proxies: TrustedProxies::default(),
     })
     .oneshot(request)
     .await
@@ -122,6 +133,37 @@ async fn a_request_id_is_generated_when_none_arrives() {
     let lines = logs.lines();
     assert!(!lines.is_empty());
     assert!(lines.iter().all(|line| line["request_id"] == id.as_str()));
+}
+
+#[tokio::test]
+async fn the_client_ip_comes_from_x_forwarded_for_through_a_trusted_proxy() {
+    let request = Request::get("/api/v1/openapi.json")
+        .header("x-forwarded-for", "10.9.9.9, 203.0.113.7")
+        .body(Body::empty())
+        .unwrap();
+
+    let (_, logs) = send(LogFormat::Json, "info", request).await;
+
+    let lines = logs.lines();
+    assert!(!lines.is_empty());
+    for line in &lines {
+        assert_eq!(line["client_ip"], "203.0.113.7", "{line:?}");
+    }
+}
+
+#[tokio::test]
+async fn without_x_forwarded_for_the_peer_is_the_client() {
+    let request = Request::get("/api/v1/openapi.json")
+        .body(Body::empty())
+        .unwrap();
+
+    let (_, logs) = send(LogFormat::Json, "info", request).await;
+
+    assert!(
+        logs.lines()
+            .iter()
+            .all(|line| line["client_ip"] == "127.0.0.1")
+    );
 }
 
 #[tokio::test]

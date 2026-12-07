@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use api::{AppState, openapi_json, router};
+use api::{AppState, TrustedProxies, openapi_json, router};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
@@ -37,6 +37,7 @@ async fn the_api_serves_the_committed_document() {
     let response = router(AppState {
         pool,
         version: "dev",
+        trusted_proxies: TrustedProxies::default(),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")

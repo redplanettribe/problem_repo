@@ -30,7 +30,9 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |
 | `just seed` | Load the sample **Problems** again; running it twice changes nothing |
 | `just db-reset` | Drop the local database and rebuild it from the migrations and the seed |
-| `just down` | Stop the stack, keeping its volumes |
+| `just prod-local` | Build the production image and run it on `PROD_WEB_PORT` (8080) against an empty database, migrating first as a deploy does; `--seed` loads the sample **Problems** |
+| `just smoke <url>` | Check a running site: readiness, the home page's title and meta tags, and the version `/api/health/live` reports |
+| `just down` | Stop the stack, keeping its volumes, and the `prod-local` one |
 
 `just` on its own lists every recipe.
 

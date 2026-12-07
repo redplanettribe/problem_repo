@@ -8,11 +8,13 @@
 
 use std::fmt;
 use std::io;
+use std::net::SocketAddr;
 use std::str::FromStr;
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::{HeaderName, Request, Response};
 use serde::ser::{SerializeMap, Serializer as _};
 use serde_json::{Map, Value};
@@ -20,7 +22,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::trace::TraceLayer;
-use tracing::field::{Field, Visit};
+use tracing::field::{self, Field, Visit};
 use tracing::{Event, Span, Subscriber};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::format::{JsonFields, Writer};
@@ -30,6 +32,8 @@ use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
 /// The header that carries the request id between the browser, Node and Rust.
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+
+use crate::client_ip::{FORWARDED_FOR_HEADER, TrustedProxies};
 
 /// The `service` key on every line, telling Rust's lines from Node's (`frontend`).
 const SERVICE: &str = "backend";
@@ -101,13 +105,16 @@ pub fn init_logging(format: LogFormat) -> Result<(), TryInitError> {
 
 /// Accepts or generates the request id, echoes it in the response and logs each request on a
 /// span that carries it, so every line logged while handling the request has its `request_id`.
-pub(crate) fn with_request_id(router: Router) -> Router {
+/// The span also names the client's address, read through `trusted_proxies`.
+pub(crate) fn with_request_id(router: Router, trusted_proxies: TrustedProxies) -> Router {
     // The last layer added is the outermost: the id is set before the span is created.
     router
         .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
         .layer(
             TraceLayer::new_for_http()
-                .make_span_with(request_span::<Body>)
+                .make_span_with(move |request: &Request<Body>| {
+                    request_span(request, &trusted_proxies)
+                })
                 .on_response(log_response::<Body>),
         )
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeRequestUuid))
@@ -115,19 +122,35 @@ pub(crate) fn with_request_id(router: Router) -> Router {
 
 /// The span of one request. Health probes arrive every few seconds from compose and Sevalla, so
 /// their spans are `debug` and they leave no line at the default `info`.
-fn request_span<B>(request: &Request<B>) -> Span {
-    let request_id = request
-        .headers()
+fn request_span<B>(request: &Request<B>, trusted_proxies: &TrustedProxies) -> Span {
+    let headers = request.headers();
+    let request_id = headers
         .get(&REQUEST_ID_HEADER)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
+    // The peer is known when the server is run with connect info, as `backend serve` is.
+    let client_ip =
+        request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|ConnectInfo(peer)| {
+                let forwarded_for = headers
+                    .get_all(FORWARDED_FOR_HEADER)
+                    .iter()
+                    .filter_map(|value| value.to_str().ok());
+                trusted_proxies.client_ip(peer.ip(), forwarded_for)
+            });
     let method = request.method();
     let uri = request.uri();
-    if uri.path().starts_with("/api/health/") {
-        tracing::debug_span!("request", %method, %uri, request_id)
+    let span = if uri.path().starts_with("/api/health/") {
+        tracing::debug_span!("request", %method, %uri, request_id, client_ip = field::Empty)
     } else {
-        tracing::info_span!("request", %method, %uri, request_id)
+        tracing::info_span!("request", %method, %uri, request_id, client_ip = field::Empty)
+    };
+    if let Some(client_ip) = client_ip {
+        span.record("client_ip", field::display(client_ip));
     }
+    span
 }
 
 /// One line per answered request, unless its span is filtered out.

@@ -69,9 +69,87 @@ wait-ready timeout="900":
 logs *service:
     {{ compose }} logs --follow {{ service }}
 
-# Stop the stack, keeping its volumes
+# Stop the dev stack, keeping its volumes, and the prod-local one
 down:
-    {{ compose }} down
+    {{ compose }} --profile prod down
+
+# Build the production image and run it like production: migrate, then serve on PROD_WEB_PORT
+prod-local *flags: _env
+    #!/usr/bin/env bash
+    set -euo pipefail
+    seed=false
+    for flag in {{ flags }}; do
+        case "${flag}" in
+            --seed) seed=true ;;
+            *) echo "usage: just prod-local [--seed]" >&2; exit 2 ;;
+        esac
+    done
+    prod() {
+        {{ compose }} --profile prod "$@"
+    }
+    # The SHA /api/health/live reports, and `just smoke` expects by default.
+    GIT_SHA="$(git rev-parse HEAD)"
+    export GIT_SHA
+    prod build prod
+    # A fresh in-memory database, empty as production's is.
+    prod rm --stop --force prod prod-db
+    prod up --detach --wait prod-db
+    # The production pre-deploy job's command (ADR 0007), in a throwaway container of the same
+    # image; the Terraform job in the deploy spec must run the same `backend migrate`. When it
+    # fails, `set -e` stops here and the web container never starts.
+    prod run --rm --no-deps prod backend migrate
+    if [[ "${seed}" == true ]]; then
+        prod exec -T prod-db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo \
+            < backend/seeds/dev.sql
+        echo "Seeded the sample Problems."
+    fi
+    prod up --detach --wait --no-build prod
+    echo "Ready: http://localhost:$(prod port prod 8080 | cut -d: -f2)"
+    echo "Check it with: just smoke http://localhost:$(prod port prod 8080 | cut -d: -f2)"
+
+# Check a running site answers like a healthy deploy of `version` (the checked-out commit)
+smoke $url $version=`git rev-parse HEAD`:
+    #!/usr/bin/env bash
+    # The deploy pipeline runs this same recipe against the deployed URL and SHA. It needs only
+    # bash, curl and grep.
+    set -euo pipefail
+    url="${url%/}"
+    fail() {
+        echo "smoke: FAIL: $*" >&2
+        exit 1
+    }
+
+    # Readiness, retried for a minute while a fresh deploy warms up.
+    for attempt in $(seq 30); do
+        status="$(curl -sS -o /dev/null -w '%{http_code}' "${url}/api/health/ready" || true)"
+        [[ "${status}" == 200 ]] && break
+        sleep 2
+    done
+    [[ "${status}" == 200 ]] || fail "/api/health/ready answered ${status} after ${attempt} attempts"
+    echo "smoke: ok: /api/health/ready is 200"
+
+    response="$(curl -sS -w '\n%{http_code}' "${url}/")" || fail "/ did not answer"
+    status="${response##*$'\n'}"
+    html="${response%$'\n'*}"
+    [[ "${status}" == 200 ]] || fail "/ answered ${status}"
+    expect() {
+        grep -qE -- "$1" <<<"${html}" || fail "/ has no $2"
+    }
+    expect '<html lang="es"' 'lang="es"'
+    expect '<title>Problemas de la comunidad \| Problem Repository</title>' 'expected <title>'
+    expect '<meta name="description" content="[^"]+"' 'meta description'
+    expect '<link rel="canonical" href="https?://[^"]+"' 'canonical link'
+    expect '<meta property="og:title" content="Problemas de la comunidad"' 'og:title'
+    expect '<meta property="og:description" content="[^"]+"' 'og:description'
+    expect '<meta property="og:url" content="https?://[^"]+"' 'og:url'
+    expect '<meta property="og:type" content="website"' 'og:type'
+    expect '<meta property="og:locale" content="es_EC"' 'og:locale'
+    echo "smoke: ok: / is 200 with the expected <title> and meta tags"
+
+    live="$(curl -fsS "${url}/api/health/live")" || fail "/api/health/live did not answer 200"
+    [[ "${live}" == *"\"version\":\"${version}\""* ]] ||
+        fail "/api/health/live reports ${live}, expected version ${version}"
+    echo "smoke: ok: /api/health/live reports version ${version}"
 
 # Run every check CI runs
 check: check-backend check-frontend

@@ -3,3 +3,6 @@
 **/target
 **/node_modules
 **/.next
+**/*.tsbuildinfo
+frontend/next-env.d.ts
+frontend/cache

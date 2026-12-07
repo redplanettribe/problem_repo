@@ -1,0 +1,71 @@
+//! The schema check `backend serve` runs at startup (ADR 0007): every migration embedded in the
+//! binary must be applied, while migrations the binary does not know (applied by a newer
+//! release before a rollback) are tolerated.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+use api::{MIGRATOR, SchemaError, check_schema};
+use sqlx::PgPool;
+
+fn embedded_versions() -> Vec<i64> {
+    MIGRATOR
+        .iter()
+        .filter(|migration| !migration.migration_type.is_down_migration())
+        .map(|migration| migration.version)
+        .collect()
+}
+
+fn missing(result: Result<(), SchemaError>) -> Vec<i64> {
+    match result {
+        Err(SchemaError::Missing(versions)) => versions,
+        other => panic!("expected missing migrations, got {other:?}"),
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_passes(pool: PgPool) {
+    check_schema(&pool).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_database_never_migrated_fails_with_every_embedded_migration(pool: PgPool) {
+    assert_eq!(missing(check_schema(&pool).await), embedded_versions());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_missing_migration_fails_naming_it(pool: PgPool) {
+    let latest = *embedded_versions().last().unwrap();
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = $1")
+        .bind(latest)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(missing(check_schema(&pool).await), vec![latest]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_migration_that_failed_counts_as_not_applied(pool: PgPool) {
+    let latest = *embedded_versions().last().unwrap();
+    sqlx::query("UPDATE _sqlx_migrations SET success = false WHERE version = $1")
+        .bind(latest)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(missing(check_schema(&pool).await), vec![latest]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_newer_unknown_migration_is_tolerated(pool: PgPool) {
+    // What a rollback sees: a newer release applied a migration this binary does not embed.
+    sqlx::query(
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+         VALUES (99991231235959, 'from a newer release', true, '\\x00', 0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    check_schema(&pool).await.unwrap();
+}
