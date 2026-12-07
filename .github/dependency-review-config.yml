@@ -32,3 +32,18 @@ allow-licenses:
   - GPL-3.0-or-later
   - AGPL-3.0-only
   - AGPL-3.0-or-later
+
+# Per-package exceptions to the allowlist, version-less so an update keeps the exception.
+# Each license below is permissive and compatible with AGPL-3.0, and each package is a transitive
+# frontend dependency (frontend/pnpm-lock.yaml), never a direct one.
+allow-dependencies-licenses:
+  # BlueOak-1.0.0 (permissive, patent grant): glob matching under eslint and @redocly/openapi-core.
+  - pkg:npm/minimatch
+  # BlueOak-1.0.0 (permissive, patent grant): pulled in by minimatch.
+  - pkg:npm/%40isaacs/nonrecursive-glob-match
+  # Python-2.0 (permissive, GPL-compatible): js-yaml's CLI parser, under @redocly/openapi-core.
+  - pkg:npm/argparse
+  # CC-BY-4.0 (attribution only): browser-support data read at build time by Next.js and browserslist.
+  - pkg:npm/caniuse-lite
+  # BSD-2-Clause AND BSD-2-Clause-Views (both permissive): URI parsing in ajv 6, under eslint.
+  - pkg:npm/uri-js
