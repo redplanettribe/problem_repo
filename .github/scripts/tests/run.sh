@@ -15,6 +15,9 @@ for image in RENOVATE_IMAGE CHECK_JSONSCHEMA_IMAGE; do
 done
 
 failures=0
+# The fixture repos and template directories of the checks below.
+fixtures="$(mktemp -d)"
+trap 'rm -rf "${fixtures}"' EXIT
 
 # expect <pass|fail> <description> <output pattern> -- <command...>
 expect() {
@@ -88,8 +91,6 @@ expect fail "no PR_TITLE at all" 'PR_TITLE' -- \
 
 # renovate-check.sh in the Renovate image, against fixture repos: each a git repo with a
 # Dockerfile pin under a `# renovate:` annotation and the config <config> as .github/renovate.json5.
-fixtures="$(mktemp -d)"
-trap 'rm -rf "${fixtures}"' EXIT
 
 # renovate_fixture <name> <config> [untracked]: a fixture repo, its config untracked when asked.
 renovate_fixture() {
@@ -169,12 +170,12 @@ expect fail "a form with no body" "bug.yml::\\$: 'body' is a required property" 
     issue_forms_check no-body
 
 templates unknown-type bug.yml "${valid_form/type: input/type: textbox}" config.yml "${valid_config}"
-expect fail "a form field of an unknown type" 'bug.yml::\$.body\[0\]' -- \
+expect fail "a form field of an unknown type" 'bug\.yml::\$\.body\[0\]' -- \
     issue_forms_check unknown-type
 
 templates bad-yaml-form ok.yml "${valid_form}" bug.yaml "${valid_form/labels: \[bug, needs-triage\]/labels: 42}" \
     config.yml "${valid_config}"
-expect fail "an invalid form with the .yaml extension" 'bug.yaml::\$.labels' -- \
+expect fail "an invalid form with the .yaml extension" 'bug\.yaml::\$\.labels' -- \
     issue_forms_check bad-yaml-form
 
 templates mailto bug.yml "${valid_form}" config.yml "${valid_config/https:*discussions/mailto:info@redplanettribe.org}"
@@ -188,6 +189,10 @@ expect fail "blank_issues_enabled that is not a boolean" 'blank_issues_enabled' 
 templates no-form config.yml "${valid_config}"
 expect fail "no issue form" 'no issue form in' -- \
     issue_forms_check no-form
+
+templates config-yaml bug.yml "${valid_form}" config.yml "${valid_config}" config.yaml "${valid_config}"
+expect fail "a config.yaml, which GitHub ignores" 'config\.yaml is ignored by GitHub; name it config\.yml' -- \
+    issue_forms_check config-yaml
 
 templates no-config bug.yml "${valid_form}"
 expect fail "no config.yml" 'no config.yml in' -- \
