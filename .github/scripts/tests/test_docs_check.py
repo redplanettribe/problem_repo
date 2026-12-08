@@ -23,15 +23,16 @@ class DocsCheck(unittest.TestCase):
         check; by default every file and symlink written."""
         symlinks = symlinks or {}
         with tempfile.TemporaryDirectory() as repo:
-            for path, content in files.items():
+            def place(path):
                 full = os.path.join(repo, path)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
-                with open(full, "w", encoding="utf-8") as f:
+                return full
+
+            for path, content in files.items():
+                with open(place(path), "w", encoding="utf-8") as f:
                     f.write(textwrap.dedent(content))
             for path, target in symlinks.items():
-                full = os.path.join(repo, path)
-                os.makedirs(os.path.dirname(full), exist_ok=True)
-                os.symlink(target, full)
+                os.symlink(target, place(path))
             listed = list(files) + list(symlinks) if tracked is None else tracked
             env = {k: v for k, v in os.environ.items() if k != "RECIPES"}
             if recipes is not None:
@@ -233,6 +234,15 @@ class Links(DocsCheck):
                 "README.md": "See [CLAUDE.md](CLAUDE.md) and [its commands](CLAUDE.md#commands).\n",
             },
             symlinks={"CLAUDE.md": "AGENTS.md"},
+        )
+
+    def test_a_symlink_to_an_untracked_markdown_file_is_still_read(self):
+        # Its target is checked nowhere else, so the symlink is.
+        self.assert_fails(
+            {"vendor/notes.md": "[a](missing.md)\n"},
+            "docs/notes.md:1: broken link 'missing.md'",
+            symlinks={"docs/notes.md": "../vendor/notes.md"},
+            tracked=["docs/notes.md"],
         )
 
     def test_markdown_files_git_does_not_track_are_not_checked(self):

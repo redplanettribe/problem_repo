@@ -1,9 +1,9 @@
 """The docs check (spec #33, ticket #61): the docs cannot rot silently.
 
-- Every relative link in a Markdown file git tracks (a symlinked one is read through its target
-  only) resolves to a file or directory git tracks,
+- Every relative link in a Markdown file git tracks resolves to a file or directory git tracks,
   and its anchor, when it points into a Markdown file, to a heading (or an HTML id) there, slugged
-  as GitHub slugs it.
+  as GitHub slugs it. A symlink to a tracked Markdown file (CLAUDE.md) is not read again: its
+  target's findings name the target.
 - Every `just <recipe>` quoted in code (a code span, or a shell block without its comments) in
   README.md, CONTRIBUTING.md or the root AGENTS.md names a recipe. Missing files are skipped.
 
@@ -157,6 +157,20 @@ class Repo:
                 self.dirs.add(directory)
         self.markdown = {}
 
+    def markdown_files(self):
+        """The Markdown files to read, each once: a symlink to a file git tracks (CLAUDE.md, a link
+        to AGENTS.md) is left to its target, so a finding names the file to edit. A link to the
+        symlink still resolves, as it stays in self.files."""
+        root = os.path.realpath(".")
+        once = []
+        for path in sorted(p for p in self.files if p.endswith(".md")):
+            if os.path.islink(path):
+                target = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
+                if target in self.files:
+                    continue
+            once.append(path)
+        return once
+
     def parse(self, path):
         if path not in self.markdown:
             with open(path, encoding="utf-8") as f:
@@ -202,10 +216,7 @@ def main():
     listed = [path for path in sys.stdin.read().split("\0") if path]
     repo = Repo(listed)
     errors = []
-    # A symlinked Markdown file (CLAUDE.md, a link to AGENTS.md) is read once, through its target,
-    # so its findings name the file to edit. A link to the symlink still resolves: it stays in
-    # repo.files.
-    for path in sorted(p for p in repo.files if p.endswith(".md") and not os.path.islink(p)):
+    for path in repo.markdown_files():
         doc = repo.parse(path)
         for line, target in doc.links():
             reason = repo.broken(path, target)
