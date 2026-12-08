@@ -34,9 +34,9 @@ Issues stay for work on the platform, and this keeps the word "issue" from meani
 The Discussions categories are:
 
 - **Announcements**: meetups and releases; only maintainers post here.
-- **Problems**: a form asks for the need, who has it, where in Quito, and any **Solutions** you already know.
-- **Solutions**: a form describes an open-source project and the **Problems** it addresses.
-- **Q&A**: questions about the project or the platform.
+- **Problems**: a form asks what the **Problem** is, who has it, where in Quito, and any **Solutions** you already know.
+- **Solutions**: a form describes a **Solution** and the **Problems** it addresses.
+- **Q&A**: questions about the platform or how to contribute.
 - **General**: everything else.
 
 There is no Ideas category: an improvement to the platform uses the "Propose an improvement" issue form.
@@ -118,7 +118,7 @@ just dev
 ```
 
 `just dev` starts the stack, loads sample **Problems** and prints the URL to open; the first run compiles the backend and takes several minutes.
-The [README's command table](README.md#quickstart) lists every recipe, and `just` on its own lists them too.
+The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 Before you open a pull request, run:
 
@@ -133,7 +133,7 @@ It runs every check CI runs, and you can run one part while you work:
 | `just check-backend` | Rust formatting, clippy, the tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources, squawk on new migrations |
 | `just check-frontend` | The generated API types, no Route Handlers or Server Functions, ESLint, Prettier, TypeScript, the production build |
 | `just check-workflows` | The GitHub workflows (actionlint, zizmor), the Renovate config, the issue forms and the scripts under `.github/` |
-| `just check-infra` | Every Terraform root: `fmt`, `validate` and `terraform test` against mocked providers |
+| `just check-infra` | Every Terraform root: `fmt`, `validate` and `terraform test` against mocked providers, no credentials needed; shellcheck and the tests of `infra/`'s scripts |
 | `just check-docs` | Relative links and anchors in the Markdown files, and the `just` commands the docs quote |
 
 After changing a SQL query, an API route or a migration, run `just gen` to rewrite the generated files (`.sqlx/`, `backend/openapi.json` and the TypeScript API types), and commit them.
@@ -184,7 +184,7 @@ git commit -s
 ```
 
 If you forgot, fix it with `git commit --amend -s` or `git rebase --signoff main` and force-push your branch, or push a remediation commit that signs off for the earlier ones, which the DCO app accepts for your own commits.
-Commits made in GitHub's web editor are signed off for you.
+Commits made in GitHub's web editor need the sign-off too.
 
 Only a human signs off:
 
