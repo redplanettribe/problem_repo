@@ -181,13 +181,14 @@ expect fail "a registry answer with no digest" 'no digest' -- \
 # log their arguments to ${WIZ_LOG}. Every value a fake hands out as secret (the GCP token and the key
 # tokens) and the broad key carry ${WIZ_NONCE}, so a search for the nonce finds any copy on disk.
 # The fake gh and curl log what they read on stdin in rot13, never in clear. The production state
+# is empty until a production apply adds sevalla_application.app (the file ${WIZ_APP_STATE}), and
 # holds sevalla_application_process.web once the file ${WIZ_WEB_STATE} exists, which an import
-# creates; Sevalla's API lists the web process web-1 of the application app-1, or fails when
-# ${WIZ_CURL_FAIL} is set.
+# creates. Sevalla's API lists the web process web-1 of the application app-1, two web processes
+# when ${WIZ_CURL_WEB} is two, or fails when it is fail.
 wiz="${scratch}/wizard"
 mkdir -p "${wiz}/infra/bootstrap" "${wiz}/infra/production" "${wiz}/infra/access" "${wiz}/bin"
 cp "${scripts%/scripts}/bootstrap-wizard.sh" "${scripts%/scripts}/.terraform-version" "${wiz}/infra/"
-export WIZ_LOG="${wiz}/log" WIZ_NONCE="nonce$$x" WIZ_WEB_STATE="${wiz}/web-in-state" WIZ_TF_VERSION
+export WIZ_LOG="${wiz}/log" WIZ_NONCE="nonce$$x" WIZ_WEB_STATE="${wiz}/web-in-state" WIZ_APP_STATE="${wiz}/app-in-state" WIZ_TF_VERSION
 WIZ_TF_VERSION="$(tr -d '[:space:]' < "${wiz}/infra/.terraform-version")"
 broad_key="broad-key-${WIZ_NONCE}"
 cat > "${wiz}/bin/terraform" <<'FAKE'
@@ -209,7 +210,7 @@ case "$1" in
         ;;
     state)
         if [[ "$2" == list && "${root}" == production ]]; then
-            echo sevalla_application.app
+            if [[ -e "${WIZ_APP_STATE}" ]]; then echo sevalla_application.app; fi
             if [[ -e "${WIZ_WEB_STATE}" ]]; then echo sevalla_application_process.web; fi
         elif [[ "$2" == list ]]; then echo google_storage_bucket.state; echo google_service_account.tf_plan
         elif [[ "${*: -1}" == sevalla_application.app ]]; then
@@ -223,6 +224,7 @@ case "$1" in
             echo "fake terraform: $1 in ${root} without the broad key" >&2
             exit 1
         fi
+        if [[ "$1" == apply && "${root}" == production ]]; then touch "${WIZ_APP_STATE}"; fi
         if [[ "$1" == import ]]; then
             [[ ! -e "${WIZ_WEB_STATE}" ]] || { echo "fake terraform: $2 is already in the state" >&2; exit 1; }
             touch "${WIZ_WEB_STATE}"
@@ -255,16 +257,21 @@ cat > "${wiz}/bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
 printf 'curl %s\n  stdin in rot13: %s\n' "$*" "$(tr 'a-zA-Z' 'n-za-mN-ZA-M')" >> "${WIZ_LOG}"
-if [[ -n "${WIZ_CURL_FAIL:-}" ]]; then echo "curl: (22) The requested URL returned error: 401" >&2; exit 22; fi
+if [[ "${WIZ_CURL_WEB:-}" == fail ]]; then echo "curl: (22) The requested URL returned error: 401" >&2; exit 22; fi
 [[ "${*: -1}" == https://api.sevalla.com/v3/applications/app-1/processes* ]] || exit 22
-echo '{"data":[{"id":"web-1","type":"web"},{"id":"job-1","type":"job"}],"total":2}'
+if [[ "${WIZ_CURL_WEB:-}" == two ]]; then
+    echo '{"data":[{"id":"web-1","type":"web"},{"id":"web-2","type":"web"}],"total":2}'
+else
+    echo '{"data":[{"id":"web-1","type":"web"},{"id":"job-1","type":"job"}],"total":2}'
+fi
 FAKE
 cat > "${wiz}/bin/jq" <<'FAKE'
 #!/usr/bin/env bash
 echo "jq $*" >> "${WIZ_LOG}"
 input="$(cat)"
 if [[ "$*" == *'"web"'* ]]; then
-    [[ "${input}" == *'"id":"web-1"'* ]] && echo web-1
+    [[ "${input}" != *'"id":"web-1","type":"web"'* ]] || echo web-1
+    [[ "${input}" != *'"id":"web-2","type":"web"'* ]] || echo web-2
 else
     printf 'TXT\t_acme-challenge.soluciones\tacme\n'
 fi
@@ -276,7 +283,7 @@ wizard() {
 }
 reset_wizard() {
     : > "${WIZ_LOG}"
-    rm -f "${wiz}/infra/bootstrap/backend_override.tf" "${WIZ_WEB_STATE}"
+    rm -f "${wiz}/infra/bootstrap/backend_override.tf" "${WIZ_APP_STATE}" "${WIZ_WEB_STATE}"
     echo '{"local": "state"}' > "${wiz}/infra/bootstrap/terraform.tfstate"
 }
 # check <description> <command...>: passes when the command does.
@@ -423,13 +430,21 @@ check "the resumed run neither targeted nor imported" \
     test -z "$(grep -E '^terraform -chdir=production (apply -target|import)' "${WIZ_LOG}" || true)"
 check "the resumed run applied production" grep -qx 'terraform -chdir=production apply' "${WIZ_LOG}"
 
-# When Sevalla's API cannot be asked, the step says how to find the ID and reads it.
+# When Sevalla's API does not answer with one web process, the step says how to find the ID and
+# reads it.
+for WIZ_CURL_WEB in fail two; do
+    export WIZ_CURL_WEB
+    reset_wizard
+    expect pass "production-apply when the API lookup gives ${WIZ_CURL_WEB}" \
+        'api.sevalla.com/v3/applications/app-1/processes' -- wizard_from_production web-9
+    check "the step imported the ID it read after ${WIZ_CURL_WEB}" \
+        grep -qx 'terraform -chdir=production import sevalla_application_process.web app-1/web-9' "${WIZ_LOG}"
+done
+unset WIZ_CURL_WEB
 reset_wizard
-expect pass "production-apply when the API lookup fails" \
-    'api.sevalla.com/v3/applications/app-1/processes' -- \
-    env WIZ_CURL_FAIL=1 bash -c "$(declare -f wizard wizard_from_production); wiz='${wiz}' broad_key='${broad_key}' wizard_from_production web-9"
-check "the step imported the ID it read" \
-    grep -qx 'terraform -chdir=production import sevalla_application_process.web app-1/web-9' "${WIZ_LOG}"
+expect fail "production-apply refuses the placeholder as an ID in a live run" 'not a Sevalla process ID' -- \
+    env WIZ_CURL_WEB=fail bash -c "printf '%s\n<web-process-id>\n' '${broad_key}' |
+        PATH='${wiz}/bin:${PATH}' SEVALLA_API_KEY= '${wiz}/infra/bootstrap-wizard.sh' --project wizard-test-1 --from production-apply"
 
 reset_wizard
 expect pass "a run resumed at github-variables" 'Step 12/15: github-variables' -- \

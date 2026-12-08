@@ -78,6 +78,7 @@ secrets=(
 )
 
 domain="soluciones.redplanettribe.org"
+sevalla_api="https://api.sevalla.com/v3"
 
 usage() {
     cat <<EOF
@@ -325,6 +326,7 @@ state_attribute() {
         sed -n "s/^ *$3 *= *\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p"
 }
 
+# One attribute of the domain, e.g. status or is_primary.
 domain_attribute() {
     state_attribute "" sevalla_application_domain.site "$1"
 }
@@ -333,7 +335,7 @@ domain_attribute() {
 # the broad key, which goes to curl on stdin, never in an argument. Empty when the API does not
 # answer with exactly one web process.
 web_process_id() {
-    local url="https://api.sevalla.com/v3/applications/$1/processes?limit=100"
+    local url="${sevalla_api}/applications/$1/processes?limit=100"
     local select='.data[] | select(.type == "web") | .id'
     # shellcheck disable=SC2016 # printed, not expanded
     printf '+ %s | %s | %s\n' "printf 'Authorization: Bearer %s\n' \"\$SEVALLA_API_KEY\"" \
@@ -425,7 +427,9 @@ step_production_apply() {
     need_broad_key
     init_remote production
     local listed
-    listed="$(tf_capture "" production state list)"
+    # Terraform fails to list a state that does not exist yet; that is a first setup too. Were the
+    # process there after all, the import below would refuse it and stop the step.
+    listed="$(tf_capture "" production state list)" || listed=""
     if grep -qx sevalla_application_process.web <<<"${listed}"; then
         say "sevalla_application_process.web is in the state already: no targeted apply, no import."
     else
@@ -440,13 +444,13 @@ step_production_apply() {
         elif [[ -z "${process_id}" ]]; then
             # shellcheck disable=SC2016 # printed, not expanded
             checklist "find the web process's ID" \
-                "Sevalla's API did not answer with exactly one web process. In another shell, read the broad key with" \
+                "Sevalla's API did not answer with exactly one web process (see any error above). In another shell, read the broad key with" \
                 '`read -rs SEVALLA_API_KEY`, then list the application'"'"'s processes:' \
-                "printf 'Authorization: Bearer %s\\n' \"\$SEVALLA_API_KEY\" | curl -fsS -H @- https://api.sevalla.com/v3/applications/${app_id}/processes" \
+                "printf 'Authorization: Bearer %s\\n' \"\$SEVALLA_API_KEY\" | curl -fsS --proto =https -H @- ${sevalla_api}/applications/${app_id}/processes?limit=100" \
                 'Its "data" lists the processes; note the "id" of the one whose "type" is "web".'
             read -r -p "     The web process ID: " process_id || die "no web process ID on standard input"
         fi
-        [[ "${process_id}" =~ ^[A-Za-z0-9-]+$ || "${process_id}" == "<web-process-id>" ]] ||
+        [[ "${process_id}" =~ ^[A-Za-z0-9-]+$ ]] || { dry && [[ "${process_id}" == "<web-process-id>" ]]; } ||
             die "'${process_id}' is not a Sevalla process ID"
         tf production import sevalla_application_process.web "${app_id}/${process_id}"
     fi
