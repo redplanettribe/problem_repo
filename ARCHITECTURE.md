@@ -102,7 +102,9 @@ Next.js renders and nothing else ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-fr
 frontend/
   app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, sitemap.ts,
                            globals.css, icon.svg, ...
-    _components/           components only the home route uses (problem-list.tsx, empty-state.tsx)
+    _components/           components only the root route's files use: the home page's
+                           (problem-list.tsx, empty-state.tsx), the layout's and the error
+                           boundaries' (request-id.tsx, server-error-page.tsx)
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
   lib/
@@ -116,8 +118,6 @@ frontend/
   proxy.ts                 gives every request its request id
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
-
-Two files predate this layout and still sit directly in `app/`: `request-id.tsx`, the request id provider the layout and the error page use, and `server-error-page.tsx`, the page both error boundaries render.
 
 ## Where does my code go?
 
