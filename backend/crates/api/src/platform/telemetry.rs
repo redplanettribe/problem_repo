@@ -147,9 +147,23 @@ fn request_span<B>(request: &Request<B>, trusted_proxies: &TrustedProxies) -> Sp
     let method = request.method();
     let uri = request.uri();
     let span = if uri.path().starts_with("/api/health/") {
-        tracing::debug_span!(target: TARGET, "request", %method, %uri, request_id, client_ip = field::Empty)
+        tracing::debug_span!(
+            target: TARGET,
+            "request",
+            %method,
+            %uri,
+            request_id,
+            client_ip = field::Empty
+        )
     } else {
-        tracing::info_span!(target: TARGET, "request", %method, %uri, request_id, client_ip = field::Empty)
+        tracing::info_span!(
+            target: TARGET,
+            "request",
+            %method,
+            %uri,
+            request_id,
+            client_ip = field::Empty
+        )
     };
     if let Some(client_ip) = client_ip {
         span.record("client_ip", field::display(client_ip));

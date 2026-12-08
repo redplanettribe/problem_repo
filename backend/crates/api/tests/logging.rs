@@ -203,6 +203,24 @@ async fn the_request_log_keeps_its_target_for_rust_log_directives() {
 }
 
 #[tokio::test]
+async fn the_database_error_log_keeps_its_target_for_rust_log_directives() {
+    // The helper's pool points at a closed port, so listing Problems fails in the database.
+    let request = Request::get("/api/v1/problems")
+        .body(Body::empty())
+        .unwrap();
+
+    let (response, logs) = send(LogFormat::Json, "off,api::error=error", request).await;
+
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let lines = logs.lines();
+    let error = lines
+        .iter()
+        .find(|line| line["message"] == "database error")
+        .expect("`api::error=error` enables the database error log");
+    assert_eq!(error["target"], "api::error");
+}
+
+#[tokio::test]
 async fn pretty_output_is_human_readable_text_with_the_request_id() {
     let request = Request::get("/api/v1/openapi.json")
         .header("x-request-id", "from-node-123")

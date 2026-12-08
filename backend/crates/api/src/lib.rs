@@ -1,6 +1,6 @@
 //! The HTTP API: feature modules, the router and shared infrastructure.
 //!
-//! Feature folders (`health`, `problems`) hold only their feature. Shared HTTP plumbing lives in
+//! Feature modules (`health`, `problems`) hold only their feature. Shared HTTP plumbing lives in
 //! `http`, process wiring in `platform`, and `app` is the single composition root that builds
 //! the router and `AppState`.
 
