@@ -9,3 +9,10 @@ frontend/next-env.d.ts
 frontend/*.tsbuildinfo
 # Next.js telemetry creates its preferences store at <cwd>/cache whenever it runs in Docker
 frontend/cache/
+
+# Terraform: each root's providers and modules, and the local-backend override the bootstrap
+# root's first apply uses (infra/bootstrap/versions.tf)
+infra/**/.terraform/
+infra/**/*_override.tf
+infra/**/terraform.tfstate
+infra/**/terraform.tfstate.backup

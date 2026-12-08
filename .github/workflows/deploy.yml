@@ -1,0 +1,257 @@
+# Every push to main deploys the tested tree (ADR 0008): build-push, apply, deploy, smoke, each
+# gated on the one before. A failed job stops the pipeline and turns `main` red; the README's
+# "Deploys" section says what to do then. Docs-only merges run it too, so no app change is ever
+# lost behind a cancelled run.
+#
+# A dispatch with a `sha` input is the rollback (ADR 0008): it skips build-push and apply, resolves
+# that commit's `sha-<sha>` image to its digest in the `rollback` job, then runs the same deploy and
+# smoke against it. It is only safe because migrations and env vars follow expand/contract
+# (ADR 0007): the older image runs against the newer schema and env vars, which nothing reverts.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA of an earlier deploy on main; its image is redeployed by digest
+        required: true
+        type: string
+
+permissions: {}
+
+# A running deploy is never cancelled; of the runs waiting behind it, the newest wins, rollbacks
+# included.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  # The GHCR package Sevalla pulls without a registry credential (ADR 0008). The first push
+  # creates it private; a maintainer makes it public once.
+  IMAGE: ghcr.io/redplanettribe/problem_repo
+
+jobs:
+  # The production image (ADR 0003), tagged `sha-<full sha>` and `main`, with a signed build
+  # provenance attestation and a BuildKit SBOM.
+  build-push:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write # push the image and the attestation to GHCR
+      # Sigstore's signing certificate for the attestation. Neither service account in
+      # infra/bootstrap/ trusts this job's token: tf-plan wants a pull_request or schedule run,
+      # tf-apply the `production` environment. Never give this job `environment: production`.
+      id-token: write
+      attestations: write # record the attestation on the repository
+    outputs:
+      # The deploy ships this digest, never a tag.
+      digest: ${{ steps.build.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # The same build as ci.yml's `image` job, plus the push; change both together.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: .
+          target: runtime
+          platforms: linux/amd64
+          push: true
+          build-args: GIT_SHA=${{ github.sha }}
+          tags: |
+            ${{ env.IMAGE }}:sha-${{ github.sha }}
+            ${{ env.IMAGE }}:main
+          # Links the package to this repository.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # The provenance is the signed attestation below; BuildKit adds only the SBOM.
+          provenance: false
+          sbom: true
+      # Verify with: gh attestation verify oci://ghcr.io/redplanettribe/problem_repo@<digest> \
+      #   --repo redplanettribe/problem_repo
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+          # A storage record would need `artifact-metadata: write` and adds nothing to verifying.
+          create-storage-record: false
+
+  # `terraform apply` on infra/production/ before the deploy, so new env vars exist before the
+  # code that reads them, and any drift is corrected (ADR 0008). It runs as `tf-apply`, which
+  # trusts only this repository's `production` environment, with the `ci-apply` Sevalla key: read
+  # and update on the app and database, so it can neither create nor destroy (ADR 0004).
+  apply:
+    needs: build-push
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Only `main` may use the environment; its secrets are SEVALLA_CI_APPLY_KEY and
+    # SEVALLA_CI_DEPLOY_KEY.
+    environment: production
+    permissions:
+      contents: read
+      # The Workload Identity Federation token; the one job in this workflow that can
+      # impersonate `tf-apply` (build-push's token only signs the attestation).
+      id-token: write
+    outputs:
+      # Terraform's outputs, so the deploy and the smoke check follow the state, not a copy.
+      application-id: ${{ steps.outputs.outputs.application-id }}
+      site-url: ${{ steps.outputs.outputs.site-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The deploy key is checked too, so a missing one fails before the apply rather than after it.
+      - name: Check the production settings
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_APPLY_SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          SEVALLA_CI_APPLY_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
+          SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
+        run: >-
+          infra/scripts/require-settings.sh "the production apply" GCP_WORKLOAD_IDENTITY_PROVIDER
+          GCP_TF_APPLY_SERVICE_ACCOUNT TF_STATE_BUCKET
+          "SEVALLA_CI_APPLY_KEY (production environment secret)"
+          "SEVALLA_CI_DEPLOY_KEY (production environment secret)"
+      # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
+      # On push both resolve to the pushed commit.
+      - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
+        with:
+          service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      # The plan is saved and posted to the job summary, then exactly that plan is applied. The
+      # apply holds the state lock; ci.yml's pull request plans never take it.
+      - name: Apply infra/production/
+        working-directory: infra/production
+        env:
+          SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
+          plan="${RUNNER_TEMP}/production.tfplan"
+          ../scripts/plan.sh "${plan}" apply || [[ $? == 2 ]]
+          terraform apply -input=false "${plan}"
+      - name: Read the application ID and site URL
+        id: outputs
+        working-directory: infra/production
+        run: ../scripts/production-outputs.sh >> "${GITHUB_OUTPUT}"
+
+  # The rollback dispatch's stand-in for build-push and apply: the digest of the `sha-<sha>` image
+  # and the state's application ID and site URL, with no build and no apply. An unknown SHA fails
+  # the first step, before any credential is minted and before anything is deployed.
+  rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # tf-apply trusts only this environment, and the environment only `main`, so a rollback is
+    # dispatched from `main`; the `sha` input names the commit to redeploy.
+    environment: production
+    permissions:
+      contents: read
+      # Read infra/production/'s state as `tf-apply`, the one account the `production` environment
+      # can impersonate; nothing is planned or applied.
+      id-token: write
+    outputs:
+      sha: ${{ steps.image.outputs.sha }}
+      digest: ${{ steps.image.outputs.digest }}
+      application-id: ${{ steps.outputs.outputs.application-id }}
+      site-url: ${{ steps.outputs.outputs.site-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The input reaches the script only through the environment, and the script checks it is a
+      # full hex SHA before using it. The package is public, so no registry login.
+      - name: Resolve the image to roll back to
+        id: image
+        env:
+          SHA: ${{ inputs.sha }}
+        run: infra/scripts/image-digest.sh "${IMAGE}" "${SHA}" >> "${GITHUB_OUTPUT}"
+      - name: Check the production settings
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_APPLY_SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
+        run: >-
+          infra/scripts/require-settings.sh "the rollback" GCP_WORKLOAD_IDENTITY_PROVIDER
+          GCP_TF_APPLY_SERVICE_ACCOUNT TF_STATE_BUCKET
+          "SEVALLA_CI_DEPLOY_KEY (production environment secret)"
+      # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
+      - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
+        with:
+          service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      - name: Read the application ID and site URL
+        id: outputs
+        working-directory: infra/production
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
+          ../scripts/production-outputs.sh >> "${GITHUB_OUTPUT}"
+
+  # Ships the image build-push pushed, or on a rollback the image the rollback job resolved, by
+  # digest, never a tag (ADR 0008). Sevalla first runs the `migrate` beforeDeployment job from that
+  # image (ADR 0007); a failed migration or deploy fails this job, turns `main` red and leaves the
+  # previous version serving. Nothing retries or reverts.
+  deploy:
+    needs: [build-push, apply, rollback]
+    # One path ran and passed: build-push and apply on a push, rollback on a dispatch.
+    if: ${{ !cancelled() && !failure() && (needs.apply.result == 'success' || needs.rollback.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: production
+    # The action talks only to Sevalla's API with the `ci-deploy` key: read and update on the app.
+    permissions: {}
+    steps:
+      - uses: sevalla/sevalla-deploy@7c7c950159d77e43488336811480126850d5abb3 # v3.0.0
+        with:
+          action: deploy-app
+          sevalla-token: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
+          app-id: ${{ needs.apply.outputs.application-id || needs.rollback.outputs.application-id }}
+          # The digest of the image index build-push pushed (linux/amd64 plus its SBOM), or of the
+          # one the rollback resolved.
+          docker-image: ${{ env.IMAGE }}@${{ needs.build-push.outputs.digest || needs.rollback.outputs.digest }}
+          wait-for-finish: true
+
+  # The same `just smoke` a contributor runs against `just prod-local`, here against the public
+  # URL and the deployed commit (this one, or the rollback's): readiness (retried for about 60 s
+  # while the new version warms up), the home page's title and meta tags, and the version
+  # /api/health/live reports.
+  smoke:
+    needs: [apply, rollback, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      - name: Smoke-check the deployed site
+        env:
+          SITE_URL: ${{ needs.apply.outputs.site-url || needs.rollback.outputs.site-url }}
+          # On a dispatch GITHUB_SHA is main's head, not the commit rolled back to.
+          VERSION: ${{ needs.rollback.outputs.sha || github.sha }}
+        run: just smoke "${SITE_URL}" "${VERSION}"

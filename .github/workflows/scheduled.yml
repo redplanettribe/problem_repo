@@ -1,0 +1,92 @@
+# The weekly checks of spec #32 on main: drift between production and infra/production/ (Terraform
+# and the DNS records at Namecheap), and the Sevalla CI keys' expiry. A failing run notifies
+# through GitHub's standard failed-workflow email; the README's "Weekly checks" says what to do.
+
+name: scheduled
+
+on:
+  schedule:
+    # Mondays at 07:17 in America/Guayaquil.
+    - cron: "17 12 * * 1"
+  # Runs the key-expiry check only: see the drift job.
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  # `terraform plan -detailed-exitcode` on infra/production/ fails on any diff, and the records
+  # of its `dns_records` output must be live with exactly those values, so a deleted
+  # `_acme-challenge` record is caught before the certificate renewal fails.
+  # tf-plan trusts only pull requests and `schedule` runs on main (ADR 0008 amending ADR 0004), so
+  # a dispatch could not authenticate and the job is skipped then. To check drift again, re-run
+  # the latest scheduled run's drift job: a re-run keeps the `schedule` trigger.
+  drift:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # The Workload Identity Federation token for tf-plan; the one job in this workflow holding it.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the drift settings
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_PLAN_SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          SEVALLA_CI_PLAN_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
+        run: >-
+          infra/scripts/require-settings.sh "the drift check" GCP_WORKLOAD_IDENTITY_PROVIDER
+          GCP_TF_PLAN_SERVICE_ACCOUNT TF_STATE_BUCKET "SEVALLA_CI_PLAN_KEY (secret)"
+      # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
+      # A schedule run checks out main, so both resolve to main's tree.
+      - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
+        with:
+          service-account: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      - name: Initialise infra/production/
+        id: init
+        working-directory: infra/production
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
+      # Read-only, so -lock=false: the check never holds the state lock a deploy's apply needs.
+      - name: Terraform plan shows no changes
+        working-directory: infra/production
+        env:
+          SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
+        run: |
+          status=0
+          ../scripts/plan.sh "${RUNNER_TEMP}/production.tfplan" "drift plan" -lock=false || status=$?
+          if [[ "${status}" == 2 ]]; then
+            echo "::error title=Terraform drift::infra/production/ differs from production; the plan is in the job summary."
+          fi
+          exit "${status}"
+      # Runs even when the plan found drift, so one run reports both.
+      - name: DNS records match the dns_records output
+        if: ${{ !cancelled() && steps.init.outcome == 'success' }}
+        working-directory: infra/production
+        run: |
+          records="${RUNNER_TEMP}/dns-records.tsv"
+          terraform output -json dns_records | jq -r '.[] | [.type, .name, .value] | @tsv' > "${records}"
+          ../scripts/dns-records.sh "${records}"
+
+  # Fails within 30 days of a Sevalla CI key's expiry, so CI never breaks on an expired key. It
+  # reads the expires_at literals in infra/access/main.tf and needs no credential.
+  key-expiry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      - run: just check-key-expiry

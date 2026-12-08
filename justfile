@@ -29,6 +29,22 @@ actionlint_image := "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47
 # renovate: datasource=docker depName=ghcr.io/zizmorcore/zizmor
 zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
 
+# The shell linter for infra/'s scripts, from its image everywhere, CI included.
+# renovate: datasource=docker depName=koalaman/shellcheck
+shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
+
+# Terraform's version lives in infra/.terraform-version alone (mirrored in each root's exact
+# `required_version`); CI installs that version natively. The digest must be that tag's: when it
+# is not, the container's Terraform refuses every root's `required_version`.
+# renovate: datasource=docker depName=hashicorp/terraform
+terraform_digest := "sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f"
+terraform_image := "hashicorp/terraform:" + trim(read(justfile_directory() / "infra/.terraform-version")) + "@" + terraform_digest
+# Run from infra/, so a root is `-chdir=<root>`. The roots' `.terraform/` provider caches land
+# on the host, git-ignored, so later runs do not download the providers again.
+terraform := if env("CI", "") != "" { "terraform" } else {
+    "docker run --rm --volume " + quote(justfile_directory()) + ":/repo --workdir /repo/infra --user \"${HOST_UID}:${HOST_GID}\" --env HOME=/tmp --env TF_DATA_DIR " + terraform_image
+}
+
 [private]
 default:
     @just --list
@@ -101,8 +117,8 @@ prod-local *flags: _env
     prod rm --stop --force prod prod-db
     prod up --detach --wait prod-db
     # The production pre-deploy job's command (ADR 0007), in a throwaway container of the same
-    # image; the Terraform job in the deploy spec must run the same `backend migrate`. When it
-    # fails, `set -e` stops here and the web container never starts.
+    # image. The `migrate` job in infra/production/main.tf runs the same `backend migrate`;
+    # change both together. When it fails, `set -e` stops here and the web container never starts.
     prod run --rm --no-deps prod backend migrate
     if [[ "${seed}" == true ]]; then
         prod exec -T prod-db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo \
@@ -159,7 +175,7 @@ smoke $url $version=`git rev-parse HEAD`:
     echo "smoke: ok: /api/health/live reports version ${version}"
 
 # Run every check CI runs
-check: check-backend check-frontend check-workflows
+check: check-backend check-frontend check-workflows check-infra
 
 # Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data,
 # dependency licenses, bans and sources (`deny.toml`), squawk on the migrations the branch adds.
@@ -217,6 +233,95 @@ check-frontend: _mountpoints
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
+
+# Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
+# run against `mock_provider` blocks, so no root needs credentials or its backend. Last, shellcheck
+# on infra/'s shell scripts (the workflows' steps and the bootstrap wizard) and their
+# tests against fixtures.
+[working-directory('infra')]
+check-infra:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # A data directory of the checks' own, under each root's git-ignored `.terraform/`: a root
+    # initialized against its GCS backend (the bootstrap wizard's) records it in `.terraform/`,
+    # and `init -backend=false` would then need credentials to load it.
+    export TF_DATA_DIR=.terraform/check
+    {{ terraform }} fmt -check -recursive -diff
+    roots="$(just _infra-roots)"
+    [[ -n "${roots}" ]] || { echo "no Terraform root under infra/" >&2; exit 1; }
+    for root in ${roots}; do
+        echo "check-infra: ${root}"
+        {{ terraform }} -chdir="${root}" init -backend=false -input=false -lockfile=readonly
+        {{ terraform }} -chdir="${root}" validate
+        {{ terraform }} -chdir="${root}" test
+        just _infra-refused "${root}"
+    done
+    echo "check-infra: the infra scripts"
+    docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
+        bootstrap-wizard.sh scripts/*.sh scripts/tests/run.sh
+    scripts/tests/run.sh
+
+# `--dry-run` prints every step and runs nothing, `--from <step>` resumes, `--help` lists the steps.
+# Walk through the one-time production setup (spec #32), step by step
+[positional-arguments]
+bootstrap-wizard *args:
+    infra/bootstrap-wizard.sh "$@"
+
+# Fail when a Sevalla CI key in infra/access/ expires within 30 days. scheduled.yml runs it weekly.
+[working-directory('infra')]
+check-key-expiry:
+    scripts/key-expiry.sh access/main.tf
+
+# The test files under a root's tests/refused/ must fail: each passes only when Terraform refuses
+# its plan with the message on its `# refused-with:` line, as it does a destroy of a
+# prevent_destroy resource. `terraform test` itself has no way to expect an error.
+[private]
+[working-directory('infra')]
+_infra-refused root:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    for file in {{ quote(root) }}/tests/refused/*.tftest.hcl; do
+        expected="$(sed -n 's/^# refused-with: //p' "${file}")"
+        [[ -n "${expected}" ]] || { echo "${file} has no '# refused-with:' line" >&2; exit 1; }
+        echo "check-infra: ${file} must be refused with: ${expected}"
+        # -json keeps each diagnostic on one line, unwrapped.
+        if output="$({{ terraform }} -chdir={{ quote(root) }} test -json -test-directory=tests/refused \
+            -filter="tests/refused/${file##*/}")"; then
+            echo "${file} passed, but Terraform must refuse it" >&2
+            exit 1
+        fi
+        grep -qF -- "${expected}" <<<"${output}" || {
+            echo "${file} failed, but not with: ${expected}" >&2
+            echo "${output}" >&2
+            exit 1
+        }
+    done
+
+# Rewrite every root's `.terraform.lock.hcl` from its exact provider pins, hashed for each
+# platform contributors and CI run on (supply-chain decision #24). Run it after bumping a pin.
+[working-directory('infra')]
+lock-infra:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    roots="$(just _infra-roots)"
+    [[ -n "${roots}" ]] || { echo "no Terraform root under infra/" >&2; exit 1; }
+    for root in ${roots}; do
+        {{ terraform }} -chdir="${root}" providers lock \
+            -platform=linux_amd64 -platform=darwin_arm64 -platform=linux_arm64
+    done
+
+# The root modules: the directories directly under infra/ that hold `.tf` files.
+[private]
+[working-directory('infra')]
+_infra-roots:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for dir in */; do
+        if compgen -G "${dir}*.tf" > /dev/null; then
+            echo "${dir%/}"
+        fi
+    done
 
 # Write the generated files to the checkout: `.sqlx/`, `openapi.json` and the TS API types
 gen: gen-backend gen-frontend

@@ -25,8 +25,10 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | Command | What it does |
 |---|---|
 | `just wait-ready` | Block until every service answers its readiness check |
-| `just check` | Run every check CI runs: formatting, lints, type checks, tests, the production build, dependency licenses, bans and sources, new migrations and the GitHub workflows |
+| `just check` | Run every check CI runs: formatting, lints, type checks, tests, the production build, dependency licenses, bans and sources, new migrations, the GitHub workflows and the Terraform roots |
 | `just check-advisories` | Check `Cargo.lock` against the RustSec advisories; CI runs it when `Cargo.lock` changes and daily |
+| `just check-infra` | Check every Terraform root under `infra/`: `fmt`, `validate` and `terraform test` against mocked providers, no credentials needed |
+| `just lock-infra` | Rewrite each root's `.terraform.lock.hcl` for linux_amd64, darwin_arm64 and linux_arm64 after bumping a provider pin |
 | `just logs` | Follow the logs of every service; `just logs backend` follows one |
 | `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |
 | `just seed` | Load the sample **Problems** again; running it twice changes nothing |
@@ -36,6 +38,83 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | `just down` | Stop the stack, keeping its volumes, and the `prod-local` one |
 
 `just` on its own lists every recipe.
+
+## Production setup
+
+The one-time setup before the first deploy is `just bootstrap-wizard` (`infra/bootstrap-wizard.sh`).
+It walks a maintainer through every step in order: the GCP project, `infra/bootstrap/` and its state migration into the bucket, a short-lived broad Sevalla key, `infra/production/` and `infra/access/`, the Namecheap records and the domain, the GitHub `production` environment with its variables and secrets, and deleting the broad key.
+It runs what it can and prints a checklist where only a human can act, then waits for Enter.
+It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and `gh` logged in as a maintainer, `curl` and `jq`.
+
+- `--dry-run` prints every command and checklist step and runs nothing.
+- `--from <step>` resumes at a step after a stop; `--help` lists the steps.
+  Values pass between steps through the Terraform outputs, so a resumed run asks only for the GCP project ID (or takes `--project <id>`).
+- On a first setup, `production-apply` applies the application alone, imports the web process Sevalla created with it as `sevalla_application_process.web`, then applies the rest; once the process is in the state it runs the full apply only.
+- No secret is written to disk: the broad key is read hidden into the process's environment, and each CI key's token goes from `terraform output` straight into `gh secret set`.
+
+## Deploys
+
+Every merge to `main` deploys the merged tree to `https://soluciones.redplanettribe.org` through `.github/workflows/deploy.yml` ([ADR 0008](docs/adr/0008-every-merge-to-main-deploys-the-tested-tree.md)).
+On a merge, four of its jobs run in order, each only when the one before it passed:
+
+1. **build-push** builds the production image, pushes it to `ghcr.io/redplanettribe/problem_repo` tagged `sha-<commit>` and `main`, and attaches a signed build provenance attestation and an SBOM.
+2. **apply** runs `terraform apply` on `infra/production/` in the `production` environment, as the `tf-apply` service account and with the `ci-apply` Sevalla key, so new env vars exist before the code that reads them ([ADR 0004](docs/adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)).
+   The plan it applied is in the job summary.
+3. **deploy** asks Sevalla to deploy that image by digest with the `ci-deploy` key and waits for it to finish, for up to 40 minutes.
+   Sevalla first runs the `migrate` job from the new image; if it fails, the deploy stops and the previous version keeps serving ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
+4. **smoke** runs `just smoke` against the public URL and the merged commit: readiness, retried for about a minute, the home page's title and meta tags, and the version `/api/health/live` reports.
+
+A running deploy is never cancelled; of the merges waiting behind it, only the newest deploys, and it carries every change before it.
+Nothing retries or reverts on its own: a failed job turns `main` red until someone acts.
+
+The workflow reads the repository variables `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_TF_APPLY_SERVICE_ACCOUNT` and `TF_STATE_BUCKET` (from `infra/bootstrap/`'s outputs) and the `production` environment secrets `SEVALLA_CI_APPLY_KEY` and `SEVALLA_CI_DEPLOY_KEY` (from `infra/access/`'s outputs); `apply` names any that is missing.
+
+### When a deploy fails
+
+Open the failed run under **Actions** > **deploy** and start from the first red job.
+
+| Failed job | What is live | What to do |
+|---|---|---|
+| build-push | The previous version; nothing changed. | Read the build log. A broken build is fixed in a pull request; a registry or network error is a **Re-run failed jobs**. |
+| apply | The previous version, with any infra change the apply made before it stopped. | Read the plan and the error in the log. A refused permission means the change needs a maintainer-local apply (the CI keys cannot create or destroy resources). If the state lock is left held by a cancelled run, a maintainer releases it with `terraform force-unlock <lock id>` in `infra/production/`. Then fix forward in a pull request, or re-run the failed jobs. |
+| deploy | The previous version, unless Sevalla finished after the 40 minute timeout. | Open the deployment in the Sevalla dashboard: the `migrate` job's logs show a failed migration, the web process's logs a failed start. Fix forward with a new migration or code change ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md): applied migrations are never edited). A Sevalla outage is a **Re-run failed jobs**, which deploys the same digest again. |
+| smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs, then fix forward in a pull request, or [roll back](#rolling-back) to the last good commit while the fix is reviewed. |
+
+Once build-push has passed, re-running a run's failed jobs never rebuilds: the deploy ships the digest that run pushed.
+Re-run only the newest run: re-running an older one after a newer merge went live would apply that older tree and deploy its image over the newer one.
+
+### Rolling back
+
+Under **Actions** > **deploy** > **Run workflow**, keep the branch `main` and enter the full 40-character SHA of an earlier commit on `main` whose deploy built its image.
+The run skips build-push and apply: its **rollback** job resolves the `sha-<commit>` image to its digest and reads the application ID and site URL from the `infra/production/` state, then **deploy** ships that digest and **smoke** expects `/api/health/live` to report that commit.
+A SHA that is not a full commit SHA, or has no image, fails the rollback job with a message naming it, before anything is deployed.
+
+A rollback is safe only because every migration and env var change follows expand/contract ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)): the older image runs against the newer schema and env vars, and nothing reverts them.
+Roll back no further than the last contract step: an image from before it may expect a column or env var that is gone.
+The older image's `migrate` job still runs first.
+`serve` tolerates migrations newer than its image, but `migrate` uses sqlx's default, which refuses a database holding a migration the image does not know: a rollback past a merged migration fails at that job and the current version keeps serving.
+Until `migrate` tolerates them too, roll back only to a commit with the same migrations.
+A rollback holds only until the next merge to `main`, which deploys `main` again, so fix forward in a pull request.
+It waits behind a running deploy like any other run, and of the runs waiting, the newest wins: a rollback dispatched while a merge's run is pending replaces that run, so the merge ships with the next one, and a merge after a pending rollback replaces the rollback.
+
+## Weekly checks
+
+`.github/workflows/scheduled.yml` runs on Mondays at 07:17 Ecuador time; a failed run reaches the maintainer through GitHub's failed-workflow email.
+
+- **drift** plans `infra/production/` as the `tf-plan` service account with the `ci-plan` key (the repository secret `SEVALLA_CI_PLAN_KEY`) and fails on any change; the plan is in the job summary.
+  Then it queries each record of the `dns_records` output with `dig` and fails when the live values differ from the output's, as when the `_acme-challenge` TXT record is deleted and Sevalla's next certificate renewal would fail.
+- **key-expiry** fails when a key's `expires_at` in `infra/access/main.tf` is 30 days away or less.
+  `just check-key-expiry` runs the same check locally.
+
+| Failed check | What to do |
+|---|---|
+| Terraform drift | Read the plan. A change made in the Sevalla dashboard is undone by the next merge's apply, or by a maintainer-local apply; a change worth keeping goes into `infra/production/` in a pull request. |
+| DNS records | Restore the record the log names on Namecheap, with the type, host and value from `terraform output dns_records` in `infra/production/`. |
+| Key expiry | Rotate the key the log names as `infra/access/main.tf`'s header says: bump its `expires_at` 12 months out, apply `infra/access/` locally and copy the new token into its GitHub secret. |
+
+**Run workflow** on the workflow runs only key-expiry: `tf-plan` trusts scheduled runs, not dispatched ones.
+To check drift again, re-run the latest scheduled run's drift job, but only when nothing has merged to `main` since: a re-run checks out that run's commit, so after a merge it would compare an older `infra/production/` with the newer state.
+The DNS check fails while `dns_records` is empty, so drift is red until the domain is created and Sevalla lists its records; the bootstrap does that before the first deploy.
 
 ## License
 
