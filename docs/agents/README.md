@@ -12,11 +12,13 @@ Issues and specs live in GitHub Issues on redplanettribe/problem_repo, managed v
 
 ### Triage labels
 
-Uses the default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See [`triage-labels.md`](triage-labels.md).
+Uses the default five-label vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`).
+See [`triage-labels.md`](triage-labels.md).
 
 ### Domain docs
 
-Single-context: one root `GLOSSARY.md` plus `docs/adr/`. See [`domain.md`](domain.md).
+Single-context: one root `GLOSSARY.md` plus `docs/adr/`.
+See [`domain.md`](domain.md).
 
 ## ralph
 

@@ -82,13 +82,15 @@ A maintainer triages every new issue from `needs-triage` to one of:
 
 - `needs-info`: waiting on the reporter for more information.
 - `ready-for-human`: fully specified, for a person to implement.
-- `ready-for-agent`: specified well enough for an unattended AI agent to implement. It does not mean the issue is reserved for the maintainer: anyone may take it and drive an agent on it, or write it by hand.
+- `ready-for-agent`: specified well enough for an unattended AI agent to implement.
+  It does not mean the issue is reserved for the maintainer: anyone may take it and drive an agent on it, or write it by hand.
 - closed as `wontfix`.
 
 Take only `ready-for-human` and `ready-for-agent` issues:
 
 1. Comment on the issue that you want to take it.
-2. A maintainer assigns it to you. Assignment is the lock: other contributors, and loops such as `ralph`, skip assigned issues.
+2. A maintainer assigns it to you.
+   Assignment is the lock: other contributors, and loops such as `ralph`, skip assigned issues.
 3. A claim with no activity for 14 days is released, and the issue is unassigned.
 
 A pull request for an issue that was never triaged may be closed and redirected to an issue first; trivial fixes, such as a typo, are welcome without one.
@@ -134,7 +136,7 @@ It runs every check CI runs, and you can run one part while you work:
 | `just check-frontend` | The generated API types, no Route Handlers or Server Functions, ESLint, Prettier, TypeScript, the production build |
 | `just check-workflows` | The GitHub workflows (actionlint, zizmor), the Renovate config, the issue forms and the scripts under `.github/` |
 | `just check-infra` | Every Terraform root: `fmt`, `validate` and `terraform test` against mocked providers, no credentials needed; shellcheck and the tests of `infra/`'s scripts |
-| `just check-docs` | Relative links and anchors in the Markdown files, and the `just` commands the docs quote |
+| `just check-docs` | Relative links and anchors in the Markdown files, and every `just` command quoted in the README, CONTRIBUTING and `AGENTS.md` |
 
 After changing a SQL query, an API route or a migration, run `just gen` to rewrite the generated files (`.sqlx/`, `backend/openapi.json` and the TypeScript API types), and commit them.
 Never edit generated files by hand.
@@ -196,10 +198,12 @@ Only a human signs off:
 
 Migrations follow expand/contract and are immutable once applied in production ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
 
-- Every deploy runs the new migrations first, while the previous version is still serving, and a rollback runs an older image against the newer schema. So every migration must work with the code that is in production now.
+- Every deploy runs the new migrations first, while the previous version is still serving, and a rollback runs an older image against the newer schema.
+  So every migration must work with the code that is in production now.
 - A destructive change (a drop, a rename, a type change, `NOT NULL` without a default) is split across two pull requests that deploy separately: **expand** (add the new shape), ship code that no longer needs the old shape, then **contract** (remove it).
 - The contract step silences squawk's rule with `-- squawk-ignore <rule>` and a one-line justification.
-- A migration already on `main` is never edited, renamed or deleted: fix forward with a new one. CI's `migrations-immutable` check fails when a pull request changes one, and only a maintainer's `migration-fix` label overrides it, for a migration that failed in production and never applied there.
+- A migration already on `main` is never edited, renamed or deleted: fix forward with a new one.
+  CI's `migrations-immutable` check fails when a pull request changes one, and only a maintainer's `migration-fix` label overrides it, for a migration that failed in production and never applied there.
 - Expand/contract applies to environment variables too: add the new one before the code that reads it, and remove the old one only once no deployed code reads it.
 - `just check` lints the migrations your branch adds with squawk, and CODEOWNERS sends every change under `backend/migrations/` to the maintainers.
 
@@ -207,11 +211,13 @@ Migrations follow expand/contract and are immutable once applied in production (
 
 AI-assisted contributions are welcome, and disclosing them is required, without stigma:
 
-- Fill in the template's **AI use** section: none, partial or mostly, and the tool. There is no commit trailer for it.
+- Fill in the template's **AI use** section: none, partial or mostly, and the tool.
+  There is no commit trailer for it.
 - You, the human contributor, must have read and understood every line, run the checks locally, and answer review questions yourself.
 - An undisclosed pull request that was obviously not reviewed by its author may be closed.
 - Anyone may drive an agent on a `ready-for-agent` issue once it is assigned to them; the agent works only on issues assigned to its human.
-- [`AGENTS.md`](AGENTS.md) (also `CLAUDE.md`) tells your agent the commands, the commit and sign-off rules and the glossary. Point your agent at it.
+- [`AGENTS.md`](AGENTS.md) (also `CLAUDE.md`) tells your agent the commands, the commit and sign-off rules and the glossary.
+  Point your agent at it.
 
 ## Review and merge
 
@@ -242,6 +248,7 @@ The [README's Deploys section](README.md#deploys) covers the flow in detail, wha
 ## Communication
 
 - [GitHub Discussions](https://github.com/redplanettribe/problem_repo/discussions) is the place for anything asynchronous; meetups are announced in its Announcements category.
-- The [WhatsApp group](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69) is for real-time chat. A decision made in the chat counts only once it lands in an issue or a discussion.
+- The [WhatsApp group](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69) is for real-time chat.
+  A decision made in the chat counts only once it lands in an issue or a discussion.
 - Security vulnerabilities go to [private vulnerability reporting](https://github.com/redplanettribe/problem_repo/security/advisories/new).
 - Code of Conduct concerns go to info@redplanettribe.org, as the [Code of Conduct](https://github.com/redplanettribe/.github/blob/main/CODE_OF_CONDUCT.md) describes.

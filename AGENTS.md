@@ -10,7 +10,8 @@ The repository is Problem Repository: a Rust API over Postgres (`backend/`), a s
 
 - Work only on an issue labelled `ready-for-agent` and assigned to the human driving you.
   If it is not assigned to them, stop and tell them: assignment is the lock that keeps two contributors off the same issue.
-- Stay within that issue. Do not create, label, close or comment on issues, and do not open pull requests, unless your human asks you to.
+- Stay within that issue.
+  Do not create, label, close or comment on issues, and do not open pull requests, unless your human asks you to.
 - Never work on a `good first issue`: those are for people learning the codebase.
 
 ## Domain language
@@ -24,7 +25,7 @@ User-facing copy in the site is Spanish; everything else (code, comments, docs, 
 
 ## Commands
 
-Docker and `just` are the only prerequisites: every command runs in a container, so never install a toolchain on the host.
+Docker (with Compose) and `just` are the only prerequisites: every command runs in a container, so never install a toolchain on the host.
 Run everything from the repository root.
 
 | Package | Command | What it runs |
@@ -46,14 +47,17 @@ Never edit generated files (`.sqlx/`, `backend/openapi.json`, `frontend/lib/api-
 
 Migrations live in `backend/migrations/` and follow expand/contract ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)):
 
-- Never edit, rename or delete a migration that is already on `main`; write a new one. CI fails a pull request that changes one.
+- Never edit, rename or delete a migration that is already on `main`; write a new one.
+  CI fails a pull request that changes one.
 - Every migration must work with the code in production now, because a deploy migrates while the previous version still serves, and a rollback runs older code on the newer schema.
-- Split a destructive change (drop, rename, type change, `NOT NULL` without a default) into an expand pull request and a later contract pull request. The contract step silences squawk with `-- squawk-ignore <rule>` and a one-line justification.
+- Split a destructive change (drop, rename, type change, `NOT NULL` without a default) into an expand pull request and a later contract pull request.
+  The contract step silences squawk with `-- squawk-ignore <rule>` and a one-line justification.
 - The same rule holds for environment variables: add before reading, remove only once nothing deployed reads it.
 
 ## Commits and sign-off
 
-- Pull requests are squash-merged, and the pull request title is a Conventional Commit: `<type>(<scope>): <summary>`, with a type from `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf` and an optional scope from `backend`, `frontend`, `infra`, `docs`, `deps`. Write your commit messages the same way.
+- Pull requests are squash-merged, and the pull request title is a Conventional Commit: `<type>(<scope>): <summary>`, with a type from `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf` and an optional scope from `backend`, `frontend`, `infra`, `docs`, `deps`.
+  Write your commit messages the same way.
 - Commit under the git identity already configured, which is your human's, and sign off with `git commit -s`.
   Your human certifies the Developer Certificate of Origin by reviewing your commits before they leave their machine ([ADR 0002](docs/adr/0002-agpl-and-dco.md)).
 - Never sign off under your own identity, never change the git identity, and never add a `Co-Authored-By` or other agent trailer.
