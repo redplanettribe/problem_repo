@@ -218,8 +218,20 @@ jobs:
     timeout-minutes: 40
     environment: production
     # The action talks only to Sevalla's API with the `ci-deploy` key: read and update on the app.
-    permissions: {}
+    # The checkout is for the pull check's script.
+    permissions:
+      contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Sevalla pulls with no registry credential, and this job never logs in to one, so this reads
+      # exactly what Sevalla can. A private package fails here, naming the fix, instead of failing
+      # the Sevalla deployment with only "status: failed".
+      - name: Check Sevalla can pull the image
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}@${{ needs.build-push.outputs.digest || needs.rollback.outputs.digest }}
+        run: infra/scripts/require-public-image.sh "${IMAGE_REF}"
       - uses: sevalla/sevalla-deploy@7c7c950159d77e43488336811480126850d5abb3 # v3.0.0
         with:
           action: deploy-app

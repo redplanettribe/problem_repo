@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The infra scripts against fixtures: key-expiry.sh with a fixed `now`, dns-records.sh
-# with a fake `dig` that answers from a zone file, image-digest.sh with a fake `docker` that
-# answers from a registry file, require-settings.sh, plan.sh and production-outputs.sh with a fake
-# `terraform`, bootstrap-wizard.sh with fake terraform, gcloud, gh and jq.
+# with a fake `dig` that answers from a zone file, image-digest.sh and require-public-image.sh with
+# a fake `docker` that answers from a registry file, require-settings.sh, plan.sh and
+# production-outputs.sh with a fake `terraform`, bootstrap-wizard.sh with fake terraform, gcloud,
+# gh and jq.
 # `just check-infra` runs it.
 set -euo pipefail
 
@@ -177,6 +178,31 @@ fi
 printf '%s %s\n' "${image}:sha-${sha}" "not-a-digest" > "${scratch}/registry"
 expect fail "a registry answer with no digest" 'no digest' -- \
     image_digest "${image}" "${sha}"
+
+# require-public-image.sh: the same fake docker, keyed by the <image>@<digest> reference.
+require_public_image() {
+    PATH="${scratch}/bin:${PATH}" FAKE_REGISTRY="${scratch}/registry" "${scripts}/require-public-image.sh" "$@"
+}
+printf '%s %s\n' "${image}@${digest}" "${digest}" > "${scratch}/registry"
+expect pass "a digest the registry answers for anonymously" "^${image}@${digest} is readable anonymously\\.\$" -- \
+    require_public_image "${image}@${digest}"
+other="sha256:$(printf 'c%.0s' {1..64})"
+expect fail "a digest the registry refuses, in a GHCR package" \
+    "^::error::If the package is private, .*github.com/redplanettribe > Packages > problem_repo > Package settings" -- \
+    require_public_image "${image}@${other}"
+expect fail "the refusal names the reference" "^::error::Sevalla cannot pull ${image}@${other}: " -- \
+    require_public_image "${image}@${other}"
+expect fail "the refusal quotes the registry's whole answer" '^ERROR: .*: not found$' -- \
+    require_public_image "${image}@${other}"
+expect fail "a tag instead of a digest" 'is not <registry>/<repository>@sha256' -- \
+    require_public_image "${image}:main"
+expect fail "shell syntax in the reference" 'is not <registry>' -- \
+    require_public_image "${image}@sha256:\$(touch ${scratch}/pwned)"
+expect fail "no reference" 'usage' -- require_public_image
+if [[ -e "${scratch}/pwned" ]]; then
+    echo "FAIL: shell syntax in the reference was run" >&2
+    failures=$((failures + 1))
+fi
 
 # require-settings.sh: names every setting that is unset or empty, with its label.
 require_settings() {
