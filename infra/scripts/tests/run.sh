@@ -177,14 +177,17 @@ printf '%s %s\n' "${image}:sha-${sha}" "not-a-digest" > "${scratch}/registry"
 expect fail "a registry answer with no digest" 'no digest' -- \
     image_digest "${image}" "${sha}"
 
-# bootstrap-wizard.sh, copied into a scratch infra/ with fake terraform, gcloud, gh and jq that log
-# their arguments to ${WIZ_LOG}. Every value a fake hands out as secret (the GCP token and the key
+# bootstrap-wizard.sh, copied into a scratch infra/ with fake terraform, gcloud, gh, curl and jq that
+# log their arguments to ${WIZ_LOG}. Every value a fake hands out as secret (the GCP token and the key
 # tokens) and the broad key carry ${WIZ_NONCE}, so a search for the nonce finds any copy on disk.
-# The fake gh logs what it reads on stdin in rot13, never in clear.
+# The fake gh and curl log what they read on stdin in rot13, never in clear. The production state
+# holds sevalla_application_process.web once the file ${WIZ_WEB_STATE} exists, which an import
+# creates; Sevalla's API lists the web process web-1 of the application app-1, or fails when
+# ${WIZ_CURL_FAIL} is set.
 wiz="${scratch}/wizard"
 mkdir -p "${wiz}/infra/bootstrap" "${wiz}/infra/production" "${wiz}/infra/access" "${wiz}/bin"
 cp "${scripts%/scripts}/bootstrap-wizard.sh" "${scripts%/scripts}/.terraform-version" "${wiz}/infra/"
-export WIZ_LOG="${wiz}/log" WIZ_NONCE="nonce$$x" WIZ_TF_VERSION
+export WIZ_LOG="${wiz}/log" WIZ_NONCE="nonce$$x" WIZ_WEB_STATE="${wiz}/web-in-state" WIZ_TF_VERSION
 WIZ_TF_VERSION="$(tr -d '[:space:]' < "${wiz}/infra/.terraform-version")"
 broad_key="broad-key-${WIZ_NONCE}"
 cat > "${wiz}/bin/terraform" <<'FAKE'
@@ -205,15 +208,24 @@ case "$1" in
         fi
         ;;
     state)
-        if [[ "$2" == list ]]; then echo google_storage_bucket.state; echo google_service_account.tf_plan
+        if [[ "$2" == list && "${root}" == production ]]; then
+            echo sevalla_application.app
+            if [[ -e "${WIZ_WEB_STATE}" ]]; then echo sevalla_application_process.web; fi
+        elif [[ "$2" == list ]]; then echo google_storage_bucket.state; echo google_service_account.tf_plan
+        elif [[ "${*: -1}" == sevalla_application.app ]]; then
+            printf '    display_name = "problem_repo"\n    id           = "app-1"\n'
         else printf '    is_primary  = true\n    name        = "soluciones.redplanettribe.org"\n    status      = "ACTIVE"\n'
         fi
         ;;
-    apply)
+    apply | import)
         [[ -n "${GOOGLE_OAUTH_ACCESS_TOKEN:-}" ]] || { echo "fake terraform: no GCP token" >&2; exit 1; }
         if [[ "${root}" != bootstrap && "${SEVALLA_API_KEY:-}" != "broad-key-${WIZ_NONCE}" ]]; then
-            echo "fake terraform: apply in ${root} without the broad key" >&2
+            echo "fake terraform: $1 in ${root} without the broad key" >&2
             exit 1
+        fi
+        if [[ "$1" == import ]]; then
+            [[ ! -e "${WIZ_WEB_STATE}" ]] || { echo "fake terraform: $2 is already in the state" >&2; exit 1; }
+            touch "${WIZ_WEB_STATE}"
         fi
         ;;
 esac
@@ -239,11 +251,23 @@ else
     echo "gh $*" >> "${WIZ_LOG}"
 fi
 FAKE
+cat > "${wiz}/bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'curl %s\n  stdin in rot13: %s\n' "$*" "$(tr 'a-zA-Z' 'n-za-mN-ZA-M')" >> "${WIZ_LOG}"
+if [[ -n "${WIZ_CURL_FAIL:-}" ]]; then echo "curl: (22) The requested URL returned error: 401" >&2; exit 22; fi
+[[ "${*: -1}" == https://api.sevalla.com/v3/applications/app-1/processes* ]] || exit 22
+echo '{"data":[{"id":"web-1","type":"web"},{"id":"job-1","type":"job"}],"total":2}'
+FAKE
 cat > "${wiz}/bin/jq" <<'FAKE'
 #!/usr/bin/env bash
 echo "jq $*" >> "${WIZ_LOG}"
-cat > /dev/null
-printf 'TXT\t_acme-challenge.soluciones\tacme\n'
+input="$(cat)"
+if [[ "$*" == *'"web"'* ]]; then
+    [[ "${input}" == *'"id":"web-1"'* ]] && echo web-1
+else
+    printf 'TXT\t_acme-challenge.soluciones\tacme\n'
+fi
 FAKE
 chmod +x "${wiz}/bin/"*
 
@@ -252,7 +276,7 @@ wizard() {
 }
 reset_wizard() {
     : > "${WIZ_LOG}"
-    rm -f "${wiz}/infra/bootstrap/backend_override.tf"
+    rm -f "${wiz}/infra/bootstrap/backend_override.tf" "${WIZ_WEB_STATE}"
     echo '{"local": "state"}' > "${wiz}/infra/bootstrap/terraform.tfstate"
 }
 # check <description> <command...>: passes when the command does.
@@ -295,7 +319,6 @@ check "the dry run writes no backend override" absent "${wiz}/infra/bootstrap/ba
 for line in \
     '+ terraform -chdir=bootstrap apply -var=project_id=wizard-test-1' \
     '+ terraform -chdir=bootstrap init -input=false -migrate-state -force-copy -backend-config=bucket=wizard-test-1-tfstate' \
-    '+ terraform -chdir=production apply' \
     '+ terraform -chdir=access apply -var=state_bucket=wizard-test-1-tfstate' \
     '+ terraform -chdir=production apply -refresh-only -auto-approve -input=false' \
     '+ gh api --method POST repos/redplanettribe/problem_repo/environments/production/deployment-branch-policies --silent -f name=main -f type=branch' \
@@ -307,6 +330,22 @@ for line in \
     '[ ] Add no CAA record that leaves out pki.goog'; do
     check "the dry run prints: ${line}" grep -qF -- "${line}" "${dry}"
 done
+
+# production-apply adopts the web process Sevalla created with the application, between a targeted
+# and a full apply.
+line_of() {
+    { grep -nxF -- "$1" "$2" || true; } | head -1 | cut -d: -f1
+}
+targeted="$(line_of '+ terraform -chdir=production apply -target=sevalla_application.app' "${dry}")"
+imported="$(line_of "+ terraform -chdir=production import sevalla_application_process.web '<application-id>/<web-process-id>'" "${dry}")"
+full="$(line_of '+ terraform -chdir=production apply' "${dry}")"
+check "the dry run prints the targeted apply (line ${targeted:-none})" test -n "${targeted}"
+check "the dry run prints the web process's import (line ${imported:-none})" test -n "${imported}"
+check "the dry run prints the full apply (line ${full:-none})" test -n "${full}"
+check "the dry run prints the targeted apply, the import and the full apply in order" \
+    test "${targeted:-0}" -lt "${imported:-0}" -a "${imported:-0}" -lt "${full:-0}"
+check "the dry run prints how the web process's ID is found" \
+    grep -qF 'https://api.sevalla.com/v3/applications/<application-id>/processes' "${dry}"
 
 # The names the wizard sets are exactly the ones the workflows read.
 workflows="${scripts%/infra/scripts}/.github/workflows"
@@ -364,8 +403,33 @@ for entry in \
     "variable set TF_STATE_BUCKET --repo redplanettribe/problem_repo|val-state_bucket"; do
     check "the run piped ${entry#*|} into gh ${entry%%|*}" piped "${entry%%|*}" "${entry#*|}"
 done
+check "the run applied the application, imported the web process, then applied the rest" test \
+    "$(grep -E '^terraform -chdir=production (apply|import)' "${WIZ_LOG}" | head -3 | tr '\n' '|')" == \
+    "terraform -chdir=production apply -target=sevalla_application.app|terraform -chdir=production import sevalla_application_process.web app-1/web-1|terraform -chdir=production apply|"
+check "the run gave curl the broad key on stdin only" \
+    grep -qxF "  stdin in rot13: $(rot13 "Authorization: Bearer ${broad_key}")" "${WIZ_LOG}"
 check "the run wrote no secret to disk" test -z "$(grep -rlF "${WIZ_NONCE}" "${scratch}" || true)"
 check "the run printed no secret" lacks "${WIZ_NONCE}" "${live}"
+
+# production-apply again, with the web process in the state: no targeted apply, no import. Standard
+# input: the key, then Enter for the rest.
+wizard_from_production() {
+    printf '%s\n%s\n\n\n\n\n\n' "${broad_key}" "$@" | wizard --project wizard-test-1 --from production-apply
+}
+: > "${WIZ_LOG}"
+expect pass "a run resumed at production-apply with the web process in the state" 'Done\.' -- \
+    wizard_from_production
+check "the resumed run neither targeted nor imported" \
+    test -z "$(grep -E '^terraform -chdir=production (apply -target|import)' "${WIZ_LOG}" || true)"
+check "the resumed run applied production" grep -qx 'terraform -chdir=production apply' "${WIZ_LOG}"
+
+# When Sevalla's API cannot be asked, the step says how to find the ID and reads it.
+reset_wizard
+expect pass "production-apply when the API lookup fails" \
+    'api.sevalla.com/v3/applications/app-1/processes' -- \
+    env WIZ_CURL_FAIL=1 bash -c "$(declare -f wizard wizard_from_production); wiz='${wiz}' broad_key='${broad_key}' wizard_from_production web-9"
+check "the step imported the ID it read" \
+    grep -qx 'terraform -chdir=production import sevalla_application_process.web app-1/web-9' "${WIZ_LOG}"
 
 reset_wizard
 expect pass "a run resumed at github-variables" 'Step 12/15: github-variables' -- \

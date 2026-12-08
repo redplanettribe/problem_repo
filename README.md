@@ -44,11 +44,12 @@ Edit the ports in `.env` if they clash with something else on your machine.
 The one-time setup before the first deploy is `just bootstrap-wizard` (`infra/bootstrap-wizard.sh`).
 It walks a maintainer through every step in order: the GCP project, `infra/bootstrap/` and its state migration into the bucket, a short-lived broad Sevalla key, `infra/production/` and `infra/access/`, the Namecheap records and the domain, the GitHub `production` environment with its variables and secrets, and deleting the broad key.
 It runs what it can and prints a checklist where only a human can act, then waits for Enter.
-It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and `gh` logged in as a maintainer, and `jq`.
+It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and `gh` logged in as a maintainer, `curl` and `jq`.
 
 - `--dry-run` prints every command and checklist step and runs nothing.
 - `--from <step>` resumes at a step after a stop; `--help` lists the steps.
   Values pass between steps through the Terraform outputs, so a resumed run asks only for the GCP project ID (or takes `--project <id>`).
+- On a first setup, `production-apply` applies the application alone, imports the web process Sevalla created with it as `sevalla_application_process.web`, then applies the rest; once the process is in the state it runs the full apply only.
 - No secret is written to disk: the broad key is read hidden into the process's environment, and each CI key's token goes from `terraform output` straight into `gh secret set`.
 
 ## Deploys

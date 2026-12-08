@@ -81,10 +81,12 @@ resource "sevalla_application" "app" {
 }
 
 # Sevalla creates the web process with the application, so it is imported rather than created.
-# The first maintainer-local apply creates the application alone, then imports the process:
+# The first maintainer-local apply creates the application alone, then imports the process
+# (the bootstrap wizard's production-apply step does all three):
 #   terraform apply -target=sevalla_application.app
 #   terraform import sevalla_application_process.web <application id>/<web process id>
 #   terraform apply
+# An `import {}` block cannot do it: its ID needs the application's, unknown until it exists.
 resource "sevalla_application_process" "web" {
   application_id   = sevalla_application.app.id
   display_name     = "web"

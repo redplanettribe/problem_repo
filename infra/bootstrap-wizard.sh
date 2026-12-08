@@ -17,7 +17,7 @@
 # copies at rest are the ones Terraform keeps in the state bucket.
 #
 # Needs terraform (the version in infra/.terraform-version), gcloud logged in as a maintainer,
-# gh logged in with admin rights on the repository, and jq. Bash 3.2 compatible (macOS).
+# gh logged in with admin rights on the repository, curl and jq. Bash 3.2 compatible (macOS).
 set -euo pipefail
 
 infra="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -180,8 +180,8 @@ capture() {
     fi
 }
 
-# human <title> <item...>: what the maintainer does by hand, then Enter.
-human() {
+# checklist <title> <item...>: what the maintainer does by hand.
+checklist() {
     say ""
     say "  >> By hand: $1"
     shift
@@ -189,6 +189,11 @@ human() {
     for item in "$@"; do
         say "     [ ] ${item}"
     done
+}
+
+# human <title> <item...>: the checklist, then Enter.
+human() {
+    checklist "$@"
     if ! dry; then
         read -r -p "     Press Enter when done. " _ || die "no answer on standard input"
     fi
@@ -308,15 +313,46 @@ namecheap_items=(
     "Add no CAA record that leaves out pki.goog, and check none is there: Sevalla's certificates come from Google Trust Services."
 )
 
-# One attribute of the domain from the production state, e.g. status or is_primary.
+# state_attribute <placeholder> <address> <attribute>: one attribute of a resource in the
+# production state, e.g. the domain's status or is_primary.
+state_attribute() {
+    if dry; then
+        tf_capture "" production state show -no-color "$2" > /dev/null
+        printf '%s\n' "$1"
+        return
+    fi
+    tf_capture "" production state show -no-color "$2" |
+        sed -n "s/^ *$3 *= *\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p"
+}
+
 domain_attribute() {
-    tf_capture "" production state show -no-color sevalla_application_domain.site |
-        sed -n "s/^ *$1 *= *\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p"
+    state_attribute "" sevalla_application_domain.site "$1"
+}
+
+# The web process Sevalla created with the application <id>: its ID, asked of Sevalla's API with
+# the broad key, which goes to curl on stdin, never in an argument. Empty when the API does not
+# answer with exactly one web process.
+web_process_id() {
+    local url="https://api.sevalla.com/v3/applications/$1/processes?limit=100"
+    local select='.data[] | select(.type == "web") | .id'
+    # shellcheck disable=SC2016 # printed, not expanded
+    printf '+ %s | %s | %s\n' "printf 'Authorization: Bearer %s\n' \"\$SEVALLA_API_KEY\"" \
+        "$(quote curl -fsS --proto =https -H @- "${url}")" "$(quote jq -r "${select}")" >&2
+    if dry; then
+        printf '%s\n' "<web-process-id>"
+        return
+    fi
+    local ids
+    ids="$(printf 'Authorization: Bearer %s\n' "${SEVALLA_API_KEY}" |
+        curl -fsS --proto =https -H @- "${url}" | jq -r "${select}")" || ids=""
+    if [[ -n "${ids}" && "${ids}" != *$'\n'* ]]; then
+        printf '%s\n' "${ids}"
+    fi
 }
 
 step_preflight() {
     local tool want version
-    for tool in terraform gcloud gh jq; do
+    for tool in terraform gcloud gh curl jq; do
         run command -v "${tool}" || die "${tool} is not installed"
     done
     want="$(tr -d '[:space:]' < .terraform-version)"
@@ -381,9 +417,39 @@ step_sevalla_key() {
     need_broad_key
 }
 
+# Sevalla creates the web process with the application, so on a first setup the application is
+# applied alone and its web process imported as sevalla_application_process.web before the full
+# apply; otherwise the full apply would try to create a second one (infra/production/main.tf).
+# Once the process is in the state, a re-run goes straight to the full apply.
 step_production_apply() {
     need_broad_key
     init_remote production
+    local listed
+    listed="$(tf_capture "" production state list)"
+    if grep -qx sevalla_application_process.web <<<"${listed}"; then
+        say "sevalla_application_process.web is in the state already: no targeted apply, no import."
+    else
+        say "First the application alone; Sevalla creates its web process with it, which is then imported."
+        tf production apply -target=sevalla_application.app
+        local app_id process_id
+        app_id="$(state_attribute "<application-id>" sevalla_application.app id)"
+        [[ -n "${app_id}" ]] || die "no sevalla_application.app id in the production state"
+        process_id="$(web_process_id "${app_id}")"
+        if dry; then
+            say "Should the API not answer with exactly one web process, the step says how to find its ID and asks for it."
+        elif [[ -z "${process_id}" ]]; then
+            # shellcheck disable=SC2016 # printed, not expanded
+            checklist "find the web process's ID" \
+                "Sevalla's API did not answer with exactly one web process. In another shell, read the broad key with" \
+                '`read -rs SEVALLA_API_KEY`, then list the application'"'"'s processes:' \
+                "printf 'Authorization: Bearer %s\\n' \"\$SEVALLA_API_KEY\" | curl -fsS -H @- https://api.sevalla.com/v3/applications/${app_id}/processes" \
+                'Its "data" lists the processes; note the "id" of the one whose "type" is "web".'
+            read -r -p "     The web process ID: " process_id || die "no web process ID on standard input"
+        fi
+        [[ "${process_id}" =~ ^[A-Za-z0-9-]+$ || "${process_id}" == "<web-process-id>" ]] ||
+            die "'${process_id}' is not a Sevalla process ID"
+        tf production import sevalla_application_process.web "${app_id}/${process_id}"
+    fi
     tf production apply
 }
 
