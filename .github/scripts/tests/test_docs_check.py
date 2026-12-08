@@ -17,16 +17,22 @@ RECIPES = "check check-docs dev logs smoke"
 
 
 class DocsCheck(unittest.TestCase):
-    def run_check(self, files, recipes=RECIPES, tracked=None):
-        """Write `files` into a fresh repo and run the check there. `tracked` is the file list
-        git would hand the check; by default every file written."""
+    def run_check(self, files, recipes=RECIPES, tracked=None, symlinks=None):
+        """Write `files` into a fresh repo, add `symlinks` (path to target, as git stores a
+        tracked symlink) and run the check there. `tracked` is the file list git would hand the
+        check; by default every file and symlink written."""
+        symlinks = symlinks or {}
         with tempfile.TemporaryDirectory() as repo:
             for path, content in files.items():
                 full = os.path.join(repo, path)
                 os.makedirs(os.path.dirname(full), exist_ok=True)
                 with open(full, "w", encoding="utf-8") as f:
                     f.write(textwrap.dedent(content))
-            listed = list(files) if tracked is None else tracked
+            for path, target in symlinks.items():
+                full = os.path.join(repo, path)
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                os.symlink(target, full)
+            listed = list(files) + list(symlinks) if tracked is None else tracked
             env = {k: v for k, v in os.environ.items() if k != "RECIPES"}
             if recipes is not None:
                 env["RECIPES"] = recipes
@@ -208,6 +214,26 @@ class Links(DocsCheck):
             "docs/b.md:1: broken link 'c.md'",
         )
         self.assertIn("2 broken", result.stderr)
+
+    def test_a_symlinked_markdown_file_is_read_once_through_its_target(self):
+        # CLAUDE.md is a tracked symlink to AGENTS.md: a broken anchor in AGENTS.md is reported
+        # once, against AGENTS.md, never again against CLAUDE.md.
+        result = self.assert_fails(
+            {"AGENTS.md": "# Agents\n\n[gone](#missing)\n"},
+            "AGENTS.md:3: broken link '#missing'",
+            symlinks={"CLAUDE.md": "AGENTS.md"},
+        )
+        self.assertNotIn("CLAUDE.md", result.stderr)
+        self.assertIn("1 broken", result.stderr)
+
+    def test_a_link_to_a_symlinked_markdown_file_resolves(self):
+        self.assert_passes(
+            {
+                "AGENTS.md": "# Agents\n\n## Commands\n",
+                "README.md": "See [CLAUDE.md](CLAUDE.md) and [its commands](CLAUDE.md#commands).\n",
+            },
+            symlinks={"CLAUDE.md": "AGENTS.md"},
+        )
 
     def test_markdown_files_git_does_not_track_are_not_checked(self):
         self.assert_passes(

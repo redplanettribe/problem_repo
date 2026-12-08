@@ -1,6 +1,7 @@
 """The docs check (spec #33, ticket #61): the docs cannot rot silently.
 
-- Every relative link in a Markdown file git tracks resolves to a file or directory git tracks,
+- Every relative link in a Markdown file git tracks (a symlinked one is read through its target
+  only) resolves to a file or directory git tracks,
   and its anchor, when it points into a Markdown file, to a heading (or an HTML id) there, slugged
   as GitHub slugs it.
 - Every `just <recipe>` quoted in code (a code span, or a shell block without its comments) in
@@ -53,8 +54,9 @@ REFERENCE_DEFINITION = re.compile(
 HTML_LINK = re.compile(r"<[A-Za-z][^>]*?\s(?:href|src)\s*=\s*[\"'](?P<target>[^\"']*)[\"']")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
-# `just <recipe>` at the start of a command; a flag (`just --list`), a placeholder
-# (`just <recipe>`), nor is a variable override (`just url=x smoke`).
+# `just <recipe>` at the start of a command. Three quoted forms are not read as a recipe name:
+# a flag (`just --list`), a placeholder (`just <recipe>`) and a variable override
+# (`just url=x smoke`).
 JUST_COMMAND = re.compile(r"(?:^|(?<=[\s;&|(]))just[ \t]+([A-Za-z0-9_][A-Za-z0-9_-]*)(?![\w=-])")
 
 
@@ -200,7 +202,10 @@ def main():
     listed = [path for path in sys.stdin.read().split("\0") if path]
     repo = Repo(listed)
     errors = []
-    for path in sorted(p for p in repo.files if p.endswith(".md")):
+    # A symlinked Markdown file (CLAUDE.md, a link to AGENTS.md) is read once, through its target,
+    # so its findings name the file to edit. A link to the symlink still resolves: it stays in
+    # repo.files.
+    for path in sorted(p for p in repo.files if p.endswith(".md") and not os.path.islink(p)):
         doc = repo.parse(path)
         for line, target in doc.links():
             reason = repo.broken(path, target)
