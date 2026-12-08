@@ -2,16 +2,28 @@
 # gated on the one before. A failed job stops the pipeline and turns `main` red; the README's
 # "Deploys" section says what to do then. Docs-only merges run it too, so no app change is ever
 # lost behind a cancelled run.
+#
+# A dispatch with a `sha` input is the rollback (ADR 0008): it skips build-push and apply, resolves
+# that commit's `sha-<sha>` image to its digest in the `rollback` job, then runs the same deploy and
+# smoke against it. It is only safe because migrations and env vars follow expand/contract
+# (ADR 0007): the older image runs against the newer schema and env vars, which nothing reverts.
 
 name: deploy
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit SHA of an earlier deploy on main; its image is redeployed by digest
+        required: true
+        type: string
 
 permissions: {}
 
-# A running deploy is never cancelled; of the runs waiting behind it, the newest wins.
+# A running deploy is never cancelled; of the runs waiting behind it, the newest wins, rollbacks
+# included.
 concurrency:
   group: production
   cancel-in-progress: false
@@ -25,6 +37,7 @@ jobs:
   # The production image (ADR 0003), tagged `sha-<full sha>` and `main`, with a signed build
   # provenance attestation and a BuildKit SBOM.
   build-push:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -83,6 +96,7 @@ jobs:
   # and update on the app and database, so it can neither create nor destroy (ADR 0004).
   apply:
     needs: build-push
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Only `main` may use the environment; its secrets are SEVALLA_CI_APPLY_KEY and
@@ -146,6 +160,7 @@ jobs:
             printf '~~~\n\n</details>\n'
           } >> "${GITHUB_STEP_SUMMARY}"
           terraform apply -input=false "${plan}"
+      # The rollback job reads the same outputs; change both together.
       - name: Read the application ID and site URL
         id: outputs
         working-directory: infra/production
@@ -160,11 +175,82 @@ jobs:
           echo "application-id=${application_id}" >> "${GITHUB_OUTPUT}"
           echo "site-url=${site_url}" >> "${GITHUB_OUTPUT}"
 
-  # Ships the image build-push pushed, by digest, never a tag (ADR 0008). Sevalla first runs the
+  # The rollback dispatch's stand-in for build-push and apply: the digest of the `sha-<sha>` image
+  # and the state's application ID and site URL, with no build and no apply. An unknown SHA fails
+  # the first step, before any credential is minted and before anything is deployed.
+  rollback:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # tf-apply trusts only this environment, and the environment only `main`, so a rollback is
+    # dispatched from `main`; the `sha` input names the commit to redeploy.
+    environment: production
+    permissions:
+      contents: read
+      # Read infra/production/'s state as `tf-apply`; nothing is planned or applied.
+      id-token: write
+    outputs:
+      sha: ${{ steps.image.outputs.sha }}
+      digest: ${{ steps.image.outputs.digest }}
+      application-id: ${{ steps.outputs.outputs.application-id }}
+      site-url: ${{ steps.outputs.outputs.site-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The input reaches the script only through the environment, and the script checks it is a
+      # full hex SHA before using it. The package is public, so no registry login.
+      - name: Resolve the image to roll back to
+        id: image
+        env:
+          SHA: ${{ inputs.sha }}
+        run: infra/scripts/image-digest.sh "${IMAGE}" "${SHA}" >> "${GITHUB_OUTPUT}"
+      - name: Check the production settings
+        env:
+          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
+        run: |
+          missing=()
+          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
+          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_APPLY_SERVICE_ACCOUNT)
+          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
+          [[ -n "${SEVALLA_CI_DEPLOY_KEY}" ]] || missing+=("SEVALLA_CI_DEPLOY_KEY (production environment secret)")
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Settings missing for the rollback: ${missing[*]}"
+            exit 1
+          fi
+      # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
+      - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
+        with:
+          service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      - name: Read the application ID and site URL
+        id: outputs
+        working-directory: infra/production
+        env:
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
+          # The same reads as apply's; change both together.
+          application_id="$(terraform output -raw application_id)"
+          site_url="$(terraform output -raw site_url)"
+          [[ -n "${application_id}" && -n "${site_url}" ]] || {
+            echo "::error::infra/production/ has no application_id or site_url output."
+            exit 1
+          }
+          echo "application-id=${application_id}" >> "${GITHUB_OUTPUT}"
+          echo "site-url=${site_url}" >> "${GITHUB_OUTPUT}"
+
+  # Ships the image build-push pushed, or on a rollback the image the rollback job resolved, by
+  # digest, never a tag (ADR 0008). Sevalla first runs the
   # `migrate` beforeDeployment job from that image (ADR 0007); a failed migration or deploy fails
   # this job, turns `main` red and leaves the previous version serving. Nothing retries or reverts.
   deploy:
-    needs: [build-push, apply]
+    needs: [build-push, apply, rollback]
+    # One path ran and passed: build-push and apply on a push, rollback on a dispatch.
+    if: ${{ !cancelled() && !failure() && (needs.apply.result == 'success' || needs.rollback.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: production
@@ -175,16 +261,18 @@ jobs:
         with:
           action: deploy-app
           sevalla-token: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
-          app-id: ${{ needs.apply.outputs.application-id }}
-          # The digest of the image index build-push pushed (linux/amd64 plus its SBOM).
-          docker-image: ${{ env.IMAGE }}@${{ needs.build-push.outputs.digest }}
+          app-id: ${{ needs.apply.outputs.application-id || needs.rollback.outputs.application-id }}
+          # The digest of the image index build-push pushed (linux/amd64 plus its SBOM), or of the
+          # one the rollback resolved.
+          docker-image: ${{ env.IMAGE }}@${{ needs.build-push.outputs.digest || needs.rollback.outputs.digest }}
           wait-for-finish: true
 
   # The same `just smoke` a contributor runs against `just prod-local`, here against the public
-  # URL and this commit: readiness (retried for about 60 s while the new version warms up), the
+  # URL and the deployed commit (this one, or the rollback's): readiness (retried for about 60 s while the new version warms up), the
   # home page's title and meta tags, and the version /api/health/live reports.
   smoke:
-    needs: [apply, deploy]
+    needs: [apply, rollback, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -199,5 +287,7 @@ jobs:
           tool: just@1.59.0
       - name: Smoke-check the deployed site
         env:
-          SITE_URL: ${{ needs.apply.outputs.site-url }}
-        run: just smoke "${SITE_URL}" "${GITHUB_SHA}"
+          SITE_URL: ${{ needs.apply.outputs.site-url || needs.rollback.outputs.site-url }}
+          # On a dispatch GITHUB_SHA is main's head, not the commit rolled back to.
+          VERSION: ${{ needs.rollback.outputs.sha || github.sha }}
+        run: just smoke "${SITE_URL}" "${VERSION}"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The weekly checks' scripts against fixtures: key-expiry.sh with a fixed `now`, dns-records.sh
-# with a fake `dig` that answers from a zone file. `just check-infra` runs it.
+# The infra scripts against fixtures: key-expiry.sh with a fixed `now`, dns-records.sh
+# with a fake `dig` that answers from a zone file, image-digest.sh with a fake `docker` that
+# answers from a registry file. `just check-infra` runs it.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -124,8 +125,54 @@ printf 'TXT\tonly-two-fields\n' > "${scratch}/bad.tsv"
 expect fail "a malformed record line" 'line 1' -- \
     dns_records "${scratch}/bad.tsv"
 
+# image-digest.sh: a fake docker answers `docker buildx imagetools inspect <ref>` from
+# ${FAKE_REGISTRY}, one "<ref> <digest>" per line, and fails like the real one on any other ref.
+cat > "${scratch}/bin/docker" <<'DOCKER'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1 $2 $3" == "buildx imagetools inspect" ]] || { echo "fake docker: unexpected $*" >&2; exit 2; }
+while IFS=' ' read -r ref digest; do
+    if [[ "${ref}" == "$4" ]]; then
+        printf '{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"%s"}\n' "${digest}"
+        exit 0
+    fi
+done < "${FAKE_REGISTRY}"
+echo "ERROR: $4: not found" >&2
+exit 1
+DOCKER
+chmod +x "${scratch}/bin/docker"
+
+image_digest() {
+    PATH="${scratch}/bin:${PATH}" FAKE_REGISTRY="${scratch}/registry" "${scripts}/image-digest.sh" "$@"
+}
+
+image=ghcr.io/redplanettribe/problem_repo
+sha=0123456789abcdef0123456789abcdef01234567
+digest="sha256:$(printf 'a%.0s' {1..64})"
+printf '%s %s\n' "${image}:sha-${sha}" "${digest}" "${image}:main" "sha256:$(printf 'b%.0s' {1..64})" \
+    > "${scratch}/registry"
+expect pass "a SHA with an image resolves to its digest" "^digest=${digest}\$" -- \
+    image_digest "${image}" "${sha}"
+expect pass "an upper-case SHA is the same commit, printed in lower case" "^sha=${sha}\$" -- \
+    image_digest "${image}" "$(tr a-f A-F <<<"${sha}")"
+expect pass "surrounding whitespace is ignored" "^sha=${sha}\$" -- \
+    image_digest "${image}" " ${sha} "
+expect fail "a SHA with no image" "no image ${image}:sha-${sha%7}8; only commits" -- \
+    image_digest "${image}" "${sha%7}8"
+expect fail "a short SHA" 'full 40-character' -- \
+    image_digest "${image}" "${sha:0:7}"
+expect fail "a SHA that is not hexadecimal" 'full 40-character' -- \
+    image_digest "${image}" "${sha:0:39}g"
+expect fail "a tag name instead of a SHA" 'full 40-character' -- \
+    image_digest "${image}" 'main'
+expect fail "shell syntax in the SHA" 'full 40-character' -- \
+    image_digest "${image}" '$(touch /tmp/pwned)'
+printf '%s %s\n' "${image}:sha-${sha}" "not-a-digest" > "${scratch}/registry"
+expect fail "a registry answer with no digest" 'no digest' -- \
+    image_digest "${image}" "${sha}"
+
 if ((failures > 0)); then
-    echo "${failures} weekly check test(s) failed" >&2
+    echo "${failures} infra script test(s) failed" >&2
     exit 1
 fi
-echo "All weekly check tests passed."
+echo "All infra script tests passed."

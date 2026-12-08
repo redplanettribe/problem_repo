@@ -232,7 +232,7 @@ check-workflows:
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
 # run against `mock_provider` blocks, so no root needs credentials or its backend. Last, the tests
-# of infra/scripts/, the weekly checks' scripts, against their fixtures.
+# of infra/scripts/ (the weekly checks' and the rollback's scripts) against their fixtures.
 [working-directory('infra')]
 check-infra:
     #!/usr/bin/env bash
@@ -247,7 +247,7 @@ check-infra:
         {{ terraform }} -chdir="${root}" test
         just _infra-refused "${root}"
     done
-    echo "check-infra: the weekly checks' scripts"
+    echo "check-infra: the infra scripts"
     scripts/tests/run.sh
 
 # Fail when a Sevalla CI key in infra/access/ expires within 30 days. scheduled.yml runs it weekly.

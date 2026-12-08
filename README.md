@@ -63,10 +63,22 @@ Open the failed run under **Actions** > **deploy** and start from the first red 
 | build-push | The previous version; nothing changed. | Read the build log. A broken build is fixed in a pull request; a registry or network error is a **Re-run failed jobs**. |
 | apply | The previous version, with any infra change the apply made before it stopped. | Read the plan and the error in the log. A refused permission means the change needs a maintainer-local apply (the CI keys cannot create or destroy resources). If the state lock is left held by a cancelled run, a maintainer releases it with `terraform force-unlock <lock id>` in `infra/production/`. Then fix forward in a pull request, or re-run the failed jobs. |
 | deploy | The previous version, unless Sevalla finished after the 40 minute timeout. | Open the deployment in the Sevalla dashboard: the `migrate` job's logs show a failed migration, the web process's logs a failed start. Fix forward with a new migration or code change ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md): applied migrations are never edited). A Sevalla outage is a **Re-run failed jobs**, which deploys the same digest again. |
-| smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs and fix forward in a pull request. ADR 0008's rollback dispatch, which redeploys an earlier commit's image by digest, is not built yet; expand/contract is what will keep an older image working against the new schema. |
+| smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs, then fix forward in a pull request, or [roll back](#rolling-back) to the last good commit while the fix is reviewed. |
 
 Once build-push has passed, re-running a run's failed jobs never rebuilds: the deploy ships the digest that run pushed.
 Re-run only the newest run: re-running an older one after a newer merge went live would apply that older tree and deploy its image over the newer one.
+
+### Rolling back
+
+Under **Actions** > **deploy** > **Run workflow**, keep the branch `main` and enter the full 40-character SHA of an earlier commit on `main` whose deploy built its image.
+The run skips build-push and apply: its **rollback** job resolves the `sha-<commit>` image to its digest and reads the application ID and site URL from the `infra/production/` state, then **deploy** ships that digest and **smoke** expects `/api/health/live` to report that commit.
+A SHA that is not a full commit SHA, or has no image, fails the rollback job with a message naming it, before anything is deployed.
+
+A rollback is safe only because every migration and env var change follows expand/contract ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)): the older image runs against the newer schema and env vars, and nothing reverts them.
+Roll back no further than the last contract step: an image from before it may expect a column or env var that is gone.
+The older image's `migrate` job still runs first. `serve` tolerates migrations newer than its image, but `migrate` uses sqlx's default, which refuses a database holding a migration the image does not know: a rollback past a merged migration fails at that job and the current version keeps serving. Until `migrate` tolerates them too, roll back only to a commit with the same migrations.
+A rollback holds only until the next merge to `main`, which deploys `main` again, so fix forward in a pull request.
+It waits behind a running deploy like any other run, and a newer pending run replaces it.
 
 ## Weekly checks
 
