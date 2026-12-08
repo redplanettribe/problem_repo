@@ -1,7 +1,9 @@
-# The `pr-title` required check (spec #33, CI decision #23): a pull request's title is a
+# The `pr-title` required check (ADR 0008, spec #33, CI decision #23): a pull request's title is a
 # Conventional Commit, because squash merges make it the commit on main. .github/scripts/pr-title.sh
-# holds the rules. `edited` re-runs it when the title changes. Never move it to
-# pull_request_target: it needs nothing a fork pull request lacks.
+# holds the rules; it runs without `just`, because only the event carries the title, and
+# `just check-workflows` tests it. `edited` re-runs it when the title changes. Never move it to
+# pull_request_target: it needs nothing a fork pull request lacks. A pull request runs its own
+# copy of the script, as of every workflow, so review catches one that loosens the rules.
 
 name: pr-title
 

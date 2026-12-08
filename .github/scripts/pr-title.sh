@@ -32,8 +32,7 @@ one_of() {
     return 1
 }
 
-# Joins the list with ", ".
-listed() {
+join_comma() {
     local IFS=,
     local joined="$*"
     echo "${joined//,/, }"
@@ -43,13 +42,13 @@ shape='^([^():! ]+)(\(([^()]*)\))?!?: (.*[^[:space:]].*)$'
 [[ "${title}" =~ ${shape} ]] ||
     fail "the title must read '<type>(<scope>): <subject>', with an optional scope and a '!' before the colon for a breaking change."
 type="${BASH_REMATCH[1]}"
-has_scope="${BASH_REMATCH[2]}"
+scope_in_parens="${BASH_REMATCH[2]}"
 scope="${BASH_REMATCH[3]}"
 
 one_of "${type}" "${types[@]}" ||
-    fail "the type '${type}' is not one of: $(listed "${types[@]}")."
-if [[ -n "${has_scope}" ]]; then
+    fail "the type '${type}' is not one of: $(join_comma "${types[@]}")."
+if [[ -n "${scope_in_parens}" ]]; then
     one_of "${scope}" "${scopes[@]}" ||
-        fail "the scope '${scope}' is not one of: $(listed "${scopes[@]}"). Leave the scope out when none fits."
+        fail "the scope '${scope}' is not one of: $(join_comma "${scopes[@]}"). Leave the scope out when none fits."
 fi
 echo "'${title}' is a Conventional Commit."
