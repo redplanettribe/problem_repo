@@ -44,7 +44,7 @@ RUN target="$(uname -m)-unknown-linux-musl" \
     | tar -xz --strip-components=1 -C /usr/local/bin "cargo-deny-${CARGO_DENY_VERSION}-${target}/cargo-deny"
 # squawk lints new migrations (backend/.squawk.toml). ci.yml installs the same version.
 # renovate: datasource=github-releases depName=sbdchd/squawk extractVersion=^v(?<version>.*)$
-ARG SQUAWK_VERSION=2.74.0
+ARG SQUAWK_VERSION=2.75.0
 RUN arch="$(dpkg --print-architecture | sed 's/^amd64$/x64/')" \
     && curl -fsSL -o /usr/local/bin/squawk \
         "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-${arch}" \
