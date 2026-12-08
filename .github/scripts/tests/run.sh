@@ -7,6 +7,8 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scripts="${here%/tests}"
 
+[[ -n "${RENOVATE_IMAGE:-}" ]] || { echo "run.sh: RENOVATE_IMAGE is not set" >&2; exit 2; }
+
 failures=0
 
 # expect <pass|fail> <description> <output pattern> -- <command...>
@@ -81,7 +83,6 @@ expect fail "no PR_TITLE at all" 'PR_TITLE' -- \
 
 # renovate-check.sh in the Renovate image, against fixture repos: each a git repo with a
 # Dockerfile pin under a `# renovate:` annotation and the config <config> as .github/renovate.json5.
-[[ -n "${RENOVATE_IMAGE:-}" ]] || { echo "run.sh: RENOVATE_IMAGE is not set" >&2; exit 2; }
 fixtures="$(mktemp -d)"
 trap 'rm -rf "${fixtures}"' EXIT
 

@@ -40,8 +40,7 @@ shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6f
 # Terraform's version is infra/.terraform-version, which CI installs natively, mirrored in each
 # root's exact `required_version` and in this image's tag; Renovate's "terraform toolchain" group
 # bumps all of them together. The tag stays here, not read from the file, so Renovate can refresh
-# the digest. When the image's version is not the file's, its Terraform refuses every root's
-# `required_version`, so `just check-infra` catches the drift.
+# the digest; `just check-infra` fails when the tag is not the file's version.
 # renovate: datasource=docker depName=hashicorp/terraform
 terraform_image := "hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f"
 # Run from infra/, so a root is `-chdir=<root>`. The roots' `.terraform/` provider caches land
@@ -259,6 +258,11 @@ check-infra:
     # initialized against its GCS backend (the bootstrap wizard's) records it in `.terraform/`,
     # and `init -backend=false` would then need credentials to load it.
     export TF_DATA_DIR=.terraform/check
+    # CI runs Terraform natively, so check the image's tag here rather than through the image.
+    [[ "{{ terraform_image }}" == "hashicorp/terraform:$(< .terraform-version)@"* ]] || {
+        echo "terraform_image in the justfile is not tagged with infra/.terraform-version's version" >&2
+        exit 1
+    }
     {{ terraform }} fmt -check -recursive -diff
     roots="$(just _infra-roots)"
     [[ -n "${roots}" ]] || { echo "no Terraform root under infra/" >&2; exit 1; }

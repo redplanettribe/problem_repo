@@ -33,7 +33,8 @@ trap 'rm -rf "${work}"' EXIT
 if ! LOG_LEVEL=debug LOG_FORMAT=json RENOVATE_BASE_DIR="${work}/renovate" \
     renovate --platform=local --dry-run=extract --onboarding=false --require-config=required \
     >"${work}/log" 2>&1; then
-    jq -r 'select(.level >= 40) | .msg' "${work}/log" >&2 || cat "${work}/log" >&2
+    # Renovate's warnings and errors; any line that is not JSON is printed as it is.
+    jq -R -r '(fromjson? // {level: 50, msg: .}) | select(.level >= 40) | .msg' "${work}/log" >&2
     echo "renovate-check: Renovate failed to extract the dependencies" >&2
     exit 1
 fi

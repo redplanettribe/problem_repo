@@ -32,10 +32,13 @@
   // only once its release is old enough.
   internalChecksFilter: 'strict',
 
-  // #24: GitHub-native automerge on green required checks, only Mon-Thu 09:00-17:00 in Guayaquil
-  // because every merge to main deploys. Automerge is off unless a rule below turns it on.
+  // #24: automerge on green required checks, only Mon-Thu 09:00-17:00 in Guayaquil because every
+  // merge to main deploys. Automerge is off unless a rule below turns it on.
+  // #24 also names GitHub-native automerge (`platformAutomerge`), but Renovate turns that on when
+  // it opens the PR, without looking at `automergeSchedule`, so a PR opened Monday at 01:00 would
+  // merge and deploy then. Renovate's own merge honours the window, so the window wins.
   automerge: false,
-  platformAutomerge: true,
+  platformAutomerge: false,
   automergeSchedule: ['* 9-16 * * 1-4'],
 
   // #24: noise control.
@@ -135,6 +138,7 @@
     {
       matchManagers: ['terraform'],
       matchDepTypes: ['provider', 'required_provider'],
+      matchUpdateTypes: ['minor', 'patch'],
       groupName: 'terraform providers',
     },
     {
@@ -151,9 +155,10 @@
       automerge: true,
     },
     {
-      // GitHub Actions minor and patch, and their SHA refreshes.
+      // GitHub Actions minor and patch of stable (>=1.0) versions, and their SHA refreshes.
       matchManagers: ['github-actions'],
       matchDepTypes: ['action'],
+      matchCurrentVersion: '!/^v?0\\./',
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pinDigest'],
       automerge: true,
     },
@@ -173,13 +178,13 @@
 
     // ---- Next.js and React security patches (#6, ADR 0001) ----
     {
-      // Next.js ships its security fixes as patch releases: they open at any time and automerge
-      // in the window, outside the "npm non-major" group.
+      // Next.js ships its security fixes as patch releases: they automerge in the window, outside
+      // the "npm non-major" group. Those GitHub flags as advisories come at once through
+      // vulnerabilityAlerts.
       matchDatasources: ['npm'],
       matchPackageNames: ['next', '@next/*', 'react', 'react-dom'],
       matchUpdateTypes: ['patch'],
       groupName: 'next and react patches',
-      schedule: ['at any time'],
       automerge: true,
     },
     {
@@ -206,9 +211,11 @@
     },
     {
       // package.json's `packageManager` and the `ghcr.io/pnpm/pnpm` image.
+      // The image waits out the npm package's cooldown, so the group never opens with the image alone.
       matchDepNames: ['pnpm', 'ghcr.io/pnpm/pnpm'],
       matchUpdateTypes: ['major', 'minor', 'patch'],
       groupName: 'pnpm toolchain',
+      minimumReleaseAge: '3 days',
       automerge: false,
     },
     {
@@ -225,10 +232,19 @@
       allowedVersions: '<19',
     },
     {
+      // #19 pins Postgres with the toolchains, so its version bumps do not automerge either.
       matchDepNames: ['postgres'],
       matchUpdateTypes: ['major', 'minor', 'patch'],
       groupName: 'postgres',
       automerge: false,
+    },
+
+    {
+      // #24: lockfile maintenance is for Cargo.lock and pnpm-lock.yaml; the Terraform lock files
+      // change only with a provider pin (`just lock-infra`).
+      matchManagers: ['terraform'],
+      matchUpdateTypes: ['lockFileMaintenance'],
+      enabled: false,
     },
 
     // ---- Never automerged (#24) ----
