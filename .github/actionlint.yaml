@@ -1,0 +1,6 @@
+# actionlint 1.7.12 does not know the GitHub-hosted ubuntu-26.04 runner label yet, so it is
+# declared here to keep actionlint from rejecting it. Remove this file once Renovate moves
+# actionlint_image in the justfile to a release that knows the label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
