@@ -50,6 +50,8 @@ allow-wildcard-paths = true
 # The Dependency Rule (spec #83): source dependencies point inward, so the framework crates
 # below may be depended on directly only by the outer crates, `api` and `server`, never by
 # `domain`. Adding one of them to `crates/domain/Cargo.toml` fails `just check`.
+# This is a list of banned crates, not an allowlist for `domain`: a framework crate missing from
+# it still has to be caught in review, and added here.
 #
 # `wrappers` lists every crate that depends on the banned one directly today: the outer crates
 # on the first line, the third-party crates that need it on the second. A list names only real
@@ -73,6 +75,21 @@ wrappers = [
   "api",
   "either", "serde_urlencoded", "smallvec", "sqlx-core", "sqlx-macros-core", "sqlx-postgres",
   "tracing-serde", "tracing-subscriber", "utoipa",
+]
+
+# `serde_core` holds serde's traits and `serde_json` is its JSON format: both are serde by
+# another name, so they are banned with it.
+[[bans.deny]]
+crate = "serde_core"
+wrappers = [
+  "axum", "deranged", "indexmap", "serde", "serde_json", "serde_path_to_error", "time", "uuid",
+]
+
+[[bans.deny]]
+crate = "serde_json"
+wrappers = [
+  "api",
+  "axum", "sqlx-core", "sqlx-macros-core", "sqlx-postgres", "tracing-subscriber", "utoipa",
 ]
 
 [[bans.deny]]

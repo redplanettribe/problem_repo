@@ -67,27 +67,31 @@ impl Problem {
         }
     }
 
-    /// A `UUIDv7`, so ids sort by creation time.
+    /// The identity of the **Problem**; storage issues `UUIDv7`s, so ids sort by creation time.
     #[must_use]
     pub const fn id(&self) -> Uuid {
         self.id
     }
 
+    /// The short statement of the need; never blank on a **Problem** built with [`Problem::new`].
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
     }
 
+    /// The need in detail; it may be empty.
     #[must_use]
     pub fn description(&self) -> &str {
         &self.description
     }
 
+    /// When the **Problem** was posted.
     #[must_use]
     pub const fn created_at(&self) -> OffsetDateTime {
         self.created_at
     }
 
+    /// When the **Problem** last changed; equal to `created_at` until it does.
     #[must_use]
     pub const fn updated_at(&self) -> OffsetDateTime {
         self.updated_at

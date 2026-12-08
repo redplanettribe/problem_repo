@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 # The inner layers (spec #83): nothing here may know of HTTP, SQL or JSON. `deny.toml` fails
-# the build when a framework crate is added to this list.
+# `just check` when one of the framework crates it bans is added to this list.
 [dependencies]
 thiserror.workspace = true
 time.workspace = true
