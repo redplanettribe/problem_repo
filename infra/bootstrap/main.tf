@@ -17,18 +17,23 @@ locals {
   oidc_issuer = "https://token.actions.githubusercontent.com"
   pool        = google_iam_workload_identity_pool.github.name
 
+  # The repository uses GitHub's immutable OIDC subjects, which carry the owner's and the
+  # repository's IDs next to their names: `repo:<owner>@<owner id>/<name>@<repository id>`.
+  # A subject without the IDs matches no token.
+  subject_repo = "repo:${split("/", var.github_repository)[0]}@${var.github_owner_id}/${split("/", var.github_repository)[1]}@${var.github_repository_id}"
+
   # Who may impersonate each service account. A job's OIDC subject is
-  # `repo:<owner/name>:environment:<name>` when it runs in an environment, and
-  # `repo:<owner/name>:pull_request` for a pull request job outside one.
+  # `<subject_repo>:environment:<name>` when it runs in an environment, and
+  # `<subject_repo>:pull_request` for a pull request job outside one.
   # The keys are static so `for_each` knows them before the pool exists.
   # tf-plan: this repo's pull requests, and `schedule` runs on main for drift detection (ADR 0008).
   tf_plan_members = {
-    pull-requests     = "principal://iam.googleapis.com/${local.pool}/subject/repo:${var.github_repository}:pull_request"
+    pull-requests     = "principal://iam.googleapis.com/${local.pool}/subject/${local.subject_repo}:pull_request"
     scheduled-on-main = "principalSet://iam.googleapis.com/${local.pool}/attribute.event_ref/schedule:refs/heads/main"
   }
   # tf-apply: only jobs in the `production` environment, which allows only main.
   tf_apply_members = {
-    production = "principal://iam.googleapis.com/${local.pool}/subject/repo:${var.github_repository}:environment:production"
+    production = "principal://iam.googleapis.com/${local.pool}/subject/${local.subject_repo}:environment:production"
   }
 }
 

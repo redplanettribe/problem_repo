@@ -121,7 +121,7 @@ run "who_may_impersonate_the_service_accounts" {
       for binding in google_service_account_iam_member.tf_plan_workload_identity : binding.member
       if binding.role == "roles/iam.workloadIdentityUser" && endswith(binding.service_account_id, "/tf-plan@problem-repo-test.iam.gserviceaccount.com")
       ]) == toset([
-      "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/github/subject/repo:redplanettribe/problem_repo:pull_request",
+      "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/github/subject/repo:redplanettribe@199651296/problem_repo@1487281127:pull_request",
       "principalSet://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/github/attribute.event_ref/schedule:refs/heads/main",
     ]) && length(google_service_account_iam_member.tf_plan_workload_identity) == 2
     error_message = "Only this repo's pull requests and scheduled runs on main may impersonate tf-plan."
@@ -132,7 +132,7 @@ run "who_may_impersonate_the_service_accounts" {
       for binding in google_service_account_iam_member.tf_apply_workload_identity : binding.member
       if binding.role == "roles/iam.workloadIdentityUser" && endswith(binding.service_account_id, "/tf-apply@problem-repo-test.iam.gserviceaccount.com")
       ]) == toset([
-      "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/github/subject/repo:redplanettribe/problem_repo:environment:production",
+      "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/github/subject/repo:redplanettribe@199651296/problem_repo@1487281127:environment:production",
     ]) && length(google_service_account_iam_member.tf_apply_workload_identity) == 1
     error_message = "Only this repo's production environment may impersonate tf-apply."
   }

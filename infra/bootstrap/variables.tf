@@ -14,3 +14,9 @@ variable "github_repository_id" {
   type        = string
   default     = "1487281127"
 }
+
+variable "github_owner_id" {
+  description = "The numeric ID of the repository's owner, which the OIDC subject carries next to its name."
+  type        = string
+  default     = "199651296"
+}
