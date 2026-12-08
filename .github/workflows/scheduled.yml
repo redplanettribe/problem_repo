@@ -22,7 +22,7 @@ jobs:
   # the latest scheduled run's drift job: a re-run keeps the `schedule` trigger.
   drift:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -77,7 +77,7 @@ jobs:
   # Fails within 30 days of a Sevalla CI key's expiry, so CI never breaks on an expired key. It
   # reads the expires_at literals in infra/access/main.tf and needs no credential.
   key-expiry:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
