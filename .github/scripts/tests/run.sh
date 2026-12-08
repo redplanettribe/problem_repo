@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The .github scripts against fixed inputs: pr-title.sh with titles that must pass and titles
-# that must fail with the rule they break. `just check-workflows` runs it.
+# that must fail with the rule they break, and renovate-check.sh against fixture repos.
+# `just check-workflows` runs it, with RENOVATE_IMAGE set to the justfile's pinned Renovate image.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -77,6 +78,50 @@ expect fail "an empty title" "must read '<type>\(<scope>\): <subject>'" -- \
     pr_title ""
 expect fail "no PR_TITLE at all" 'PR_TITLE' -- \
     env -u PR_TITLE "${scripts}/pr-title.sh"
+
+# renovate-check.sh in the Renovate image, against fixture repos: each a git repo with a
+# Dockerfile pin under a `# renovate:` annotation and the config <config> as .github/renovate.json5.
+[[ -n "${RENOVATE_IMAGE:-}" ]] || { echo "run.sh: RENOVATE_IMAGE is not set" >&2; exit 2; }
+fixtures="$(mktemp -d)"
+trap 'rm -rf "${fixtures}"' EXIT
+
+# renovate_fixture <name> <config> [untracked]: a fixture repo, its config untracked when asked.
+renovate_fixture() {
+    local repo="${fixtures}/$1"
+    mkdir -p "${repo}/.github"
+    printf '%s\n' 'FROM debian:trixie' \
+        '# renovate: datasource=github-releases depName=casey/just' \
+        'ARG JUST_VERSION=1.59.0' >"${repo}/Dockerfile"
+    printf '%s\n' "$2" >"${repo}/.github/renovate.json5"
+    git -C "${repo}" init --quiet
+    git -C "${repo}" add Dockerfile
+    [[ "${3:-}" == untracked ]] || git -C "${repo}" add .github/renovate.json5
+}
+
+renovate_check() {
+    docker run --rm --volume "${fixtures}/$1:/repo:ro" --volume "${scripts}:/scripts:ro" \
+        --workdir /repo --entrypoint bash "${RENOVATE_IMAGE}" /scripts/renovate-check.sh
+}
+
+renovate_fixture matched "{ extends: ['customManagers:dockerfileVersions'] }"
+expect pass "a config whose manager matches every annotation" 'matches all 1 .# renovate:. annotations' -- \
+    renovate_check matched
+
+renovate_fixture invalid "{ extends: ['customManagers:dockerfileVersions'], notAnOption: true }"
+expect fail "an invalid config" 'notAnOption' -- \
+    renovate_check invalid
+
+renovate_fixture migrate "{ extends: ['customManagers:dockerfileVersions'], dependencyDashboard: true }"
+expect fail "a config Renovate would migrate" 'migration' -- \
+    renovate_check migrate
+
+renovate_fixture unmatched "{}"
+expect fail "an annotation no manager matches" '^    Dockerfile casey/just$' -- \
+    renovate_check unmatched
+
+renovate_fixture untracked "{ extends: ['customManagers:dockerfileVersions'] }" untracked
+expect fail "a config git does not track" 'did not read .github/renovate.json5' -- \
+    renovate_check untracked
 
 if ((failures > 0)); then
     echo "${failures} check(s) failed" >&2

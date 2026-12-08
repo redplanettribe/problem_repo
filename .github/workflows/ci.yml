@@ -81,9 +81,11 @@ jobs:
               - backend/Cargo.lock
               - frontend/package.json
               - frontend/pnpm-lock.yaml
+            # The Renovate check reads the `# renovate:` annotations in these files too.
             workflows:
               - ".github/**"
               - justfile
+              - Dockerfile
 
   backend:
     needs: changes
@@ -311,7 +313,8 @@ jobs:
         with:
           config-file: ./.github/dependency-review-config.yml
 
-  # actionlint and zizmor over the workflows.
+  # actionlint and zizmor over the workflows, the Renovate config check, and the tests of the
+  # workflows' scripts.
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'

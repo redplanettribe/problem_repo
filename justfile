@@ -29,16 +29,21 @@ actionlint_image := "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47
 # renovate: datasource=docker depName=ghcr.io/zizmorcore/zizmor
 zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
 
+# Renovate, for `renovate-config-validator` and the annotation check on .github/renovate.json5.
+# renovate: datasource=docker depName=renovate/renovate
+renovate_image := "renovate/renovate:45.20.3@sha256:731131c219dc081c62a06d9f17e30de9343c487a78dc2ac6eb577fcab527f9c5"
+
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck
 shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
 
-# Terraform's version lives in infra/.terraform-version alone (mirrored in each root's exact
-# `required_version`); CI installs that version natively. The digest must be that tag's: when it
-# is not, the container's Terraform refuses every root's `required_version`.
+# Terraform's version is infra/.terraform-version, which CI installs natively, mirrored in each
+# root's exact `required_version` and in this image's tag; Renovate's "terraform toolchain" group
+# bumps all of them together. The tag stays here, not read from the file, so Renovate can refresh
+# the digest. When the image's version is not the file's, its Terraform refuses every root's
+# `required_version`, so `just check-infra` catches the drift.
 # renovate: datasource=docker depName=hashicorp/terraform
-terraform_digest := "sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f"
-terraform_image := "hashicorp/terraform:" + trim(read(justfile_directory() / "infra/.terraform-version")) + "@" + terraform_digest
+terraform_image := "hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f"
 # Run from infra/, so a root is `-chdir=<root>`. The roots' `.terraform/` provider caches land
 # on the host, git-ignored, so later runs do not download the providers again.
 terraform := if env("CI", "") != "" { "terraform" } else {
@@ -229,14 +234,18 @@ check-frontend: _mountpoints
     {{ frontend }} pnpm build
 
 # GitHub workflows: actionlint, then zizmor's security audits (supply-chain decision #24). zizmor
-# also runs its online audits when GH_TOKEN is set, as it is in CI. Last, shellcheck on the
-# workflows' scripts under .github/scripts/ and their tests (pr-title.sh's title rules).
+# also runs its online audits when GH_TOKEN is set, as it is in CI. Then the Renovate config:
+# `renovate-config-validator --strict`, and a manager for every `# renovate:` annotation git
+# tracks. Last, shellcheck on the workflows' scripts under .github/scripts/ and their tests
+# (pr-title.sh's title rules, renovate-check.sh against fixture repos).
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
+    docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --entrypoint bash {{ renovate_image }} \
+        .github/scripts/renovate-check.sh
     docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
         .github/scripts/*.sh .github/scripts/tests/run.sh
-    .github/scripts/tests/run.sh
+    RENOVATE_IMAGE={{ renovate_image }} .github/scripts/tests/run.sh
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
 # run against `mock_provider` blocks, so no root needs credentials or its backend. Last, shellcheck

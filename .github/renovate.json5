@@ -1,0 +1,240 @@
+// Renovate, run by the Mend-hosted GitHub App, is the only way dependency versions change.
+// The rules come from three decision records:
+//   #24 the dependency update and supply-chain policy (schedule, cooldown, automerge, groups, ranges)
+//   #19 the monorepo layout and toolchain pins (toolchain groups, digests, postgres <19)
+//   #6  the frontend framework (Next.js and React security patches automerge)
+// Every merge to main deploys (ADR 0008), so automerge happens only inside a working-hours window.
+// `just check-workflows` validates this file and checks that a manager matches every `# renovate:`
+// annotation in the repo.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+    // #19: every Docker image pinned by digest; #24: every action pinned to a full SHA with its
+    // version in a comment.
+    'docker:pinDigests',
+    'helpers:pinGitHubActionDigestsToSemver',
+    // #19: the Dockerfile's `ARG *_VERSION` pins under a `# renovate:` comment.
+    'customManagers:dockerfileVersions',
+    // ci.yml's `SQUAWK_VERSION` env pin under a `# renovate:` comment.
+    'customManagers:githubActionsVersions',
+    // #24: commits and PR titles are `chore(deps): ...`, which pr-title.yml accepts.
+    ':semanticCommits',
+    ':semanticCommitTypeAll(chore)',
+    ':semanticCommitScope(deps)',
+  ],
+
+  // #24: PRs open weekly, Monday before 06:00 in Guayaquil.
+  timezone: 'America/Guayaquil',
+  schedule: ['* 0-5 * * 1'],
+
+  // #24: a 3-day cooldown (the datasources are set in packageRules below); a branch is created
+  // only once its release is old enough.
+  internalChecksFilter: 'strict',
+
+  // #24: GitHub-native automerge on green required checks, only Mon-Thu 09:00-17:00 in Guayaquil
+  // because every merge to main deploys. Automerge is off unless a rule below turns it on.
+  automerge: false,
+  platformAutomerge: true,
+  automergeSchedule: ['* 9-16 * * 1-4'],
+
+  // #24: noise control.
+  prConcurrentLimit: 5,
+  dependencyDashboard: {
+    enabled: true,
+  },
+
+  // #24: weekly lockfile maintenance of Cargo.lock and pnpm-lock.yaml, automerged.
+  lockFileMaintenance: {
+    enabled: true,
+    automerge: true,
+    schedule: ['* 0-5 * * 1'],
+  },
+
+  // #24: immediate fix PRs for the GitHub advisories on the existing tree. Renovate's defaults
+  // for these PRs bypass the schedule and the cooldown; automerge still waits for the window.
+  vulnerabilityAlerts: {
+    enabled: true,
+  },
+
+  customManagers: [
+    {
+      // The workflows' tools installed with taiki-e/install-action (`tool: <name>@<version>`)
+      // under a `# renovate:` comment. The action itself is updated by the github-actions manager.
+      customType: 'regex',
+      description: 'Update the `tool:` versions of taiki-e/install-action in the workflows.',
+      managerFilePatterns: ['/(^|/)\\.github/workflows/[^/]+\\.ya?ml$/'],
+      matchStrings: [
+        '# renovate: datasource=(?<datasource>[a-zA-Z0-9-._]+?) depName=(?<depName>[^\\s]+?)(?: extractVersion=(?<extractVersion>[^\\s]+?))?\\s+-\\s+uses:\\s+taiki-e/install-action@[^\\n]+\\n\\s+with:\\s+tool:\\s+[^@\\s]+@(?<currentValue>[^\\s]+)\\s',
+      ],
+    },
+    {
+      // The justfile's linter and Terraform images (`<name>_image := "<image>:<tag>@<digest>"`)
+      // under a `# renovate:` comment.
+      customType: 'regex',
+      description: 'Update the digest-pinned container images in the justfile.',
+      managerFilePatterns: ['/(^|/)justfile$/'],
+      matchStrings: [
+        '# renovate: datasource=(?<datasource>docker) depName=(?<depName>[^\\s]+?)\\s+[a-z_]+_image\\s*:=\\s*"[^"@]+:(?<currentValue>[^"@]+)@(?<currentDigest>sha256:[a-f0-9]+)"',
+      ],
+    },
+  ],
+
+  packageRules: [
+    {
+      // The github-actions manager also reads install-action's `tool:` inputs, under other names
+      // than the Dockerfile's annotations. The custom manager above owns those pins, so the
+      // workflows and the Dockerfile bump each tool in the same PR.
+      matchManagers: ['github-actions'],
+      matchDepTypes: ['uses-with'],
+      enabled: false,
+    },
+
+    // ---- Ranges ----
+    {
+      // #24, #6: the frontend is an app, so npm dependencies are exact pins (pnpm's
+      // `savePrefix: ''` in frontend/pnpm-workspace.yaml agrees).
+      matchManagers: ['npm'],
+      rangeStrategy: 'pin',
+    },
+    {
+      // #24: caret requirements in Cargo.toml, bumped; the committed Cargo.lock is the real pin.
+      matchManagers: ['cargo'],
+      rangeStrategy: 'bump',
+    },
+
+    // ---- Cooldown ----
+    {
+      // #24: 3 days for npm, crates and GitHub Actions, as pnpm's own `minimumReleaseAge`.
+      matchDatasources: ['npm', 'crate'],
+      minimumReleaseAge: '3 days',
+    },
+    {
+      matchManagers: ['github-actions'],
+      matchDepTypes: ['action'],
+      minimumReleaseAge: '3 days',
+    },
+
+    // ---- Groups (#24). Majors stay one PR per package. ----
+    {
+      matchManagers: ['cargo'],
+      matchUpdateTypes: ['minor', 'patch'],
+      groupName: 'cargo non-major',
+    },
+    {
+      matchManagers: ['npm'],
+      matchUpdateTypes: ['minor', 'patch'],
+      groupName: 'npm non-major',
+    },
+    {
+      matchManagers: ['github-actions'],
+      matchDepTypes: ['action'],
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pinDigest'],
+      groupName: 'github-actions',
+    },
+    {
+      matchManagers: ['terraform'],
+      matchDepTypes: ['provider', 'required_provider'],
+      groupName: 'terraform providers',
+    },
+    {
+      // The Dockerfile's comment: sqlx-cli stays on the sqlx crate's minor version.
+      matchDepNames: ['sqlx', 'sqlx-cli'],
+      groupName: 'sqlx',
+    },
+
+    // ---- Automerge (#24) ----
+    {
+      // Patch and minor of stable (>=1.0) dependencies. 0.x minors and patches never automerge.
+      matchUpdateTypes: ['minor', 'patch'],
+      matchCurrentVersion: '!/^v?0\\./',
+      automerge: true,
+    },
+    {
+      // GitHub Actions minor and patch, and their SHA refreshes.
+      matchManagers: ['github-actions'],
+      matchDepTypes: ['action'],
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pinDigest'],
+      automerge: true,
+    },
+    {
+      // #19: a digest refresh of an unchanged image tag automerges, toolchain images included.
+      matchDatasources: ['docker'],
+      matchUpdateTypes: ['digest', 'pinDigest'],
+      groupName: 'container image digests',
+      automerge: true,
+    },
+    {
+      // #24: Terraform provider bumps never automerge; the PR's `terraform plan` is the review.
+      matchManagers: ['terraform'],
+      matchDepTypes: ['provider', 'required_provider'],
+      automerge: false,
+    },
+
+    // ---- Next.js and React security patches (#6, ADR 0001) ----
+    {
+      // Next.js ships its security fixes as patch releases: they open at any time and automerge
+      // in the window, outside the "npm non-major" group.
+      matchDatasources: ['npm'],
+      matchPackageNames: ['next', '@next/*', 'react', 'react-dom'],
+      matchUpdateTypes: ['patch'],
+      groupName: 'next and react patches',
+      schedule: ['at any time'],
+      automerge: true,
+    },
+    {
+      // `next` skips the cooldown, as it does in pnpm's `minimumReleaseAgeExclude`.
+      matchDatasources: ['npm'],
+      matchPackageNames: ['next', '@next/*'],
+      minimumReleaseAge: null,
+    },
+
+    // ---- Toolchains (#19): each pin file moves with its image; version bumps never automerge ----
+    {
+      // rust-toolchain.toml and the `rust` image.
+      matchDepNames: ['rust'],
+      matchUpdateTypes: ['major', 'minor', 'patch'],
+      groupName: 'rust toolchain',
+      automerge: false,
+    },
+    {
+      // frontend/.node-version and the `node` image.
+      matchDepNames: ['node'],
+      matchUpdateTypes: ['major', 'minor', 'patch'],
+      groupName: 'node toolchain',
+      automerge: false,
+    },
+    {
+      // package.json's `packageManager` and the `ghcr.io/pnpm/pnpm` image.
+      matchDepNames: ['pnpm', 'ghcr.io/pnpm/pnpm'],
+      matchUpdateTypes: ['major', 'minor', 'patch'],
+      groupName: 'pnpm toolchain',
+      automerge: false,
+    },
+    {
+      // infra/.terraform-version, every root's `required_version` and the justfile's image.
+      matchDepNames: ['hashicorp/terraform'],
+      matchUpdateTypes: ['major', 'minor', 'patch'],
+      groupName: 'terraform toolchain',
+      automerge: false,
+    },
+    {
+      // compose's and ci.yml's `postgres` image. Postgres 19 is out but Sevalla offers 16-18, so
+      // moving to it is a deliberate migration.
+      matchDepNames: ['postgres'],
+      allowedVersions: '<19',
+    },
+    {
+      matchDepNames: ['postgres'],
+      matchUpdateTypes: ['major', 'minor', 'patch'],
+      groupName: 'postgres',
+      automerge: false,
+    },
+
+    // ---- Never automerged (#24) ----
+    {
+      matchUpdateTypes: ['major'],
+      automerge: false,
+    },
+  ],
+}
