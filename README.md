@@ -25,9 +25,10 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | Command | What it does |
 |---|---|
 | `just wait-ready` | Block until every service answers its readiness check |
-| `just check` | Run every check CI runs: formatting, lints, type checks, tests, the production build, dependency licenses, bans and sources, new migrations, the GitHub workflows and the Terraform roots |
+| `just check` | Run every check CI runs: formatting, lints, type checks, tests, the production build, dependency licenses, bans and sources, new migrations, the GitHub workflows, the Terraform roots and the docs |
 | `just check-advisories` | Check `Cargo.lock` against the RustSec advisories; CI runs it when `Cargo.lock` changes and daily |
 | `just check-infra` | Check every Terraform root under `infra/`: `fmt`, `validate` and `terraform test` against mocked providers, no credentials needed |
+| `just check-docs` | Check that every relative link and anchor in the Markdown files resolves, and that every `just` command the README, CONTRIBUTING and `AGENTS.md` quote is a recipe; offline |
 | `just lock-infra` | Rewrite each root's `.terraform.lock.hcl` for linux_amd64, darwin_arm64 and linux_arm64 after bumping a provider pin |
 | `just logs` | Follow the logs of every service; `just logs backend` follows one |
 | `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |

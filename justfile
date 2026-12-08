@@ -33,6 +33,10 @@ zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a04
 # renovate: datasource=docker depName=renovate/renovate
 renovate_image := "renovate/renovate:45.20.3@sha256:731131c219dc081c62a06d9f17e30de9343c487a78dc2ac6eb577fcab527f9c5"
 
+# The docs check's Python, with no network, everywhere, CI included.
+# renovate: datasource=docker depName=python
+python_image := "python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604"
+
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck
 shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
@@ -179,7 +183,7 @@ smoke $url $version=`git rev-parse HEAD`:
     echo "smoke: ok: /api/health/live reports version ${version}"
 
 # Run every check CI runs
-check: check-backend check-frontend check-workflows check-infra
+check: check-backend check-frontend check-workflows check-infra check-docs
 
 # Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data,
 # dependency licenses, bans and sources (`deny.toml`), squawk on the migrations the branch adds.
@@ -245,6 +249,19 @@ check-workflows:
     docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
         .github/scripts/*.sh .github/scripts/tests/run.sh
     RENOVATE_IMAGE={{ renovate_image }} .github/scripts/tests/run.sh
+
+# Docs: every relative link and heading anchor in the Markdown files git tracks (or would track)
+# resolves, and every `just <recipe>` quoted in README.md, CONTRIBUTING.md and AGENTS.md is a
+# recipe `just --summary` lists. External URLs are not checked: the check and its tests
+# (`.github/scripts/tests/test_docs_check.py`) run in the Python image with no network.
+check-docs:
+    git ls-files -z --cached --others --exclude-standard | \
+        docker run --rm --interactive --network none --volume "$PWD:/repo:ro" --workdir /repo \
+        --env PYTHONDONTWRITEBYTECODE=1 --env RECIPES="$(just --summary)" {{ python_image }} \
+        python3 .github/scripts/docs-check.py
+    docker run --rm --network none --volume "$PWD:/repo:ro" --workdir /repo \
+        --env PYTHONDONTWRITEBYTECODE=1 {{ python_image }} \
+        python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py'
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
 # run against `mock_provider` blocks, so no root needs credentials or its backend. Last, shellcheck
