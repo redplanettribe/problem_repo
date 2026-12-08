@@ -33,6 +33,10 @@ zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a04
 # renovate: datasource=docker depName=renovate/renovate
 renovate_image := "renovate/renovate:45.20.3@sha256:731131c219dc081c62a06d9f17e30de9343c487a78dc2ac6eb577fcab527f9c5"
 
+# check-jsonschema, for the issue forms and the issue chooser config against GitHub's schemas.
+# renovate: datasource=docker depName=fabiang/check-jsonschema
+check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:77c54ab6c805d4ee82cd42e5752257585ce76dc749d7502a189043aeeeeff253"
+
 # The docs check's Python, with no network, everywhere, CI included.
 # renovate: datasource=docker depName=python
 python_image := "python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604"
@@ -239,17 +243,21 @@ check-frontend: _mountpoints
 # GitHub workflows: actionlint, then zizmor's security audits (supply-chain decision #24). zizmor
 # also runs its online audits when GH_TOKEN is set, as it is in CI. Then the Renovate config:
 # `renovate-config-validator --strict`, and a manager for every `# renovate:` annotation git
-# tracks. Last, shellcheck on the workflows' scripts under .github/scripts/ and their tests
-# (pr-title.sh's title rules, renovate-check.sh against fixture repos). docs-check.py, also under
-# .github/scripts/, is `check-docs`'s.
+# tracks. Then the issue forms and the issue chooser config in .github/ISSUE_TEMPLATE/ against
+# GitHub's issue-form and issue-config schemas. Last, shellcheck on the workflows' scripts under
+# .github/scripts/ and their tests (pr-title.sh's title rules, renovate-check.sh against fixture
+# repos, issue-forms-check.sh against fixture forms). docs-check.py, also under .github/scripts/,
+# is `check-docs`'s.
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --entrypoint bash {{ renovate_image }} \
         .github/scripts/renovate-check.sh
+    CHECK_JSONSCHEMA_IMAGE={{ check_jsonschema_image }} .github/scripts/issue-forms-check.sh
     docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
         .github/scripts/*.sh .github/scripts/tests/run.sh
-    RENOVATE_IMAGE={{ renovate_image }} .github/scripts/tests/run.sh
+    RENOVATE_IMAGE={{ renovate_image }} CHECK_JSONSCHEMA_IMAGE={{ check_jsonschema_image }} \
+        .github/scripts/tests/run.sh
 
 # Docs: every relative link and heading anchor in the Markdown files git tracks resolves (a new
 # file counts once it is staged), and every `just <recipe>` quoted in README.md, CONTRIBUTING.md

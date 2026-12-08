@@ -1,0 +1,76 @@
+# "Report a bug" (contribution workflow decision #10). `just check-workflows` validates it
+# against GitHub's issue-form schema.
+name: Report a bug
+description: Something in the platform does not work as it should.
+labels:
+  - bug
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in the platform.
+        To propose a **Problem** or a **Solution**, or to ask a question, use [Discussions](https://github.com/redplanettribe/problem_repo/discussions) instead.
+        To report a security vulnerability, use [private vulnerability reporting](https://github.com/redplanettribe/problem_repo/security/advisories/new), never a public issue.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, including any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps that lead to the bug, starting from a page's address.
+      placeholder: |
+        1. Open https://...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      description: Where you saw the bug.
+      options:
+        - The production site
+        - A local checkout (`just dev` or `just prod-local`)
+        - Somewhere else (say where in "What happened")
+    validations:
+      required: true
+  - type: input
+    id: request-id
+    attributes:
+      label: Request id
+      description: >-
+        If you saw the error page ("Algo salió mal", Error 500), copy the code after
+        "Código de referencia:". It lets a maintainer find your error in the production logs,
+        which contributors cannot see.
+      placeholder: The code after "Código de referencia:" on the error page
+    validations:
+      required: false
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: For a bug in a page, the browser and its version, and the device or system.
+      placeholder: Firefox 140 on Android
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Anything else that helps, such as the output of a failing command or a screenshot.
+    validations:
+      required: false

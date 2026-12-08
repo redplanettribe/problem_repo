@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # The .github scripts against fixed inputs: pr-title.sh with titles that must pass and titles
-# that must fail with the rule they break, and renovate-check.sh against fixture repos.
-# `just check-workflows` runs it, with RENOVATE_IMAGE set to the justfile's pinned Renovate image.
+# that must fail with the rule they break, renovate-check.sh against fixture repos and
+# issue-forms-check.sh against fixture template directories.
+# `just check-workflows` runs it, with RENOVATE_IMAGE and CHECK_JSONSCHEMA_IMAGE set to the
+# justfile's pinned Renovate and check-jsonschema images.
 # docs-check.py's tests are test_docs_check.py, which `just check-docs` runs.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 scripts="${here%/tests}"
 
-[[ -n "${RENOVATE_IMAGE:-}" ]] || { echo "run.sh: RENOVATE_IMAGE is not set" >&2; exit 2; }
+for image in RENOVATE_IMAGE CHECK_JSONSCHEMA_IMAGE; do
+    [[ -n "${!image:-}" ]] || { echo "run.sh: ${image} is not set" >&2; exit 2; }
+done
 
 failures=0
 
@@ -124,6 +128,70 @@ expect fail "an annotation no manager matches" '^    Dockerfile casey/just$' -- 
 renovate_fixture untracked "{ extends: ['customManagers:dockerfileVersions'] }" untracked
 expect fail "a config git does not track" 'did not read .github/renovate.json5' -- \
     renovate_check untracked
+
+# issue-forms-check.sh against fixture template directories, each a copy of what GitHub reads
+# from .github/ISSUE_TEMPLATE/.
+valid_form='name: Report a bug
+description: Something does not work.
+labels: [bug, needs-triage]
+body:
+  - type: input
+    id: request-id
+    attributes:
+      label: Request id'
+valid_config='blank_issues_enabled: false
+contact_links:
+  - name: Discussions
+    url: https://github.com/redplanettribe/problem_repo/discussions
+    about: Problems and Solutions are proposed here.'
+
+# templates <name> <file> <content> [<file> <content>...]: a fixture template directory.
+templates() {
+    local dir="${fixtures}/templates/$1"
+    shift
+    mkdir -p "${dir}"
+    while (($# > 0)); do
+        printf '%s\n' "$2" >"${dir}/$1"
+        shift 2
+    done
+}
+
+issue_forms_check() {
+    "${scripts}/issue-forms-check.sh" "${fixtures}/templates/$1"
+}
+
+templates valid bug.yml "${valid_form}" improvement.yaml "${valid_form}" config.yml "${valid_config}"
+expect pass "valid forms and a valid config" 'ok -- validation done' -- \
+    issue_forms_check valid
+
+templates no-body bug.yml "${valid_form%%body:*}" config.yml "${valid_config}"
+expect fail "a form with no body" "bug.yml::\\$: 'body' is a required property" -- \
+    issue_forms_check no-body
+
+templates unknown-type bug.yml "${valid_form/type: input/type: textbox}" config.yml "${valid_config}"
+expect fail "a form field of an unknown type" 'bug.yml::\$.body\[0\]' -- \
+    issue_forms_check unknown-type
+
+templates bad-yaml-form ok.yml "${valid_form}" bug.yaml "${valid_form/labels: \[bug, needs-triage\]/labels: 42}" \
+    config.yml "${valid_config}"
+expect fail "an invalid form with the .yaml extension" 'bug.yaml::\$.labels' -- \
+    issue_forms_check bad-yaml-form
+
+templates mailto bug.yml "${valid_form}" config.yml "${valid_config/https:*discussions/mailto:info@redplanettribe.org}"
+expect fail "a contact link that is not an http(s) URL" "config.yml::\\$.contact_links\\[0\\].url: 'mailto:" -- \
+    issue_forms_check mailto
+
+templates blank-string bug.yml "${valid_form}" config.yml "${valid_config/false/never}"
+expect fail "blank_issues_enabled that is not a boolean" 'blank_issues_enabled' -- \
+    issue_forms_check blank-string
+
+templates no-form config.yml "${valid_config}"
+expect fail "no issue form" 'no issue form in' -- \
+    issue_forms_check no-form
+
+templates no-config bug.yml "${valid_form}"
+expect fail "no config.yml" 'no config.yml in' -- \
+    issue_forms_check no-config
 
 if ((failures > 0)); then
     echo "${failures} check(s) failed" >&2

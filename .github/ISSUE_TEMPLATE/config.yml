@@ -1,0 +1,20 @@
+# The issue chooser (contribution workflow decision #10): the two forms in this directory and
+# these contact links, no blank issues. Problems and Solutions are proposed in Discussions, never
+# as issues. `just check-workflows` validates this file against GitHub's issue-config schema.
+blank_issues_enabled: false
+contact_links:
+  - name: Propose a Problem or a Solution, or ask a question
+    url: https://github.com/redplanettribe/problem_repo/discussions
+    about: >-
+      Problems and Solutions are proposed in GitHub Discussions, in Spanish or English, and so
+      are questions. Issues are only for bugs and improvements in the platform itself.
+  - name: Report a security vulnerability
+    url: https://github.com/redplanettribe/problem_repo/security/advisories/new
+    about: >-
+      Report it privately through GitHub's private vulnerability reporting, never in a public
+      issue or discussion.
+  - name: Code of Conduct contact
+    url: https://github.com/redplanettribe/.github/blob/main/CODE_OF_CONDUCT.md
+    about: >-
+      To report a Code of Conduct violation, write to info@redplanettribe.org, as the Code of
+      Conduct describes.

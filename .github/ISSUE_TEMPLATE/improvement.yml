@@ -1,0 +1,42 @@
+# "Propose an improvement" (contribution workflow decision #10). Platform improvements come here;
+# there is no Ideas category in Discussions. `just check-workflows` validates it against GitHub's
+# issue-form schema.
+name: Propose an improvement
+description: A new feature or a change to the platform itself.
+labels:
+  - enhancement
+  - needs-triage
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for proposing an improvement to the platform.
+        This form is for the platform itself, not for its content: to propose a **Problem** or a **Solution**, use [Discussions](https://github.com/redplanettribe/problem_repo/discussions) instead.
+  - type: textarea
+    id: motivation
+    attributes:
+      label: What is missing or hard today
+      description: What you or other people cannot do, or find hard to do, with the platform as it is.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The improvement
+      description: What you propose the platform does instead, as concretely as you can.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other ways to get there, including working around it today, and why you prefer this one.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Links, screenshots or mock-ups that help.
+    validations:
+      required: false

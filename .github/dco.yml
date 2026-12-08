@@ -1,0 +1,4 @@
+# The DCO App's config (ADR 0002). A contributor who forgot a sign-off may add a remediation commit
+# signing off the earlier commits, instead of rewriting the branch's history.
+allowRemediationCommits:
+  individual: true
