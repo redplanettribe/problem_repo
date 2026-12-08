@@ -3,8 +3,20 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import prettier from "eslint-config-prettier/flat";
 
-const useTheTypedClient =
-  "Call the API through the typed client `api` from @/lib/api instead.";
+const useAnApiModule =
+  "Call the API through a named function in the feature's API module, lib/api/<feature>.ts, instead.";
+
+// `regex` is matched against the import path as written, so each boundary covers the `@/`
+// alias and the relative spellings.
+const rawApiClient = {
+  regex: "(^|/)api/client(\\.[cm]?[jt]sx?)?$",
+  message: useAnApiModule,
+};
+const appFromComponents = {
+  regex: "^@/app(/|$)|^(\\.{1,2}/)+app(/|$)",
+  message:
+    "components/ holds UI shared across routes and never imports from app/; move what it needs into components/ or lib/.",
+};
 
 export default defineConfig([
   ...nextVitals,
@@ -21,13 +33,13 @@ export default defineConfig([
             "Server Functions are not used; call the Rust API instead (ADR 0001).",
         },
       ],
-      // Every API call goes through the typed client in lib/api.ts, so contract drift is a
-      // type error instead of a runtime bug.
+      // Every API call goes through the typed client in lib/api/client.ts, so contract drift
+      // is a type error instead of a runtime bug.
       "no-restricted-globals": [
         "error",
         {
           name: "fetch",
-          message: useTheTypedClient,
+          message: useAnApiModule,
         },
       ],
       "no-restricted-properties": [
@@ -35,8 +47,25 @@ export default defineConfig([
         ...["globalThis", "window", "self"].map((object) => ({
           object,
           property: "fetch",
-          message: useTheTypedClient,
+          message: useAnApiModule,
         })),
+      ],
+      // Pages and components never talk HTTP: only the per-feature API modules in lib/api/
+      // import the raw client.
+      "no-restricted-imports": ["error", { patterns: [rawApiClient] }],
+    },
+  },
+  {
+    files: ["lib/api/**"],
+    rules: { "no-restricted-imports": "off" },
+  },
+  {
+    // A later block replaces the rule's options, so this one repeats the raw client boundary.
+    files: ["components/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [rawApiClient, appFromComponents] },
       ],
     },
   },
