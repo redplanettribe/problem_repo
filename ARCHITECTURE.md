@@ -86,7 +86,7 @@ crates/api/tests/          one file per feature or contract, driving the router
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
 A feature's `mod.rs` and a layer's keep their modules private and re-export what the folder offers.
-`http/mod.rs` and `platform/mod.rs` declare theirs `pub` and re-export nothing, so the crate names the full path, such as `crate::http::error::AppError`.
+The shared `http/mod.rs` and `platform/mod.rs` declare theirs `pub` and re-export nothing, so the crate names the full path, such as `crate::http::error::AppError`.
 The map leaves out `build.rs`, which rebuilds the crate when a migration changes.
 
 ### `backend/crates/server`: the binaries
