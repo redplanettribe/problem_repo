@@ -130,7 +130,8 @@ expect fail "a malformed record line" 'line 1' -- \
 cat > "${scratch}/bin/docker" <<'DOCKER'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$1 $2 $3" == "buildx imagetools inspect" ]] || { echo "fake docker: unexpected $*" >&2; exit 2; }
+[[ $# -ge 4 && "$1 $2 $3" == "buildx imagetools inspect" ]] || { echo "fake docker: unexpected $*" >&2; exit 2; }
+echo "WARNING: a warning on stderr, as buildx may print" >&2
 while IFS=' ' read -r ref digest; do
     if [[ "${ref}" == "$4" ]]; then
         printf '{"mediaType":"application/vnd.oci.image.index.v1+json","digest":"%s"}\n' "${digest}"
@@ -166,7 +167,11 @@ expect fail "a SHA that is not hexadecimal" 'full 40-character' -- \
 expect fail "a tag name instead of a SHA" 'full 40-character' -- \
     image_digest "${image}" 'main'
 expect fail "shell syntax in the SHA" 'full 40-character' -- \
-    image_digest "${image}" '$(touch /tmp/pwned)'
+    image_digest "${image}" "\$(touch ${scratch}/pwned)"
+if [[ -e "${scratch}/pwned" ]]; then
+    echo "FAIL: shell syntax in the SHA was run" >&2
+    failures=$((failures + 1))
+fi
 printf '%s %s\n' "${image}:sha-${sha}" "not-a-digest" > "${scratch}/registry"
 expect fail "a registry answer with no digest" 'no digest' -- \
     image_digest "${image}" "${sha}"

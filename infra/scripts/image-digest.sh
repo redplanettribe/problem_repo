@@ -22,9 +22,12 @@ if [[ ! "${sha}" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 ref="${image}:sha-${sha}"
-if ! manifest="$(docker buildx imagetools inspect "${ref}" --format '{{json .Manifest}}' 2>&1)"; then
+# stderr apart from stdout, so a warning never lands in front of the JSON.
+errors="$(mktemp)"
+trap 'rm -f "${errors}"' EXIT
+if ! manifest="$(docker buildx imagetools inspect "${ref}" --format '{{json .Manifest}}' 2>"${errors}")"; then
     echo "image-digest: no image ${ref}; only commits deploy.yml built on main have one." >&2
-    echo "image-digest: the registry said: ${manifest}" >&2
+    echo "image-digest: the registry said: $(cat "${errors}")" >&2
     exit 1
 fi
 

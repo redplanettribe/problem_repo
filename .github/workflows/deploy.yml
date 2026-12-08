@@ -187,7 +187,8 @@ jobs:
     environment: production
     permissions:
       contents: read
-      # Read infra/production/'s state as `tf-apply`; nothing is planned or applied.
+      # Read infra/production/'s state as `tf-apply`, the one account the `production` environment
+      # can impersonate; nothing is planned or applied.
       id-token: write
     outputs:
       sha: ${{ steps.image.outputs.sha }}
@@ -244,9 +245,9 @@ jobs:
           echo "site-url=${site_url}" >> "${GITHUB_OUTPUT}"
 
   # Ships the image build-push pushed, or on a rollback the image the rollback job resolved, by
-  # digest, never a tag (ADR 0008). Sevalla first runs the
-  # `migrate` beforeDeployment job from that image (ADR 0007); a failed migration or deploy fails
-  # this job, turns `main` red and leaves the previous version serving. Nothing retries or reverts.
+  # digest, never a tag (ADR 0008). Sevalla first runs the `migrate` beforeDeployment job from that
+  # image (ADR 0007); a failed migration or deploy fails this job, turns `main` red and leaves the
+  # previous version serving. Nothing retries or reverts.
   deploy:
     needs: [build-push, apply, rollback]
     # One path ran and passed: build-push and apply on a push, rollback on a dispatch.
@@ -268,8 +269,9 @@ jobs:
           wait-for-finish: true
 
   # The same `just smoke` a contributor runs against `just prod-local`, here against the public
-  # URL and the deployed commit (this one, or the rollback's): readiness (retried for about 60 s while the new version warms up), the
-  # home page's title and meta tags, and the version /api/health/live reports.
+  # URL and the deployed commit (this one, or the rollback's): readiness (retried for about 60 s
+  # while the new version warms up), the home page's title and meta tags, and the version
+  # /api/health/live reports.
   smoke:
     needs: [apply, rollback, deploy]
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}

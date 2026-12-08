@@ -76,9 +76,10 @@ A SHA that is not a full commit SHA, or has no image, fails the rollback job wit
 
 A rollback is safe only because every migration and env var change follows expand/contract ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)): the older image runs against the newer schema and env vars, and nothing reverts them.
 Roll back no further than the last contract step: an image from before it may expect a column or env var that is gone.
-The older image's `migrate` job still runs first. `serve` tolerates migrations newer than its image, but `migrate` uses sqlx's default, which refuses a database holding a migration the image does not know: a rollback past a merged migration fails at that job and the current version keeps serving. Until `migrate` tolerates them too, roll back only to a commit with the same migrations.
+The older image's `migrate` job still runs first.
+`serve` tolerates migrations newer than its image, but `migrate` uses sqlx's default, which refuses a database holding a migration the image does not know: a rollback past a merged migration fails at that job and the current version keeps serving. Until `migrate` tolerates them too, roll back only to a commit with the same migrations.
 A rollback holds only until the next merge to `main`, which deploys `main` again, so fix forward in a pull request.
-It waits behind a running deploy like any other run, and a newer pending run replaces it.
+It waits behind a running deploy like any other run, and of the runs waiting, the newest wins: a rollback dispatched while a merge's run is pending replaces that run, so the merge ships with the next one, and a merge after a pending rollback replaces the rollback.
 
 ## Weekly checks
 
