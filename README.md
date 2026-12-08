@@ -39,6 +39,17 @@ Edit the ports in `.env` if they clash with something else on your machine.
 
 `just` on its own lists every recipe.
 
+## Production setup
+
+The one-time setup before the first deploy is `just bootstrap-wizard` (`infra/bootstrap-wizard.sh`).
+It walks a maintainer through every step in order: the GCP project, `infra/bootstrap/` and its state migration into the bucket, a short-lived broad Sevalla key, `infra/production/` and `infra/access/`, the Namecheap records and the domain, the GitHub `production` environment with its variables and secrets, and deleting the broad key.
+It runs what it can and prints a checklist where only a human can act, then waits for Enter.
+It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and `gh` logged in as a maintainer, and `jq`.
+
+- `--dry-run` prints every command and checklist step and runs nothing.
+- `--from <step>` resumes at a step after a stop; `--help` lists the steps. Values pass between steps through the Terraform outputs, so a resumed run asks only for the GCP project ID (or takes `--project <id>`).
+- No secret is written to disk: the broad key is read hidden into the process's environment, and each CI key's token goes from `terraform output` straight into `gh secret set`.
+
 ## Deploys
 
 Every merge to `main` deploys the merged tree to `https://soluciones.redplanettribe.org` through `.github/workflows/deploy.yml` ([ADR 0008](docs/adr/0008-every-merge-to-main-deploys-the-tested-tree.md)).

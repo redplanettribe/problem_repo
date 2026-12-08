@@ -44,8 +44,10 @@ epoch_of_match() {
     echo $(($(days_from_civil "${y}" "${m}" "${d}") * 86400 + hh * 3600 + mm * 60 + ss))
 }
 
-[[ "\"${now}\"" =~ ^${literal}$ ]] && now_epoch="$(epoch_of_match)" ||
-    { echo "key-expiry: now must be like 2027-01-01T00:00:00Z, got ${now}" >&2; exit 2; }
+if ! [[ "\"${now}\"" =~ ^${literal}$ ]] || ! now_epoch="$(epoch_of_match)"; then
+    echo "key-expiry: now must be like 2027-01-01T00:00:00Z, got ${now}" >&2
+    exit 2
+fi
 [[ -r "${file}" ]] || { echo "key-expiry: cannot read ${file}" >&2; exit 2; }
 
 deadline=$((now_epoch + warning_days * 86400))

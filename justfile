@@ -29,6 +29,9 @@ actionlint_image := "rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47
 # renovate: datasource=docker depName=ghcr.io/zizmorcore/zizmor
 zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a044ed43749bee12b1dccb7e1a7859bc6ac4b2a1c516"
 
+# The shell linter for infra/'s scripts, from its image everywhere, CI included.
+# renovate: datasource=docker depName=koalaman/shellcheck
+shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
 # Terraform's version lives in infra/.terraform-version alone (mirrored in each root's exact
 # `required_version`); CI installs that version natively. The digest must be that tag's: when it
 # is not, the container's Terraform refuses every root's `required_version`.
@@ -231,8 +234,9 @@ check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
-# run against `mock_provider` blocks, so no root needs credentials or its backend. Last, the tests
-# of infra/scripts/ (the weekly checks' and the rollback's scripts) against their fixtures.
+# run against `mock_provider` blocks, so no root needs credentials or its backend. Last, shellcheck
+# on infra/'s shell scripts (the weekly checks', the rollback's and the bootstrap wizard) and their
+# tests against fixtures.
 [working-directory('infra')]
 check-infra:
     #!/usr/bin/env bash
@@ -248,7 +252,15 @@ check-infra:
         just _infra-refused "${root}"
     done
     echo "check-infra: the infra scripts"
+    docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
+        bootstrap-wizard.sh scripts/*.sh scripts/tests/run.sh
     scripts/tests/run.sh
+
+# `--dry-run` prints every step and runs nothing, `--from <step>` resumes, `--help` lists the steps.
+# Walk through the one-time production setup (spec #32), step by step
+[positional-arguments]
+bootstrap-wizard *args:
+    infra/bootstrap-wizard.sh "$@"
 
 # Fail when a Sevalla CI key in infra/access/ expires within 30 days. scheduled.yml runs it weekly.
 [working-directory('infra')]
