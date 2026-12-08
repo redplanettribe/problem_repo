@@ -33,8 +33,8 @@ export default defineConfig([
             "Server Functions are not used; call the Rust API instead (ADR 0001).",
         },
       ],
-      // Every API call goes through the typed client in lib/api/client.ts, so contract drift
-      // is a type error instead of a runtime bug.
+      // No bare fetch: every API call is a named function in an API module, built on the typed
+      // client in lib/api/client.ts, so contract drift is a type error instead of a runtime bug.
       "no-restricted-globals": [
         "error",
         {
@@ -56,6 +56,8 @@ export default defineConfig([
     },
   },
   {
+    // The API modules are the one place that imports the raw client. Off, not narrowed, while
+    // the raw client is the base block's only pattern; list the others here if it gains one.
     files: ["lib/api/**"],
     rules: { "no-restricted-imports": "off" },
   },

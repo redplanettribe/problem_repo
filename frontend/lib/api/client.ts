@@ -6,9 +6,9 @@ import { logger } from "../logger";
 import { currentRequestId } from "../request-context";
 import { REQUEST_ID_HEADER } from "../request-id";
 
-// The raw client, and the only way the frontend calls the API: typed by `lib/api-types.ts`,
-// which `just gen` generates from `backend/openapi.json`, so a contract change is a type error
-// in the API modules. Only the per-feature API modules beside this file import it; pages and
+// The raw client under every API call the frontend makes: typed by `lib/api-types.ts`, which
+// `just gen` generates from `backend/openapi.json`, so a contract change is a type error in
+// the API modules. Only the per-feature API modules beside this file import it; pages and
 // components call their named functions instead (ESLint enforces it).
 export const api = createClient<paths>({ baseUrl: apiInternalUrl });
 
