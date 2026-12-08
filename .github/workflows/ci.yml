@@ -21,7 +21,7 @@ jobs:
   # Which jobs a pull request's paths need. Changes to the workflows, the justfile, compose or the
   # toolchain pins run everything; a docs-only pull request runs only this job, `docs` and `ci-ok`.
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       pull-requests: read
@@ -90,7 +90,7 @@ jobs:
   backend:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -157,7 +157,7 @@ jobs:
   frontend:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -185,7 +185,7 @@ jobs:
   migrations-immutable:
     needs: changes
     if: needs.changes.outputs.migrations == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -220,7 +220,7 @@ jobs:
   infra:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -277,7 +277,7 @@ jobs:
   image:
     needs: changes
     if: needs.changes.outputs.image == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -301,7 +301,7 @@ jobs:
   dependency-review:
     needs: changes
     if: needs.changes.outputs.dependencies == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -318,7 +318,7 @@ jobs:
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -339,7 +339,7 @@ jobs:
   # CONTRIBUTING and AGENTS.md quote. On every pull request: moving or deleting any file, or
   # renaming a recipe, can break a doc.
   docs:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -366,7 +366,7 @@ jobs:
       - workflows
       - docs
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
     steps:

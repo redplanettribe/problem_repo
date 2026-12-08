@@ -38,7 +38,7 @@ jobs:
   # provenance attestation and a BuildKit SBOM.
   build-push:
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -97,7 +97,7 @@ jobs:
   apply:
     needs: build-push
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     # Only `main` may use the environment; its secrets are SEVALLA_CI_APPLY_KEY and
     # SEVALLA_CI_DEPLOY_KEY.
@@ -156,7 +156,7 @@ jobs:
   # the first step, before any credential is minted and before anything is deployed.
   rollback:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     # tf-apply trusts only this environment, and the environment only `main`, so a rollback is
     # dispatched from `main`; the `sha` input names the commit to redeploy.
@@ -214,7 +214,7 @@ jobs:
     needs: [build-push, apply, rollback]
     # One path ran and passed: build-push and apply on a push, rollback on a dispatch.
     if: ${{ !cancelled() && !failure() && (needs.apply.result == 'success' || needs.rollback.result == 'success') }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
     environment: production
     # The action talks only to Sevalla's API with the `ci-deploy` key: read and update on the app.
@@ -249,7 +249,7 @@ jobs:
   smoke:
     needs: [apply, rollback, deploy]
     if: ${{ !cancelled() && needs.deploy.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
