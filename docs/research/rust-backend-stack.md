@@ -133,6 +133,10 @@ Fixed constraints from the map ([#1](https://github.com/redplanettribe/problem_r
 
 ### Generating a TypeScript client
 
+> **Superseded:** `openapi-typescript` entered maintenance mode on 2026-09-19 and does not run under TypeScript 7.
+> The frontend now generates its types with `openapi-typesafe` and keeps `openapi-fetch` as the client ([ADR 0009](../adr/0009-openapi-typesafe-generates-the-api-types-openapi-fetch-stays.md)).
+> The rest of this section is the research as of 2026-12-07, before that change.
+
 | npm package | Latest | Released |
 | --- | --- | --- |
 | openapi-typescript + openapi-fetch | 7.13.0 / 0.17.0 | 2026-02-11 |
@@ -205,5 +209,6 @@ Observations on which options look strongest:
 - **Migrations:** if sqlx is chosen, `sqlx-cli` + `sqlx::migrate!()` avoids a second tool; refinery mostly makes sense on the tokio-postgres path.
   When they run on deploy is left to the migrations ticket.
 - **Contract:** utoipa + utoipa-axum (spec generated from the same router) and `openapi-typescript` + `openapi-fetch` on the frontend look like the lowest-friction pairing, with a CI diff check on the generated spec and types.
+  `openapi-typescript` has since been superseded by `openapi-typesafe` ([ADR 0009](../adr/0009-openapi-typesafe-generates-the-api-types-openapi-fetch-stays.md)).
 - **CI needs** implied by this stack: a Postgres service container for `#[sqlx::test]`, `SQLX_OFFLINE=true` for builds that should not touch a database, `cargo sqlx prepare --check`, and a pinned Rust toolchain at or above sqlx 0.9's MSRV of 1.94.
 - **Supporting crates:** `tracing` + `tracing-subscriber` + `tower-http` `TraceLayer`, `thiserror` for API errors, and env-based config via `config` or plain `std::env` look like safe, actively maintained defaults.
