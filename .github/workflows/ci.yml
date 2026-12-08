@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   # Which jobs a pull request's paths need. Changes to the workflows, the justfile, compose or the
-  # toolchain pins run everything; a docs-only pull request runs only this job and `ci-ok`.
+  # toolchain pins run everything; a docs-only pull request runs only this job, `docs` and `ci-ok`.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -81,9 +81,11 @@ jobs:
               - backend/Cargo.lock
               - frontend/package.json
               - frontend/pnpm-lock.yaml
+            # The Renovate check reads the `# renovate:` annotations in these files too.
             workflows:
               - ".github/**"
               - justfile
+              - Dockerfile
 
   backend:
     needs: changes
@@ -311,7 +313,8 @@ jobs:
         with:
           config-file: ./.github/dependency-review-config.yml
 
-  # actionlint and zizmor over the workflows.
+  # actionlint and zizmor over the workflows, the Renovate config check, and the tests of the
+  # workflows' scripts.
   workflows:
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
@@ -332,6 +335,24 @@ jobs:
           # zizmor's online audits; read-only, and present on fork pull requests too.
           GH_TOKEN: ${{ github.token }}
 
+  # Relative links and anchors in the Markdown files, and the `just` commands the README,
+  # CONTRIBUTING and AGENTS.md quote. On every pull request: moving or deleting any file, or
+  # renaming a recipe, can break a doc.
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2.90.13
+        with:
+          tool: just@1.59.0
+      - run: just check-docs
+
   # The one required check. Skipped jobs pass; a failed or cancelled one fails it.
   ci-ok:
     needs:
@@ -343,6 +364,7 @@ jobs:
       - image
       - dependency-review
       - workflows
+      - docs
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

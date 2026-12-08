@@ -1,0 +1,8 @@
+# Every path is owned by the maintainers team, so adding a maintainer is a team change
+# (contribution workflow decision #10).
+* @redplanettribe/maintainers
+
+# Migrations are immutable once applied in production and must be compatible with the code in
+# production (expand/contract, ADR 0007); a maintainer reviews every change here. Listed on its
+# own so it keeps its owners if the catch-all above ever narrows.
+/backend/migrations/ @redplanettribe/maintainers
