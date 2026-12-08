@@ -84,7 +84,9 @@ crates/api/src/
 crates/api/tests/          one file per feature or contract, driving the router
 ```
 
-Each folder's `mod.rs` declares its modules and re-exports what the folder offers; the map names only the ones worth a note.
+Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
+A feature's `mod.rs` and a layer's keep their modules private and re-export what the folder offers.
+`http/mod.rs` and `platform/mod.rs` declare theirs `pub` and re-export nothing, so the crate names the full path, such as `crate::http::error::AppError`.
 The map leaves out `build.rs`, which rebuilds the crate when a migration changes.
 
 ### `backend/crates/server`: the binaries
@@ -134,7 +136,8 @@ frontend/
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/`; nest its routes in `app.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
-| Configuration, the pool, logging, anything about the process | `crates/api/src/platform/` |
+| Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
+| Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
 | A backend test of an entity | The entity's own file |
 | A backend test of an endpoint, a query or a schema rule of a feature | `crates/api/tests/<feature>.rs` |
