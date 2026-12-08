@@ -39,7 +39,7 @@ Two paths cross these layers:
   Listing protects no invariant, so no use case or entity sits in that path.
 
 Each adapter owns its representation.
-`infrastructure` fills a read model (reads) or rebuilds an entity with `from_storage` (writes), so there is no row struct; `http` owns the DTOs and maps into them with `From`.
+`infrastructure` fills a read model for a read, and rebuilds an entity with `from_storage` when a use case needs a stored one, so there is no row struct; `http` owns the DTOs and maps into them with `From`.
 
 ## Folder map
 
@@ -84,6 +84,9 @@ crates/api/src/
 crates/api/tests/          one file per feature or contract, driving the router
 ```
 
+Each folder's `mod.rs` declares its modules and re-exports what the folder offers; the map names only the ones worth a note.
+The map leaves out `build.rs`, which rebuilds the crate when a migration changes.
+
 ### `backend/crates/server`: the binaries
 
 `src/main.rs` is the `backend` binary (`migrate` and `serve`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
@@ -97,7 +100,8 @@ Next.js renders and nothing else ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-fr
 
 ```text
 frontend/
-  app/                     routing files only: layout.tsx, page.tsx, error.tsx, sitemap.ts, ...
+  app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, sitemap.ts,
+                           globals.css, icon.svg, ...
     _components/           components only the home route uses (problem-list.tsx, empty-state.tsx)
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
@@ -106,11 +110,14 @@ frontend/
       client.ts            the raw typed client; only lib/api/ imports it
       problems.ts          the Problems API module: listProblems() and the Problem type
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
+    *.ts                   helpers with no UI: the logger, the request id, the site and API URLs
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
+  proxy.ts                 gives every request its request id
+  instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
 
-Two components that the error pages share, `app/request-id.tsx` and `app/server-error-page.tsx`, predate this layout and still sit directly in `app/`.
+Two files predate this layout and still sit directly in `app/`: `request-id.tsx`, the request id provider the layout and the error page use, and `server-error-page.tsx`, the page both error boundaries render.
 
 ## Where does my code go?
 
@@ -130,8 +137,9 @@ Two components that the error pages share, `app/request-id.tsx` and `app/server-
 | Configuration, the pool, logging, anything about the process | `crates/api/src/platform/` |
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
 | A backend test of an entity | The entity's own file |
-| A backend test of an endpoint, a query or the contract | `crates/api/tests/<feature>.rs` |
+| A backend test of an endpoint, a query or a schema rule of a feature | `crates/api/tests/<feature>.rs` |
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
+| A frontend helper with no UI | `frontend/lib/` |
 | A page, layout or error boundary | `frontend/app/<route>/` |
 | A component one route uses | `frontend/app/<route>/_components/` |
 | A component several routes use | `frontend/components/` |
@@ -146,7 +154,7 @@ Never silence a check to get past it: move the code to where it belongs.
 
 | Rule | Held by |
 |---|---|
-| The `domain` crate depends on no framework | `[[bans.deny]]` in `backend/deny.toml`: `axum`, `sqlx`, `serde`, `serde_core`, `serde_json`, `utoipa`, `utoipa-axum`, `tower`, `tower-http`, `tower-layer`, `tower-service` and `tokio` may only be depended on by the crates each ban's `wrappers` names, never by `domain` |
+| The `domain` crate depends on no framework | `[[bans.deny]]` in `backend/deny.toml`: each framework crate it lists (`axum`, `sqlx`, `serde`, `utoipa`, `tower`, `tokio` and their siblings) may only be depended on by the crates its `wrappers` names, never by `domain` |
 | The `domain` crate never imports from `api` | The crate graph: `domain` does not depend on `api`, so the compiler refuses it |
 | `infrastructure` cannot name a DTO | The compiler: `http/responses` is a private module of the feature's `http` |
 | `infrastructure` imports nothing from `http`, the feature's or the shared one, and derives no `serde` or `utoipa` trait | Review |
@@ -154,7 +162,7 @@ Never silence a check to get past it: move the code to where it belongs.
 | A feature imports nothing from another feature's layers | Review |
 | Inside the `domain` crate, entities import nothing from `application` | Review |
 | Functions stay short, with one level of abstraction | Clippy's `too_many_lines` and `cognitive_complexity` at their default thresholds, in the workspace lints |
-| No `unwrap`, `expect`, `todo!`, `dbg!` or printing in production code; no `unsafe` | The workspace lints in `backend/Cargo.toml`, with clippy at `-D warnings` |
+| No `unwrap`, `expect`, `todo!`, `unimplemented!`, `dbg!` or printing; no `unsafe` | The workspace lints in `backend/Cargo.toml`, with clippy at `-D warnings`; test code opts out of `unwrap` and `expect` with an `allow` at the top of the file or the test module |
 | The API contract is what the code generates | `crates/api/tests/openapi.rs` against `backend/openapi.json`, and `pnpm check:api` against `frontend/lib/api-types.ts` |
 | Only `frontend/lib/api/` imports the raw client | ESLint `no-restricted-imports` in `frontend/eslint.config.mjs` |
 | `frontend/components/` never imports from `app/` | ESLint `no-restricted-imports` |
@@ -181,6 +189,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
   Keep the comment that records a decision, a constraint or a trap (`// Aliased because the macros need a valid column name`).
   Delete the comment that repeats the code; improve the name instead.
 - **Public items carry a doc comment** saying what the item is in the domain's words, and what a function's errors mean.
+  The `domain` crate does this throughout; some older items in `api` do not yet, so add the comment when you touch one.
 - **Tests are specifications.**
   A test's name is a sentence about behaviour (`a_problem_whose_title_is_only_whitespace_is_rejected`), it tests through the public interface, and it reads as arrange, act, assert.
 
@@ -190,7 +199,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port; no mocking crate | The use case's own file in `crates/domain` (not yet built) |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response | `crates/api/tests/<feature>.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule | `crates/api/tests/<feature>.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging and health probes | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
@@ -202,7 +211,7 @@ Adapters are not unit-tested behind mocks: a query is only right against the rea
 The Problems list is the reference, in `crates/api/src/problems/`:
 
 1. `http/routes.rs`: the `list` handler parses the query string into a `PageRequest` and calls the read queries with `page.limit()` and `page.offset()`.
-2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL and fill `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive.
+2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
 3. `http/responses.rs`: `ProblemResponse` is built with `From<ProblemReadModel>` and serialized.
    It is named `Problem` in the contract (`#[schema(as = Problem)]`) and `ProblemResponse` in Rust, so it cannot be confused with the entity.
 4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
@@ -243,7 +252,7 @@ There is no `async-trait` and no `dyn`.
 #[derive(Debug, thiserror::Error)]
 pub enum PostProblemError {
     #[error(transparent)]
-    Rule(#[from] ProblemError),
+    InvalidProblem(#[from] ProblemError),
     #[error(transparent)]
     Repository(#[from] RepositoryError),
 }
@@ -279,7 +288,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
         .await
         .map(|_| ())
         .map_err(|error| {
-            tracing::error!(%error, "database error");
+            tracing::error!(%error, "cannot insert the Problem");
             RepositoryError
         })
     }
@@ -291,7 +300,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
 ```rust
 async fn post(
     State(state): State<AppState>,
-    body: Result<Json<PostProblemRequest>, JsonRejection>,
+    body: Result<Json<PostProblemBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProblemResponse>), AppError> {
     let Json(body) = body?;
     let repository = PgProblemRepository::new(&state.pool);
@@ -305,14 +314,16 @@ async fn post(
 | What happened | Status |
 |---|---|
 | The body cannot be parsed | **400**, like an invalid query string today |
-| The request is well formed but breaks a domain rule (`PostProblemError::Rule`) | **422**, with the rule's message as `detail` |
+| The request is well formed but breaks a domain rule (`PostProblemError::InvalidProblem`) | **422**, with the rule's message as `detail` |
 | The repository failed (`PostProblemError::Repository`) | **500**, generic; the adapter logged the detail |
 
 What the first write feature still has to add, because nothing needed it before:
 
 - `domain = { path = "crates/domain" }` in `[workspace.dependencies]` and in `api`'s manifest.
+- `From<Problem> for ProblemResponse` beside the DTO, and the `PostProblemBody` request DTO.
 - `AppError` variants for 422 and for a repository failure, their Problem Details responses, and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422).
 - The `v7` feature of `uuid` for the `domain` crate, if the use case issues the id as above.
+  Today the column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature decides who issues them and rewords that comment.
 - A way to run an `async` use case in the `domain` crate's unit tests: `tokio` is banned there, so it needs a small executor as a dev-dependency.
 - A decision on `rustc`'s `async_fn_in_trait` lint, which warns about a public trait with an `async fn`.
   The use cases are generic, so the future's `Send` bound is resolved at each call site and the lint's concern does not apply; allow it on the trait with that reason.
