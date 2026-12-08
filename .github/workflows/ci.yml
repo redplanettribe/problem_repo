@@ -65,6 +65,8 @@ jobs:
             infra:
               - *shared
               - "infra/**"
+              # The terraform action every Terraform job uses.
+              - ".github/actions/**"
             image:
               - *shared
               - "backend/**"
@@ -231,9 +233,9 @@ jobs:
         id: plan-gate
         env:
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_PLAN_SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           SEVALLA_CI_PLAN_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
         run: |
           if [[ "${SAME_REPO}" != true ]]; then
@@ -243,17 +245,8 @@ jobs:
             echo "plan=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
-          # Set by the bootstrap wizard: the variables from infra/bootstrap/'s outputs, the secret
-          # from infra/access/'s ci_plan_token. Checked here, before any credential is minted.
-          missing=()
-          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
-          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_PLAN_SERVICE_ACCOUNT)
-          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
-          [[ -n "${SEVALLA_CI_PLAN_KEY}" ]] || missing+=("SEVALLA_CI_PLAN_KEY (secret)")
-          if (( ${#missing[@]} > 0 )); then
-            echo "::error::Repository settings missing for the production plan: ${missing[*]}"
-            exit 1
-          fi
+          infra/scripts/require-settings.sh "the production plan" GCP_WORKLOAD_IDENTITY_PROVIDER \
+            GCP_TF_PLAN_SERVICE_ACCOUNT TF_STATE_BUCKET "SEVALLA_CI_PLAN_KEY (secret)"
           echo "plan=true" >> "${GITHUB_OUTPUT}"
       # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
       # On pull_request both resolve to the pull request's own tree.
@@ -267,28 +260,16 @@ jobs:
           tool: just@1.59.0
       - run: just check-infra
       # Read-only: -lock=false, so a pull request never holds the state lock a deploy's apply
-      # needs. Sensitive values stay redacted in the plan output.
+      # needs. Changes pass: the reviewer reads them in the job summary.
       - name: Plan infra/production/ into the job summary
         if: steps.plan-gate.outputs.plan == 'true'
         working-directory: infra/production
         env:
           SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
-          plan="${RUNNER_TEMP}/production.tfplan"
-          status=0
-          terraform plan -input=false -lock=false -detailed-exitcode -out="${plan}" || status=$?
-          case "${status}" in
-            0) heading="No changes" ;;
-            2) heading="Changes" ;;
-            *) echo "::error::terraform plan failed; its output is in this step's log."; exit 1 ;;
-          esac
-          {
-            printf '### %s plan: %s\n\n<details open><summary>terraform show</summary>\n\n~~~text\n' "<code>production</code>" "${heading}"
-            terraform show -no-color "${plan}"
-            printf '~~~\n\n</details>\n'
-          } >> "${GITHUB_STEP_SUMMARY}"
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
+          ../scripts/plan.sh "${RUNNER_TEMP}/production.tfplan" plan -lock=false || [[ $? == 2 ]]
 
   # The production image builds; the deploy pipeline pushes it.
   image:

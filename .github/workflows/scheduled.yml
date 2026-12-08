@@ -32,60 +32,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Set by the bootstrap wizard, as for ci.yml's `infra` plan. Checked here, before any
-      # credential is minted.
       - name: Check the drift settings
         env:
-          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_PLAN_SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           SEVALLA_CI_PLAN_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
-        run: |
-          missing=()
-          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
-          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_PLAN_SERVICE_ACCOUNT)
-          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
-          [[ -n "${SEVALLA_CI_PLAN_KEY}" ]] || missing+=("SEVALLA_CI_PLAN_KEY (secret)")
-          if (( ${#missing[@]} > 0 )); then
-            echo "::error::Repository settings missing for the drift check: ${missing[*]}"
-            exit 1
-          fi
+        run: >-
+          infra/scripts/require-settings.sh "the drift check" GCP_WORKLOAD_IDENTITY_PROVIDER
+          GCP_TF_PLAN_SERVICE_ACCOUNT TF_STATE_BUCKET "SEVALLA_CI_PLAN_KEY (secret)"
       # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
       # A schedule run checks out main, so both resolve to main's tree.
       - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
         with:
           service-account: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
           workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-      # The same init as ci.yml's `infra` plan; change both together.
       - name: Initialise infra/production/
         id: init
         working-directory: infra/production
         env:
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-        run: terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
       # Read-only, so -lock=false: the check never holds the state lock a deploy's apply needs.
       - name: Terraform plan shows no changes
         working-directory: infra/production
         env:
           SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
         run: |
-          plan="${RUNNER_TEMP}/production.tfplan"
           status=0
-          terraform plan -input=false -lock=false -detailed-exitcode -out="${plan}" || status=$?
-          case "${status}" in
-            0) heading="No changes" ;;
-            2) heading="Drift" ;;
-            *) echo "::error::terraform plan failed; its output is in this step's log."; exit 1 ;;
-          esac
-          {
-            printf '### %s plan: %s\n\n<details open><summary>terraform show</summary>\n\n~~~text\n' "<code>production</code>" "${heading}"
-            terraform show -no-color "${plan}"
-            printf '~~~\n\n</details>\n'
-          } >> "${GITHUB_STEP_SUMMARY}"
+          ../scripts/plan.sh "${RUNNER_TEMP}/production.tfplan" "drift plan" -lock=false || status=$?
           if [[ "${status}" == 2 ]]; then
             echo "::error title=Terraform drift::infra/production/ differs from production; the plan is in the job summary."
-            exit 1
           fi
+          exit "${status}"
       # Runs even when the plan found drift, so one run reports both.
       - name: DNS records match the dns_records output
         if: ${{ !cancelled() && steps.init.outcome == 'success' }}

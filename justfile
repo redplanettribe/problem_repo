@@ -236,7 +236,7 @@ check-workflows:
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
 # run against `mock_provider` blocks, so no root needs credentials or its backend. Last, shellcheck
-# on infra/'s shell scripts (the weekly checks', the rollback's and the bootstrap wizard) and their
+# on infra/'s shell scripts (the workflows' steps and the bootstrap wizard) and their
 # tests against fixtures.
 [working-directory('infra')]
 check-infra:

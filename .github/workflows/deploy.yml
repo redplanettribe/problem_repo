@@ -115,27 +115,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Set by the bootstrap wizard: the variables from infra/bootstrap/'s outputs, the secret from
-      # infra/access/'s ci_apply_token and ci_deploy_token. Checked here, before any credential is
-      # minted, so a missing deploy key fails before the apply rather than after it.
+      # The deploy key is checked too, so a missing one fails before the apply rather than after it.
       - name: Check the production settings
         env:
-          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_APPLY_SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           SEVALLA_CI_APPLY_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
           SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
-        run: |
-          missing=()
-          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
-          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_APPLY_SERVICE_ACCOUNT)
-          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
-          [[ -n "${SEVALLA_CI_APPLY_KEY}" ]] || missing+=("SEVALLA_CI_APPLY_KEY (production environment secret)")
-          [[ -n "${SEVALLA_CI_DEPLOY_KEY}" ]] || missing+=("SEVALLA_CI_DEPLOY_KEY (production environment secret)")
-          if (( ${#missing[@]} > 0 )); then
-            echo "::error::Settings missing for the production apply: ${missing[*]}"
-            exit 1
-          fi
+        run: >-
+          infra/scripts/require-settings.sh "the production apply" GCP_WORKLOAD_IDENTITY_PROVIDER
+          GCP_TF_APPLY_SERVICE_ACCOUNT TF_STATE_BUCKET
+          "SEVALLA_CI_APPLY_KEY (production environment secret)"
+          "SEVALLA_CI_DEPLOY_KEY (production environment secret)"
       # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
       # On push both resolve to the pushed commit.
       - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
@@ -143,37 +135,21 @@ jobs:
           service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
           workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       # The plan is saved and posted to the job summary, then exactly that plan is applied. The
-      # apply holds the state lock; ci.yml's pull request plans never take it. The init and the
-      # summary mirror ci.yml's `infra` plan; change both together.
+      # apply holds the state lock; ci.yml's pull request plans never take it.
       - name: Apply infra/production/
         working-directory: infra/production
         env:
           SEVALLA_API_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
           plan="${RUNNER_TEMP}/production.tfplan"
-          terraform plan -input=false -out="${plan}"
-          {
-            printf '### %s apply\n\n<details><summary>terraform show</summary>\n\n~~~text\n' "<code>production</code>"
-            terraform show -no-color "${plan}"
-            printf '~~~\n\n</details>\n'
-          } >> "${GITHUB_STEP_SUMMARY}"
+          ../scripts/plan.sh "${plan}" apply || [[ $? == 2 ]]
           terraform apply -input=false "${plan}"
-      # The rollback job reads the same outputs; change both together.
       - name: Read the application ID and site URL
         id: outputs
         working-directory: infra/production
-        run: |
-          # Assigned first, so a failing `terraform output` fails the step instead of writing "".
-          application_id="$(terraform output -raw application_id)"
-          site_url="$(terraform output -raw site_url)"
-          [[ -n "${application_id}" && -n "${site_url}" ]] || {
-            echo "::error::infra/production/ has no application_id or site_url output."
-            exit 1
-          }
-          echo "application-id=${application_id}" >> "${GITHUB_OUTPUT}"
-          echo "site-url=${site_url}" >> "${GITHUB_OUTPUT}"
+        run: ../scripts/production-outputs.sh >> "${GITHUB_OUTPUT}"
 
   # The rollback dispatch's stand-in for build-push and apply: the digest of the `sha-<sha>` image
   # and the state's application ID and site URL, with no build and no apply. An unknown SHA fails
@@ -208,20 +184,14 @@ jobs:
         run: infra/scripts/image-digest.sh "${IMAGE}" "${SHA}" >> "${GITHUB_OUTPUT}"
       - name: Check the production settings
         env:
-          WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_TF_APPLY_SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
-        run: |
-          missing=()
-          [[ -n "${WORKLOAD_IDENTITY_PROVIDER}" ]] || missing+=(GCP_WORKLOAD_IDENTITY_PROVIDER)
-          [[ -n "${SERVICE_ACCOUNT}" ]] || missing+=(GCP_TF_APPLY_SERVICE_ACCOUNT)
-          [[ -n "${STATE_BUCKET}" ]] || missing+=(TF_STATE_BUCKET)
-          [[ -n "${SEVALLA_CI_DEPLOY_KEY}" ]] || missing+=("SEVALLA_CI_DEPLOY_KEY (production environment secret)")
-          if (( ${#missing[@]} > 0 )); then
-            echo "::error::Settings missing for the rollback: ${missing[*]}"
-            exit 1
-          fi
+        run: >-
+          infra/scripts/require-settings.sh "the rollback" GCP_WORKLOAD_IDENTITY_PROVIDER
+          GCP_TF_APPLY_SERVICE_ACCOUNT TF_STATE_BUCKET
+          "SEVALLA_CI_DEPLOY_KEY (production environment secret)"
       # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
       - uses: ./.github/actions/terraform # zizmor: ignore[self-repository]
         with:
@@ -231,18 +201,10 @@ jobs:
         id: outputs
         working-directory: infra/production
         env:
-          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          terraform init -input=false -lockfile=readonly -backend-config="bucket=${STATE_BUCKET}"
-          # The same reads as apply's; change both together.
-          application_id="$(terraform output -raw application_id)"
-          site_url="$(terraform output -raw site_url)"
-          [[ -n "${application_id}" && -n "${site_url}" ]] || {
-            echo "::error::infra/production/ has no application_id or site_url output."
-            exit 1
-          }
-          echo "application-id=${application_id}" >> "${GITHUB_OUTPUT}"
-          echo "site-url=${site_url}" >> "${GITHUB_OUTPUT}"
+          terraform init -input=false -lockfile=readonly -backend-config="bucket=${TF_STATE_BUCKET}"
+          ../scripts/production-outputs.sh >> "${GITHUB_OUTPUT}"
 
   # Ships the image build-push pushed, or on a rollback the image the rollback job resolved, by
   # digest, never a tag (ADR 0008). Sevalla first runs the `migrate` beforeDeployment job from that

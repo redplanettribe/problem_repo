@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The infra scripts against fixtures: key-expiry.sh with a fixed `now`, dns-records.sh
 # with a fake `dig` that answers from a zone file, image-digest.sh with a fake `docker` that
-# answers from a registry file, bootstrap-wizard.sh with fake terraform, gcloud, gh and jq.
+# answers from a registry file, require-settings.sh, plan.sh and production-outputs.sh with a fake
+# `terraform`, bootstrap-wizard.sh with fake terraform, gcloud, gh and jq.
 # `just check-infra` runs it.
 set -euo pipefail
 
@@ -176,6 +177,110 @@ fi
 printf '%s %s\n' "${image}:sha-${sha}" "not-a-digest" > "${scratch}/registry"
 expect fail "a registry answer with no digest" 'no digest' -- \
     image_digest "${image}" "${sha}"
+
+# require-settings.sh: names every setting that is unset or empty, with its label.
+require_settings() {
+    env -u UNSET_SETTING SET_SETTING=value EMPTY_SETTING= "${scripts}/require-settings.sh" "$@"
+}
+expect pass "every setting is set" 'All settings for the test are set' -- \
+    require_settings "the test" SET_SETTING
+expect fail "an empty and an unset setting, with a label" \
+    '^::error::Settings missing for the test: EMPTY_SETTING UNSET_SETTING \(secret\)$' -- \
+    require_settings "the test" SET_SETTING EMPTY_SETTING "UNSET_SETTING (secret)"
+expect fail "a setting name that is not one" "'\\\$\\(touch' is not a setting name" -- \
+    require_settings "the test" "\$(touch ${scratch}/pwned)"
+expect fail "no setting" 'usage' -- require_settings "the test"
+
+# plan.sh and production-outputs.sh: a fake terraform plans with the exit status ${FAKE_PLAN_STATUS},
+# saving "planned <its arguments>" as the plan, shows a plan file, and has the outputs in
+# ${FAKE_OUTPUTS}, one "<name> <value>" per line, failing like the real one on any other name.
+mkdir -p "${scratch}/tf-bin"
+cat > "${scratch}/tf-bin/terraform" <<'TERRAFORM'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+    plan)
+        for arg in "$@"; do
+            [[ "${arg}" != -out=* ]] || echo "planned $*" > "${arg#-out=}"
+        done
+        exit "${FAKE_PLAN_STATUS}"
+        ;;
+    show)
+        [[ "$2" == -no-color ]] || { echo "fake terraform: show without -no-color" >&2; exit 2; }
+        cat "$3"
+        ;;
+    output)
+        [[ "$2" == -raw ]] || { echo "fake terraform: output without -raw" >&2; exit 2; }
+        while IFS=' ' read -r name value; do
+            if [[ "${name}" == "$3" ]]; then
+                printf '%s' "${value}"
+                exit 0
+            fi
+        done < "${FAKE_OUTPUTS}"
+        echo "Error: Output \"$3\" not found" >&2
+        exit 1
+        ;;
+    *) echo "fake terraform: unexpected $*" >&2; exit 2 ;;
+esac
+TERRAFORM
+chmod +x "${scratch}/tf-bin/terraform"
+
+summary="${scratch}/summary.md"
+# plan <status> <plan.sh arguments...>
+plan() {
+    local status="$1"
+    shift
+    : > "${summary}"
+    PATH="${scratch}/tf-bin:${PATH}" FAKE_PLAN_STATUS="${status}" GITHUB_STEP_SUMMARY="${summary}" \
+        "${scripts}/plan.sh" "$@"
+}
+expect pass "a plan with no changes" '' -- plan 0 "${scratch}/a.tfplan" plan -lock=false
+if ! grep -qx '### <code>production</code> plan: No changes' "${summary}" ||
+    ! grep -q '^planned plan -input=false -detailed-exitcode -out=.*a.tfplan -lock=false$' "${summary}"; then
+    echo "FAIL: the summary of a plan with no changes:" >&2
+    sed 's/^/    /' "${summary}" >&2
+    failures=$((failures + 1))
+fi
+status=0
+plan 2 "${scratch}/b.tfplan" apply >/dev/null 2>&1 || status=$?
+if [[ "${status}" != 2 ]] || ! grep -qx '### <code>production</code> apply: Changes' "${summary}" ||
+    ! grep -q '^planned plan' "${scratch}/b.tfplan"; then
+    echo "FAIL: a plan with changes exits 2, saves the plan and says Changes (exit ${status}):" >&2
+    sed 's/^/    /' "${summary}" >&2
+    failures=$((failures + 1))
+else
+    echo "ok: a plan with changes exits 2, saves the plan and says Changes"
+fi
+expect fail "a failed plan" '^::error::terraform plan failed' -- plan 1 "${scratch}/c.tfplan" plan
+if [[ -s "${summary}" ]]; then
+    echo "FAIL: a failed plan wrote the job summary" >&2
+    failures=$((failures + 1))
+fi
+expect fail "no job summary to write" 'GITHUB_STEP_SUMMARY' -- \
+    env -u GITHUB_STEP_SUMMARY PATH="${scratch}/tf-bin:${PATH}" FAKE_PLAN_STATUS=0 \
+    "${scripts}/plan.sh" "${scratch}/d.tfplan" plan
+
+# production_outputs <outputs file content>
+production_outputs() {
+    printf '%s' "$1" > "${scratch}/outputs"
+    PATH="${scratch}/tf-bin:${PATH}" FAKE_OUTPUTS="${scratch}/outputs" "${scripts}/production-outputs.sh"
+}
+both_outputs=$'application_id app-123\nsite_url https://example.test\n'
+expect pass "both outputs, ready for GITHUB_OUTPUT" '^site-url=https://example.test$' -- \
+    production_outputs "${both_outputs}"
+if [[ "$(production_outputs "${both_outputs}" 2>/dev/null)" != \
+    $'application-id=app-123\nsite-url=https://example.test' ]]; then
+    echo "FAIL: production-outputs.sh printed more or less than its two lines" >&2
+    failures=$((failures + 1))
+fi
+expect fail "a missing output" 'Output "site_url" not found' -- \
+    production_outputs $'application_id app-123\n'
+expect fail "an empty output" '^::error::infra/production/ has no application_id or site_url' -- \
+    production_outputs $'application_id app-123\nsite_url\n'
+if [[ -n "$(production_outputs $'application_id app-123\nsite_url\n' 2>/dev/null)" ]]; then
+    echo "FAIL: production-outputs.sh printed to stdout, so GITHUB_OUTPUT, on a failure" >&2
+    failures=$((failures + 1))
+fi
 
 # bootstrap-wizard.sh, copied into a scratch infra/ with fake terraform, gcloud, gh, curl and jq that
 # log their arguments to ${WIZ_LOG}. Every value a fake hands out as secret (the GCP token and the key

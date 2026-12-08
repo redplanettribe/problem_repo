@@ -55,11 +55,13 @@ It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and 
 ## Deploys
 
 Every merge to `main` deploys the merged tree to `https://soluciones.redplanettribe.org` through `.github/workflows/deploy.yml` ([ADR 0008](docs/adr/0008-every-merge-to-main-deploys-the-tested-tree.md)).
-Its four jobs run in order, each only when the one before it passed:
+On a merge, four of its jobs run in order, each only when the one before it passed:
 
 1. **build-push** builds the production image, pushes it to `ghcr.io/redplanettribe/problem_repo` tagged `sha-<commit>` and `main`, and attaches a signed build provenance attestation and an SBOM.
-2. **apply** runs `terraform apply` on `infra/production/` in the `production` environment, as the `tf-apply` service account and with the `ci-apply` Sevalla key, so new env vars exist before the code that reads them ([ADR 0004](docs/adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)). The plan it applied is in the job summary.
-3. **deploy** asks Sevalla to deploy that image by digest with the `ci-deploy` key and waits for it to finish, for up to 40 minutes. Sevalla first runs the `migrate` job from the new image; if it fails, the deploy stops and the previous version keeps serving ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
+2. **apply** runs `terraform apply` on `infra/production/` in the `production` environment, as the `tf-apply` service account and with the `ci-apply` Sevalla key, so new env vars exist before the code that reads them ([ADR 0004](docs/adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)).
+   The plan it applied is in the job summary.
+3. **deploy** asks Sevalla to deploy that image by digest with the `ci-deploy` key and waits for it to finish, for up to 40 minutes.
+   Sevalla first runs the `migrate` job from the new image; if it fails, the deploy stops and the previous version keeps serving ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
 4. **smoke** runs `just smoke` against the public URL and the merged commit: readiness, retried for about a minute, the home page's title and meta tags, and the version `/api/health/live` reports.
 
 A running deploy is never cancelled; of the merges waiting behind it, only the newest deploys, and it carries every change before it.
@@ -90,7 +92,8 @@ A SHA that is not a full commit SHA, or has no image, fails the rollback job wit
 A rollback is safe only because every migration and env var change follows expand/contract ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)): the older image runs against the newer schema and env vars, and nothing reverts them.
 Roll back no further than the last contract step: an image from before it may expect a column or env var that is gone.
 The older image's `migrate` job still runs first.
-`serve` tolerates migrations newer than its image, but `migrate` uses sqlx's default, which refuses a database holding a migration the image does not know: a rollback past a merged migration fails at that job and the current version keeps serving. Until `migrate` tolerates them too, roll back only to a commit with the same migrations.
+`serve` tolerates migrations newer than its image, but `migrate` uses sqlx's default, which refuses a database holding a migration the image does not know: a rollback past a merged migration fails at that job and the current version keeps serving.
+Until `migrate` tolerates them too, roll back only to a commit with the same migrations.
 A rollback holds only until the next merge to `main`, which deploys `main` again, so fix forward in a pull request.
 It waits behind a running deploy like any other run, and of the runs waiting, the newest wins: a rollback dispatched while a merge's run is pending replaces that run, so the merge ships with the next one, and a merge after a pending rollback replaces the rollback.
 
@@ -98,8 +101,10 @@ It waits behind a running deploy like any other run, and of the runs waiting, th
 
 `.github/workflows/scheduled.yml` runs on Mondays at 07:17 Ecuador time; a failed run reaches the maintainer through GitHub's failed-workflow email.
 
-- **drift** plans `infra/production/` as the `tf-plan` service account with the `ci-plan` key (the repository secret `SEVALLA_CI_PLAN_KEY`) and fails on any change; the plan is in the job summary. Then it queries each record of the `dns_records` output with `dig` and fails when the live values differ from the output's, as when the `_acme-challenge` TXT record is deleted and Sevalla's next certificate renewal would fail.
-- **key-expiry** fails when a key's `expires_at` in `infra/access/main.tf` is 30 days away or less. `just check-key-expiry` runs the same check locally.
+- **drift** plans `infra/production/` as the `tf-plan` service account with the `ci-plan` key (the repository secret `SEVALLA_CI_PLAN_KEY`) and fails on any change; the plan is in the job summary.
+  Then it queries each record of the `dns_records` output with `dig` and fails when the live values differ from the output's, as when the `_acme-challenge` TXT record is deleted and Sevalla's next certificate renewal would fail.
+- **key-expiry** fails when a key's `expires_at` in `infra/access/main.tf` is 30 days away or less.
+  `just check-key-expiry` runs the same check locally.
 
 | Failed check | What to do |
 |---|---|
@@ -107,7 +112,8 @@ It waits behind a running deploy like any other run, and of the runs waiting, th
 | DNS records | Restore the record the log names on Namecheap, with the type, host and value from `terraform output dns_records` in `infra/production/`. |
 | Key expiry | Rotate the key the log names as `infra/access/main.tf`'s header says: bump its `expires_at` 12 months out, apply `infra/access/` locally and copy the new token into its GitHub secret. |
 
-**Run workflow** on the workflow runs only key-expiry: `tf-plan` trusts scheduled runs, not dispatched ones. To check drift again, re-run the latest scheduled run's drift job, but only when nothing has merged to `main` since: a re-run checks out that run's commit, so after a merge it would compare an older `infra/production/` with the newer state.
+**Run workflow** on the workflow runs only key-expiry: `tf-plan` trusts scheduled runs, not dispatched ones.
+To check drift again, re-run the latest scheduled run's drift job, but only when nothing has merged to `main` since: a re-run checks out that run's commit, so after a merge it would compare an older `infra/production/` with the newer state.
 The DNS check fails while `dns_records` is empty, so drift is red until the domain is created and Sevalla lists its records; the bootstrap does that before the first deploy.
 
 ## License
