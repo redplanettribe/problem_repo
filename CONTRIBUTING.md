@@ -1,0 +1,247 @@
+# Contributing
+
+Thanks for helping build Problem Repository, a community catalogue where people in Quito post the **Problems** they have and find or request open-source **Solutions** to them.
+This guide is everything you need to contribute without asking first: who decides what, where each kind of contribution goes, how to run and check the project, and how a pull request becomes a deploy.
+
+Every contribution surface is in English: this guide, `AGENTS.md`, issues, pull requests, reviews, labels and Discussions categories.
+Posts in the Problems and Solutions Discussions categories may be written in Spanish, and the site itself is in Spanish.
+
+By taking part you agree to follow the [Code of Conduct](https://github.com/redplanettribe/.github/blob/main/CODE_OF_CONDUCT.md).
+
+## Domain language
+
+[`GLOSSARY.md`](GLOSSARY.md) defines the words the project uses, and code, issues and pull requests use them as defined there.
+A **Problem** is a concrete need someone in the community has; a **Solution** is an open-source project that addresses one or more Problems.
+An "issue" is always a GitHub issue about the platform, never a **Problem**.
+[`docs/adr/`](docs/adr/) records the decisions behind the code; read the ones that touch the area you change.
+
+## Where each contribution goes
+
+| You want to | Go to |
+|---|---|
+| Propose a **Problem** or a **Solution** | [GitHub Discussions](https://github.com/redplanettribe/problem_repo/discussions), the Problems or Solutions category |
+| Ask a question | Discussions, the Q&A category |
+| Report a bug in the platform | The "Report a bug" issue form |
+| Propose an improvement to the platform | The "Propose an improvement" issue form |
+| Report a security vulnerability | [Private vulnerability reporting](https://github.com/redplanettribe/problem_repo/security/advisories/new), never a public issue or discussion |
+| Chat in real time | The [WhatsApp group](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69) |
+
+### Problems and Solutions go to Discussions, not issues
+
+Until the platform can take them itself, **Problems** and **Solutions** are proposed in [GitHub Discussions](https://github.com/redplanettribe/problem_repo/discussions), never as issues.
+Issues stay for work on the platform, and this keeps the word "issue" from meaning a **Problem**.
+
+The Discussions categories are:
+
+- **Announcements**: meetups and releases; only maintainers post here.
+- **Problems**: a form asks for the need, who has it, where in Quito, and any **Solutions** you already know.
+- **Solutions**: a form describes an open-source project and the **Problems** it addresses.
+- **Q&A**: questions about the project or the platform.
+- **General**: everything else.
+
+There is no Ideas category: an improvement to the platform uses the "Propose an improvement" issue form.
+
+### Issues
+
+Blank issues are off, and every issue starts from one of two forms:
+
+- **Report a bug** (`bug` and `needs-triage`).
+- **Propose an improvement** (`enhancement` and `needs-triage`).
+
+#### A bug in production
+
+When the site shows its error page, "Algo salió mal" with "Error 500", the page also shows a code after "Código de referencia:".
+That code is the request id: copy it into the bug form's "Request id" field.
+You cannot see the production logs, but the maintainer can find your error in them with that id.
+
+## Roles
+
+There are two roles:
+
+- **Contributor**: anyone who opens an issue, a discussion or a pull request, or reviews one.
+  Someone who drives an AI agent is the Contributor for the agent's work.
+- **Maintainer**: has write access, is on the `@redplanettribe/maintainers` team that CODEOWNERS names, triages issues, reviews and merges pull requests.
+
+### The path to Maintainer
+
+1. Contribute well over time: several merged pull requests and useful reviews of others'.
+2. The current maintainers agree, all of them, to invite you.
+3. A pull request adds you to [Maintainers](#maintainers) below, and you join the maintainers team.
+
+A maintainer inactive for six months or more becomes emeritus and moves to the emeritus list.
+
+### Maintainers
+
+- @pedrodcsjostrom
+
+Emeritus: none yet.
+
+## Triage and claiming work
+
+A maintainer triages every new issue from `needs-triage` to one of:
+
+- `needs-info`: waiting on the reporter for more information.
+- `ready-for-human`: fully specified, for a person to implement.
+- `ready-for-agent`: specified well enough for an unattended AI agent to implement. It does not mean the issue is reserved for the maintainer: anyone may take it and drive an agent on it, or write it by hand.
+- closed as `wontfix`.
+
+Take only `ready-for-human` and `ready-for-agent` issues:
+
+1. Comment on the issue that you want to take it.
+2. A maintainer assigns it to you. Assignment is the lock: other contributors, and loops such as `ralph`, skip assigned issues.
+3. A claim with no activity for 14 days is released, and the issue is unassigned.
+
+A pull request for an issue that was never triaged may be closed and redirected to an issue first; trivial fixes, such as a typo, are welcome without one.
+
+### `good first issue`
+
+- Only on small, fully specified `ready-for-human` issues, with pointers to the files to change and a definition of done.
+- One per person, as a first contribution.
+- About three are kept open at a time.
+- Never handed to an agent: it is for a person learning the codebase.
+
+### Labels
+
+`bug`, `enhancement`, `documentation`, `good first issue`, the five triage labels above and `wayfinder:*` (the maintainers' planning maps).
+`migration-fix` is a maintainer's override for the migration check (see [Migrations](#migrations)).
+Duplicates and invalid issues are closed with GitHub's close reasons, not labels.
+
+## Run and check the project
+
+Docker (with Compose) and [`just`](https://just.systems) are the only prerequisites; every toolchain runs in a container.
+Linux, macOS and Windows via WSL2 are supported.
+
+```sh
+git clone https://github.com/<you>/problem_repo.git
+cd problem_repo
+just dev
+```
+
+`just dev` starts the stack, loads sample **Problems** and prints the URL to open; the first run compiles the backend and takes several minutes.
+The [README's command table](README.md#quickstart) lists every recipe, and `just` on its own lists them too.
+
+Before you open a pull request, run:
+
+```sh
+just check
+```
+
+It runs every check CI runs, and you can run one part while you work:
+
+| Command | What it checks |
+|---|---|
+| `just check-backend` | Rust formatting, clippy, the tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources, squawk on new migrations |
+| `just check-frontend` | The generated API types, no Route Handlers or Server Functions, ESLint, Prettier, TypeScript, the production build |
+| `just check-workflows` | The GitHub workflows (actionlint, zizmor), the Renovate config, the issue forms and the scripts under `.github/` |
+| `just check-infra` | Every Terraform root: `fmt`, `validate` and `terraform test` against mocked providers |
+| `just check-docs` | Relative links and anchors in the Markdown files, and the `just` commands the docs quote |
+
+After changing a SQL query, an API route or a migration, run `just gen` to rewrite the generated files (`.sqlx/`, `backend/openapi.json` and the TypeScript API types), and commit them.
+Never edit generated files by hand.
+
+## Pull requests
+
+Outside contributors fork the repository; maintainers branch in it.
+There is no branch naming rule.
+Keep "Allow edits by maintainers" on, so a maintainer can push a small fix to your branch.
+
+Fork pull requests get no secrets, and CI passes without them: the job that plans the production Terraform skips its plan with a notice, and a maintainer reviews that plan on a branch of the repository when it matters.
+
+### The title is a Conventional Commit
+
+Pull requests are squash-merged, so the title becomes the commit on `main`, and the required `pr-title` check enforces [Conventional Commits](https://www.conventionalcommits.org):
+
+```text
+<type>(<scope>): <summary>
+```
+
+- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `ci`, `build`, `perf`.
+- Scopes, optional, at most one: `backend`, `frontend`, `infra`, `docs`, `deps`.
+- A `!` before the colon marks a breaking change, as in `feat(backend)!: ...`.
+
+For example, `fix(frontend): show the Problem's Solutions`.
+The commits on your branch are not checked against this format; only the title is.
+
+### The template
+
+The pull request template asks for:
+
+- **Summary**: what the change does and why.
+- **Linked issue**: `Closes #<issue>`.
+- **How it was tested**: the checks you ran, at least `just check`, and what you tried by hand.
+- **Screenshots**: before and after, for UI changes.
+- **AI use**: none, partial or mostly, and the tool (see [AI-assisted contributions](#ai-assisted-contributions)).
+
+And its checklist: the title is a Conventional Commit; every commit is signed off; you have read and understood every line; **Problem** and **Solution** are used as `GLOSSARY.md` defines them; docs and ADRs are updated if needed; migrations, if any, are compatible with the code in production and no migration already on `main` is changed.
+
+### Sign off every commit (DCO)
+
+The project is licensed [AGPL-3.0-only](LICENSE), and contributions are accepted under the [Developer Certificate of Origin](https://developercertificate.org) rather than a CLA ([ADR 0002](docs/adr/0002-agpl-and-dco.md)).
+Every commit carries a `Signed-off-by` line with your name and email, which certifies the DCO; the DCO app checks it on every pull request, and the check is required.
+
+```sh
+git commit -s
+```
+
+If you forgot, fix it with `git commit --amend -s` or `git rebase --signoff main` and force-push your branch, or push a remediation commit that signs off for the earlier ones, which the DCO app accepts for your own commits.
+Commits made in GitHub's web editor are signed off for you.
+
+Only a human signs off:
+
+- An AI agent commits under the identity of the human driving it, and may add that human's sign-off itself, with `git commit -s`.
+- That human certifies the DCO by reviewing the commits before they leave their machine, that is, before pushing them.
+- An agent never signs off under its own identity, and no commit carries an agent's `Signed-off-by` or `Co-Authored-By`.
+
+### Migrations
+
+Migrations follow expand/contract and are immutable once applied in production ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
+
+- Every deploy runs the new migrations first, while the previous version is still serving, and a rollback runs an older image against the newer schema. So every migration must work with the code that is in production now.
+- A destructive change (a drop, a rename, a type change, `NOT NULL` without a default) is split across two pull requests that deploy separately: **expand** (add the new shape), ship code that no longer needs the old shape, then **contract** (remove it).
+- The contract step silences squawk's rule with `-- squawk-ignore <rule>` and a one-line justification.
+- A migration already on `main` is never edited, renamed or deleted: fix forward with a new one. CI's `migrations-immutable` check fails when a pull request changes one, and only a maintainer's `migration-fix` label overrides it, for a migration that failed in production and never applied there.
+- Expand/contract applies to environment variables too: add the new one before the code that reads it, and remove the old one only once no deployed code reads it.
+- `just check` lints the migrations your branch adds with squawk, and CODEOWNERS sends every change under `backend/migrations/` to the maintainers.
+
+## AI-assisted contributions
+
+AI-assisted contributions are welcome, and disclosing them is required, without stigma:
+
+- Fill in the template's **AI use** section: none, partial or mostly, and the tool. There is no commit trailer for it.
+- You, the human contributor, must have read and understood every line, run the checks locally, and answer review questions yourself.
+- An undisclosed pull request that was obviously not reviewed by its author may be closed.
+- Anyone may drive an agent on a `ready-for-agent` issue once it is assigned to them; the agent works only on issues assigned to its human.
+- [`AGENTS.md`](AGENTS.md) (also `CLAUDE.md`) tells your agent the commands, the commit and sign-off rules and the glossary. Point your agent at it.
+
+## Review and merge
+
+`main` is protected, for everyone, maintainers and admins included: every change goes through a pull request; the required checks are `ci-ok` (every CI job), `pr-title` and DCO; the branch must be up to date with `main`; history is linear; every conversation must be resolved; and force-pushes are blocked.
+Merges are squash-only, with the PR title and the commit details as the message, and the head branch is deleted on merge.
+
+**Now, with one maintainer**: no approval is required, so the maintainer merges their own pull requests on green checks.
+Every outside pull request still waits for the maintainer's review, by convention.
+
+**With a second maintainer**: one approval from a code owner will be required, a push dismisses earlier approvals, and nobody merges their own pull request except an emergency security fix, which is reviewed afterwards.
+The author merges once approved.
+
+### Every merge deploys
+
+Every merge to `main` deploys the merged tree to https://soluciones.redplanettribe.org ([ADR 0008](docs/adr/0008-every-merge-to-main-deploys-the-tested-tree.md)), docs-only changes included.
+Because a branch must be up to date before it merges, the tree on `main` is exactly the tree CI tested, and CI does not run again.
+The `deploy` workflow then, in order and each step only if the one before passed:
+
+1. builds and pushes the production image,
+2. applies `infra/production/` with Terraform, so new environment variables exist before the code that reads them,
+3. deploys that image by digest; Sevalla runs the new migrations first, and if they fail the previous version keeps serving,
+4. smoke-checks the public URL.
+
+A failed step turns `main` red, and nothing retries or reverts on its own: the fix is a new pull request.
+Merge only what you are ready to see live, and stay around after merging until the deploy is green.
+The [README's Deploys section](README.md#deploys) covers the flow in detail, what to do when a deploy fails and how a maintainer rolls back.
+
+## Communication
+
+- [GitHub Discussions](https://github.com/redplanettribe/problem_repo/discussions) is the place for anything asynchronous; meetups are announced in its Announcements category.
+- The [WhatsApp group](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69) is for real-time chat. A decision made in the chat counts only once it lands in an issue or a discussion.
+- Security vulnerabilities go to [private vulnerability reporting](https://github.com/redplanettribe/problem_repo/security/advisories/new).
+- Code of Conduct concerns go to info@redplanettribe.org, as the [Code of Conduct](https://github.com/redplanettribe/.github/blob/main/CODE_OF_CONDUCT.md) describes.

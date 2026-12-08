@@ -2,10 +2,21 @@
 
 Un catálogo comunitario donde las personas de Quito publican los problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.
 Este repositorio contiene la plataforma: una API en Rust sobre Postgres y un sitio en Next.js en español.
+Para contribuir, lee [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés) o únete al [grupo de WhatsApp](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69).
 
 A community catalogue where people in Quito post the **Problems** they have and find or request open-source **Solutions** to them.
 This repository holds the platform: a Rust API over Postgres and a server-rendered Next.js site in Spanish.
 `GLOSSARY.md` defines the domain language and `docs/adr/` records the decisions behind the code.
+
+## Contributing
+
+Contributions from people and their AI agents are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) explains roles, how to claim work, how to run and check the project, and how pull requests are reviewed, merged and deployed.
+An agent reads [`AGENTS.md`](AGENTS.md), which `CLAUDE.md` links to.
+
+- Propose a **Problem** or a **Solution**, or ask a question, in [GitHub Discussions](https://github.com/redplanettribe/problem_repo/discussions), not in issues.
+- Report a bug or propose an improvement to the platform with the [issue forms](https://github.com/redplanettribe/problem_repo/issues/new/choose).
+- Chat in real time in the [WhatsApp group](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69).
+- Report a security vulnerability through [private vulnerability reporting](https://github.com/redplanettribe/problem_repo/security/advisories/new).
 
 ## Quickstart
 
@@ -41,6 +52,8 @@ Edit the ports in `.env` if they clash with something else on your machine.
 `just` on its own lists every recipe.
 
 ## Production setup
+
+This section, Deploys and Weekly checks are the maintainers' runbook; [`docs/maintainers.md`](docs/maintainers.md) holds the rest of their notes, such as the domain's ownership and recovery.
 
 The one-time setup before the first deploy is `just bootstrap-wizard` (`infra/bootstrap-wizard.sh`).
 It walks a maintainer through every step in order: the GCP project, `infra/bootstrap/` and its state migration into the bucket, a short-lived broad Sevalla key, `infra/production/` and `infra/access/`, the Namecheap records and the domain, the GitHub `production` environment with its variables and secrets, and deleting the broad key.
