@@ -143,7 +143,7 @@ jobs:
       - name: Install squawk
         env:
           # renovate: datasource=github-releases depName=sbdchd/squawk extractVersion=^v(?<version>.*)$
-          SQUAWK_VERSION: 2.74.0
+          SQUAWK_VERSION: 2.75.0
         run: |
           mkdir -p "${HOME}/.local/bin"
           curl -fsSL -o "${HOME}/.local/bin/squawk" \
