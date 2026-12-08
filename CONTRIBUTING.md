@@ -37,6 +37,8 @@ The Discussions categories are:
 - **Problems**: a form asks what the **Problem** is, who has it, where in Quito, and any **Solutions** you already know.
 - **Solutions**: a form describes a **Solution** and the **Problems** it addresses.
 - **Q&A**: questions about the platform or how to contribute.
+- **Polls**: a vote among the community.
+- **Show and tell**: something you have built or done that the community may want to see.
 - **General**: everything else.
 
 There is no Ideas category: an improvement to the platform uses the "Propose an improvement" issue form.
