@@ -1,0 +1,38 @@
+# The form for the Solutions Discussions category (contribution workflow decision #10). GitHub
+# matches a Discussion form to its category by file name, so this file must stay named after the
+# category's slug, `solutions`. No check validates it: check-jsonschema vendors no Discussion form
+# schema.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for posting a **Solution**: an open-source project that addresses one or more **Problems**.
+        You may write in Spanish or English.
+  - type: input
+    id: link
+    attributes:
+      label: Link to the source code
+      description: The repository or the page where the source code is published.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: The Solution
+      description: What it does, and its open-source license if you know it.
+    validations:
+      required: true
+  - type: textarea
+    id: problems
+    attributes:
+      label: Problems it addresses
+      description: The Problems this Solution addresses, linking their discussions in the Problems category where they exist.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Who uses it today, what it takes to run it, or anything that helps people in Quito adopt it.
+    validations:
+      required: false
