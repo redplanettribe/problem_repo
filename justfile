@@ -240,7 +240,8 @@ check-frontend: _mountpoints
 # also runs its online audits when GH_TOKEN is set, as it is in CI. Then the Renovate config:
 # `renovate-config-validator --strict`, and a manager for every `# renovate:` annotation git
 # tracks. Last, shellcheck on the workflows' scripts under .github/scripts/ and their tests
-# (pr-title.sh's title rules, renovate-check.sh against fixture repos).
+# (pr-title.sh's title rules, renovate-check.sh against fixture repos). docs-check.py, also under
+# .github/scripts/, is `check-docs`'s.
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
@@ -250,12 +251,12 @@ check-workflows:
         .github/scripts/*.sh .github/scripts/tests/run.sh
     RENOVATE_IMAGE={{ renovate_image }} .github/scripts/tests/run.sh
 
-# Docs: every relative link and heading anchor in the Markdown files git tracks (or would track)
-# resolves, and every `just <recipe>` quoted in README.md, CONTRIBUTING.md and AGENTS.md is a
-# recipe `just --summary` lists. External URLs are not checked: the check and its tests
-# (`.github/scripts/tests/test_docs_check.py`) run in the Python image with no network.
+# Docs: every relative link and heading anchor in the Markdown files git tracks resolves (a new
+# file counts once it is staged), and every `just <recipe>` quoted in README.md, CONTRIBUTING.md
+# and AGENTS.md is a recipe `just --summary` lists. External URLs are not checked: the check and
+# its tests (`.github/scripts/tests/test_docs_check.py`) run in the Python image with no network.
 check-docs:
-    git ls-files -z --cached --others --exclude-standard | \
+    git ls-files -z | \
         docker run --rm --interactive --network none --volume "$PWD:/repo:ro" --workdir /repo \
         --env PYTHONDONTWRITEBYTECODE=1 --env RECIPES="$(just --summary)" {{ python_image }} \
         python3 .github/scripts/docs-check.py

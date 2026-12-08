@@ -3,18 +3,19 @@
 - Every relative link in a Markdown file git tracks resolves to a file or directory git tracks,
   and its anchor, when it points into a Markdown file, to a heading (or an HTML id) there, slugged
   as GitHub slugs it.
-- Every `just <recipe>` quoted in code in README.md, CONTRIBUTING.md or the root AGENTS.md names a
-  recipe. Missing files are skipped.
+- Every `just <recipe>` quoted in code (a code span, or a shell block without its comments) in
+  README.md, CONTRIBUTING.md or the root AGENTS.md names a recipe. Missing files are skipped.
 
-usage: git ls-files -z --cached --others --exclude-standard | RECIPES="$(just --summary)" \
-           python3 docs-check.py, from the root of the repo to check
+usage: git ls-files -z | RECIPES="$(just --summary)" python3 docs-check.py, from the root of
+       the repo to check
 
-The file list on stdin is what git tracks or would track; RECIPES is the space-separated recipe
-list from `just` itself. It reads only those and the files on disk, never the network: external
-URLs are not checked. `just check-docs` runs it inside the pinned Python image with no network;
-`.github/scripts/tests/test_docs_check.py` tests it.
+The file list on stdin is what git tracks, so a new file counts once it is staged; RECIPES is
+the space-separated recipe list from `just` itself. It reads only those and the files on disk,
+never the network: external URLs are not checked. `just check-docs` runs it inside the pinned
+Python image with no network; `.github/scripts/tests/test_docs_check.py` tests it.
 """
 
+import html
 import os
 import posixpath
 import re
@@ -24,8 +25,13 @@ from urllib.parse import unquote
 # The files whose quoted `just` commands must be recipes.
 COMMAND_FILES = ("README.md", "CONTRIBUTING.md", "AGENTS.md")
 
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
-ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)")
+# The fenced blocks read for commands: shell, or no language at all.
+SHELL_FENCES = {"", "sh", "bash", "shell", "console", "zsh"}
+SHELL_COMMENT = re.compile(r"(?:^|\s)#.*")
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+# A heading may sit in a blockquote.
+ATX_HEADING = re.compile(r"^(?: {0,3}>)* {0,3}#{1,6}(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
 # A line that cannot be a setext heading's text: blank, a heading, a list item, a quote, a table
 # row or a thematic break.
@@ -33,19 +39,23 @@ NOT_SETEXT_TEXT = re.compile(r"^\s*$|^ {0,3}(?:#|[-*+>|]|\d+[.)]\s|(?:[-*_][ \t]
 CODE_SPAN = re.compile(r"(`+)(.+?)(?<!`)\1(?!`)", re.DOTALL)
 HTML_ID = re.compile(r"<[A-Za-z][^>]*?\s(?:id|name)\s*=\s*[\"']([^\"']+)[\"']")
 
-# `[text](target "title")` and `![alt](target)`; the text may hold one level of brackets.
+# A link's text, which may hold one level of brackets.
+LINK_TEXT = r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
+# `[text](target "title")` and `![alt](target)`.
 INLINE_LINK = re.compile(
-    r"!?\[(?:[^\[\]]|\[[^\[\]]*\])*\]\(\s*"
-    r"(<[^<>\n]*>|(?:[^\s()]|\([^\s()]*\))+)"
+    LINK_TEXT + r"\(\s*"
+    r"(?P<target><[^<>\n]*>|(?:[^\s()]|\([^\s()]*\))+)"
     r"(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?\s*\)"
 )
-REFERENCE_DEFINITION = re.compile(r"^ {0,3}\[[^\]]+\]:[ \t]*(<[^<>\n]*>|\S+)", re.MULTILINE)
-HTML_LINK = re.compile(r"<[A-Za-z][^>]*?\s(?:href|src)\s*=\s*[\"']([^\"']*)[\"']")
+REFERENCE_DEFINITION = re.compile(
+    r"^ {0,3}\[[^\]]+\]:[ \t]*(?P<target><[^<>\n]*>|\S+)", re.MULTILINE
+)
+HTML_LINK = re.compile(r"<[A-Za-z][^>]*?\s(?:href|src)\s*=\s*[\"'](?P<target>[^\"']*)[\"']")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
-# `just <recipe>` at the start of a command; a flag (`just --list`) or a placeholder
-# (`just <recipe>`) is not a recipe name.
-JUST_COMMAND = re.compile(r"(?:^|(?<=[\s;&|(]))just[ \t]+([A-Za-z0-9_][A-Za-z0-9_-]*)")
+# `just <recipe>` at the start of a command; a flag (`just --list`), a placeholder
+# (`just <recipe>`), nor is a variable override (`just url=x smoke`).
+JUST_COMMAND = re.compile(r"(?:^|(?<=[\s;&|(]))just[ \t]+([A-Za-z0-9_][A-Za-z0-9_-]*)(?![\w=-])")
 
 
 class Markdown:
@@ -54,23 +64,28 @@ class Markdown:
 
     def __init__(self, text):
         self.prose_lines = []
-        self.fenced = []  # (line number, line) inside fenced code blocks
+        self.fenced = []  # (line number, line) inside shell code blocks, without comments
         fence = None
+        shell = False
         for number, line in enumerate(text.split("\n"), start=1):
             match = FENCE.match(line)
             if fence is None and match:
                 fence = match.group(1)
+                shell = match.group(2).lower() in SHELL_FENCES
                 self.prose_lines.append("")
             elif fence is not None:
-                closing = match and match.group(1)[0] == fence[0] and len(match.group(1)) >= len(fence)
+                marker = match and match.group(1)
+                closing = marker and marker[0] == fence[0] and len(marker) >= len(fence)
                 if closing and not line.strip().strip(fence[0]):
                     fence = None
-                else:
-                    self.fenced.append((number, line))
+                elif shell:
+                    self.fenced.append((number, SHELL_COMMENT.sub("", line)))
                 self.prose_lines.append("")
             else:
                 self.prose_lines.append(line)
-        self.prose = "\n".join(self.prose_lines)
+        # HTML comments are not rendered: blank them out, keeping their newlines.
+        self.prose = HTML_COMMENT.sub(blank, "\n".join(self.prose_lines))
+        self.prose_lines = self.prose.split("\n")
 
     def line_of(self, offset):
         return self.prose.count("\n", 0, offset) + 1
@@ -81,7 +96,7 @@ class Markdown:
 
     def without_code_spans(self):
         # Blank each span out, keeping its newlines, so offsets and line numbers hold.
-        return CODE_SPAN.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), self.prose)
+        return CODE_SPAN.sub(blank, self.prose)
 
     def links(self):
         """(line number, target) of every link in the prose."""
@@ -89,7 +104,7 @@ class Markdown:
         found = []
         for pattern in (INLINE_LINK, REFERENCE_DEFINITION, HTML_LINK):
             for match in pattern.finditer(prose):
-                found.append((self.line_of(match.start(1)), match.group(1)))
+                found.append((self.line_of(match.start("target")), match.group("target")))
         return sorted(found)
 
     def anchors(self):
@@ -114,11 +129,16 @@ class Markdown:
         return anchors
 
 
+def blank(match):
+    """The match with everything but its newlines turned into spaces, so offsets hold."""
+    return re.sub(r"[^\n]", " ", match.group(0))
+
+
 def slug(heading):
     """The anchor GitHub gives a heading: its rendered text, lowercased, with punctuation dropped
     and each space turned into a hyphen; a repeated heading gets -1, -2 and so on (see anchors)."""
-    text = re.sub(r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\([^)]*\)", r"\1", heading)  # links
-    text = re.sub(r"<[^>]+>", "", text)  # HTML tags
+    text = re.sub(LINK_TEXT + r"\([^)]*\)", r"\1", heading)  # links
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))  # HTML tags and entities
     text = re.sub(r"[`*~]", "", text)
     text = re.sub(r"(?<!\w)_+|_+(?!\w)", "", text)  # emphasis, not snake_case
     text = re.sub(r"[^\w\- ]", "", text.strip().lower())
@@ -160,8 +180,10 @@ class Repo:
                 return "it points out of the repository"
             if resolved not in self.files and resolved not in self.dirs:
                 return f"no file or directory {resolved} that git tracks"
-        anchor = unquote(anchor)
-        # Only a Markdown file's anchors are checked; GitHub makes others, like a source file's #L10.
+        # GitHub prefixes every heading id with `user-content-`; a link may name either.
+        anchor = unquote(anchor).removeprefix("user-content-")
+        # Only a Markdown file's anchors are checked; GitHub makes the others, like a source
+        # file's #L10.
         if anchor and resolved.endswith(".md") and resolved in self.files:
             if anchor not in self.parse(resolved).anchors():
                 return f"no heading '{anchor}' in {resolved}"
@@ -171,7 +193,7 @@ class Repo:
 def main():
     recipes = os.environ.get("RECIPES")
     if recipes is None:
-        print("docs-check: RECIPES is not set; run it with RECIPES=\"$(just --summary)\"", file=sys.stderr)
+        print('docs-check: RECIPES is not set; run it with RECIPES="$(just --summary)"', file=sys.stderr)
         return 2
     recipes = set(recipes.split())
 
@@ -198,7 +220,10 @@ def main():
     if errors:
         print(f"docs-check: {len(errors)} broken link(s) or command(s)", file=sys.stderr)
         return 1
-    print(f"docs-check: every relative link in {len(repo.markdown)} Markdown files and every quoted just command resolves")
+    print(
+        f"docs-check: every relative link in {len(repo.markdown)} Markdown files"
+        " and every quoted just command resolves"
+    )
     return 0
 
 

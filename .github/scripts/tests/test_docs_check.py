@@ -182,6 +182,22 @@ class Links(DocsCheck):
             }
         )
 
+    def test_links_in_html_comments_are_not_links(self):
+        self.assert_passes({"README.md": "<!-- [old](gone.md)\n[older](#gone) -->\n"})
+
+    def test_github_anchor_variants(self):
+        self.assert_passes(
+            {
+                "README.md": """\
+                    [1](#quoted-heading) [2](#fish--chips) [3](#user-content-fish--chips)
+
+                    > ## Quoted heading
+
+                    ## Fish &amp; Chips
+                    """
+            }
+        )
+
     def test_every_broken_link_is_reported(self):
         result = self.assert_fails(
             {
@@ -215,6 +231,24 @@ class JustCommands(DocsCheck):
                     ```
                     """,
                 "AGENTS.md": "Before a commit, run `just check`.\n",
+            }
+        )
+
+    def test_comments_and_non_shell_blocks_are_not_commands(self):
+        self.assert_passes(
+            {
+                "README.md": """\
+                    ```sh
+                    # just run this once
+                    just dev  # just once
+                    ```
+
+                    ```text
+                    We just ship it.
+                    ```
+
+                    Override a variable with `just url=http://x smoke`.
+                    """
             }
         )
 

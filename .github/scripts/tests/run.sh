@@ -2,6 +2,7 @@
 # The .github scripts against fixed inputs: pr-title.sh with titles that must pass and titles
 # that must fail with the rule they break, and renovate-check.sh against fixture repos.
 # `just check-workflows` runs it, with RENOVATE_IMAGE set to the justfile's pinned Renovate image.
+# docs-check.py's tests are test_docs_check.py, which `just check-docs` runs.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
