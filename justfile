@@ -32,6 +32,7 @@ zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a04
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck
 shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
+
 # Terraform's version lives in infra/.terraform-version alone (mirrored in each root's exact
 # `required_version`); CI installs that version natively. The digest must be that tag's: when it
 # is not, the container's Terraform refuses every root's `required_version`.

@@ -47,7 +47,8 @@ It runs what it can and prints a checklist where only a human can act, then wait
 It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and `gh` logged in as a maintainer, and `jq`.
 
 - `--dry-run` prints every command and checklist step and runs nothing.
-- `--from <step>` resumes at a step after a stop; `--help` lists the steps. Values pass between steps through the Terraform outputs, so a resumed run asks only for the GCP project ID (or takes `--project <id>`).
+- `--from <step>` resumes at a step after a stop; `--help` lists the steps.
+  Values pass between steps through the Terraform outputs, so a resumed run asks only for the GCP project ID (or takes `--project <id>`).
 - No secret is written to disk: the broad key is read hidden into the process's environment, and each CI key's token goes from `terraform output` straight into `gh secret set`.
 
 ## Deploys

@@ -328,6 +328,10 @@ check "ci-deploy is a production environment secret" \
 wizard --dry-run --from github-secrets --project wizard-test-1 > "${scratch}/resumed" 2>&1
 check "a dry run from github-secrets skips the earlier steps" \
     test "$(step_names "${scratch}/resumed")" == "github-secrets delete-broad-key finish "
+for step in ${all_steps}; do
+    expect pass "a dry run from ${step} without a project ID" "Step [0-9]+/15: ${step} " -- \
+        wizard --dry-run --from "${step}"
+done
 expect fail "an unknown step" "no step named 'nope'" -- wizard --dry-run --from nope
 expect fail "a malformed project ID" "is not a GCP project ID" -- wizard --dry-run --project 'Bad_Project'
 

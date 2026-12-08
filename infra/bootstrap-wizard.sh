@@ -59,21 +59,22 @@ descriptions=(
     "print what is left to check, before and after the merge"
 )
 
-# The GitHub names the workflows read (.github/workflows/*.yml), each from a Terraform output.
+# The GitHub names the workflows read (.github/workflows/*.yml), each from an output of
+# infra/bootstrap/ (the variables) or infra/access/ (the secrets).
 # A secret's name cannot contain `-`, so the ci-plan key is SEVALLA_CI_PLAN_KEY and so on.
 # Change both together.
 variables=(
-    "GCP_WORKLOAD_IDENTITY_PROVIDER bootstrap workload_identity_provider"
-    "GCP_TF_PLAN_SERVICE_ACCOUNT bootstrap tf_plan_service_account"
-    "GCP_TF_APPLY_SERVICE_ACCOUNT bootstrap tf_apply_service_account"
-    "TF_STATE_BUCKET bootstrap state_bucket"
+    "GCP_WORKLOAD_IDENTITY_PROVIDER workload_identity_provider"
+    "GCP_TF_PLAN_SERVICE_ACCOUNT tf_plan_service_account"
+    "GCP_TF_APPLY_SERVICE_ACCOUNT tf_apply_service_account"
+    "TF_STATE_BUCKET state_bucket"
 )
-# <secret> <root> <output> [environment]: ci-plan is a repository secret, as pull request plans and
+# <secret> <output> [environment]: ci-plan is a repository secret, as pull request plans and
 # the drift check run outside the environment; ci-apply and ci-deploy live in `production` (ADR 0004).
 secrets=(
-    "SEVALLA_CI_PLAN_KEY access ci_plan_token"
-    "SEVALLA_CI_APPLY_KEY access ci_apply_token production"
-    "SEVALLA_CI_DEPLOY_KEY access ci_deploy_token production"
+    "SEVALLA_CI_PLAN_KEY ci_plan_token"
+    "SEVALLA_CI_APPLY_KEY ci_apply_token production"
+    "SEVALLA_CI_DEPLOY_KEY ci_deploy_token production"
 )
 
 domain="soluciones.redplanettribe.org"
@@ -146,7 +147,7 @@ die() {
 
 # The command as one shell line, quoting only the arguments that need it.
 quote() {
-    local plain='^[A-Za-z0-9_./:=@,+%<>-]+$' arg words=()
+    local plain='^[A-Za-z0-9_./:=@,+%-]+$' arg words=()
     for arg in "$@"; do
         if [[ "${arg}" =~ ${plain} ]]; then
             words+=("${arg}")
@@ -230,9 +231,9 @@ need_project() {
     if [[ -z "${project_id}" ]]; then
         if dry; then
             project_id="<project-id>"
-            return
+        else
+            read -r -p "     The GCP project ID: " project_id || die "no project ID on standard input"
         fi
-        read -r -p "     The GCP project ID: " project_id || die "no project ID on standard input"
     fi
     # GCP's rule: 6 to 30 lowercase letters, digits and hyphens, starting with a letter.
     if [[ "${project_id}" != "<project-id>" && ! "${project_id}" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]; then
@@ -346,6 +347,7 @@ step_bootstrap_apply() {
     if ! dry && [[ ! -e bootstrap/terraform.tfstate ]] &&
         gcloud storage buckets describe "gs://${bucket}" --format='value(name)' > /dev/null 2>&1; then
         say "The bucket ${bucket} exists and there is no local state: the state is in the bucket already."
+        run rm -f bootstrap/backend_override.tf
         init_remote bootstrap
         tf bootstrap apply -var="project_id=${project_id}"
         return
@@ -474,22 +476,22 @@ step_github_environment() {
 
 step_github_variables() {
     init_remote bootstrap
-    local entry name root output
+    local entry name output
     for entry in "${variables[@]}"; do
-        read -r name root output <<<"${entry}"
-        from_output "${root}" "${output}" gh variable set "${name}" --repo "${repo}"
+        read -r name output <<<"${entry}"
+        from_output bootstrap "${output}" gh variable set "${name}" --repo "${repo}"
     done
 }
 
 step_github_secrets() {
     init_remote access
-    local entry name root output environment
+    local entry name output environment
     for entry in "${secrets[@]}"; do
-        read -r name root output environment <<<"${entry}"
+        read -r name output environment <<<"${entry}"
         if [[ -n "${environment}" ]]; then
-            from_output "${root}" "${output}" gh secret set "${name}" --repo "${repo}" --env "${environment}"
+            from_output access "${output}" gh secret set "${name}" --repo "${repo}" --env "${environment}"
         else
-            from_output "${root}" "${output}" gh secret set "${name}" --repo "${repo}"
+            from_output access "${output}" gh secret set "${name}" --repo "${repo}"
         fi
     done
 }
