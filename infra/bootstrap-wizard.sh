@@ -322,8 +322,10 @@ state_attribute() {
         printf '%s\n' "$1"
         return
     fi
+    # Only the resource's own attributes, indented four spaces: state show prints a JSON string
+    # attribute, such as the domain's dns_records, as nested HCL with keys of its own (`status`).
     tf_capture "" production state show -no-color "$2" |
-        sed -n "s/^ *$3 *= *\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p"
+        sed -n "s/^    $3 *= *\"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p"
 }
 
 # One attribute of the domain, e.g. status or is_primary.
@@ -382,6 +384,9 @@ step_bootstrap_apply() {
     # The google provider bills the API calls to the new project, as a user login needs.
     say "+ export GOOGLE_BILLING_PROJECT=$(quote "${project_id}") USER_PROJECT_OVERRIDE=true"
     export GOOGLE_BILLING_PROJECT="${project_id}" USER_PROJECT_OVERRIDE=true
+    # So billed, google_project_service needs Cloud Resource Manager on in the new project, which
+    # a project made in the console lacks; Terraform cannot turn on the API it reads the others with.
+    run gcloud services enable cloudresourcemanager.googleapis.com --project="${project_id}"
     if ! dry && [[ ! -e bootstrap/terraform.tfstate ]] &&
         gcloud storage buckets describe "gs://${bucket}" --format='value(name)' > /dev/null 2>&1; then
         say "The bucket ${bucket} exists and there is no local state: the state is in the bucket already."

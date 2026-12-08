@@ -42,7 +42,7 @@ terraform_image := "hashicorp/terraform:" + trim(read(justfile_directory() / "in
 # Run from infra/, so a root is `-chdir=<root>`. The roots' `.terraform/` provider caches land
 # on the host, git-ignored, so later runs do not download the providers again.
 terraform := if env("CI", "") != "" { "terraform" } else {
-    "docker run --rm --volume " + quote(justfile_directory()) + ":/repo --workdir /repo/infra --user \"${HOST_UID}:${HOST_GID}\" --env HOME=/tmp " + terraform_image
+    "docker run --rm --volume " + quote(justfile_directory()) + ":/repo --workdir /repo/infra --user \"${HOST_UID}:${HOST_GID}\" --env HOME=/tmp --env TF_DATA_DIR " + terraform_image
 }
 
 [private]
@@ -242,6 +242,10 @@ check-workflows:
 check-infra:
     #!/usr/bin/env bash
     set -euo pipefail
+    # A data directory of the checks' own, under each root's git-ignored `.terraform/`: a root
+    # initialized against its GCS backend (the bootstrap wizard's) records it in `.terraform/`,
+    # and `init -backend=false` would then need credentials to load it.
+    export TF_DATA_DIR=.terraform/check
     {{ terraform }} fmt -check -recursive -diff
     roots="$(just _infra-roots)"
     [[ -n "${roots}" ]] || { echo "no Terraform root under infra/" >&2; exit 1; }

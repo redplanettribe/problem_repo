@@ -7,7 +7,7 @@
 mock_provider "sevalla" {
   mock_resource "sevalla_application_domain" {
     defaults = {
-      dns_records = "[]"
+      dns_records = "{}"
     }
   }
 }

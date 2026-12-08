@@ -2,10 +2,11 @@
 # a mocked apply: no Sevalla key and no state bucket are needed. random_password runs for real.
 
 mock_provider "sevalla" {
-  # The records Sevalla asks for on DNS other than Cloudflare, as full names.
+  # The records Sevalla asks for on DNS other than Cloudflare, as full names, grouped and in the
+  # key order its API returns them.
   mock_resource "sevalla_application_domain" {
     defaults = {
-      dns_records = "[{\"type\":\"TXT\",\"name\":\"_cf-custom-hostname.soluciones.redplanettribe.org\",\"value\":\"ownership-token\"},{\"type\":\"TXT\",\"name\":\"_acme-challenge.soluciones.redplanettribe.org\",\"value\":\"acme-token\"},{\"type\":\"A\",\"name\":\"soluciones.redplanettribe.org\",\"value\":\"203.0.113.10\"}]"
+      dns_records = "{\"ssl\":[{\"name\":\"_acme-challenge.soluciones.redplanettribe.org\",\"type\":\"TXT\",\"value\":\"acme-token\"}],\"origin\":[{\"name\":\"soluciones.redplanettribe.org\",\"type\":\"A\",\"value\":\"203.0.113.10\"}],\"status\":{\"ssl\":\"pending_validation\",\"verification\":\"pending\"},\"verification\":[{\"name\":\"_cf-custom-hostname.soluciones.redplanettribe.org\",\"type\":\"TXT\",\"value\":\"ownership-token\"}]}"
     }
   }
 }
@@ -73,6 +74,16 @@ run "web_process" {
       && sevalla_application_process.web.resource_type_id == "size-s1"
     )
     error_message = "The web process must serve the image's port 8080 on S1, which allows custom domains."
+  }
+
+  assert {
+    condition = (
+      sevalla_application_process.web.readiness_probe.http_get.path == "/api/health/ready"
+      && sevalla_application_process.web.readiness_probe.http_get.port == 8080
+      && sevalla_application_process.web.readiness_probe.http_get.scheme == "HTTP"
+      && sevalla_application_process.web.readiness_probe.timeout_seconds == 120
+    )
+    error_message = "The readiness probe must set every field the API defaults, or the provider fails the apply."
   }
 }
 
@@ -214,7 +225,7 @@ run "dns_records_with_relative_names" {
   override_resource {
     target = sevalla_application_domain.site
     values = {
-      dns_records = "[{\"type\":\"TXT\",\"name\":\"_cf-custom-hostname.soluciones\",\"value\":\"ownership-token\"},{\"type\":\"TXT\",\"name\":\"_acme-challenge.soluciones.redplanettribe.org.\",\"value\":\"acme-token\"},{\"type\":\"A\",\"name\":\"soluciones\",\"value\":\"203.0.113.10\"}]"
+      dns_records = "{\"ssl\":[{\"name\":\"_acme-challenge.soluciones.redplanettribe.org.\",\"type\":\"TXT\",\"value\":\"acme-token\"}],\"origin\":[{\"name\":\"soluciones\",\"type\":\"A\",\"value\":\"203.0.113.10\"}],\"status\":{\"ssl\":\"pending_validation\",\"verification\":\"pending\"},\"verification\":[{\"name\":\"_cf-custom-hostname.soluciones\",\"type\":\"TXT\",\"value\":\"ownership-token\"}]}"
     }
   }
 

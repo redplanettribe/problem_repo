@@ -43,17 +43,23 @@ locals {
     DATABASE_URL = local.database_url
   })
 
-  # The records Sevalla asks for, each with its full name whether the API gives it full, with a
-  # trailing dot, or relative to the zone. Null until Sevalla needs records.
+  # Sevalla's dns_records is a JSON object: a list of `name`, `type` and `value` records per
+  # group, plus a `status` object. Null until Sevalla needs records.
+  dns_record_groups_json = jsondecode(coalesce(sevalla_application_domain.site.dns_records, "{}"))
+  # The groups, in the order the domain needs them: the ownership TXT, the certificate's TXT,
+  # then the A record pointing at Sevalla. outputs.tf refuses a group not named here.
+  dns_record_groups = ["verification", "ssl", "origin"]
+  # Each record with its full name whether the API gives it full, with a trailing dot, or
+  # relative to the zone.
   dns_records = [
-    for record in(
-      sevalla_application_domain.site.dns_records == null ? [] : jsondecode(sevalla_application_domain.site.dns_records)
-      ) : merge(record, {
-        name = (
-          trimsuffix(record.name, ".") == local.zone || endswith(trimsuffix(record.name, "."), ".${local.zone}")
-          ? trimsuffix(record.name, ".")
-          : "${trimsuffix(record.name, ".")}.${local.zone}"
-        )
+    for record in flatten([
+      for group in local.dns_record_groups : lookup(local.dns_record_groups_json, group, [])
+      ]) : merge(record, {
+      name = (
+        trimsuffix(record.name, ".") == local.zone || endswith(trimsuffix(record.name, "."), ".${local.zone}")
+        ? trimsuffix(record.name, ".")
+        : "${trimsuffix(record.name, ".")}.${local.zone}"
+      )
     })
   ]
 }
@@ -101,11 +107,15 @@ resource "sevalla_application_process" "web" {
 
   # A new version takes traffic only once it reaches the database, so a deploy whose image cannot
   # start never replaces the running one.
+  # scheme and timeout_seconds hold the API's defaults: the provider plans an unset one as null,
+  # then fails the apply when the API fills it in.
   readiness_probe = {
     http_get = {
-      path = "/api/health/ready"
-      port = local.web_port
+      path   = "/api/health/ready"
+      port   = local.web_port
+      scheme = "HTTP"
     }
+    timeout_seconds = 120
   }
 }
 

@@ -320,7 +320,32 @@ case "$1" in
         elif [[ "$2" == list ]]; then echo google_storage_bucket.state; echo google_service_account.tf_plan
         elif [[ "${*: -1}" == sevalla_application.app ]]; then
             printf '    display_name = "problem_repo"\n    id           = "app-1"\n'
-        else printf '    is_primary  = true\n    name        = "soluciones.redplanettribe.org"\n    status      = "ACTIVE"\n'
+        else
+            # As the real one prints it: dns_records, a JSON string, comes out as nested HCL with
+            # its own `status` key.
+            cat <<'DOMAIN'
+# sevalla_application_domain.site:
+resource "sevalla_application_domain" "site" {
+    dns_records    = jsonencode(
+        {
+            origin       = [
+                {
+                    name  = "soluciones.redplanettribe.org"
+                    type  = "A"
+                    value = "172.66.1.228"
+                },
+            ]
+            status       = {
+                ssl          = "active"
+                verification = "active"
+            }
+        }
+    )
+    is_primary     = true
+    name           = "soluciones.redplanettribe.org"
+    status         = "ACTIVE"
+}
+DOMAIN
         fi
         ;;
     apply | import)
@@ -515,6 +540,9 @@ for entry in \
     "variable set TF_STATE_BUCKET --repo redplanettribe/problem_repo|val-state_bucket"; do
     check "the run piped ${entry#*|} into gh ${entry%%|*}" piped "${entry%%|*}" "${entry#*|}"
 done
+check "the run enabled Cloud Resource Manager, then applied infra/bootstrap/" test \
+    "$(grep -E '^(gcloud services enable|terraform -chdir=bootstrap apply)' "${WIZ_LOG}" | head -2 | tr '\n' '|')" == \
+    "gcloud services enable cloudresourcemanager.googleapis.com --project=wizard-test-1|terraform -chdir=bootstrap apply -var=project_id=wizard-test-1|"
 check "the run applied the application, imported the web process, then applied the rest" test \
     "$(grep -E '^terraform -chdir=production (apply|import)' "${WIZ_LOG}" | head -3 | tr '\n' '|')" == \
     "terraform -chdir=production apply -target=sevalla_application.app|terraform -chdir=production import sevalla_application_process.web app-1/web-1|terraform -chdir=production apply|"

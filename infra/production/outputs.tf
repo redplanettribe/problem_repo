@@ -13,6 +13,14 @@ output "dns_records" {
       value = record.value
     }
   ]
+
+  # A group left out would drop its records from Namecheap's checklist and from the drift check.
+  precondition {
+    condition = alltrue([
+      for group in keys(local.dns_record_groups_json) : contains(concat(local.dns_record_groups, ["status"]), group)
+    ])
+    error_message = "Sevalla's dns_records has a group main.tf's dns_record_groups does not name: ${join(", ", keys(local.dns_record_groups_json))}."
+  }
 }
 
 output "application_id" {
