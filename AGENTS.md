@@ -23,6 +23,18 @@ Read the ADRs in [`docs/adr/`](docs/adr/) that touch the area you change, and sa
 
 User-facing copy in the site is Spanish; everything else (code, comments, docs, commit messages) is English.
 
+## Architecture
+
+[`ARCHITECTURE.md`](ARCHITECTURE.md) says where code goes and which way dependencies point ([ADR 0009](docs/adr/0009-clean-code-and-a-pragmatic-dependency-rule.md) says why).
+Five rules are not negotiable:
+
+1. Read `ARCHITECTURE.md` before writing code, and put each piece where its "Where does my code go?" table says.
+2. Dependencies point inward: the `domain` crate imports no framework, and `infrastructure` never imports from `http`, which only calls it and maps its results with `From`.
+   `just check` enforces what a machine can check; never silence it.
+3. Every write goes through a use case in the `domain` crate; a read may go straight to an `infrastructure` read query.
+4. A new feature copies the shape of `problems/` in both crates.
+5. Names come from `GLOSSARY.md`; comments say why, never what.
+
 ## Commands
 
 Docker (with Compose) and `just` are the only prerequisites: every command runs in a container, so never install a toolchain on the host.

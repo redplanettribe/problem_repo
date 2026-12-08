@@ -14,6 +14,7 @@ By taking part you agree to follow the [Code of Conduct](https://github.com/redp
 A **Problem** is a concrete need someone in the community has; a **Solution** is an open-source project that addresses one or more Problems.
 An "issue" is always a GitHub issue about the platform, never a **Problem**.
 [`docs/adr/`](docs/adr/) records the decisions behind the code; read the ones that touch the area you change.
+[`ARCHITECTURE.md`](ARCHITECTURE.md) says where each piece of code goes, which way dependencies point and how the code is written; read it before you write any.
 
 ## Where each contribution goes
 
