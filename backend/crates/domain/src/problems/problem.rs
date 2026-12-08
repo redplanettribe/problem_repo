@@ -24,6 +24,13 @@ impl Problem {
     ///
     /// The caller supplies the id and the clock reading, so the entity stays pure.
     ///
+    /// The blank-title rule here is stricter than the schema's `problems_title_not_blank`.
+    /// The entity rejects a title of any Unicode whitespace (a tab, a line break, a
+    /// no-break space), while the constraint is `btrim(title) <> ''`, and one-argument `btrim`
+    /// strips spaces only, so the database accepts those titles. The entity is the gate and the
+    /// constraint is the backstop: do not loosen this check to match the schema, and do not
+    /// take the constraint for proof that a stored title passes it.
+    ///
     /// # Errors
     ///
     /// [`ProblemError::BlankTitle`] when `title` is empty or holds only whitespace.
