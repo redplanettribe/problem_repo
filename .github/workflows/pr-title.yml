@@ -1,0 +1,33 @@
+# The `pr-title` required check (spec #33, CI decision #23): a pull request's title is a
+# Conventional Commit, because squash merges make it the commit on main. .github/scripts/pr-title.sh
+# holds the rules. `edited` re-runs it when the title changes. Never move it to
+# pull_request_target: it needs nothing a fork pull request lacks.
+
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr-title:
+    name: pr-title
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: The title is a Conventional Commit
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: .github/scripts/pr-title.sh

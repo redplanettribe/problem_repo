@@ -229,10 +229,14 @@ check-frontend: _mountpoints
     {{ frontend }} pnpm build
 
 # GitHub workflows: actionlint, then zizmor's security audits (supply-chain decision #24). zizmor
-# also runs its online audits when GH_TOKEN is set, as it is in CI.
+# also runs its online audits when GH_TOKEN is set, as it is in CI. Last, shellcheck on the
+# workflows' scripts under .github/scripts/ and their tests (pr-title.sh's title rules).
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
+    docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
+        .github/scripts/*.sh .github/scripts/tests/run.sh
+    .github/scripts/tests/run.sh
 
 # Terraform: formatting, then `validate` and `terraform test` on every root under infra/. The tests
 # run against `mock_provider` blocks, so no root needs credentials or its backend. Last, shellcheck
