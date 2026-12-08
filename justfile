@@ -43,7 +43,7 @@ python_image := "python:3.14.10-slim-trixie@sha256:f57c4c23b985d95deea5bc5249e2f
 
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck
-shellcheck_image := "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
+shellcheck_image := "koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149"
 
 # Terraform's version is infra/.terraform-version, which CI installs natively, mirrored in each
 # root's exact `required_version` and in this image's tag; Renovate's "terraform toolchain" group
