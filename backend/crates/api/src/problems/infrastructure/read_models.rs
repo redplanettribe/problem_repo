@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// A Problem as the list query reads it, straight from its row.
+/// A Problem as a read query returns it: the columns of its row, with no rule checked.
 #[derive(Debug)]
 pub struct ProblemReadModel {
     pub id: Uuid,
