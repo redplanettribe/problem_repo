@@ -547,7 +547,7 @@ rot13() {
 }
 # piped <gh arguments> <value>: the fake gh ran with those arguments and read the value on stdin.
 piped() {
-    grep -A1 -xF "gh $1" "${WIZ_LOG}" | grep -qxF "  stdin in rot13: $(rot13 "$2")"
+    grep -qxF "  stdin in rot13: $(rot13 "$2")" < <(grep -A1 -xF "gh $1" "${WIZ_LOG}")
 }
 lacks() {
     ! grep -qF -- "$1" <<<"$2"
