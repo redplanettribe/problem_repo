@@ -253,6 +253,14 @@
       allowedVersions: '<19',
     },
     {
+      // TypeScript 7.0 ships no compiler API, which openapi-typescript (the API types generator)
+      // and typescript-eslint import. openapi-typescript is in maintenance mode and will not
+      // support it (openapi-ts/openapi-typescript#2841, #2874); typescript-eslint plans support
+      // from 7.1. Lift this once the generator is replaced and typescript-eslint supports 7.
+      matchDepNames: ['typescript'],
+      allowedVersions: '<7',
+    },
+    {
       // #19 pins Postgres with the toolchains, so its version bumps do not automerge either.
       matchDepNames: ['postgres'],
       matchUpdateTypes: ['major', 'minor', 'patch'],
