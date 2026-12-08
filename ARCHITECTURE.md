@@ -141,8 +141,8 @@ frontend/
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
 | A frontend helper with no UI | `frontend/lib/` |
 | A page, layout or error boundary | `frontend/app/<route>/` |
-| A component one route uses | `frontend/app/<route>/_components/` |
-| A component several routes use | `frontend/components/` |
+| A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
+| A component the files of several routes import | `frontend/components/` |
 | User-facing copy | `frontend/messages/es.json`, in Spanish |
 
 After changing a query, a route or a migration, run `just gen` and commit what it rewrites.
