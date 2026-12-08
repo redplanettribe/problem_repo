@@ -1,7 +1,7 @@
 use sqlx::PgPool;
 
 use super::models::Problem;
-use crate::pagination::PageRequest;
+use crate::http::pagination::PageRequest;
 
 /// One page of Problems, newest first; the id breaks ties between equal timestamps.
 pub async fn list(pool: &PgPool, page: PageRequest) -> Result<Vec<Problem>, sqlx::Error> {

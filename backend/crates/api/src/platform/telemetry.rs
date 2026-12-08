@@ -30,10 +30,14 @@ use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormattedFields, MakeWrit
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
-use crate::client_ip::{FORWARDED_FOR_HEADER, TrustedProxies};
+use crate::http::client_ip::{FORWARDED_FOR_HEADER, TrustedProxies};
 
 /// The header that carries the request id between the browser, Node and Rust.
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+
+/// The `target` of this module's spans and events, kept from before it moved into `platform` so
+/// log lines and `RUST_LOG` directives naming `api::telemetry` keep matching.
+const TARGET: &str = "api::telemetry";
 
 /// The `service` key on every line, telling Rust's lines from Node's (`frontend`).
 const SERVICE: &str = "backend";
@@ -143,9 +147,9 @@ fn request_span<B>(request: &Request<B>, trusted_proxies: &TrustedProxies) -> Sp
     let method = request.method();
     let uri = request.uri();
     let span = if uri.path().starts_with("/api/health/") {
-        tracing::debug_span!("request", %method, %uri, request_id, client_ip = field::Empty)
+        tracing::debug_span!(target: TARGET, "request", %method, %uri, request_id, client_ip = field::Empty)
     } else {
-        tracing::info_span!("request", %method, %uri, request_id, client_ip = field::Empty)
+        tracing::info_span!(target: TARGET, "request", %method, %uri, request_id, client_ip = field::Empty)
     };
     if let Some(client_ip) = client_ip {
         span.record("client_ip", field::display(client_ip));
@@ -160,6 +164,7 @@ fn log_response<B>(response: &Response<B>, latency: Duration, span: &Span) {
     }
     let duration_ms = u64::try_from(latency.as_millis()).unwrap_or(u64::MAX);
     tracing::info!(
+        target: TARGET,
         status = response.status().as_u16(),
         duration_ms,
         "request finished"

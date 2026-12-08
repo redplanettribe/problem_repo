@@ -7,8 +7,8 @@ use utoipa_axum::routes;
 use super::models::Problem;
 use super::queries;
 use crate::app::AppState;
-use crate::error::{AppError, ProblemDetails};
-use crate::pagination::{Page, PageParams, PageRequest};
+use crate::http::error::{AppError, ProblemDetails};
+use crate::http::pagination::{Page, PageParams, PageRequest};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(list))

@@ -38,3 +38,7 @@ print_stdout = "warn"
 print_stderr = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
+# Clean Code: short functions with one level of abstraction (spec #83), at clippy's default
+# thresholds (100 lines, cognitive complexity 25).
+too_many_lines = "warn"
+cognitive_complexity = "warn"

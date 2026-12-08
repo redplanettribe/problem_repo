@@ -187,6 +187,22 @@ async fn health_probes_are_logged_only_at_debug() {
 }
 
 #[tokio::test]
+async fn the_request_log_keeps_its_target_for_rust_log_directives() {
+    let request = Request::get("/api/v1/openapi.json")
+        .body(Body::empty())
+        .unwrap();
+
+    let (_, logs) = send(LogFormat::Json, "warn,api::telemetry=info", request).await;
+
+    let lines = logs.lines();
+    let finished = lines
+        .iter()
+        .find(|line| line["message"] == "request finished")
+        .expect("`api::telemetry=info` enables the request log");
+    assert_eq!(finished["target"], "api::telemetry");
+}
+
+#[tokio::test]
 async fn pretty_output_is_human_readable_text_with_the_request_id() {
     let request = Request::get("/api/v1/openapi.json")
         .header("x-request-id", "from-node-123")

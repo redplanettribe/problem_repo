@@ -44,7 +44,9 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let (status, detail) = match self {
             Self::Database(error) => {
-                tracing::error!(%error, "database error");
+                // Pinned to the target this line had before the module moved into `http`, so log
+                // queries and `RUST_LOG` directives naming `api::error` keep matching.
+                tracing::error!(target: "api::error", %error, "database error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "The server could not complete the request.".to_owned(),

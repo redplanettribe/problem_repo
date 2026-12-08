@@ -1,7 +1,7 @@
 use std::env;
 use std::net::SocketAddr;
 
-use crate::client_ip::{InvalidTrustedProxy, TrustedProxies};
+use crate::http::client_ip::{InvalidTrustedProxy, TrustedProxies};
 
 /// Configuration read from the environment at startup.
 #[derive(Debug, Clone)]
