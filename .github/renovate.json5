@@ -130,6 +130,25 @@
       groupName: 'npm non-major',
     },
     {
+      // #24 automerges minor and patch of stable (>=1.0) dependencies only, and Renovate merges a
+      // group only when every update in it automerges. So 0.x minors and patches get their own
+      // groups, which never automerge, and a 0.x update never holds back the stable group.
+      // The test is the automerge rule's own `matchCurrentVersion`, negated. The slug keeps the
+      // parentheses out of the branch name.
+      matchManagers: ['cargo'],
+      matchUpdateTypes: ['minor', 'patch'],
+      matchCurrentVersion: '/^v?0\\./',
+      groupName: 'cargo non-major (0.x)',
+      groupSlug: 'cargo-non-major-0x',
+    },
+    {
+      matchManagers: ['npm'],
+      matchUpdateTypes: ['minor', 'patch'],
+      matchCurrentVersion: '/^v?0\\./',
+      groupName: 'npm non-major (0.x)',
+      groupSlug: 'npm-non-major-0x',
+    },
+    {
       matchManagers: ['github-actions'],
       matchDepTypes: ['action'],
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pinDigest'],
