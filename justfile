@@ -39,7 +39,7 @@ check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:77c54ab6c805d4
 
 # The docs check's Python, with no network, everywhere, CI included.
 # renovate: datasource=docker depName=python
-python_image := "python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+python_image := "python:3.15.3-slim-trixie@sha256:3d798c82cc312c95993cb79b1b22b02c838fc5fa6f43beb5cffe75d067cadc4e"
 
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck
