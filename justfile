@@ -35,7 +35,7 @@ renovate_image := "renovate/renovate:45.21.0@sha256:9a7cb631234dec5b6905ff0b0e95
 
 # check-jsonschema, for the issue forms and the issue chooser config against GitHub's schemas.
 # renovate: datasource=docker depName=fabiang/check-jsonschema
-check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:77c54ab6c805d4ee82cd42e5752257585ce76dc749d7502a189043aeeeeff253"
+check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:c3612f8b1d80c344c72bad8b0dd9e19156da3cc0c987f0219807d849e5ee9f0b"
 
 # The docs check's Python, with no network, everywhere, CI included.
 # renovate: datasource=docker depName=python
