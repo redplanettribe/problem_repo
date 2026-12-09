@@ -31,7 +31,7 @@ zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a04
 
 # Renovate, for `renovate-config-validator` and the annotation check on .github/renovate.json5.
 # renovate: datasource=docker depName=renovate/renovate
-renovate_image := "renovate/renovate:45.21.0@sha256:9a7cb631234dec5b6905ff0b0e95f1d4f519dbbf888e92a4a2900c9f8e6b19ff"
+renovate_image := "renovate/renovate:45.25.2@sha256:e2aadc3ae020a057e6c8bffc3a3d464c83275fe0e6382e6ac540e6af91e42fdd"
 
 # check-jsonschema, for the issue forms and the issue chooser config against GitHub's schemas.
 # renovate: datasource=docker depName=fabiang/check-jsonschema
