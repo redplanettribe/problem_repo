@@ -1,7 +1,7 @@
 # Architecture
 
 Where code goes in this repository, which way its dependencies point, and how it is written.
-Read it before you write code; [ADR 0009](docs/adr/0009-clean-code-and-a-pragmatic-dependency-rule.md) records why it is this way, and [`GLOSSARY.md`](GLOSSARY.md) defines the domain words used here.
+Read it before you write code; [ADR 0010](docs/adr/0010-clean-code-and-a-pragmatic-dependency-rule.md) records why it is this way, and [`GLOSSARY.md`](GLOSSARY.md) defines the domain words used here.
 
 The project follows **Clean Code** in full and **Clean Architecture's Dependency Rule** pragmatically: source dependencies point inward, and the domain knows nothing of HTTP, SQL or JSON, but there is no ceremony where it protects nothing.
 The `infra/` Terraform is outside this document.

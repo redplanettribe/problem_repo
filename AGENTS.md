@@ -25,7 +25,7 @@ User-facing copy in the site is Spanish; everything else (code, comments, docs, 
 
 ## Architecture
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) says where code goes and which way dependencies point ([ADR 0009](docs/adr/0009-clean-code-and-a-pragmatic-dependency-rule.md) says why).
+[`ARCHITECTURE.md`](ARCHITECTURE.md) says where code goes and which way dependencies point ([ADR 0010](docs/adr/0010-clean-code-and-a-pragmatic-dependency-rule.md) says why).
 Five rules are not negotiable:
 
 1. Read `ARCHITECTURE.md` before writing code, and put each piece where its "Where does my code go?" table says.
