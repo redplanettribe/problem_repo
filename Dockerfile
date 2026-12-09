@@ -24,7 +24,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils \
     && rm -rf /var/lib/apt/lists/*
 # renovate: datasource=github-releases depName=watchexec/watchexec extractVersion=^v(?<version>.*)$
-ARG WATCHEXEC_VERSION=2.8.0
+ARG WATCHEXEC_VERSION=2.9.0
 RUN target="$(uname -m)-unknown-linux-gnu" \
     && curl -fsSL "https://github.com/watchexec/watchexec/releases/download/v${WATCHEXEC_VERSION}/watchexec-${WATCHEXEC_VERSION}-${target}.tar.xz" \
     | tar -xJ --strip-components=1 -C /usr/local/bin "watchexec-${WATCHEXEC_VERSION}-${target}/watchexec"
