@@ -31,15 +31,15 @@ zizmor_image := "ghcr.io/zizmorcore/zizmor:1.33.1@sha256:ecd3ffe6158de1322e05a04
 
 # Renovate, for `renovate-config-validator` and the annotation check on .github/renovate.json5.
 # renovate: datasource=docker depName=renovate/renovate
-renovate_image := "renovate/renovate:45.21.0@sha256:9a7cb631234dec5b6905ff0b0e95f1d4f519dbbf888e92a4a2900c9f8e6b19ff"
+renovate_image := "renovate/renovate:45.25.2@sha256:e2aadc3ae020a057e6c8bffc3a3d464c83275fe0e6382e6ac540e6af91e42fdd"
 
 # check-jsonschema, for the issue forms and the issue chooser config against GitHub's schemas.
 # renovate: datasource=docker depName=fabiang/check-jsonschema
-check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:77c54ab6c805d4ee82cd42e5752257585ce76dc749d7502a189043aeeeeff253"
+check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:c3612f8b1d80c344c72bad8b0dd9e19156da3cc0c987f0219807d849e5ee9f0b"
 
 # The docs check's Python, with no network, everywhere, CI included.
 # renovate: datasource=docker depName=python
-python_image := "python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e"
+python_image := "python:3.15.3-slim-trixie@sha256:3d798c82cc312c95993cb79b1b22b02c838fc5fa6f43beb5cffe75d067cadc4e"
 
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck

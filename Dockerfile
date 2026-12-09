@@ -5,7 +5,7 @@
 
 FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-base
 
-FROM node:26.14.0-trixie-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS node-slim
+FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS node-slim
 
 FROM node-slim AS node-base
 # Corepack is gone from Node 25+, so pnpm comes from pnpm's official image.
@@ -24,7 +24,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils \
     && rm -rf /var/lib/apt/lists/*
 # renovate: datasource=github-releases depName=watchexec/watchexec extractVersion=^v(?<version>.*)$
-ARG WATCHEXEC_VERSION=2.8.0
+ARG WATCHEXEC_VERSION=2.9.0
 RUN target="$(uname -m)-unknown-linux-gnu" \
     && curl -fsSL "https://github.com/watchexec/watchexec/releases/download/v${WATCHEXEC_VERSION}/watchexec-${WATCHEXEC_VERSION}-${target}.tar.xz" \
     | tar -xJ --strip-components=1 -C /usr/local/bin "watchexec-${WATCHEXEC_VERSION}-${target}/watchexec"
