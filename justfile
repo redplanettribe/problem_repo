@@ -376,7 +376,7 @@ gen-backend: _mountpoints
     {{ backend }} sh -c '{{ sqlx_scratch_db }} && cargo sqlx prepare --workspace'
     {{ backend }} env SQLX_OFFLINE=true cargo run --locked --bin openapi
 
-# The TS API types the typed client in `lib/api.ts` uses, from `backend/openapi.json`
+# The TS API types the typed client in `lib/api/client.ts` uses, from `backend/openapi.json`
 [private]
 [working-directory('frontend')]
 gen-frontend: _mountpoints

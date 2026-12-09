@@ -1,18 +1,22 @@
 use sqlx::PgPool;
 
-use super::models::Problem;
-use crate::pagination::PageRequest;
+use super::read_models::ProblemReadModel;
 
-/// One page of Problems, newest first; the id breaks ties between equal timestamps.
-pub async fn list(pool: &PgPool, page: PageRequest) -> Result<Vec<Problem>, sqlx::Error> {
+/// At most `limit` Problems after skipping `offset`, newest first; the id breaks ties between
+/// equal timestamps.
+pub async fn list(
+    pool: &PgPool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
     sqlx::query_as!(
-        Problem,
+        ProblemReadModel,
         "SELECT id, title, description, created_at, updated_at
          FROM problems
          ORDER BY created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
-        page.limit(),
-        page.offset(),
+        limit,
+        offset,
     )
     .fetch_all(pool)
     .await

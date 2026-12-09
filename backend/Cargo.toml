@@ -14,7 +14,9 @@ http-body-util = "0.1.5"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
-time = { version = "0.3.55", features = ["serde", "formatting", "parsing"] }
+# `time` and `uuid` carry no features here: the `domain` crate uses them bare, and `api` turns
+# on what its adapters need (serde, formatting).
+time = "0.3.55"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "time", "uuid"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal"] }
 tower = { version = "0.5.3", features = ["util"] }
@@ -23,7 +25,7 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
 utoipa = { version = "6.0.0", features = ["axum_extras", "time", "uuid"] }
 utoipa-axum = "0.3.0"
-uuid = { version = "1.29.3", features = ["serde"] }
+uuid = "1.29.3"
 
 api = { path = "crates/api" }
 
@@ -38,3 +40,7 @@ print_stdout = "warn"
 print_stderr = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
+# Clean Code: short functions with one level of abstraction (spec #83), at clippy's default
+# thresholds (100 lines, cognitive complexity 25).
+too_many_lines = "warn"
+cognitive_complexity = "warn"

@@ -5,8 +5,10 @@ use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
-use crate::client_ip::TrustedProxies;
-use crate::{error, health, problems, telemetry};
+use crate::http::client_ip::TrustedProxies;
+use crate::http::error;
+use crate::platform::telemetry;
+use crate::{health, problems};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]

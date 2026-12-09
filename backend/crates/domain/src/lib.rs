@@ -1,0 +1,7 @@
+//! The inner layers of the backend: `domain` (entities, value objects and their invariants)
+//! and, later, `application` (use cases and the port traits they need), sliced by feature.
+//!
+//! Dependencies point inward, so this crate knows nothing of HTTP, SQL or JSON: it depends
+//! only on `uuid`, `time` and `thiserror`, and `deny.toml` bans the framework crates from it.
+
+pub mod problems;

@@ -1,0 +1,332 @@
+# Architecture
+
+Where code goes in this repository, which way its dependencies point, and how it is written.
+Read it before you write code; [ADR 0010](docs/adr/0010-clean-code-and-a-pragmatic-dependency-rule.md) records why it is this way, and [`GLOSSARY.md`](GLOSSARY.md) defines the domain words used here.
+
+The project follows **Clean Code** in full and **Clean Architecture's Dependency Rule** pragmatically: source dependencies point inward, and the domain knows nothing of HTTP, SQL or JSON, but there is no ceremony where it protects nothing.
+The `infra/` Terraform is outside this document.
+
+## The layers
+
+The backend is sliced by feature, and each feature has up to four layers:
+
+| Layer | Holds | Depends on | Crate |
+|---|---|---|---|
+| `domain` | Entities, value objects and their invariants | nothing | `domain` |
+| `application` | Use cases and the port traits they need | `domain` | `domain` |
+| `infrastructure` | sqlx implementations of ports, read queries and their read models | the inner layers | `api` |
+| `http` | axum handlers, request and response DTOs, OpenAPI annotations | the inner layers, and the feature's `infrastructure` to call it | `api` |
+
+```mermaid
+flowchart TD
+    server["server: the binaries"] --> app["api: app.rs, the composition root"]
+    app --> http["api: &lt;feature&gt;/http"]
+    http -- "calls, maps with From" --> infrastructure["api: &lt;feature&gt;/infrastructure"]
+    http -. "write path, not yet built" .-> application["domain: application (use cases, ports)"]
+    infrastructure -. "write path, not yet built" .-> application
+    application -.-> domain["domain: entities"]
+    frontend["frontend: lib/api/&lt;feature&gt;.ts"] -- "HTTP, typed by openapi.json" --> http
+```
+
+An arrow means "imports" (or, for the frontend, "calls over HTTP").
+No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
+The dotted arrows are the write path: it is designed, and described [below](#the-write-path-not-yet-built), but no write feature has been built, so today `api` does not depend on the `domain` crate at all.
+
+Two paths cross these layers:
+
+- **A write** always goes through a use case: handler, use case, port, sqlx adapter.
+- **A read** may skip the domain: handler, read query in `infrastructure`, read model, response DTO.
+  Listing protects no invariant, so no use case or entity sits in that path.
+
+Each adapter owns its representation.
+`infrastructure` fills a read model for a read, and rebuilds an entity with `from_storage` when a use case needs a stored one, so there is no row struct; `http` owns the DTOs and maps into them with `From`.
+
+## Folder map
+
+### `backend/crates/domain`: the inner layers
+
+Its only dependencies are `uuid`, `time` and `thiserror`.
+
+```text
+crates/domain/src/
+  lib.rs
+  problems/                the Problems feature
+    mod.rs                 re-exports Problem and ProblemError
+    problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
+    application/           not yet built: one file per use case, and the ports they need
+```
+
+### `backend/crates/api`: the adapters
+
+```text
+crates/api/src/
+  lib.rs                   the crate's public surface, re-exported for `server` and the tests
+  app.rs                   the single composition root: AppState, the router, the OpenAPI document
+  health.rs                the health probes, a feature with no domain
+  problems/                the Problems feature, the shape a new feature copies
+    mod.rs                 re-exports routes()
+    http/
+      mod.rs
+      routes.rs            the handlers and their #[utoipa::path] annotations
+      responses.rs         the response DTOs (ProblemResponse), built with From; private to http
+    infrastructure/
+      mod.rs
+      queries.rs           the read queries (list, count)
+      read_models.rs       the structs the read queries fill (ProblemReadModel)
+  http/                    HTTP pieces every feature shares
+    error.rs               AppError and the RFC 9457 Problem Details response
+    pagination.rs          PageParams, PageRequest, Page
+    client_ip.rs           TrustedProxies and client IP resolution
+  platform/                process wiring
+    config.rs              environment configuration
+    db.rs                  MIGRATOR and the schema check
+    telemetry.rs           logging, the request id and the request log
+crates/api/tests/          one file per feature or contract, driving the router
+```
+
+Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
+A feature's `mod.rs` and a layer's keep their modules private and re-export what the folder offers.
+The shared `http/mod.rs` and `platform/mod.rs` declare theirs `pub` and re-export nothing, so the crate names the full path, such as `crate::http::error::AppError`.
+The map leaves out `build.rs`, which rebuilds the crate when a migration changes.
+
+### `backend/crates/server`: the binaries
+
+`src/main.rs` is the `backend` binary (`migrate` and `serve`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
+`server` holds no feature code: it reads the configuration, builds the pool and `AppState`, and serves `api::router`.
+
+Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, and `backend/openapi.json` the generated API contract.
+
+### `frontend`: rendering only
+
+Next.js renders and nothing else ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-frontend.md)): no Server Functions, and no Route Handlers besides `app/sitemap.ts` and `app/robots.ts`.
+
+```text
+frontend/
+  app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, sitemap.ts,
+                           globals.css, icon.svg, ...
+    _components/           components only the root route's files use: the home page's
+                           (problem-list.tsx, empty-state.tsx), the layout's and the error
+                           boundaries' (request-id.tsx, server-error-page.tsx)
+    <route>/_components/   components only that route uses
+  components/              components shared across routes; created with its first file
+  lib/
+    api/
+      client.ts            the raw typed client; only lib/api/ imports it
+      problems.ts          the Problems API module: listProblems() and the Problem type
+    api-types.ts           generated from backend/openapi.json by `just gen`; never edited
+    *.ts                   helpers with no UI: the logger, the request id, the site and API URLs
+  i18n/                    next-intl wiring
+  messages/es.json         the Spanish copy
+  proxy.ts                 gives every request its request id
+  instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
+```
+
+## Where does my code go?
+
+| You are adding | It goes in |
+|---|---|
+| An entity, a value object or a rule about one | `crates/domain/src/<feature>/<entity>.rs`, with its `thiserror` enum |
+| A use case, with its error enum | `crates/domain/src/<feature>/application/<use_case>.rs` (not yet built) |
+| A port: a trait a use case needs the outside world to implement | `crates/domain/src/<feature>/application/` (not yet built) |
+| The sqlx implementation of a port | `crates/api/src/<feature>/infrastructure/` |
+| A read query, and the read model it fills | `crates/api/src/<feature>/infrastructure/queries.rs` and `read_models.rs` |
+| A handler and its OpenAPI annotation | `crates/api/src/<feature>/http/routes.rs` |
+| A request or response DTO | `crates/api/src/<feature>/http/` (`responses.rs` today) |
+| The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
+| The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
+| A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/`; nest its routes in `app.rs` |
+| An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
+| Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
+| Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
+| A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
+| A backend test of an entity | The entity's own file |
+| A backend test of an endpoint, a query or a schema rule of a feature | `crates/api/tests/<feature>.rs` |
+| A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
+| A frontend helper with no UI | `frontend/lib/` |
+| A page, layout or error boundary | `frontend/app/<route>/` |
+| A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
+| A component the files of several routes import | `frontend/components/` |
+| User-facing copy | `frontend/messages/es.json`, in Spanish |
+
+After changing a query, a route or a migration, run `just gen` and commit what it rewrites.
+
+## The rules and what holds them
+
+`just check` holds every rule a machine can check.
+Never silence a check to get past it: move the code to where it belongs.
+
+| Rule | Held by |
+|---|---|
+| The `domain` crate depends on no framework | `[[bans.deny]]` in `backend/deny.toml`: each framework crate it lists (`axum`, `sqlx`, `serde`, `utoipa`, `tower`, `tokio` and their siblings) may only be depended on by the crates its `wrappers` names, never by `domain` |
+| The `domain` crate never imports from `api` | The crate graph: `domain` does not depend on `api`, so the compiler refuses it |
+| `infrastructure` cannot name a DTO | The compiler: `http/responses` is a private module of the feature's `http` |
+| `infrastructure` imports nothing from `http`, the feature's or the shared one, and derives no `serde` or `utoipa` trait | Review |
+| `http` uses `infrastructure` only to call its queries and adapters, and to map with `From` | Review |
+| A feature imports nothing from another feature's layers | Review |
+| Inside the `domain` crate, entities import nothing from `application` | Review |
+| Functions stay short, with one level of abstraction | Clippy's `too_many_lines` and `cognitive_complexity` at their default thresholds, in the workspace lints |
+| No `unwrap`, `expect`, `todo!`, `unimplemented!`, `dbg!` or printing; no `unsafe` | The workspace lints in `backend/Cargo.toml`, with clippy at `-D warnings`; test code opts out of `unwrap` and `expect` with an `allow` at the top of the file or the test module |
+| The API contract is what the code generates | `crates/api/tests/openapi.rs` against `backend/openapi.json`, and `pnpm check:api` against `frontend/lib/api-types.ts` |
+| Only `frontend/lib/api/` imports the raw client | ESLint `no-restricted-imports` in `frontend/eslint.config.mjs` |
+| `frontend/components/` never imports from `app/` | ESLint `no-restricted-imports` |
+| No bare `fetch` in the frontend | ESLint `no-restricted-globals` and `no-restricted-properties` |
+| No Server Functions or extra Route Handlers | ESLint `no-restricted-syntax` and `pnpm check:render-only` |
+
+The bans in `deny.toml` are a list, not an allowlist: a framework crate missing from it (`hyper`, `sqlx-core`) is caught in review and then added.
+ESLint's import rule sees static imports by path; a dynamic `import()` of the raw client, or an API module re-exporting it, is caught in review.
+
+## Clean Code
+
+- **Names reveal intent and use the glossary.**
+  A **Problem** is a `Problem`, never an `Item` or a `Request`; a function is named for what it answers (`listProblems`, `count`), not for how.
+  If a name needs a comment to explain it, rename it.
+- **One level of abstraction per function.**
+  A handler reads as its steps (parse, call, map) and leaves the SQL and the JSON to the functions it calls.
+  A function that mixes levels is split before it grows.
+- **No flag arguments.**
+  A `bool` that selects between two behaviours is two functions with two names.
+- **Errors are types.**
+  Each rule set has a `thiserror` enum (`ProblemError`), a fallible function returns `Result`, and a caller matches on variants, never on message text.
+  Nothing panics in production code.
+- **Comments say why, never what.**
+  Keep the comment that records a decision, a constraint or a trap (`// Aliased because the macros need a valid column name`).
+  Delete the comment that repeats the code; improve the name instead.
+- **Public items carry a doc comment** saying what the item is in the domain's words, and what a function's errors mean.
+  The `domain` crate does this throughout; some older items in `api` do not yet, so add the comment when you touch one.
+- **Tests are specifications.**
+  A test's name is a sentence about behaviour (`a_problem_whose_title_is_only_whitespace_is_rejected`), it tests through the public interface, and it reads as arrange, act, assert.
+
+## Testing
+
+| Layer | How it is tested | Where |
+|---|---|---|
+| `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
+| `application` | Unit tests of each use case against a handwritten in-memory fake of its port; no mocking crate | The use case's own file in `crates/domain` (not yet built) |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule | `crates/api/tests/<feature>.rs` |
+| The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
+| The schema and the process | Migrations, logging and health probes | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs` |
+| `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
+
+Adapters are not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
+
+## The read path
+
+The Problems list is the reference, in `crates/api/src/problems/`:
+
+1. `http/routes.rs`: the `list` handler parses the query string into a `PageRequest` and calls the read queries with `page.limit()` and `page.offset()`.
+2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
+3. `http/responses.rs`: `ProblemResponse` is built with `From<ProblemReadModel>` and serialized.
+   It is named `Problem` in the contract (`#[schema(as = Problem)]`) and `ProblemResponse` in Rust, so it cannot be confused with the entity.
+4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
+
+On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `Problem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`.
+A failed call throws, so the error page renders rather than an empty list.
+
+## The write path (not yet built)
+
+No write feature has been asked for, so nothing below exists except the **Problem** entity.
+This is the pattern the first write feature follows; when the code and this section disagree, fix whichever is wrong in the same pull request.
+The example is posting a **Problem**.
+
+**1. The entity** enforces the rule (built: `crates/domain/src/problems/problem.rs`).
+`Problem::new` rejects a blank title with `ProblemError::BlankTitle`; `Problem::from_storage` rebuilds one without validating, for adapters.
+
+**2. The port** is a native `async fn` trait the use case needs, with an opaque error: the use case must not know what storage is behind it.
+
+```rust
+// crates/domain/src/problems/application/ports.rs
+
+/// Storage failed. The adapter has already logged why.
+#[derive(Debug, thiserror::Error)]
+#[error("the repository failed")]
+pub struct RepositoryError;
+
+pub trait ProblemRepository {
+    async fn insert(&self, problem: &Problem) -> Result<(), RepositoryError>;
+}
+```
+
+**3. The use case** is a function generic over the port, with its own error enum wrapping the domain error and the port's.
+There is no `async-trait` and no `dyn`.
+
+```rust
+// crates/domain/src/problems/application/post_problem.rs
+
+#[derive(Debug, thiserror::Error)]
+pub enum PostProblemError {
+    #[error(transparent)]
+    InvalidProblem(#[from] ProblemError),
+    #[error(transparent)]
+    Repository(#[from] RepositoryError),
+}
+
+pub async fn post_problem<R: ProblemRepository>(
+    repository: &R,
+    title: String,
+    description: String,
+) -> Result<Problem, PostProblemError> {
+    let problem = Problem::new(Uuid::now_v7(), title, description, OffsetDateTime::now_utc())?;
+    repository.insert(&problem).await?;
+    Ok(problem)
+}
+```
+
+Its unit tests pass a handwritten fake, a struct that keeps what was inserted in memory and can be told to fail.
+
+**4. The sqlx adapter** implements the port in `crates/api/src/problems/infrastructure/`, maps `sqlx::Error` into `RepositoryError` and logs the detail there.
+
+```rust
+impl ProblemRepository for PgProblemRepository<'_> {
+    async fn insert(&self, problem: &Problem) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "INSERT INTO problems (id, title, description, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5)",
+            problem.id(),
+            problem.title(),
+            problem.description(),
+            problem.created_at(),
+            problem.updated_at(),
+        )
+        .execute(self.pool)
+        .await
+        .map(|_| ())
+        .map_err(|error| {
+            tracing::error!(%error, "cannot insert the Problem");
+            RepositoryError
+        })
+    }
+}
+```
+
+**5. The handler** builds the adapter from `AppState`, calls the use case and maps the entity to the response DTO with `From`.
+
+```rust
+async fn post(
+    State(state): State<AppState>,
+    body: Result<Json<PostProblemBody>, JsonRejection>,
+) -> Result<(StatusCode, Json<ProblemResponse>), AppError> {
+    let Json(body) = body?;
+    let repository = PgProblemRepository::new(&state.pool);
+    let problem = post_problem(&repository, body.title, body.description).await?;
+    Ok((StatusCode::CREATED, Json(ProblemResponse::from(problem))))
+}
+```
+
+**6. The errors** map to statuses in `http`, with a `From<PostProblemError> for AppError`:
+
+| What happened | Status |
+|---|---|
+| The body cannot be parsed | **400**, like an invalid query string today |
+| The request is well formed but breaks a domain rule (`PostProblemError::InvalidProblem`) | **422**, with the rule's message as `detail` |
+| The repository failed (`PostProblemError::Repository`) | **500**, generic; the adapter logged the detail |
+
+What the first write feature still has to add, because nothing needed it before:
+
+- `domain = { path = "crates/domain" }` in `[workspace.dependencies]` and in `api`'s manifest.
+- `From<Problem> for ProblemResponse` beside the DTO, and the `PostProblemBody` request DTO.
+- `AppError` variants for 422 and for a repository failure, their Problem Details responses, and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422).
+- The `v7` feature of `uuid` for the `domain` crate, if the use case issues the id as above.
+  Today the column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature decides who issues them and rewords that comment.
+- A way to run an `async` use case in the `domain` crate's unit tests: `tokio` is banned there, so it needs a small executor as a dev-dependency.
+- A decision on `rustc`'s `async_fn_in_trait` lint, which warns about a public trait with an `async fn`.
+  The use cases are generic, so the future's `Send` bound is resolved at each call site and the lint's concern does not apply; allow it on the trait with that reason.

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { locale } from "@/i18n/locale";
 import { currentRequestId } from "@/lib/request-context";
 import { siteUrl } from "@/lib/site-url";
-import { RequestIdProvider } from "./request-id";
+import { RequestIdProvider } from "./_components/request-id";
 import "./globals.css";
 
 // Every page renders on each request, never from a cache (ADR 0001). Set on the root layout so
