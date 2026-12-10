@@ -476,6 +476,11 @@ impl InMemoryMembers {
         self.departures.borrow().clone()
     }
 
+    /// The folded form of every retired **Username**, in the order they were retired.
+    pub fn retired_usernames(&self) -> Vec<String> {
+        self.retired_usernames.borrow().clone()
+    }
+
     /// The keys of the **Pending logins** that creating a **Member** deleted.
     pub fn deleted_pending_logins(&self) -> Vec<LoginAttemptTokenHash> {
         self.deleted_pending_logins.borrow().clone()
@@ -487,6 +492,28 @@ impl InMemoryMembers {
         } else {
             Ok(())
         }
+    }
+
+    /// Erases the **Member** `member_id` with their **Login** and their sessions, retires
+    /// their **Username**, and answers whether there was such a Member.
+    fn erase_what_is_kept_of(&self, member_id: MemberId) -> bool {
+        let mut members = self.members.borrow_mut();
+        let Some(index) = members.iter().position(|member| member.id() == member_id) else {
+            return false;
+        };
+        let member = members.remove(index);
+        self.logins
+            .borrow_mut()
+            .retain(|(_, login_of)| *login_of != member_id);
+        self.sessions
+            .borrow_mut()
+            .retain(|session| session.member_id() != member_id);
+        let folded = member.username().folded().to_owned();
+        let mut retired = self.retired_usernames.borrow_mut();
+        if !retired.contains(&folded) {
+            retired.push(folded);
+        }
+        true
     }
 
     fn username_is_free(&self, username: &Username) -> bool {
@@ -556,24 +583,30 @@ impl MemberRepository for InMemoryMembers {
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.working()?;
-        let mut members = self.members.borrow_mut();
-        let Some(index) = members.iter().position(|member| member.id() == member_id) else {
+        if !self.erase_what_is_kept_of(member_id) {
             return Ok(false);
-        };
-        let member = members.remove(index);
-        self.logins
-            .borrow_mut()
-            .retain(|(_, login_of)| *login_of != member_id);
-        self.sessions
-            .borrow_mut()
-            .retain(|session| session.member_id() != member_id);
-        self.retired_usernames
-            .borrow_mut()
-            .push(member.username().folded().to_owned());
+        }
         self.departures
             .borrow_mut()
             .push(Departure::record(member_id, departed_at));
         Ok(true)
+    }
+
+    async fn erase_again(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let erased = self.erase_what_is_kept_of(member_id);
+        let mut departures = self.departures.borrow_mut();
+        if !departures
+            .iter()
+            .any(|departure| departure.member_id() == Some(member_id))
+        {
+            departures.push(Departure::record(member_id, departed_at));
+        }
+        Ok(erased)
     }
 
     async fn clear_departed_member_ids(

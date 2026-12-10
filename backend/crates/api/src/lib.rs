@@ -13,14 +13,15 @@ mod problems;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
-// The cleanup, the Operator's command and the sender are for `server`; the rest is what a test
+// The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code its app sent.
 pub use members::{
-    CONSENT_VERSION, CleanUpError, InvalidSesSettings, LOGIN_COOKIE, LoginToken, NoRandomness,
-    OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, RecordingSender,
-    SESSION_COOKIE, SenderAdapter, SessionToken, clean_up, insert_member, leave_by_username,
-    login_cookie, session_cookie,
+    CONSENT_VERSION, CleanUpError, InvalidSesSettings, LOGIN_COOKIE, LeavesReapplied, LoginToken,
+    NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
+    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, clean_up,
+    insert_member, leave_by_username, list_departures, login_cookie, reapply_leaves,
+    session_cookie,
 };
 pub use platform::config::{Config, ConfigError, LoginCodeSenderConfig, SesConfig};
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};

@@ -20,6 +20,54 @@ pub async fn erase_member(
     member_id: MemberId,
     departed_at: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
+    if !erase_what_is_kept_of(connection, member_id).await? {
+        return Ok(false);
+    }
+    sqlx::query!(
+        "INSERT INTO departures (member_id, departed_at) VALUES ($1, $2)",
+        member_id.as_uuid(),
+        departed_at,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(true)
+}
+
+/// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
+/// restored database backup brought back, and answers whether they were back (ADR 0017).
+///
+/// It erases and retires what [`erase_member`] does. The departure is recorded unless one is
+/// already kept for that id, and whether or not the Member was back: the backup holds no
+/// record of a leave made after it was taken. So a second run changes nothing. It takes a
+/// connection so that the caller makes all of it one transaction.
+///
+/// # Errors
+///
+/// The database's refusal; the caller's transaction must then be rolled back.
+pub async fn erase_member_again(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    departed_at: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let erased = erase_what_is_kept_of(connection, member_id).await?;
+    sqlx::query!(
+        "INSERT INTO departures (member_id, departed_at)
+         SELECT $1, $2 WHERE NOT EXISTS (SELECT FROM departures WHERE member_id = $1)",
+        member_id.as_uuid(),
+        departed_at,
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(erased)
+}
+
+/// Deletes every row that names the **Member** `member_id` or the address of their email
+/// **Login** and retires the folded form of their **Username**. Answers whether there was
+/// such a Member; when there was none, nothing changes.
+async fn erase_what_is_kept_of(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<bool, sqlx::Error> {
     let id = member_id.as_uuid();
     // The lock makes a session or a Login that is being stored for the Member at this moment
     // wait and then be refused by its reference, so none is left behind, and it makes a second
@@ -43,18 +91,11 @@ pub async fn erase_member(
     sqlx::query!("DELETE FROM members WHERE id = $1", id)
         .execute(&mut *connection)
         .await?;
-    // The name cannot be retired already while a Member holds it; should it ever be, leaving
-    // must still work.
+    // The name cannot be retired already while a Member holds it, unless a restored backup
+    // brought the Member back; leaving must work either way.
     sqlx::query!(
         "INSERT INTO retired_usernames (username_folded) VALUES ($1) ON CONFLICT DO NOTHING",
         username_folded,
-    )
-    .execute(&mut *connection)
-    .await?;
-    sqlx::query!(
-        "INSERT INTO departures (member_id, departed_at) VALUES ($1, $2)",
-        id,
-        departed_at,
     )
     .execute(&mut *connection)
     .await?;

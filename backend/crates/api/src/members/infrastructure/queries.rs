@@ -1,5 +1,6 @@
 use domain::members::{MemberId, Username};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use super::EMAIL_ISSUER;
 
@@ -17,6 +18,27 @@ pub async fn login_email(pool: &PgPool, member_id: MemberId) -> Result<String, s
     )
     .fetch_one(pool)
     .await
+}
+
+/// Every departure that still holds the id the **Member** had, with when they left, from the
+/// earliest to the latest: the leaves that a restored database backup can undo (ADR 0017).
+///
+/// # Errors
+///
+/// The database's failure.
+pub async fn departures_with_member_id(
+    pool: &PgPool,
+) -> Result<Vec<(MemberId, OffsetDateTime)>, sqlx::Error> {
+    let departures = sqlx::query!(
+        r#"SELECT member_id AS "member_id!", departed_at FROM departures
+           WHERE member_id IS NOT NULL ORDER BY departed_at, member_id"#,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(departures
+        .into_iter()
+        .map(|departure| (MemberId::new(departure.member_id), departure.departed_at))
+        .collect())
 }
 
 /// The **Member** known by `username`, on its folded form, so in whatever capitals and

@@ -1,8 +1,11 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
 //! `backend serve` checks every embedded migration is applied, then runs the HTTP API and,
 //! every hour, the cleanup (ADR 0011). `backend member leave --username <name>` is the
-//! Operator's command for a **Member** who asks by email to leave the site (ADR 0017).
+//! Operator's command for a **Member** who asks by email to leave the site, and
+//! `backend member departures` and `backend member reapply-leaves` are the two the Operator
+//! runs around the restore of a database backup (ADR 0017).
 
+use std::io::Write;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -10,13 +13,14 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AppState, Config, LogFormat, MIGRATOR, SenderAdapter, check_schema, clean_up, init_logging,
-    leave_by_username, router,
+    leave_by_username, list_departures, reapply_leaves, router,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
-const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>>";
+const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
+    |member departures|member reapply-leaves>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -35,6 +39,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["migrate", ..] => migrate().await,
         ["serve", ..] => serve().await,
         ["member", "leave", "--username", username] => member_leave(username).await,
+        ["member", "departures"] => member_departures().await,
+        ["member", "reapply-leaves"] => member_reapply_leaves().await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
@@ -75,6 +81,49 @@ async fn migrate() -> anyhow::Result<()> {
 /// The log line carries the id the Member had and never the name: the id is what the
 /// Operator's log of the request keeps (ADR 0017).
 async fn member_leave(username: &str) -> anyhow::Result<()> {
+    let pool = operator_pool().await?;
+    let left = leave_by_username(&pool, username).await?;
+    pool.close().await;
+    let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
+    tracing::info!(%member_id, "the Member left the site");
+    Ok(())
+}
+
+/// Writes the departures list to standard output, then exits: what the Operator saves before
+/// restoring a database backup, for `backend member reapply-leaves` to read afterwards.
+///
+/// On success it logs nothing, so the output is the list and nothing else.
+async fn member_departures() -> anyhow::Result<()> {
+    let pool = operator_pool().await?;
+    let departures = list_departures(&pool).await?;
+    pool.close().await;
+    std::io::stdout()
+        .write_all(departures.as_bytes())
+        .context("cannot write the departures list")
+}
+
+/// Applies again every leave of the departures list on standard input, then exits: what the
+/// Operator runs after restoring a database backup, so that it brings no erased **Member**
+/// back (ADR 0017).
+///
+/// The log line counts and names nobody: the ids are in the list the Operator holds.
+async fn member_reapply_leaves() -> anyhow::Result<()> {
+    let departures = std::io::read_to_string(std::io::stdin())
+        .context("cannot read the departures list from standard input")?;
+    let pool = operator_pool().await?;
+    let reapplied = reapply_leaves(&pool, &departures).await;
+    pool.close().await;
+    let reapplied = reapplied?;
+    tracing::info!(
+        listed = reapplied.listed,
+        erased_again = reapplied.erased_again,
+        "the leaves are applied again"
+    );
+    Ok(())
+}
+
+/// The one connection an Operator's command works over.
+async fn operator_pool() -> anyhow::Result<PgPool> {
     let config = Config::from_env()?;
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -82,16 +131,12 @@ async fn member_leave(username: &str) -> anyhow::Result<()> {
         .connect(&config.database_url)
         .await
         .context("cannot connect to the database")?;
-    // The erasure names every table that holds something of a Member, so it must not run
-    // against a schema other than the one this binary was built for.
+    // An erasure names every table that holds something of a Member, so no command of the
+    // Operator runs against a schema other than the one this binary was built for.
     check_schema(&pool)
         .await
         .context("the database schema check failed")?;
-    let left = leave_by_username(&pool, username).await?;
-    pool.close().await;
-    let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
-    tracing::info!(%member_id, "the Member left the site");
-    Ok(())
+    Ok(pool)
 }
 
 async fn serve() -> anyhow::Result<()> {

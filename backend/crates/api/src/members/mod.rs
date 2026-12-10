@@ -18,4 +18,7 @@ pub use infrastructure::{
     InvalidSesSettings, LoginToken, NoRandomness, PgLoginAttemptRepository, PgSessionRepository,
     RecordingSender, SenderAdapter, SessionToken, insert_member,
 };
-pub use operator::{OperatorCommandError, leave_by_username};
+pub use operator::{
+    LeavesReapplied, OperatorCommandError, ReapplyLeavesError, leave_by_username, list_departures,
+    reapply_leaves,
+};

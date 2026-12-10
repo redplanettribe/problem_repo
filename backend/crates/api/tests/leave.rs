@@ -1,9 +1,11 @@
 //! **Leaving the site** (ADR 0017), on a freshly migrated Postgres per test: the button of the
-//! confirmation page, the Operator's command, which must erase the same, and how the cleanup
-//! lets the records of departures age.
+//! confirmation page, the Operator's command, which must erase the same, how the cleanup
+//! lets the records of departures age, and how the leaves are applied again after a database
+//! backup is restored.
 //!
 //! The erasure is itself the rule here, so these tests read the tables directly. Time moves
-//! by rewriting `departed_at`; nothing sleeps.
+//! by rewriting `departed_at`; nothing sleeps. A backup is every row of the tables of Member
+//! login, and restoring it replaces them all, as restoring a dump does.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -405,4 +407,211 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
         count(&pool, "SELECT count(*) FROM retired_usernames").await,
         1
     );
+}
+
+/// The tables of Member login, in an order in which a restore can fill them.
+const TABLES: [&str; 7] = [
+    "members",
+    "logins",
+    "sessions",
+    "login_attempts",
+    "sent_login_codes",
+    "retired_usernames",
+    "departures",
+];
+
+/// Every row of `table` as one JSON array in a fixed order, each row read as `row`, an
+/// expression over the row `t`.
+async fn rows_of(pool: &PgPool, table: &str, row: &str) -> String {
+    let sql =
+        format!("SELECT coalesce(jsonb_agg({row} ORDER BY {row}), '[]')::text FROM {table} t");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// A backup of the database: every row of each of [`TABLES`].
+async fn back_up(pool: &PgPool) -> Vec<String> {
+    let mut backup = Vec::new();
+    for table in TABLES {
+        backup.push(rows_of(pool, table, "to_jsonb(t)").await);
+    }
+    backup
+}
+
+/// Puts the rows of `table` in `backup` back, beside whatever the table holds.
+async fn insert_rows(pool: &PgPool, table: &str, backup: &[String]) {
+    let index = TABLES.iter().position(|name| *name == table).unwrap();
+    let sql = format!(
+        "INSERT INTO {table} SELECT * FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(&backup[index])
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Restores `backup`: what the database holds is replaced by what it held then.
+async fn restore(pool: &PgPool, backup: &[String]) {
+    for table in TABLES.iter().rev() {
+        let sql = format!("DELETE FROM {table}");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    for table in TABLES {
+        insert_rows(pool, table, backup).await;
+    }
+}
+
+/// What the database holds: every row of each of [`TABLES`]. A departure is read without
+/// its own key, which is drawn anew when it is recorded again.
+async fn state(pool: &PgPool) -> Vec<String> {
+    let mut state = back_up(pool).await;
+    state.pop();
+    state.push(rows_of(pool, "departures", "to_jsonb(t) - 'id'").await);
+    state
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_the_saved_departures_to_a_restored_backup_leaves_the_database_as_the_leave_did(
+    pool: PgPool,
+) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    member_with_a_row_in_every_table(&pool, "bea").await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let after_the_leave = state(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    assert_eq!(kept_of(&pool, &jose).await, (4, 5, false, 0));
+
+    let reapplied = api::reapply_leaves(&pool, &saved).await.unwrap();
+
+    assert_eq!(reapplied.listed, 1);
+    assert_eq!(reapplied.erased_again, 1);
+    assert_eq!(kept_of(&pool, &jose).await, (0, 0, true, 1));
+    assert_eq!(state(&pool).await, after_the_leave);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_whose_rows_come_back_beside_their_departure_is_erased_with_no_second_record(
+    pool: PgPool,
+) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let after_the_leave = back_up(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    for table in &TABLES[..5] {
+        insert_rows(&pool, table, &backup).await;
+    }
+    assert_eq!(kept_of(&pool, &jose).await, (4, 5, true, 1));
+
+    api::reapply_leaves(&pool, &saved).await.unwrap();
+
+    assert_eq!(back_up(&pool).await, after_the_leave);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_the_leaves_twice_changes_nothing_more(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    member_with_a_row_in_every_table(&pool, "bea").await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    api::reapply_leaves(&pool, &saved).await.unwrap();
+    let after_the_first_run = back_up(&pool).await;
+
+    let again = api::reapply_leaves(&pool, &saved).await.unwrap();
+
+    assert_eq!(again.listed, 1);
+    assert_eq!(again.erased_again, 0);
+    assert_eq!(back_up(&pool).await, after_the_first_run);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_the_leaves_touches_no_leave_the_backup_already_holds(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    leave(&pool, &jose.cookie).await;
+    let backup = back_up(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+
+    let reapplied = api::reapply_leaves(&pool, &saved).await.unwrap();
+
+    assert_eq!(reapplied.erased_again, 0);
+    assert_eq!(back_up(&pool).await, backup);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_departure_of_a_member_who_joined_after_the_backup_is_recorded_again(pool: PgPool) {
+    member_with_a_row_in_every_table(&pool, "bea").await;
+    let backup = back_up(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    leave(&pool, &jose.cookie).await;
+    let departures_after_the_leave = rows_of(&pool, "departures", "to_jsonb(t) - 'id'").await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+
+    let reapplied = api::reapply_leaves(&pool, &saved).await.unwrap();
+
+    assert_eq!(reapplied.listed, 1);
+    assert_eq!(reapplied.erased_again, 0);
+    assert_eq!(
+        rows_of(&pool, "departures", "to_jsonb(t) - 'id'").await,
+        departures_after_the_leave
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_departures_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    let no_time = format!("{saved}\n{}\n", jose.member.id());
+
+    let refused = api::reapply_leaves(&pool, &no_time).await;
+
+    assert!(matches!(
+        refused,
+        Err(api::ReapplyLeavesError::UnreadableLine(3))
+    ));
+    assert_eq!(back_up(&pool).await, backup);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_empty_departures_list_changes_nothing(pool: PgPool) {
+    member_with_a_row_in_every_table(&pool, "José").await;
+    let before = back_up(&pool).await;
+
+    let reapplied = api::reapply_leaves(&pool, "\n").await.unwrap();
+
+    assert_eq!(reapplied.listed, 0);
+    assert_eq!(back_up(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_departures_list_holds_each_departure_that_still_has_its_member_id(pool: PgPool) {
+    departed(&pool, "9 days").await;
+    let earlier = departed(&pool, "2 days").await;
+    let later = departed(&pool, "1 day").await;
+    api::clean_up(&pool).await.unwrap();
+
+    let list = api::list_departures(&pool).await.unwrap();
+
+    let lines: Vec<&str> = list.lines().collect();
+    let [first, second] = lines.as_slice() else {
+        panic!("expected two departures, got {list:?}");
+    };
+    assert!(first.starts_with(&format!("{earlier} 20")), "{first}");
+    assert!(second.starts_with(&format!("{later} 20")), "{second}");
+    assert!(list.ends_with('\n'));
 }

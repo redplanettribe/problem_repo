@@ -194,6 +194,19 @@ pub trait MemberRepository {
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;
 
+    /// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
+    /// restored database backup brought back, and answers whether they were back (ADR 0017).
+    ///
+    /// All of it or nothing. What is erased and retired is what [`Self::erase`] erases and
+    /// retires. The departure is recorded with the id and the time unless one is already
+    /// kept for that id, and it is recorded whether or not the Member was back, so doing
+    /// this twice changes nothing more.
+    async fn erase_again(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError>;
+
     /// Clears the id from the record of every departure at or before `departed_at_or_before`.
     async fn clear_departed_member_ids(
         &self,

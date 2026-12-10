@@ -79,8 +79,8 @@ crates/domain/src/
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
-                           delete_old_send_records, leave_the_site, forget_old_departures), each
-                           with its unit tests
+                           delete_old_send_records, leave_the_site, forget_old_departures,
+                           reapply_leave), each with its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
 ```
 
@@ -93,12 +93,14 @@ crates/api/src/
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
-                           leave_by_username and what the tests need to log a Member in or
-                           stand up a Pending login
+                           the Operator's commands and what the tests need to log a Member in
+                           or stand up a Pending login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today
     cleanup.rs             clean_up(), which `backend serve` runs every hour
-    operator.rs            leave_by_username(), which `backend member leave` runs for the
-                           Operator: the use case of the "Sí, dejar el sitio" button
+    operator.rs            what the `backend member` commands run for the Operator:
+                           leave_by_username(), the use case of the "Sí, dejar el sitio"
+                           button; list_departures() and reapply_leaves(), which write and read
+                           the departures list around the restore of a database backup
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
                            check_login_code, become_member, cancel_pending_login,
@@ -129,12 +131,15 @@ crates/api/src/
       login_email.rs       the subject and the body of the email, in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
-                           creates a Member, the one that erases a Member, and how the records
-                           of departures age
+                           creates a Member, the one that erases a Member, the one that erases
+                           a Member a restored backup brought back, and how the records of
+                           departures age
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
-      member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site
-      queries.rs           the read queries (login_email, member_with_username)
+      member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
+                           and erase_member_again(), the same after a backup restore
+      queries.rs           the read queries (login_email, member_with_username,
+                           departures_with_member_id)
   problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
     http/
@@ -169,8 +174,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve` and `member leave --username <name>`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures` and `member reapply-leaves`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures` and `api::reapply_leaves` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -408,7 +413,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 ```
 
-A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls.
+A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
@@ -422,7 +427,7 @@ A use case need not be driven by a handler: `members::clean_up`, which `backend 
 A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code` and `become_member` do (`http/login_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
-`MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction.
+`MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
 
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before:
 

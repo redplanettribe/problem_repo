@@ -3,7 +3,7 @@ use domain::members::{EmailAddress, LoginAttemptTokenHash, Member, MemberId, Ses
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
-use super::member_erasure::erase_member;
+use super::member_erasure::{erase_member, erase_member_again};
 use super::member_store::insert_member;
 use super::session_repository::insert_session;
 use super::{EMAIL_ISSUER, failed};
@@ -86,6 +86,20 @@ impl MemberRepository for PgMemberRepository<'_> {
             Ok(erased)
         };
         erase.await.map_err(failed("erase the Member"))
+    }
+
+    async fn erase_again(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        let erase = async {
+            let mut transaction = self.pool.begin().await?;
+            let erased = erase_member_again(&mut transaction, member_id, departed_at).await?;
+            transaction.commit().await?;
+            Ok(erased)
+        };
+        erase.await.map_err(failed("erase the Member again"))
     }
 
     async fn clear_departed_member_ids(
