@@ -5,7 +5,8 @@ import { siteUrl } from "@/lib/site-url";
 export const dynamic = "force-dynamic";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  // Problems have no pages of their own yet; the home page lists them.
+  // Problems have no pages of their own yet; the home page lists them. Pages behind a login
+  // stay out.
   return [
     { url: new URL("/", siteUrl()).href, changeFrequency: "daily" },
     { url: new URL("/privacidad", siteUrl()).href },

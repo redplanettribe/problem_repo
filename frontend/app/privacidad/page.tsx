@@ -11,9 +11,9 @@ const EFFECTIVE_FROM = "2026-12-09";
 const OPERATOR_EMAIL = "privacidad@redplanettribe.org";
 const AUTHORITY_URL = "https://spdp.gob.ec";
 
-// The 17 items of art. 12 LOPDP, in the law's order; each has a title and a body in the
-// message catalogue.
-const ITEMS = [
+// In the law's order, which the copy relies on when it says "punto 10"; each has a title and
+// a body in the message catalogue.
+const ARTICLE_12_ITEMS = [
   "purposes",
   "legalBasis",
   "processing",
@@ -99,7 +99,7 @@ export default async function PrivacyNoticePage() {
       <section aria-labelledby="privacy-details-title">
         <h2 id="privacy-details-title">{t("details.title")}</h2>
         <ol className="privacy-items">
-          {ITEMS.map((item) => (
+          {ARTICLE_12_ITEMS.map((item) => (
             <li key={item}>
               <h3>{t(`items.${item}.title`)}</h3>
               {t.rich(`items.${item}.body`, richText)}
