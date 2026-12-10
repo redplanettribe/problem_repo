@@ -314,7 +314,7 @@ run "login_mail_identity" {
       aws_sesv2_email_identity_mail_from_attributes.login.email_identity == "login.soluciones.redplanettribe.org"
       && aws_sesv2_email_identity_mail_from_attributes.login.mail_from_domain == "bounce.login.soluciones.redplanettribe.org"
     )
-    error_message = "The identity's custom MAIL FROM must be bounce.login.soluciones.redplanettribe.org, so SPF aligns."
+    error_message = "The identity's custom MAIL FROM must be bounce.login.soluciones.redplanettribe.org (ADR 0016)."
   }
 }
 

@@ -131,6 +131,14 @@ resource "aws_iam_role_policy" "tf_apply" {
         Action   = ["ses:Put*", "ses:Update*", "ses:Tag*"]
         Resource = local.ses_arns
       },
+      # `ses:Put*` and `ses:Update*` reach the identity's sending authorization policies, which
+      # could let another account send as it. Terraform manages none.
+      {
+        Sid      = "NoSendingAuthorization"
+        Effect   = "Deny"
+        Action   = ["ses:PutIdentityPolicy", "ses:UpdateEmailIdentityPolicy"]
+        Resource = "*"
+      },
     ])
   })
 }

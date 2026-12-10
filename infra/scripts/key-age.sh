@@ -18,12 +18,17 @@ max_days=365
 created="$1"
 now="${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
-if ! [[ "${created}" =~ ^${rfc3339}$ ]] || ! created_epoch="$(epoch_of_match)"; then
+if ! created_epoch="$(epoch_of "${created}")"; then
     echo "key-age: created must be like 2026-12-09T12:00:00Z, got ${created}" >&2
     exit 2
 fi
-if ! [[ "${now}" =~ ^${rfc3339}$ ]] || ! now_epoch="$(epoch_of_match)"; then
+if ! now_epoch="$(epoch_of "${now}")"; then
     echo "key-age: now must be like 2026-12-09T12:00:00Z, got ${now}" >&2
+    exit 2
+fi
+
+if ((created_epoch > now_epoch)); then
+    echo "key-age: the key cannot have been created at ${created}, after now (${now})" >&2
     exit 2
 fi
 

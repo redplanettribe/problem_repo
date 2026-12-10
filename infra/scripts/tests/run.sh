@@ -85,6 +85,10 @@ expect pass "a year with a leap day is 366 days, so 365 days end a day early" '3
     key_age 2027-12-09T12:00:00Z 2028-12-08T12:00:00Z
 expect fail "a creation time that is not one" 'created must be like' -- \
     key_age 'null' 2027-01-01T00:00:00Z
+expect fail "a creation time after now" 'after now' -- \
+    key_age 2027-01-02T00:00:00Z 2027-01-01T00:00:00Z
+expect fail "a creation date that does not exist" 'created must be like' -- \
+    key_age 2027-02-30T00:00:00Z 2027-03-01T00:00:00Z
 expect fail "no creation time" 'usage' -- key_age
 
 # dns-records.sh: a fake dig answers `dig +short <type> <name>` from ${FAKE_ZONE}, one

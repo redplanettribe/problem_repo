@@ -282,8 +282,14 @@ run "what_the_aws_roles_may_do" {
             "arn:aws:ses:us-east-1:123456789012:configuration-set/problem-repo-login",
           ]
         },
+        {
+          Sid      = "NoSendingAuthorization"
+          Effect   = "Deny"
+          Action   = ["ses:PutIdentityPolicy", "ses:UpdateEmailIdentityPolicy"]
+          Resource = "*"
+        },
       ]
     )
-    error_message = "tf-apply may read what tf-plan reads and update the identity and the configuration set: no create, no delete, nothing on the sender."
+    error_message = "tf-apply may read what tf-plan reads and update the identity and the configuration set: no create, no delete, no sending authorization policy, nothing on the sender."
   }
 }

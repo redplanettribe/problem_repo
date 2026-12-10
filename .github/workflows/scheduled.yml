@@ -1,7 +1,7 @@
 # The weekly checks of spec #32 on main: drift between production and infra/production/ (Terraform
 # and the DNS records at Namecheap), the SES sending key's age (ADR 0016), and the Sevalla CI keys'
-# expiry. A failing run notifies
-# through GitHub's standard failed-workflow email; the README's "Weekly checks" says what to do.
+# expiry. A failing run notifies through GitHub's standard failed-workflow email; the README's
+# "Weekly checks" says what to do.
 
 name: scheduled
 
@@ -19,8 +19,8 @@ jobs:
   # of its `dns_records` output must be live with exactly those values, so a deleted
   # `_acme-challenge` record is caught before the certificate renewal fails. It also holds the
   # state, so it is where the SES sending key's age is read: the key is rotated yearly.
-  # tf-plan trusts only pull requests and `schedule` runs on main (ADR 0008 amending ADR 0004), so
-  # a dispatch could not authenticate and the job is skipped then. To check drift again, re-run
+  # The tf-plan service account trusts only pull requests and `schedule` runs on main (ADR 0008
+  # amending ADR 0004), so a dispatch could not reach the state and the job is skipped then. To check drift again, re-run
   # the latest scheduled run's drift job: a re-run keeps the `schedule` trigger.
   drift:
     if: github.event_name == 'schedule'

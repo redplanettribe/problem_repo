@@ -16,8 +16,13 @@ days_from_civil() {
     echo $((era * 146097 + doe - 719468))
 }
 
-# Seconds since the epoch of the time `rfc3339` last matched, in BASH_REMATCH[1..6], or failure when it names
-# no real time (2027-02-30, 24:00:00).
+# epoch_of <time>: seconds since the epoch of an RFC 3339 UTC time, or failure when it is not one.
+epoch_of() {
+    [[ "$1" =~ ^${rfc3339}$ ]] && epoch_of_match
+}
+
+# Seconds since the epoch of the time `rfc3339` last matched, in BASH_REMATCH[1..6], or failure
+# when it names no real time (2027-02-30, 24:00:00).
 epoch_of_match() {
     local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
     local hh=$((10#${BASH_REMATCH[4]})) mm=$((10#${BASH_REMATCH[5]})) ss=$((10#${BASH_REMATCH[6]}))

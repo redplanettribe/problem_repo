@@ -48,7 +48,7 @@ locals {
   configuration_set = "problem-repo-login"
 
   # The records SES and receivers need on the zone (ADR 0016): the three Easy DKIM CNAMEs, the
-  # custom MAIL FROM's MX and SPF, which make SPF align, and DMARC for the mail domain alone.
+  # custom MAIL FROM's MX and SPF, and DMARC for the mail domain alone.
   mail_dns_records = concat(
     [
       for token in aws_sesv2_email_identity.login.dkim_signing_attributes[0].tokens : {
@@ -61,7 +61,8 @@ locals {
       # Namecheap's form takes the priority, 10, in a field of its own.
       { type = "MX", name = local.mail_from_domain, value = "10 feedback-smtp.${local.aws_region}.amazonses.com" },
       { type = "TXT", name = local.mail_from_domain, value = "v=spf1 include:amazonses.com ~all" },
-      # Strict alignment and no `rua`: nobody reads reports.
+      # No `rua`: nobody reads reports. Under `aspf=s` the MAIL FROM domain, a subdomain of the
+      # From domain, does not align, so DMARC passes on DKIM, which aligns exactly.
       { type = "TXT", name = "_dmarc.${local.mail_domain}", value = "v=DMARC1; p=reject; adkim=s; aspf=s" },
     ],
   )
@@ -266,7 +267,7 @@ resource "aws_sesv2_email_identity" "login" {
 }
 
 # behavior_on_mx_failure keeps its default, USE_DEFAULT_VALUE: were the MX record lost, mail
-# would still go out from amazonses.com and pass DMARC on DKIM alone, rather than be rejected.
+# would still go out, with amazonses.com as its MAIL FROM, rather than be rejected.
 resource "aws_sesv2_email_identity_mail_from_attributes" "login" {
   email_identity   = aws_sesv2_email_identity.login.email_identity
   mail_from_domain = local.mail_from_domain
