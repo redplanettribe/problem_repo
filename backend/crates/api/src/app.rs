@@ -1,13 +1,15 @@
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Json, Router, middleware};
 use sqlx::PgPool;
-use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::{Modify, OpenApi as _};
 use utoipa_axum::router::OpenApiRouter;
 
+use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, problems};
+use crate::{health, members, problems};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -15,16 +17,49 @@ pub struct AppState {
     pub pool: PgPool,
     /// The build's git SHA, or `dev` for local builds.
     pub version: &'static str,
+    /// The origin the site is served from, which the CSRF check compares `Origin` with.
+    pub public_origin: PublicOrigin,
+    /// What carries a **Login code** to its address (ADR 0012).
+    pub login_code_sender: members::SenderAdapter,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
 #[derive(utoipa::OpenApi)]
-#[openapi(info(
-    title = "Problem Repository API",
-    description = "The REST API behind the Problem Repository site. Health probes sit outside \
-                   the versioned `/api/v1` contract."
-))]
+#[openapi(
+    info(
+        title = "Problem Repository API",
+        description = "The REST API behind the Problem Repository site. Health probes sit \
+                       outside the versioned `/api/v1` contract."
+    ),
+    modifiers(&CookieSchemes)
+)]
 struct ApiDoc;
+
+/// Adds the security schemes a route names: `sessionCookie` when it needs a **Member**, and
+/// `loginCookie` when it needs the browser's login attempt.
+struct CookieSchemes;
+
+impl Modify for CookieSchemes {
+    fn modify(&self, document: &mut OpenApi) {
+        let session = ApiKeyValue::with_description(
+            members::SESSION_COOKIE,
+            "The session of a logged-in Member. The API sets it at login and clears it at \
+             logout; a browser sends it by itself.",
+        );
+        let login = ApiKeyValue::with_description(
+            members::LOGIN_COOKIE,
+            "The login attempt of one browser. The API sets it when it sends a Login code; a \
+             browser sends it by itself.",
+        );
+        let components = document.components.get_or_insert_default();
+        components.add_security_scheme(
+            "sessionCookie",
+            SecurityScheme::ApiKey(ApiKey::Cookie(session)),
+        );
+        components
+            .add_security_scheme("loginCookie", SecurityScheme::ApiKey(ApiKey::Cookie(login)));
+    }
+}
 
 /// Where the API serves its own OpenAPI document.
 const OPENAPI_PATH: &str = "/api/v1/openapi.json";
@@ -33,6 +68,7 @@ const OPENAPI_PATH: &str = "/api/v1/openapi.json";
 fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
+        .nest("/api/v1", members::routes())
         .nest("/api/v1/problems", problems::routes())
 }
 
@@ -48,6 +84,12 @@ pub fn router(state: AppState) -> Router {
         )
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
+        // Around every route and both fallbacks, so a write route added later is protected
+        // without asking for it (ADR 0011).
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            csrf::refuse_cross_site_writes,
+        ))
         .with_state(state);
     telemetry::with_request_id(router)
 }

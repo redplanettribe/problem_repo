@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { openGraphLocale } from "@/i18n/locale";
 import { listProblems } from "@/lib/api/problems";
+import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { EmptyState } from "./_components/empty-state";
 import { ProblemList } from "./_components/problem-list";
 
@@ -26,14 +27,40 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function HomePage() {
-  const [problems, t] = await Promise.all([
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
+  const [problems, member, query, t] = await Promise.all([
     listProblems(),
+    currentMemberWithCurrentConsent(),
+    searchParams,
     getTranslations("HomePage"),
   ]);
 
+  // The API sends a person here just after they became a Member, naming which of the two ways
+  // it happened, and just after they left the site; the Username comes from the API, never from
+  // the URL. With an outcome this page does not know, or one that does not fit whether somebody
+  // is logged in, there is no message.
+  let notice: string | undefined;
+  if (member && query.aviso === "bienvenida") {
+    notice = t("notices.welcome", { username: member.username });
+  } else if (member && query.aviso === "existente") {
+    notice = t("notices.alreadyMember", { username: member.username });
+  } else if (!member && query.aviso === "despedida") {
+    notice = t("notices.left");
+  }
+
   return (
     <main className="page">
+      {notice && (
+        <p className="form-status" role="status">
+          {notice}
+        </p>
+      )}
       <header className="page-header">
         <h1>{t("heading")}</h1>
         <p>{t("intro")}</p>

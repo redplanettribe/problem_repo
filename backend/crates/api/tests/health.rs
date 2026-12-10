@@ -14,10 +14,15 @@ use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
 async fn get(pool: PgPool, version: &'static str, uri: &str) -> (StatusCode, Value) {
-    let response = router(AppState { pool, version })
-        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
-        .await
-        .unwrap();
+    let response = router(AppState {
+        pool,
+        version,
+        public_origin: "http://localhost:3000".parse().unwrap(),
+        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+    })
+    .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+    .await
+    .unwrap();
     let status = response.status();
     let body = response.into_body().collect().await.unwrap().to_bytes();
     (status, serde_json::from_slice(&body).unwrap())

@@ -67,6 +67,7 @@ dev: _env _mountpoints
     just wait-ready
     just seed
     @echo "Ready: http://localhost:$({{ compose }} port frontend 3000 | cut -d: -f2)"
+    @echo "Log in as vecina@example.test: the Login code appears in the backend's logs ('just logs backend')."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":
@@ -135,7 +136,7 @@ prod-local *flags: _env
     if [[ "${seed}" == true ]]; then
         prod exec -T prod-db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo \
             < backend/seeds/dev.sql
-        echo "Seeded the sample Problems."
+        echo "Seeded the sample Problems and the Member vecina."
     fi
     prod up --detach --wait --no-build prod
     url="http://localhost:$(prod port prod 8080 | cut -d: -f2)"
@@ -383,10 +384,10 @@ gen-frontend: _mountpoints
     {{ frontend }} pnpm install --frozen-lockfile
     {{ frontend }} pnpm gen:api
 
-# Load the idempotent dev seed of sample Problems into the migrated local database
+# Load the idempotent dev seed, sample Problems and the Member vecina, into the migrated local database
 seed:
     {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
-    @echo "Seeded the sample Problems."
+    @echo "Seeded the sample Problems and the Member vecina."
 
 # Drop the local database and rebuild it from scratch: migrations, then the dev seed
 [working-directory('backend')]

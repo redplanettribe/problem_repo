@@ -72,8 +72,8 @@ locals {
     SITE_URL = local.site_url
     # The origin the API's CSRF check compares `Origin` with (ADR 0011).
     PUBLIC_ORIGIN = local.site_url
-    # Login codes go out through SES (ADR 0016). The SDK's standard names let its default
-    # credential chain find the key.
+    # Login codes go out through SES (ADR 0016). The API reads the key from the AWS SDK's
+    # standard names, though it signs its one request itself.
     LOGIN_CODE_SENDER     = "ses"
     AWS_REGION            = local.aws_region
     AWS_ACCESS_KEY_ID     = aws_iam_access_key.ses_sender.id

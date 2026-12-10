@@ -1,4 +1,4 @@
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import { REQUEST_ID_HEADER } from "./request-id";
 
@@ -10,4 +10,42 @@ export async function currentRequestId(): Promise<string | undefined> {
   } catch {
     return undefined;
   }
+}
+
+// The cookies the Rust API reads: a Member's session, and a login in progress (ADR 0011).
+const SESSION_COOKIE = "__Host-session";
+const LOGIN_COOKIE = "__Host-login";
+const API_COOKIES = [SESSION_COOKIE, LOGIN_COOKIE];
+
+// The cookies of the request being rendered, or undefined outside a request (cookies() throws
+// there).
+async function requestCookies() {
+  try {
+    return await cookies();
+  } catch {
+    return undefined;
+  }
+}
+
+// The `Cookie` header an API call made while rendering carries: only the cookies the API
+// reads, never the browser's whole header. Undefined when the request has none of them.
+export async function apiCookieHeader(): Promise<string | undefined> {
+  const jar = await requestCookies();
+  const pairs = API_COOKIES.flatMap((name) => {
+    const cookie = jar?.get(name);
+    return cookie ? [`${name}=${cookie.value}`] : [];
+  });
+  return pairs.length > 0 ? pairs.join("; ") : undefined;
+}
+
+// Whether the request being rendered carries a session cookie at all. The API decides whether
+// its session is still live.
+export async function hasSessionCookie(): Promise<boolean> {
+  return (await requestCookies())?.has(SESSION_COOKIE) ?? false;
+}
+
+// Whether the request being rendered carries a login cookie at all. The API decides whether it
+// still names a login attempt.
+export async function hasLoginCookie(): Promise<boolean> {
+  return (await requestCookies())?.has(LOGIN_COOKIE) ?? false;
 }

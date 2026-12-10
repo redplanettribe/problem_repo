@@ -1,8 +1,21 @@
 //! **Members**: people in the community who have logged in and picked a **Username**
 //! (GLOSSARY.md).
 
+pub mod application;
+mod departure;
+mod email_address;
+mod login_attempt;
+mod login_code;
 mod member;
+mod send_cap;
+mod session;
 mod username;
 
+pub use departure::Departure;
+pub use email_address::{EmailAddress, InvalidEmailAddress};
+pub use login_attempt::{LoginAttempt, LoginAttemptTokenHash};
+pub use login_code::{LoginCode, LoginCodeHash};
 pub use member::{Member, MemberId};
+pub use send_cap::SendCap;
+pub use session::{Session, SessionTokenHash};
 pub use username::{Username, UsernameError};
