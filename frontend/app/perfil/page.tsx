@@ -31,13 +31,17 @@ export default async function ProfilePage() {
       <dl className="profile">
         <div>
           <dt>{t("username.label")}</dt>
-          <dd>{member.username}</dd>
-          <dd className="profile-hint">{t("username.hint")}</dd>
+          <dd>
+            {member.username}
+            <p className="profile-hint">{t("username.hint")}</p>
+          </dd>
         </div>
         <div>
           <dt>{t("email.label")}</dt>
-          <dd className="email-address">{member.email}</dd>
-          <dd className="profile-hint">{t("email.hint")}</dd>
+          <dd>
+            {member.email}
+            <p className="profile-hint">{t("email.hint")}</p>
+          </dd>
         </div>
       </dl>
       <p>

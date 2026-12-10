@@ -2,8 +2,8 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { currentMember } from "@/lib/api/members";
 
-// Logged out, the header leads to the login page. Logged in, it shows who the Member is and
-// lets them log out.
+// Logged out, the header leads to the login page. Logged in, it shows who the Member is, leads
+// to their private profile page and lets them log out.
 export async function SiteHeader() {
   const [member, t] = await Promise.all([
     currentMember(),
