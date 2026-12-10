@@ -7,6 +7,12 @@ use axum::http::{HeaderMap, HeaderValue, header};
 /// and with a link followed from another site but not with a request another site makes.
 pub const ATTRIBUTES: &str = "HttpOnly; Secure; Path=/; SameSite=Lax";
 
+/// The `Set-Cookie` value that makes the browser forget the cookie called `name`: it expires at
+/// once, with the attributes it was set with, or the browser would keep it.
+pub fn cleared_cookie(name: &str) -> String {
+    format!("{name}=; {ATTRIBUTES}; Max-Age=0")
+}
+
 /// The value of the cookie called `name` among the request's cookies, if it carries one.
 pub fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers

@@ -13,12 +13,12 @@ use crate::members::{LoginAttemptTokenHash, LoginCodeHash, MemberId, SessionToke
 #[derive(Debug, Clone, Copy)]
 pub struct CodeCheck {
     /// The key of the browser's login attempt: the hash of the token its cookie carries.
-    pub attempt: LoginAttemptTokenHash,
+    pub attempt_token_hash: LoginAttemptTokenHash,
     /// What would be stored of the typed code, were it the attempt's.
     pub typed_code: LoginCodeHash,
     /// The key of the session to start when the code is right and the address has a
     /// **Member**: the hash of a fresh token.
-    pub session: SessionTokenHash,
+    pub session_token_hash: SessionTokenHash,
 }
 
 /// What became of a typed **Login code**.
@@ -66,13 +66,13 @@ where
     M: MemberRepository,
     S: SessionRepository,
 {
-    let Some(attempt) = attempts.find(check.attempt).await? else {
+    let Some(attempt) = attempts.find(check.attempt_token_hash).await? else {
         return Ok(CodeChecked::NoAttempt);
     };
     if !attempt.code_can_be_tried(now) {
         return Ok(CodeChecked::Void);
     }
-    let Some(tries_left) = attempts.spend_try(check.attempt).await? else {
+    let Some(tries_left) = attempts.spend_try(check.attempt_token_hash).await? else {
         return Ok(CodeChecked::Void);
     };
     if !attempt.code_is(check.typed_code) {
@@ -84,10 +84,10 @@ where
     let Some(member_id) = members.find_by_email_login(attempt.address()).await? else {
         return Ok(CodeChecked::NoMember);
     };
-    if attempts.void(check.attempt).await?.is_none() {
+    if attempts.void(check.attempt_token_hash).await?.is_none() {
         return Ok(CodeChecked::Void);
     }
-    start_session(sessions, check.session, member_id, now).await?;
+    start_session(sessions, check.session_token_hash, member_id, now).await?;
     Ok(CodeChecked::LoggedIn(member_id))
 }
 
@@ -149,9 +149,9 @@ mod tests {
             after: Duration,
         ) -> Result<CodeChecked, RepositoryError> {
             let check = CodeCheck {
-                attempt,
+                attempt_token_hash: attempt,
                 typed_code,
-                session: key(1),
+                session_token_hash: key(1),
             };
             block_on(log_in_with_code(
                 &self.attempts,

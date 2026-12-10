@@ -4,7 +4,7 @@
 use axum::http::HeaderMap;
 use time::Duration;
 
-use super::cookies::{ATTRIBUTES, cookie_value};
+use super::cookies::{ATTRIBUTES, cleared_cookie, cookie_value};
 use crate::members::infrastructure::LoginToken;
 
 /// The name of the cookie that carries a login attempt's token. The `__Host-` prefix makes a
@@ -29,7 +29,7 @@ pub fn login_cookie(token: &LoginToken) -> String {
 /// The `Set-Cookie` value that makes the browser forget its login cookie, once the attempt it
 /// names is gone.
 pub fn cleared_login_cookie() -> String {
-    format!("{LOGIN_COOKIE}=; {ATTRIBUTES}; Max-Age=0")
+    cleared_cookie(LOGIN_COOKIE)
 }
 
 /// The login token the request's cookies carry, or `None` when they carry none this API could

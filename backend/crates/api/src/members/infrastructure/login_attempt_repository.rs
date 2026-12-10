@@ -107,7 +107,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
             token_hash,
             EmailAddress::from_storage(row.address),
             LoginCodeHash::new(code_hash),
-            tries(row.tries_left)?,
+            tries_left_from_storage(row.tries_left)?,
             row.code_expires_at,
         )))
     }
@@ -126,7 +126,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         .fetch_optional(self.pool)
         .await
         .map_err(failed("take a try from the login attempt"))?;
-        tries_left.map(tries).transpose()
+        tries_left.map(tries_left_from_storage).transpose()
     }
 
     async fn void(
@@ -156,7 +156,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
 }
 
 /// The tries left as the entity counts them; the schema keeps them from being negative.
-fn tries(stored: i64) -> Result<u32, RepositoryError> {
+fn tries_left_from_storage(stored: i64) -> Result<u32, RepositoryError> {
     u32::try_from(stored).map_err(|error| {
         tracing::error!(%error, "the login attempt's tries left are out of range");
         RepositoryError

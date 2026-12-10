@@ -354,6 +354,14 @@ impl InMemoryMembers {
     pub fn fail(&self) {
         self.failing.set(true);
     }
+
+    fn working(&self) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            Err(RepositoryError)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 impl MemberRepository for InMemoryMembers {
@@ -361,9 +369,7 @@ impl MemberRepository for InMemoryMembers {
         &self,
         address: &EmailAddress,
     ) -> Result<Option<MemberId>, RepositoryError> {
-        if self.failing.get() {
-            return Err(RepositoryError);
-        }
+        self.working()?;
         let logins = self.logins.borrow();
         let login = logins.iter().find(|(login, _)| login == address);
         Ok(login.map(|(_, member_id)| *member_id))

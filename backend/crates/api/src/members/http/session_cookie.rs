@@ -3,7 +3,7 @@
 use axum::http::HeaderMap;
 use domain::members::Session;
 
-use super::cookies::{ATTRIBUTES, cookie_value};
+use super::cookies::{ATTRIBUTES, cleared_cookie, cookie_value};
 use crate::members::infrastructure::SessionToken;
 
 /// The name of the cookie that carries a session's token. The `__Host-` prefix makes a browser
@@ -26,7 +26,7 @@ pub fn session_cookie(token: &SessionToken) -> String {
 
 /// The `Set-Cookie` value that makes the browser forget its session cookie.
 pub fn cleared_session_cookie() -> String {
-    format!("{SESSION_COOKIE}=; {ATTRIBUTES}; Max-Age=0")
+    cleared_cookie(SESSION_COOKIE)
 }
 
 /// The session token the request's cookies carry, or `None` when they carry none this API

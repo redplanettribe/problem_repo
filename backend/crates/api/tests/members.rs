@@ -667,3 +667,24 @@ async fn the_cleanup_leaves_the_members_whose_sessions_ended(pool: PgPool) {
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
     assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 1);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn seeding_twice_leaves_one_member_vecina_with_one_login(pool: PgPool) {
+    const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
+
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    let members: Vec<(String, String)> = sqlx::query_as("SELECT id::text, username FROM members")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        members,
+        [(
+            "019af5a0-6c00-7000-8000-0000000000a1".to_owned(),
+            "vecina".to_owned()
+        )]
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 1);
+}

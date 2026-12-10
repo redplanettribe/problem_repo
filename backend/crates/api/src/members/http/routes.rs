@@ -321,9 +321,9 @@ async fn check_login_code(
     };
     let session = SessionToken::generate()?;
     let check = CodeCheck {
-        attempt: login.hash(),
+        attempt_token_hash: login.hash(),
         typed_code: login.code_hash(code),
-        session: session.hash(),
+        session_token_hash: session.hash(),
     };
     let attempts = PgLoginAttemptRepository::new(&state.pool);
     let members = PgMemberRepository::new(&state.pool);

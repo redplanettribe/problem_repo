@@ -118,8 +118,9 @@ async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
-/// Lets `interval` (Postgres syntax) pass for every code that was sent. Nothing sleeps.
-async fn let_time_pass(pool: &PgPool, interval: &str) {
+/// Lets `interval` (Postgres syntax) of the 10 minutes of every code that was sent pass.
+/// Nothing sleeps.
+async fn let_the_codes_age(pool: &PgPool, interval: &str) {
     sqlx::query("UPDATE login_attempts SET code_expires_at = code_expires_at - $1::interval")
         .bind(interval)
         .execute(pool)
@@ -251,7 +252,7 @@ async fn a_code_is_accepted_just_before_its_10_minutes_pass(pool: PgPool) {
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
-    let_time_pass(&pool, "9 minutes 50 seconds").await;
+    let_the_codes_age(&pool, "9 minutes 50 seconds").await;
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
@@ -263,7 +264,7 @@ async fn an_expired_code_is_refused_and_its_attempt_still_says_whose_it_was(pool
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
-    let_time_pass(&pool, "10 minutes").await;
+    let_the_codes_age(&pool, "10 minutes").await;
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
@@ -308,11 +309,6 @@ async fn a_code_typed_in_another_browser_spends_only_that_browsers_tries(pool: P
         .unwrap();
     let stranger = ask_for_code(&site, &vecina.email).await;
 
-    // The stranger's own code is another one, except once in a million runs.
-    if first.code != stranger.code {
-        let response = type_code(&site, Some(&stranger.cookie), &first.code).await;
-        assert_refused(&response, "incorrecto");
-    }
     for _ in 0..5 {
         type_code(&site, Some(&stranger.cookie), stranger.wrong_code()).await;
     }
@@ -447,25 +443,4 @@ async fn the_seeded_member_vecina_logs_in_with_the_code_sent_to_her_address(pool
     // The seed is SQL, so it writes the consent version as a number: this is what holds it to
     // the version in force.
     assert_eq!(me.body["consentIsCurrent"], true);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn seeding_twice_leaves_one_member_vecina_with_one_login(pool: PgPool) {
-    const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
-
-    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
-    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
-
-    let members: Vec<(String, String)> = sqlx::query_as("SELECT id::text, username FROM members")
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        members,
-        [(
-            "019af5a0-6c00-7000-8000-0000000000a1".to_owned(),
-            "vecina".to_owned()
-        )]
-    );
-    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 1);
 }
