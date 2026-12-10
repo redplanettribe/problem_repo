@@ -36,6 +36,9 @@ export const ACCEPT_PRIVACY_NOTICE_PATH =
 // Where "Sí, dejar el sitio" posts to have the Member who is logged in erased, on the same terms.
 export const LEAVE_THE_SITE_PATH = "/api/v1/me/leave" satisfies keyof paths;
 
+// Where "Salir" in the site header posts to log the Member out, on the same terms.
+export const LOG_OUT_PATH = "/api/v1/session/logout" satisfies keyof paths;
+
 /**
  * The Member who is logged in, or null when nobody is.
  *
