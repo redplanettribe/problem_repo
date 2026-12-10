@@ -9,6 +9,7 @@ mod cleanup;
 mod consent;
 mod http;
 mod infrastructure;
+mod operator;
 
 pub use cleanup::{CleanUpError, clean_up};
 pub use consent::CONSENT_VERSION;
@@ -17,3 +18,4 @@ pub use infrastructure::{
     InvalidSesSettings, LoginToken, NoRandomness, PgLoginAttemptRepository, PgSessionRepository,
     RecordingSender, SenderAdapter, SessionToken, insert_member,
 };
+pub use operator::{OperatorCommandError, leave_by_username};

@@ -42,13 +42,16 @@ export default async function HomePage({
   ]);
 
   // The API sends a person here just after they became a Member, naming which of the two ways
-  // it happened; the Username comes from the API, never from the URL. Logged out, or with an
-  // outcome this page does not know, there is no message.
+  // it happened, and just after they left the site; the Username comes from the API, never from
+  // the URL. With an outcome this page does not know, or one that does not fit whether somebody
+  // is logged in, there is no message.
   let notice: string | undefined;
   if (member && query.aviso === "bienvenida") {
     notice = t("notices.welcome", { username: member.username });
   } else if (member && query.aviso === "existente") {
     notice = t("notices.alreadyMember", { username: member.username });
+  } else if (!member && query.aviso === "despedida") {
+    notice = t("notices.left");
   }
 
   return (

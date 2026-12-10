@@ -149,6 +149,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The Member who is logged in leaves the site and is erased at once, then the browser is
+         *     sent to the home page, logged out.
+         * @description A plain HTML form posts here, the "Sí, dejar el sitio" of `/perfil/dejar`; no Login code
+         *     is asked for. In one transaction the Member, their Logins, their consent, every session
+         *     on every device, and every login attempt, Pending login and record of a sent Login code
+         *     for their address are deleted; their Username is retired, so nobody can take it again,
+         *     and the departure is recorded. `Location` is then `/?aviso=despedida`. When nobody is
+         *     logged in nothing changes and `Location` is `/entrar`.
+         */
+        post: operations["leaveTheSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members": {
         parameters: {
             query?: never;
@@ -632,6 +658,46 @@ export interface operations {
             };
             /** @description Nobody is logged in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    leaveTheSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Member left the site, both cookies are cleared and `Location` is `/?aviso=despedida`; or nobody is logged in, and `Location` is `/entrar`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    /** @description Only when the Member left: clears the session cookie, and a second header clears the login cookie */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

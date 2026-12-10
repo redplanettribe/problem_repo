@@ -1,5 +1,6 @@
-//! Where the browser is sent after it asked for a **Login code**, after it typed one, and
-//! after it picked a **Username** or pressed "Cancelar" (spec #120).
+//! Where the browser is sent after it asked for a **Login code**, after it typed one, after
+//! it picked a **Username** or pressed "Cancelar", and after its **Member** left the site
+//! (spec #120).
 //!
 //! Every form is a plain HTML one, so every answer is a `303` to a page of the site, and an
 //! answer that sent nothing, logged nobody in or made nobody a **Member** names why with a
@@ -12,7 +13,7 @@ use domain::members::UsernameError;
 use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
-use super::session_cookie::session_cookie;
+use super::session_cookie::{cleared_session_cookie, session_cookie};
 use crate::members::infrastructure::{LoginToken, SessionToken};
 
 /// The home page, where a **Member** lands once logged in.
@@ -118,6 +119,24 @@ pub fn cancelled() -> Response {
         (header::SET_COOKIE, cleared_login_cookie()),
     ];
     (StatusCode::SEE_OTHER, headers).into_response()
+}
+
+/// To the home page, which says the person left the site: they are nobody's **Member** now,
+/// so the browser forgets its session cookie, and its login cookie with it, since whatever
+/// that named for their address is erased too.
+pub fn left_the_site() -> Response {
+    let headers = AppendHeaders([
+        (header::LOCATION, format!("{HOME_PAGE}?aviso=despedida")),
+        (header::SET_COOKIE, cleared_session_cookie()),
+        (header::SET_COOKIE, cleared_login_cookie()),
+    ]);
+    (StatusCode::SEE_OTHER, headers).into_response()
+}
+
+/// To the form that asks for a code: nobody is logged in, so nobody left. The private pages
+/// send a logged-out person there too.
+pub fn nobody_to_leave() -> Response {
+    see_other(LOGIN_PAGE.to_owned())
 }
 
 /// Back to the code page: what was typed is not 6 digits.

@@ -37,6 +37,21 @@ Redo it if the application or its domain is ever recreated.
 
 Only if the product gets its own brand name: add the new host as a second Sevalla domain, point `SITE_URL` at it in `infra/production/`, and redirect the old host with a 301.
 
+## A Member who asks by email to leave the site
+
+A **Member** who can log in leaves the site themselves, from their profile page.
+One who cannot, because they lost their mailbox, writes to the Operator, who runs this in the production container, whose environment already has what the command needs:
+
+```sh
+backend member leave --username <name>
+```
+
+It runs the same erasure as the "Sí, dejar el sitio" button ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)), all of it or nothing, and logs the id the Member had.
+The name is matched as the site matches one, so its capitals and accents do not matter.
+When no Member has that Username it changes nothing and exits with a failure.
+
+Record the request in the Operator's log with the date received, the right asked for, the date answered, the outcome and that id; never the email address or the Username.
+
 ## Adding a maintainer
 
 The path is in [CONTRIBUTING](../CONTRIBUTING.md#the-path-to-maintainer).

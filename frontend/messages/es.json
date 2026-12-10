@@ -14,7 +14,8 @@
     },
     "notices": {
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
-      "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese."
+      "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
+      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo."
     }
   },
   "ServerError": {
@@ -94,7 +95,25 @@
       "hint": "Solo tú lo ves. Lo usamos únicamente para enviarte códigos de acceso."
     },
     "consented": "Aceptaste el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>.",
-    "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo."
+    "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo.",
+    "leave": {
+      "title": "Dejar el sitio",
+      "body": "Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento.",
+      "link": "Dejar el sitio"
+    }
+  },
+  "LeavePage": {
+    "title": "¿Quieres dejar el sitio?",
+    "lead": "Si dejas el sitio, esto pasa en el momento y no se puede deshacer:",
+    "consequences": {
+      "erased": "Borramos tu correo, tu nombre de usuario y la fecha en que aceptaste el Aviso de privacidad.",
+      "sessions": "Cerramos tu sesión en todos tus dispositivos.",
+      "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
+      "posts": "Lo que hayas publicado se queda en el sitio, sin tu nombre.",
+      "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
+    },
+    "confirm": "Sí, dejar el sitio",
+    "stay": "No, quedarme"
   },
   "PrivacyNotice": {
     "title": "Aviso de privacidad",

@@ -40,6 +40,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(check_login_code))
         .routes(routes!(become_member))
         .routes(routes!(cancel_pending_login))
+        .routes(routes!(leave_the_site))
 }
 
 /// The Member who is logged in.
@@ -492,4 +493,65 @@ async fn cancel_pending_login(
         application::cancel_pending_login(&attempts, login.hash()).await?;
     }
     Ok(login_outcome::cancelled())
+}
+
+/// The Member who is logged in leaves the site and is erased at once, then the browser is
+/// sent to the home page, logged out.
+///
+/// A plain HTML form posts here, the "Sí, dejar el sitio" of `/perfil/dejar`; no Login code
+/// is asked for. In one transaction the Member, their Logins, their consent, every session
+/// on every device, and every login attempt, Pending login and record of a sent Login code
+/// for their address are deleted; their Username is retired, so nobody can take it again,
+/// and the departure is recorded. `Location` is then `/?aviso=despedida`. When nobody is
+/// logged in nothing changes and `Location` is `/entrar`.
+#[utoipa::path(
+    post,
+    path = "/me/leave",
+    tag = "members",
+    operation_id = "leaveTheSite",
+    security((), ("sessionCookie" = [])),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Member left the site, both cookies are cleared and `Location` \
+                           is `/?aviso=despedida`; or nobody is logged in, and `Location` is \
+                           `/entrar`.",
+            headers(
+                ("Location" = String, description = "The page of the site to show next"),
+                (
+                    "Set-Cookie" = String,
+                    description = "Only when the Member left: clears the session cookie, and \
+                                   a second header clears the login cookie"
+                ),
+            ),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn leave_the_site(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+) -> Result<Response, AppError> {
+    let Some(CurrentMember(member)) = member else {
+        return Ok(login_outcome::nobody_to_leave());
+    };
+    let members = PgMemberRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    // `false` when the Member left from another device a moment ago: this browser is told
+    // the same, since they are gone either way.
+    if application::leave_the_site(&members, member.id(), now).await? {
+        tracing::info!(member_id = %member.id(), "a Member left the site");
+    }
+    Ok(login_outcome::left_the_site())
 }

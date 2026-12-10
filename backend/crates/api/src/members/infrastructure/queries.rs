@@ -1,4 +1,4 @@
-use domain::members::MemberId;
+use domain::members::{MemberId, Username};
 use sqlx::PgPool;
 
 use super::EMAIL_ISSUER;
@@ -17,4 +17,23 @@ pub async fn login_email(pool: &PgPool, member_id: MemberId) -> Result<String, s
     )
     .fetch_one(pool)
     .await
+}
+
+/// The **Member** known by `username`, on its folded form, so in whatever capitals and
+/// accents it is written (ADR 0013); `None` when it is no Member's.
+///
+/// # Errors
+///
+/// The database's failure.
+pub async fn member_with_username(
+    pool: &PgPool,
+    username: &Username,
+) -> Result<Option<MemberId>, sqlx::Error> {
+    let member_id = sqlx::query_scalar!(
+        "SELECT id FROM members WHERE username_folded = $1",
+        username.folded(),
+    )
+    .fetch_optional(pool)
+    .await?;
+    Ok(member_id.map(MemberId::new))
 }

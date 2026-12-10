@@ -1,7 +1,9 @@
 use domain::members::application::{MemberCreation, MemberRepository, RepositoryError};
 use domain::members::{EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username};
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 
+use super::member_erasure::erase_member;
 use super::member_store::insert_member;
 use super::session_repository::insert_session;
 use super::{EMAIL_ISSUER, failed};
@@ -10,7 +12,8 @@ use super::{EMAIL_ISSUER, failed};
 /// Member's (ADR 0013), and an address that already is a Member's **Login** (ADR 0012).
 const REFUSALS: [&str; 2] = ["members_username_folded_key", "logins_pkey"];
 
-/// The **Members** and their **Logins** in Postgres (ADR 0012).
+/// The **Members** and their **Logins** in Postgres (ADR 0012), and the record of the Members
+/// who left (ADR 0017).
 pub struct PgMemberRepository<'a> {
     pool: &'a PgPool,
 }
@@ -48,13 +51,16 @@ impl MemberRepository for PgMemberRepository<'_> {
     ) -> Result<MemberCreation, RepositoryError> {
         let create = async {
             let mut transaction = self.pool.begin().await?;
-            if is_retired(&mut transaction, member.username()).await? {
-                return Ok(MemberCreation::Refused);
-            }
             match insert_member(&mut transaction, member, address.as_str()).await {
                 // Dropping the transaction rolls back whichever of the two rows was written.
                 Err(error) if is_refusal(&error) => return Ok(MemberCreation::Refused),
                 inserted => inserted?,
+            }
+            // Asked once the Member is stored, not before: a Member who is leaving with this
+            // name at this moment makes the insert wait for their transaction, and only a
+            // read made after it sees the name they retired.
+            if is_retired(&mut transaction, member.username()).await? {
+                return Ok(MemberCreation::Refused);
             }
             insert_session(&mut *transaction, session).await?;
             if !delete_attempt(&mut transaction, pending_login).await? {
@@ -66,6 +72,49 @@ impl MemberRepository for PgMemberRepository<'_> {
             Ok(MemberCreation::Created)
         };
         create.await.map_err(failed("create the Member"))
+    }
+
+    async fn erase(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        let erase = async {
+            let mut transaction = self.pool.begin().await?;
+            let erased = erase_member(&mut transaction, member_id, departed_at).await?;
+            transaction.commit().await?;
+            Ok(erased)
+        };
+        erase.await.map_err(failed("erase the Member"))
+    }
+
+    async fn clear_departed_member_ids(
+        &self,
+        departed_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "UPDATE departures SET member_id = NULL
+             WHERE member_id IS NOT NULL AND departed_at <= $1",
+            departed_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("clear the Member ids of the old departures"))?;
+        Ok(())
+    }
+
+    async fn delete_departures(
+        &self,
+        departed_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "DELETE FROM departures WHERE departed_at <= $1",
+            departed_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("delete the old departures"))?;
+        Ok(())
     }
 }
 

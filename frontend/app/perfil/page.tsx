@@ -65,6 +65,13 @@ export default async function ProfilePage() {
           ),
         })}
       </p>
+      <section className="profile-section">
+        <h2>{t("leave.title")}</h2>
+        <p>{t("leave.body")}</p>
+        <p>
+          <Link href="/perfil/dejar">{t("leave.link")}</Link>
+        </p>
+      </section>
     </main>
   );
 }

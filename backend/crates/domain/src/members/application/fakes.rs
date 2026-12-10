@@ -10,8 +10,8 @@ use super::ports::{
     SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
-    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, Member, MemberId,
-    Session, SessionTokenHash, Username,
+    Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, Member,
+    MemberId, Session, SessionTokenHash, Username,
 };
 
 /// The moment the tests call "now".
@@ -394,14 +394,15 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
 }
 
 /// The **Members** and their email **Logins**, kept in memory, with what creating a Member
-/// writes beside them: the session it starts and the **Pending login** it deletes. It can be
-/// told to fail.
+/// writes beside them, the session it starts and the **Pending login** it deletes, and the
+/// record of the Members who left. It can be told to fail.
 #[derive(Default)]
 pub struct InMemoryMembers {
     members: RefCell<Vec<Member>>,
     logins: RefCell<Vec<(EmailAddress, MemberId)>>,
     retired_usernames: RefCell<Vec<String>>,
     sessions: RefCell<Vec<Session>>,
+    departures: RefCell<Vec<Departure>>,
     deleted_pending_logins: RefCell<Vec<LoginAttemptTokenHash>>,
     failing: Cell<bool>,
     failing_to_create: Cell<bool>,
@@ -422,6 +423,18 @@ impl InMemoryMembers {
     /// Keeps `folded` as the **Username** of a Member who left the site.
     pub fn with_retired_username(self, folded: &str) -> Self {
         self.retired_usernames.borrow_mut().push(folded.to_owned());
+        self
+    }
+
+    /// Keeps `session`, as creating its **Member** would have started it.
+    pub fn with_session(self, session: Session) -> Self {
+        self.sessions.borrow_mut().push(session);
+        self
+    }
+
+    /// Keeps `departure` as storage would hand it back.
+    pub fn with_departure(self, departure: Departure) -> Self {
+        self.departures.borrow_mut().push(departure);
         self
     }
 
@@ -456,6 +469,11 @@ impl InMemoryMembers {
     /// The sessions that creating a **Member** started.
     pub fn sessions(&self) -> Vec<Session> {
         self.sessions.borrow().clone()
+    }
+
+    /// The record of every departure kept, in the order they were recorded.
+    pub fn departures(&self) -> Vec<Departure> {
+        self.departures.borrow().clone()
     }
 
     /// The keys of the **Pending logins** that creating a **Member** deleted.
@@ -530,6 +548,56 @@ impl MemberRepository for InMemoryMembers {
         self.sessions.borrow_mut().push(session.clone());
         self.deleted_pending_logins.borrow_mut().push(pending_login);
         Ok(MemberCreation::Created)
+    }
+
+    async fn erase(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let mut members = self.members.borrow_mut();
+        let Some(index) = members.iter().position(|member| member.id() == member_id) else {
+            return Ok(false);
+        };
+        let member = members.remove(index);
+        self.logins
+            .borrow_mut()
+            .retain(|(_, login_of)| *login_of != member_id);
+        self.sessions
+            .borrow_mut()
+            .retain(|session| session.member_id() != member_id);
+        self.retired_usernames
+            .borrow_mut()
+            .push(member.username().folded().to_owned());
+        self.departures
+            .borrow_mut()
+            .push(Departure::record(member_id, departed_at));
+        Ok(true)
+    }
+
+    async fn clear_departed_member_ids(
+        &self,
+        departed_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.working()?;
+        for departure in self.departures.borrow_mut().iter_mut() {
+            if departure.departed_at() <= departed_at_or_before {
+                *departure = departure.without_member_id();
+            }
+        }
+        Ok(())
+    }
+
+    async fn delete_departures(
+        &self,
+        departed_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.working()?;
+        self.departures
+            .borrow_mut()
+            .retain(|departure| departure.departed_at() > departed_at_or_before);
+        Ok(())
     }
 }
 

@@ -151,7 +151,8 @@ pub enum MemberCreation {
     NoPendingLogin,
 }
 
-/// Where **Members** and their **Logins** are kept (ADR 0012).
+/// Where **Members** and their **Logins** are kept (ADR 0012), and the record of those who
+/// left (ADR 0017).
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
@@ -178,6 +179,32 @@ pub trait MemberRepository {
         session: &Session,
         pending_login: LoginAttemptTokenHash,
     ) -> Result<MemberCreation, RepositoryError>;
+
+    /// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers
+    /// whether there was such a Member; when there was none, nothing changes (ADR 0017).
+    ///
+    /// All of it or nothing, and deleted, not marked: the Member with their consent, their
+    /// **Logins**, every session of theirs on every device, and every login attempt,
+    /// **Pending login** and record of a sent **Login code** for the address of their email
+    /// Login. The folded form of their **Username** joins the retired ones, which nobody may
+    /// take again, and the departure is recorded with the id and the time.
+    async fn erase(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError>;
+
+    /// Clears the id from the record of every departure at or before `departed_at_or_before`.
+    async fn clear_departed_member_ids(
+        &self,
+        departed_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
+    /// Deletes the record of every departure at or before `departed_at_or_before`.
+    async fn delete_departures(
+        &self,
+        departed_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 }
 
 /// The **Login code** could not be handed over for delivery. The adapter has already logged

@@ -1,0 +1,408 @@
+//! **Leaving the site** (ADR 0017), on a freshly migrated Postgres per test: the button of the
+//! confirmation page, the Operator's command, which must erase the same, and how the cleanup
+//! lets the records of departures age.
+//!
+//! The erasure is itself the rule here, so these tests read the tables directly. Time moves
+//! by rewriting `departed_at`; nothing sleeps.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Method, StatusCode, header};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, log_in, logged_in_member,
+    pending_login, send,
+};
+
+const LEAVE: &str = "/api/v1/me/leave";
+const SEND_CODE: &str = "/api/v1/login/codes";
+const BECOME_MEMBER: &str = "/api/v1/members";
+const ME: &str = "/api/v1/me";
+
+const FORM: &str = "application/x-www-form-urlencoded";
+
+/// How many rows each table of Member login holds: `members`, `logins`, `sessions`,
+/// `login_attempts` and `sent_login_codes`, which can name a **Member** or their address,
+/// then `retired_usernames` and `departures`, which outlive them.
+async fn rows(pool: &PgPool) -> [i64; 7] {
+    let counts: (i64, i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM members),
+                (SELECT count(*) FROM logins),
+                (SELECT count(*) FROM sessions),
+                (SELECT count(*) FROM login_attempts),
+                (SELECT count(*) FROM sent_login_codes),
+                (SELECT count(*) FROM retired_usernames),
+                (SELECT count(*) FROM departures)",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    <[i64; 7]>::from(counts)
+}
+
+async fn count(pool: &PgPool, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+}
+
+/// The cookies `response` set, each as `name=value; attributes`.
+fn set_cookies(response: &TestResponse) -> Vec<&str> {
+    let values = response.headers.get_all(header::SET_COOKIE);
+    values.iter().map(|value| value.to_str().unwrap()).collect()
+}
+
+/// A browser on the site posts a form with `body` to `uri`, with `cookie` as its cookies.
+async fn post_form(pool: &PgPool, uri: &str, cookie: Option<&str>, body: &str) -> TestResponse {
+    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    let request = request.body(Body::from(body.to_owned())).unwrap();
+    Site::new(pool).send_from(NODE_PEER, request).await
+}
+
+/// The **Member** `username`, logged in on two devices, who also asked for a **Login code**
+/// from a third browser and proved their address in a fourth: every kind of row that names
+/// them or their address exists. Answers the Member as the first device knows them.
+async fn member_with_a_row_in_every_table(pool: &PgPool, username: &str) -> LoggedIn {
+    let member = logged_in_member(pool, username).await;
+    log_in(pool, &member.member).await;
+    let asked = post_form(pool, SEND_CODE, None, &format!("email={}", member.email)).await;
+    assert_eq!(asked.header(header::LOCATION), "/entrar/codigo");
+    pending_login(pool, &member.email).await;
+    member
+}
+
+/// "Sí, dejar el sitio", pressed in the browser whose cookies are `cookie`.
+async fn leave(pool: &PgPool, cookie: &str) -> TestResponse {
+    send(pool, Method::POST, LEAVE, Some(cookie)).await
+}
+
+/// Whoever holds the **Pending login** `cookie` asks to be the **Member** `username`, with
+/// both boxes ticked.
+async fn pick(pool: &PgPool, cookie: &str, username: &str) -> TestResponse {
+    let body = format!("username={username}&is_15_or_older=on&accepts_privacy_notice=on");
+    post_form(pool, BECOME_MEMBER, Some(cookie), &body).await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_removes_every_row_that_names_the_member_or_their_address(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    // members, logins, sessions, login_attempts, sent_login_codes, retired, departures
+    assert_eq!(rows(&pool).await, [1, 1, 2, 2, 2, 0, 0]);
+
+    leave(&pool, &jose.cookie).await;
+
+    assert_eq!(rows(&pool).await, [0, 0, 0, 0, 0, 1, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_retires_the_folded_username_and_records_the_departure(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+
+    leave(&pool, &jose.cookie).await;
+
+    let retired: Vec<String> = sqlx::query_scalar("SELECT username_folded FROM retired_usernames")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(retired, ["jose"]);
+    let departures: Vec<(Option<Uuid>, bool)> = sqlx::query_as(
+        "SELECT member_id, departed_at > now() - interval '1 minute' FROM departures",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(departures, [(Some(jose.member.id().as_uuid()), true)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_ends_the_session_on_every_device(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let phone = log_in(&pool, &jose.member).await;
+
+    leave(&pool, &jose.cookie).await;
+
+    let here = send(&pool, Method::GET, ME, Some(&jose.cookie)).await;
+    let on_the_phone = send(&pool, Method::GET, ME, Some(&phone)).await;
+    assert_eq!(here.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(on_the_phone.status, StatusCode::UNAUTHORIZED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_who_left_lands_on_the_home_page_with_both_cookies_cleared(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+
+    let response = leave(&pool, &jose.cookie).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.header(header::LOCATION), "/?aviso=despedida");
+    assert_eq!(
+        set_cookies(&response),
+        [
+            "__Host-session=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0",
+            "__Host-login=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_touches_nothing_of_another_member(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    let bea = member_with_a_row_in_every_table(&pool, "bea").await;
+
+    leave(&pool, &jose.cookie).await;
+
+    assert_eq!(rows(&pool).await, [1, 1, 2, 2, 2, 1, 1]);
+    let me = send(&pool, Method::GET, ME, Some(&bea.cookie)).await;
+    assert_eq!(me.body["username"], "bea");
+    assert_eq!(me.body["email"], "bea@example.test");
+    let foreign_rows = count(
+        &pool,
+        "SELECT (SELECT count(*) FROM login_attempts WHERE address <> 'bea@example.test')
+              + (SELECT count(*) FROM sent_login_codes WHERE address <> 'bea@example.test')",
+    )
+    .await;
+    assert_eq!(foreign_rows, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_address_of_a_member_who_left_can_become_a_new_member(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    leave(&pool, &jose.cookie).await;
+    let back = pending_login(&pool, &jose.email).await;
+
+    let response = pick(&pool, &back, "pepe").await;
+
+    assert_eq!(response.header(header::LOCATION), "/?aviso=bienvenida");
+    let (new_id, email): (Uuid, String) = sqlx::query_as(
+        "SELECT m.id, l.subject FROM members AS m JOIN logins AS l ON l.member_id = m.id
+         WHERE m.username = 'pepe'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(email, jose.email);
+    assert_ne!(new_id, jose.member.id().as_uuid());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_person_who_comes_back_cannot_pick_their_old_username(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    leave(&pool, &jose.cookie).await;
+    let back = pending_login(&pool, &jose.email).await;
+
+    let as_typed = pick(&pool, &back, "Jos%C3%A9").await;
+    let folded_alike = pick(&pool, &back, "JOSE").await;
+
+    assert_eq!(
+        as_typed.header(header::LOCATION),
+        "/entrar/nombre?error=ocupado&nombre=Jos%C3%A9"
+    );
+    assert_eq!(
+        folded_alike.header(header::LOCATION),
+        "/entrar/nombre?error=ocupado&nombre=JOSE"
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn nobody_else_can_take_the_username_of_a_member_who_left(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    leave(&pool, &jose.cookie).await;
+    let carla = pending_login(&pool, "carla@example.test").await;
+
+    let response = pick(&pool, &carla, "jose").await;
+
+    assert_eq!(
+        response.header(header::LOCATION),
+        "/entrar/nombre?error=ocupado&nombre=jose"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_while_logged_out_changes_nothing_and_goes_to_the_login_page(pool: PgPool) {
+    member_with_a_row_in_every_table(&pool, "José").await;
+    let before = rows(&pool).await;
+
+    let no_cookie = send(&pool, Method::POST, LEAVE, None).await;
+    let stale = format!("__Host-session={}", "0".repeat(64));
+    let stale_cookie = send(&pool, Method::POST, LEAVE, Some(&stale)).await;
+
+    for response in [no_cookie, stale_cookie] {
+        assert_eq!(response.status, StatusCode::SEE_OTHER);
+        assert_eq!(response.header(header::LOCATION), "/entrar");
+        assert!(set_cookies(&response).is_empty());
+    }
+    assert_eq!(rows(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_from_another_site_is_refused_and_changes_nothing(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let request = axum::http::Request::builder()
+        .method(Method::POST)
+        .uri(LEAVE)
+        .header("sec-fetch-site", "cross-site")
+        .header(header::COOKIE, &jose.cookie)
+        .body(Body::empty())
+        .unwrap();
+
+    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn leaving_refuses_get(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+
+    let response = send(&pool, Method::GET, LEAVE, Some(&jose.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+}
+
+/// What the database still holds of `member`: the rows that name their id, the rows that
+/// name their address, whether their folded **Username** is retired, and the departures
+/// recorded with their id.
+async fn kept_of(pool: &PgPool, member: &LoggedIn) -> (i64, i64, bool, i64) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM members WHERE id = $1)
+              + (SELECT count(*) FROM logins WHERE member_id = $1)
+              + (SELECT count(*) FROM sessions WHERE member_id = $1),
+                (SELECT count(*) FROM logins WHERE subject = $2)
+              + (SELECT count(*) FROM login_attempts WHERE address = $2)
+              + (SELECT count(*) FROM sent_login_codes WHERE address = $2),
+                EXISTS (SELECT FROM retired_usernames WHERE username_folded = $3),
+                (SELECT count(*) FROM departures WHERE member_id = $1)",
+    )
+    .bind(member.member.id().as_uuid())
+    .bind(&member.email)
+    .bind(member.member.username().folded())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    let pena = member_with_a_row_in_every_table(&pool, "Peña").await;
+    member_with_a_row_in_every_table(&pool, "bea").await;
+    assert_eq!(kept_of(&pool, &pena).await, (4, 5, false, 0));
+    assert_eq!(kept_of(&pool, &pena).await, kept_of(&pool, &jose).await);
+
+    leave(&pool, &jose.cookie).await;
+    let left = api::leave_by_username(&pool, "Peña").await.unwrap();
+
+    assert_eq!(left, Some(pena.member.id()));
+    assert_eq!(kept_of(&pool, &pena).await, (0, 0, true, 1));
+    assert_eq!(kept_of(&pool, &pena).await, kept_of(&pool, &jose).await);
+    // Only bea's rows are left, with the two retired Usernames and the two departures.
+    assert_eq!(rows(&pool).await, [1, 1, 2, 2, 2, 2, 2]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_operators_command_finds_the_member_whatever_the_capitals_and_accents(pool: PgPool) {
+    let pena = logged_in_member(&pool, "Peña").await;
+
+    let left = api::leave_by_username(&pool, "PENA").await.unwrap();
+
+    assert_eq!(left, Some(pena.member.id()));
+    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: PgPool) {
+    member_with_a_row_in_every_table(&pool, "José").await;
+    let before = rows(&pool).await;
+
+    let left = api::leave_by_username(&pool, "josefa").await.unwrap();
+
+    assert_eq!(left, None);
+    assert_eq!(rows(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
+    logged_in_member(&pool, "José").await;
+
+    api::leave_by_username(&pool, "José").await.unwrap();
+    let again = api::leave_by_username(&pool, "José").await.unwrap();
+
+    assert_eq!(again, None);
+    assert_eq!(count(&pool, "SELECT count(*) FROM departures").await, 1);
+}
+
+/// Records that a **Member** left `ago` (Postgres syntax, such as `8 days`) before now, and
+/// answers the id they had.
+async fn departed(pool: &PgPool, ago: &str) -> Uuid {
+    let member_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO departures (member_id, departed_at) VALUES ($1, now() - $2::interval)",
+    )
+    .bind(member_id)
+    .bind(ago)
+    .execute(pool)
+    .await
+    .unwrap();
+    member_id
+}
+
+/// The **Member** id each departure still holds, from the latest departure to the earliest.
+async fn departed_member_ids(pool: &PgPool) -> Vec<Option<Uuid>> {
+    sqlx::query_scalar("SELECT member_id FROM departures ORDER BY departed_at DESC")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_clears_the_member_id_of_a_departure_after_8_days_and_not_sooner(pool: PgPool) {
+    let today = departed(&pool, "0 days").await;
+    let almost_due = departed(&pool, "8 days -1 minute").await;
+    departed(&pool, "8 days 1 minute").await;
+    departed(&pool, "400 days").await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    assert_eq!(
+        departed_member_ids(&pool).await,
+        [Some(today), Some(almost_due), None, None]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_deletes_a_departure_after_5_years_and_not_sooner(pool: PgPool) {
+    departed(&pool, "8 days 1 minute").await;
+    departed(&pool, "5 years -1 day").await;
+    departed(&pool, "5 years 3 days").await;
+    departed(&pool, "9 years").await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    assert_eq!(departed_member_ids(&pool).await, [None, None]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    leave(&pool, &jose.cookie).await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    assert_eq!(
+        departed_member_ids(&pool).await,
+        [Some(jose.member.id().as_uuid())]
+    );
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM retired_usernames").await,
+        1
+    );
+}

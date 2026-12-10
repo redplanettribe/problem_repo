@@ -1,5 +1,5 @@
 //! The adapters: the Postgres repositories, the tokens the cookies carry, the senders of a
-//! **Login code**, the write that stores a **Member**, and the read queries.
+//! **Login code**, the writes that store and erase a **Member**, and the read queries.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits.
@@ -7,6 +7,7 @@
 mod login_attempt_repository;
 mod login_email;
 mod login_token;
+mod member_erasure;
 mod member_repository;
 mod member_store;
 mod queries;
@@ -23,7 +24,7 @@ pub use login_attempt_repository::PgLoginAttemptRepository;
 pub use login_token::{LoginToken, issue_login_code};
 pub use member_repository::PgMemberRepository;
 pub use member_store::insert_member;
-pub use queries::login_email;
+pub use queries::{login_email, member_with_username};
 pub use secret_token::NoRandomness;
 pub use sender::{RecordingSender, SenderAdapter};
 pub use ses::InvalidSesSettings;

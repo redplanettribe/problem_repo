@@ -70,6 +70,8 @@ crates/domain/src/
                            tried, and the hour it is held as a Pending login once verified
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide
+    departure.rs           the Departure entity: the record that a Member left the site, the 8
+                           days it keeps their id and the 5 years it is kept
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
       ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
@@ -77,7 +79,8 @@ crates/domain/src/
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
-                           delete_old_send_records), each with its unit tests
+                           delete_old_send_records, leave_the_site, forget_old_departures), each
+                           with its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
 ```
 
@@ -89,15 +92,17 @@ crates/api/src/
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
-    mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up
-                           and what the tests need to log a Member in or stand up a Pending
-                           login
+    mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
+                           leave_by_username and what the tests need to log a Member in or
+                           stand up a Pending login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today
     cleanup.rs             clean_up(), which `backend serve` runs every hour
+    operator.rs            leave_by_username(), which `backend member leave` runs for the
+                           Operator: the use case of the "Sí, dejar el sitio" button
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
-                           check_login_code, become_member, cancel_pending_login) and their
-                           #[utoipa::path] annotations
+                           check_login_code, become_member, cancel_pending_login,
+                           leave_the_site) and their #[utoipa::path] annotations
       requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm, MembershipForm);
                            private to http
       responses.rs         the response DTOs (CurrentMemberResponse, LoginAttemptResponse,
@@ -107,8 +112,8 @@ crates/api/src/
       session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
       login_outcome.rs     where the browser is sent after asking for a Login code, after
-                           typing one and after picking a Username or cancelling: the 303s and
-                           the outcome codes their query strings carry
+                           typing one, after picking a Username or cancelling and after leaving
+                           the site: the 303s and the outcome codes their query strings carry
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
@@ -123,11 +128,13 @@ crates/api/src/
       sigv4.rs             AWS Signature Version 4, which signs that request
       login_email.rs       the subject and the body of the email, in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
-                           the Member an email Login belongs to, and the one transaction that
-                           creates a Member
+                           the Member an email Login belongs to, the one transaction that
+                           creates a Member, the one that erases a Member, and how the records
+                           of departures age
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
-      queries.rs           the read queries (login_email)
+      member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site
+      queries.rs           the read queries (login_email, member_with_username)
   problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
     http/
@@ -162,8 +169,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate` and `serve`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, and calls `api::clean_up` every hour.
+`src/main.rs` is the `backend` binary (`migrate`, `serve` and `member leave --username <name>`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -185,6 +192,7 @@ frontend/
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
                            consents
     perfil/page.tsx        the private profile page: what the site holds about the Member
+    perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
   lib/
@@ -287,7 +295,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs` and becoming a **Member** in `tests/become_member.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs` and leaving the site in `tests/leave.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
@@ -400,7 +408,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 ```
 
-A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way.
+A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
@@ -414,6 +422,7 @@ A use case need not be driven by a handler: `members::clean_up`, which `backend 
 A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code` and `become_member` do (`http/login_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
+`MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction.
 
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before:
 

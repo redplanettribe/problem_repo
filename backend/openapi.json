@@ -353,6 +353,61 @@
         ]
       }
     },
+    "/api/v1/me/leave": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The Member who is logged in leaves the site and is erased at once, then the browser is\nsent to the home page, logged out.",
+        "description": "A plain HTML form posts here, the \"Sí, dejar el sitio\" of `/perfil/dejar`; no Login code\nis asked for. In one transaction the Member, their Logins, their consent, every session\non every device, and every login attempt, Pending login and record of a sent Login code\nfor their address are deleted; their Username is retired, so nobody can take it again,\nand the departure is recorded. `Location` is then `/?aviso=despedida`. When nobody is\nlogged in nothing changes and `Location` is `/entrar`.",
+        "operationId": "leaveTheSite",
+        "responses": {
+          "303": {
+            "description": "The Member left the site, both cookies are cleared and `Location` is `/?aviso=despedida`; or nobody is logged in, and `Location` is `/entrar`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when the Member left: clears the session cookie, and a second header clears the login cookie"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/members": {
       "post": {
         "tags": [

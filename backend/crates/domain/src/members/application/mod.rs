@@ -11,6 +11,8 @@ mod delete_expired_login_attempts;
 mod delete_old_send_records;
 #[cfg(test)]
 mod fakes;
+mod forget_old_departures;
+mod leave_the_site;
 mod log_in_with_code;
 mod log_out;
 mod ports;
@@ -23,6 +25,8 @@ pub use cancel_pending_login::cancel_pending_login;
 pub use delete_ended_sessions::delete_ended_sessions;
 pub use delete_expired_login_attempts::delete_expired_login_attempts;
 pub use delete_old_send_records::delete_old_send_records;
+pub use forget_old_departures::forget_old_departures;
+pub use leave_the_site::leave_the_site;
 pub use log_in_with_code::{CodeCheck, CodeChecked, log_in_with_code};
 pub use log_out::log_out;
 pub use ports::{

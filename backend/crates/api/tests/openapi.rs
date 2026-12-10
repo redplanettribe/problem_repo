@@ -77,6 +77,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/login/attempt/code",
             "/api/v1/login/codes",
             "/api/v1/me",
+            "/api/v1/me/leave",
             "/api/v1/members",
             "/api/v1/problems",
             "/api/v1/session/logout",
@@ -178,6 +179,17 @@ fn cancelling_a_pending_login_takes_the_login_cookie_without_needing_one() {
     assert_eq!(cancel["security"], json!([{}, { "loginCookie": [] }]));
     assert!(cancel["responses"]["303"].is_object());
     assert!(cancel["responses"]["404"].is_null());
+}
+
+#[test]
+fn leaving_the_site_takes_the_session_cookie_without_needing_one_and_answers_with_a_redirect() {
+    let document = document();
+    let leave = &document["paths"]["/api/v1/me/leave"]["post"];
+
+    assert_eq!(leave["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(leave["requestBody"].is_null());
+    assert!(leave["responses"]["303"].is_object());
+    assert!(leave["responses"]["401"].is_null());
 }
 
 #[test]

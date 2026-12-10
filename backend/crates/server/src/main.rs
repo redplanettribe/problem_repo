@@ -1,6 +1,7 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
 //! `backend serve` checks every embedded migration is applied, then runs the HTTP API and,
-//! every hour, the cleanup (ADR 0011).
+//! every hour, the cleanup (ADR 0011). `backend member leave --username <name>` is the
+//! Operator's command for a **Member** who asks by email to leave the site (ADR 0017).
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
@@ -9,13 +10,13 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AppState, Config, LogFormat, MIGRATOR, SenderAdapter, check_schema, clean_up, init_logging,
-    router,
+    leave_by_username, router,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
-const USAGE: &str = "usage: backend <migrate|serve>";
+const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -28,12 +29,15 @@ async fn main() -> anyhow::Result<ExitCode> {
     // JSON lines unless LOG_FORMAT=pretty, filtered by RUST_LOG (observability decision #29).
     init_logging(LogFormat::from_env()?).context("cannot install the logger")?;
 
-    let command = std::env::args().nth(1);
-    let result = match command.as_deref() {
-        Some("migrate") => migrate().await,
-        Some("serve") => serve().await,
-        Some(other) => Err(anyhow!("unknown command `{other}`; {USAGE}")),
-        None => Err(anyhow!("missing command; {USAGE}")),
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let result = match arguments.as_slice() {
+        ["migrate", ..] => migrate().await,
+        ["serve", ..] => serve().await,
+        ["member", "leave", "--username", username] => member_leave(username).await,
+        ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
+        [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
+        [] => Err(anyhow!("missing command; {USAGE}")),
     };
     // A failure is a log line like any other, so the platform's log viewer shows why the
     // process exited.
@@ -62,6 +66,31 @@ async fn migrate() -> anyhow::Result<()> {
         "database schema is up to date"
     );
     pool.close().await;
+    Ok(())
+}
+
+/// Makes the **Member** known by `username` leave the site, then exits: the same erasure as
+/// the "Sí, dejar el sitio" button, for a Member who cannot log in and asked by email.
+///
+/// The log line carries the id the Member had and never the name: the id is what the
+/// Operator's log of the request keeps (ADR 0017).
+async fn member_leave(username: &str) -> anyhow::Result<()> {
+    let config = Config::from_env()?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(10))
+        .connect(&config.database_url)
+        .await
+        .context("cannot connect to the database")?;
+    // The erasure names every table that holds something of a Member, so it must not run
+    // against a schema other than the one this binary was built for.
+    check_schema(&pool)
+        .await
+        .context("the database schema check failed")?;
+    let left = leave_by_username(&pool, username).await?;
+    pool.close().await;
+    let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
+    tracing::info!(%member_id, "the Member left the site");
     Ok(())
 }
 
