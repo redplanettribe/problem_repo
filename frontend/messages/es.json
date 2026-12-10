@@ -48,6 +48,19 @@
     "resend": "Enviarme otro código",
     "otherEmail": "Usar otro correo"
   },
+  "ProfilePage": {
+    "title": "Tu perfil",
+    "username": {
+      "label": "Nombre de usuario",
+      "hint": "Así te ve la comunidad. No se puede cambiar."
+    },
+    "email": {
+      "label": "Correo",
+      "hint": "Solo tú lo ves. Lo usamos únicamente para enviarte códigos de acceso."
+    },
+    "consented": "Aceptaste el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>.",
+    "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo."
+  },
   "PrivacyNotice": {
     "title": "Aviso de privacidad",
     "description": "Qué datos personales guarda Problem Repository de sus Miembros, para qué los usa, cuánto tiempo los conserva y cómo ejercer tus derechos.",

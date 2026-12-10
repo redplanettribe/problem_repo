@@ -18,7 +18,7 @@ export async function SiteHeader() {
   }
   return (
     <header className="site-header">
-      <span>{member.username}</span>
+      <Link href="/perfil">{member.username}</Link>
       {/* A plain form the browser itself posts to the Rust API, which clears the cookie and
           answers 303 to the home page; it works without JavaScript (ADR 0011). */}
       <form method="post" action="/api/v1/session/logout">

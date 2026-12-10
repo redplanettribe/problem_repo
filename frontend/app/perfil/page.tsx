@@ -1,0 +1,66 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getFormatter, getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+import { currentMember } from "@/lib/api/members";
+import { OPERATOR_EMAIL } from "@/lib/operator";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("ProfilePage");
+  return {
+    title: t("title"),
+    // Private to the Member it shows.
+    robots: { index: false, follow: false },
+  };
+}
+
+export default async function ProfilePage() {
+  const member = await currentMember();
+  if (!member) redirect("/entrar");
+  const [t, format] = await Promise.all([
+    getTranslations("ProfilePage"),
+    getFormatter(),
+  ]);
+
+  return (
+    <main className="page">
+      <header className="page-header">
+        <h1>{t("title")}</h1>
+      </header>
+      <dl className="profile">
+        <div>
+          <dt>{t("username.label")}</dt>
+          <dd>{member.username}</dd>
+          <dd className="profile-hint">{t("username.hint")}</dd>
+        </div>
+        <div>
+          <dt>{t("email.label")}</dt>
+          <dd className="email-address">{member.email}</dd>
+          <dd className="profile-hint">{t("email.hint")}</dd>
+        </div>
+      </dl>
+      <p>
+        {t.rich("consented", {
+          date: format.dateTime(new Date(member.consentedAt), {
+            dateStyle: "long",
+          }),
+          when: (chunks: ReactNode) => (
+            <time dateTime={member.consentedAt}>{chunks}</time>
+          ),
+          privacy: (chunks: ReactNode) => (
+            <Link href="/privacidad">{chunks}</Link>
+          ),
+        })}
+      </p>
+      <p>
+        {t.rich("dataRequests", {
+          email: OPERATOR_EMAIL,
+          contact: (chunks: ReactNode) => (
+            <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+          ),
+        })}
+      </p>
+    </main>
+  );
+}

@@ -172,6 +172,7 @@ frontend/
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     entrar/page.tsx        the login page: the form that asks for a Login code
     entrar/codigo/page.tsx the page that says where the Login code went
+    perfil/page.tsx        the private profile page: what the site holds about the Member
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
   lib/
@@ -182,7 +183,8 @@ frontend/
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id and the cookies an API
-                           call forwards (request-context.ts), the site and API URLs
+                           call forwards (request-context.ts), the site and API URLs,
+                           the address the Operator is written to (operator.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   proxy.ts                 gives every request its request id

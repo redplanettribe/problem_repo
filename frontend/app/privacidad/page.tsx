@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { openGraphLocale } from "@/i18n/locale";
+import { OPERATOR_EMAIL } from "@/lib/operator";
 
 // The day this text took effect. A change that only fixes wording moves this date; a material
 // change (a new purpose, kind of data or recipient) also bumps the consent version the API
 // holds, in the same pull request (ADR 0014).
 const EFFECTIVE_FROM = "2026-12-09";
 
-const OPERATOR_EMAIL = "privacidad@redplanettribe.org";
 const AUTHORITY_URL = "https://spdp.gob.ec";
 
 // In the law's order, which the copy relies on when it says "punto 10"; each has a title and
