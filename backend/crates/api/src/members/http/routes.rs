@@ -557,7 +557,13 @@ async fn accept_privacy_notice(
     let accepted =
         application::accept_privacy_notice(&members, &member, accepts, CONSENT_VERSION, now).await;
     match accepted {
-        Ok(()) => Ok(login_outcome::privacy_notice_accepted()),
+        Ok(recorded) => {
+            // Not logged for a Member who had nothing to accept: nothing was recorded.
+            if recorded {
+                tracing::info!(member_id = %member.id(), "a Member accepted the Privacy notice in force");
+            }
+            Ok(login_outcome::privacy_notice_accepted())
+        }
         Err(AcceptPrivacyNoticeError::BoxNotTicked) => Ok(login_outcome::consent_box_not_ticked()),
         Err(AcceptPrivacyNoticeError::Repository(error)) => Err(error.into()),
     }

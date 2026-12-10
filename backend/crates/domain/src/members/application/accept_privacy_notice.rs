@@ -23,6 +23,8 @@ pub enum AcceptPrivacyNoticeError {
 /// nothing is recorded and the date they consented stays: the form posted twice, or from a
 /// page rendered before they accepted on another device, does not move it.
 ///
+/// Answers whether a consent was recorded: `false` for the Member who had nothing to accept.
+///
 /// # Errors
 ///
 /// [`AcceptPrivacyNoticeError::BoxNotTicked`] when `accepts_privacy_notice` is false, whatever
@@ -33,17 +35,17 @@ pub async fn accept_privacy_notice<M: MemberRepository>(
     accepts_privacy_notice: bool,
     current_version: u32,
     now: OffsetDateTime,
-) -> Result<(), AcceptPrivacyNoticeError> {
+) -> Result<bool, AcceptPrivacyNoticeError> {
     if !accepts_privacy_notice {
         return Err(AcceptPrivacyNoticeError::BoxNotTicked);
     }
     if member.consent_is_current(current_version) {
-        return Ok(());
+        return Ok(false);
     }
     members
         .record_consent(member.id(), current_version, now)
         .await?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -73,7 +75,7 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(&members, &jose, true, 2, LATER));
 
-        assert_eq!(accepted, Ok(()));
+        assert_eq!(accepted, Ok(true));
         let [jose, _] = members.members().try_into().unwrap();
         assert_eq!(jose.consent_version(), 2);
         assert_eq!(jose.consented_at(), LATER);
@@ -125,7 +127,7 @@ mod tests {
             LATER,
         ));
 
-        assert_eq!(accepted, Ok(()));
+        assert_eq!(accepted, Ok(false));
         assert_eq!(members.members(), [member(1, "José"), member(2, "bea")]);
     }
 
