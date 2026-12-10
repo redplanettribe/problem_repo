@@ -3,6 +3,33 @@ use time::OffsetDateTime;
 use super::ports::{MemberRepository, RepositoryError};
 use crate::members::Member;
 
+/// What the form on the re-consent page hands over, for the **Member** who is logged in.
+///
+/// The caller says which version of the **Privacy notice** is in force, so the use case
+/// knows no constant of the API.
+#[derive(Debug, Clone, Copy)]
+pub struct ConsentRequest<'a> {
+    /// The **Member** who posted the form, as they are stored.
+    pub member: &'a Member,
+    /// Whether the Member ticked the box accepting the **Privacy notice** in force.
+    pub accepts_privacy_notice: bool,
+    /// The version of the **Privacy notice** the Member was shown, the one in force, which
+    /// their consent is to from now on.
+    pub consent_version: u32,
+}
+
+/// What accepting the **Privacy notice** in force did. The **Member**'s consent is to that
+/// version either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivacyNoticeAccepted {
+    /// The version and the moment were recorded, in place of the consent the **Member** gave
+    /// before.
+    ConsentRecorded,
+    /// The **Member**'s consent already was to the version in force: nothing was recorded,
+    /// and the date they consented stays.
+    NothingToAccept,
+}
+
 /// Why the **Privacy notice** in force was not accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AcceptPrivacyNoticeError {
@@ -15,37 +42,33 @@ pub enum AcceptPrivacyNoticeError {
     Repository(#[from] RepositoryError),
 }
 
-/// `member` accepts at `now` the **Privacy notice** at `current_version`, the one in force,
-/// after a material change to it made their consent an older one (ADR 0014).
+/// The **Member** of `request` accepts at `now` the **Privacy notice** in force, after a
+/// material change to it made their consent an older one (ADR 0014).
 ///
 /// What is recorded is the version and the moment, in place of the consent they gave before.
-/// A **Member** whose consent already is to `current_version` has nothing to accept, so
+/// A **Member** whose consent already is to the version in force has nothing to accept, so
 /// nothing is recorded and the date they consented stays: the form posted twice, or from a
 /// page rendered before they accepted on another device, does not move it.
 ///
-/// Answers whether a consent was recorded: `false` for the Member who had nothing to accept.
-///
 /// # Errors
 ///
-/// [`AcceptPrivacyNoticeError::BoxNotTicked`] when `accepts_privacy_notice` is false, whatever
-/// the Member's consent is to; [`AcceptPrivacyNoticeError::Repository`] when storage failed.
+/// [`AcceptPrivacyNoticeError::BoxNotTicked`] when the box is not ticked, whatever the
+/// Member's consent is to; [`AcceptPrivacyNoticeError::Repository`] when storage failed.
 pub async fn accept_privacy_notice<M: MemberRepository>(
     members: &M,
-    member: &Member,
-    accepts_privacy_notice: bool,
-    current_version: u32,
+    request: ConsentRequest<'_>,
     now: OffsetDateTime,
-) -> Result<bool, AcceptPrivacyNoticeError> {
-    if !accepts_privacy_notice {
+) -> Result<PrivacyNoticeAccepted, AcceptPrivacyNoticeError> {
+    if !request.accepts_privacy_notice {
         return Err(AcceptPrivacyNoticeError::BoxNotTicked);
     }
-    if member.consent_is_current(current_version) {
-        return Ok(false);
+    if request.member.consent_is_current(request.consent_version) {
+        return Ok(PrivacyNoticeAccepted::NothingToAccept);
     }
     members
-        .record_consent(member.id(), current_version, now)
+        .record_consent(request.member.id(), request.consent_version, now)
         .await?;
-    Ok(true)
+    Ok(PrivacyNoticeAccepted::ConsentRecorded)
 }
 
 #[cfg(test)]
@@ -68,14 +91,34 @@ mod tests {
             .with_login(&address("bea"), &member(2, "bea"))
     }
 
+    const TICKED: bool = true;
+    const UNTICKED: bool = false;
+
+    /// What the re-consent page hands over for `member` while `consent_version` is in force.
+    fn form(
+        member: &Member,
+        accepts_privacy_notice: bool,
+        consent_version: u32,
+    ) -> ConsentRequest<'_> {
+        ConsentRequest {
+            member,
+            accepts_privacy_notice,
+            consent_version,
+        }
+    }
+
     #[test]
     fn accepting_records_the_version_in_force_and_the_moment() {
         let members = site();
         let jose = member(1, "José");
 
-        let accepted = block_on(accept_privacy_notice(&members, &jose, true, 2, LATER));
+        let accepted = block_on(accept_privacy_notice(
+            &members,
+            form(&jose, TICKED, 2),
+            LATER,
+        ));
 
-        assert_eq!(accepted, Ok(true));
+        assert_eq!(accepted, Ok(PrivacyNoticeAccepted::ConsentRecorded));
         let [jose, _] = members.members().try_into().unwrap();
         assert_eq!(jose.consent_version(), 2);
         assert_eq!(jose.consented_at(), LATER);
@@ -88,9 +131,7 @@ mod tests {
 
         block_on(accept_privacy_notice(
             &members,
-            &member(1, "José"),
-            true,
-            2,
+            form(&member(1, "José"), TICKED, 2),
             LATER,
         ))
         .unwrap();
@@ -105,9 +146,7 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            &member(1, "José"),
-            false,
-            2,
+            form(&member(1, "José"), UNTICKED, 2),
             LATER,
         ));
 
@@ -121,13 +160,11 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            &member(1, "José"),
-            true,
-            1,
+            form(&member(1, "José"), TICKED, 1),
             LATER,
         ));
 
-        assert_eq!(accepted, Ok(false));
+        assert_eq!(accepted, Ok(PrivacyNoticeAccepted::NothingToAccept));
         assert_eq!(members.members(), [member(1, "José"), member(2, "bea")]);
     }
 
@@ -137,9 +174,7 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            &member(1, "José"),
-            false,
-            1,
+            form(&member(1, "José"), UNTICKED, 1),
             LATER,
         ));
 
@@ -153,9 +188,7 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            &member(1, "José"),
-            true,
-            2,
+            form(&member(1, "José"), TICKED, 2),
             LATER,
         ));
 

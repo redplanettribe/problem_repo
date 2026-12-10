@@ -7,7 +7,8 @@ use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
 use domain::members::application::{
     self, AcceptPrivacyNoticeError, BecameMember, BecomeMemberError, CodeCheck, CodeChecked,
-    LoginAttemptRepository, LoginCodeRequest, LoginCodeSent, MembershipRequest, SendLoginCodeError,
+    ConsentRequest, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent, MembershipRequest,
+    PrivacyNoticeAccepted, SendLoginCodeError,
 };
 use domain::members::{EmailAddress, LoginCode, MemberId};
 use time::OffsetDateTime;
@@ -23,11 +24,11 @@ use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
-// Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::infrastructure::{
     self, LoginToken, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
     SessionToken, issue_login_code,
 };
+// Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::{CONSENT_VERSION, CurrentMember};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
@@ -553,19 +554,20 @@ async fn accept_privacy_notice(
     let Some(CurrentMember(member)) = member else {
         return Ok(login_outcome::nobody_to_accept());
     };
+    let request = ConsentRequest {
+        member: &member,
+        accepts_privacy_notice: form.accepts_privacy_notice.is_some(),
+        consent_version: CONSENT_VERSION,
+    };
     let members = PgMemberRepository::new(&state.pool);
-    let accepts = form.accepts_privacy_notice.is_some();
     let now = OffsetDateTime::now_utc();
-    let accepted =
-        application::accept_privacy_notice(&members, &member, accepts, CONSENT_VERSION, now).await;
+    let accepted = application::accept_privacy_notice(&members, request, now).await;
     match accepted {
-        Ok(recorded) => {
-            // Not logged for a Member who had nothing to accept: nothing was recorded.
-            if recorded {
-                tracing::info!(member_id = %member.id(), "a Member accepted the Privacy notice in force");
-            }
+        Ok(PrivacyNoticeAccepted::ConsentRecorded) => {
+            tracing::info!(member_id = %member.id(), "a Member accepted the Privacy notice in force");
             Ok(login_outcome::privacy_notice_accepted())
         }
+        Ok(PrivacyNoticeAccepted::NothingToAccept) => Ok(login_outcome::privacy_notice_accepted()),
         Err(AcceptPrivacyNoticeError::BoxNotTicked) => Ok(login_outcome::consent_box_not_ticked()),
         Err(AcceptPrivacyNoticeError::Repository(error)) => Err(error.into()),
     }

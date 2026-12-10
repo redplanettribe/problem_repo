@@ -21,7 +21,9 @@ mod reapply_leave;
 mod send_login_code;
 mod start_session;
 
-pub use accept_privacy_notice::{AcceptPrivacyNoticeError, accept_privacy_notice};
+pub use accept_privacy_notice::{
+    AcceptPrivacyNoticeError, ConsentRequest, PrivacyNoticeAccepted, accept_privacy_notice,
+};
 pub use authenticate::authenticate;
 pub use become_member::{BecameMember, BecomeMemberError, MembershipRequest, become_member};
 pub use cancel_pending_login::cancel_pending_login;
