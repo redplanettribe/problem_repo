@@ -2,7 +2,13 @@ import { cache } from "react";
 
 import type { components, paths } from "../api-types";
 import { hasLoginCookie, hasSessionCookie } from "../request-context";
+
 import { api } from "./client";
+
+// Whether the browser whose request is being rendered was in the middle of logging in: it
+// carries a login cookie. When `loginAttempt()` is null all the same, what the cookie named is
+// gone: the person took too long.
+export { hasLoginCookie as wasLoggingIn };
 
 export type CurrentMember = components["schemas"]["CurrentMember"];
 export type LoginAttempt = components["schemas"]["LoginAttempt"];

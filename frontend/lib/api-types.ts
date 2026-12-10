@@ -524,7 +524,7 @@ export interface operations {
                 headers: {
                     /** @description The page of the site to show next */
                     Location?: string;
-                    /** @description When the Member is logged in: the session cookie, and a second header that clears the login cookie. When the attempt becomes a Pending login: the login cookie again, to last the hour the Pending login is held. */
+                    /** @description When the Member is logged in: the session cookie, and a second header that clears the login cookie. When the attempt becomes a Pending login: the login cookie again, to outlast the hour the Pending login is held. */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };

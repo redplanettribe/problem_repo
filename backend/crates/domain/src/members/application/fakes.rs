@@ -405,6 +405,8 @@ pub struct InMemoryMembers {
     deleted_pending_logins: RefCell<Vec<LoginAttemptTokenHash>>,
     failing: Cell<bool>,
     failing_to_create: Cell<bool>,
+    winner_of_the_race: RefCell<Option<(EmailAddress, Member)>>,
+    pending_login_is_lost: Cell<bool>,
 }
 
 impl InMemoryMembers {
@@ -431,6 +433,19 @@ impl InMemoryMembers {
     /// Makes creating a **Member** fail, while the reads still work.
     pub fn fail_to_create(&self) {
         self.failing_to_create.set(true);
+    }
+
+    /// Makes `member` appear, with `address` as their **Login**, between the next creation's
+    /// reads and its write: another browser with a **Pending login** for the address finishes
+    /// first.
+    pub fn let_another_browser_finish_first(&self, address: &EmailAddress, member: &Member) {
+        *self.winner_of_the_race.borrow_mut() = Some((address.clone(), member.clone()));
+    }
+
+    /// Makes the **Pending login** of the next creation be gone by the time it is deleted, as
+    /// when "Cancelar" is pressed at that moment.
+    pub fn lose_the_pending_login(&self) {
+        self.pending_login_is_lost.set(true);
     }
 
     /// Every **Member** kept, in the order they were stored.
@@ -493,6 +508,10 @@ impl MemberRepository for InMemoryMembers {
         if self.failing_to_create.get() {
             return Err(RepositoryError);
         }
+        if let Some((login, winner)) = self.winner_of_the_race.take() {
+            self.members.borrow_mut().push(winner.clone());
+            self.logins.borrow_mut().push((login, winner.id()));
+        }
         let is_a_login = self
             .logins
             .borrow()
@@ -500,6 +519,9 @@ impl MemberRepository for InMemoryMembers {
             .any(|(login, _)| login == address);
         if is_a_login || !self.username_is_free(member.username()) {
             return Ok(MemberCreation::Refused);
+        }
+        if self.pending_login_is_lost.get() {
+            return Ok(MemberCreation::NoPendingLogin);
         }
         self.members.borrow_mut().push(member.clone());
         self.logins

@@ -108,14 +108,17 @@ where
     let creation = members
         .create(&member, address, &session, request.pending_login)
         .await?;
-    if creation == MemberCreation::Created {
-        return Ok(BecameMember::New(member.id()));
-    }
-    // Storage refuses a taken name and a taken Login alike. A Login taken a moment ago is the
-    // other browser finishing first, which logs this one in; anything else is the name.
-    match members.find_by_email_login(address).await? {
-        Some(existing) => log_in_existing(attempts, sessions, &request, existing, now).await,
-        None => Err(UsernameError::NotAvailable.into()),
+    match creation {
+        MemberCreation::Created => Ok(BecameMember::New(member.id())),
+        MemberCreation::NoPendingLogin => Err(BecomeMemberError::NoPendingLogin),
+        // Storage refuses a taken Username and a taken Login alike, and two browsers that
+        // race with the same Username are refused for the Username. So the Login is looked up
+        // again: taken a moment ago, the other browser finished first, which logs this one
+        // in; still free, it was the Username.
+        MemberCreation::Refused => match members.find_by_email_login(address).await? {
+            Some(existing) => log_in_existing(attempts, sessions, &request, existing, now).await,
+            None => Err(UsernameError::NotAvailable.into()),
+        },
     }
 }
 
@@ -439,6 +442,34 @@ mod tests {
         let became = site.submit(form("ana"), Duration::hours(1));
 
         assert_eq!(became, Err(BecomeMemberError::NoPendingLogin));
+        assert_eq!(site.sessions.keys(), []);
+    }
+
+    #[test]
+    fn a_browser_that_loses_the_race_while_it_submits_is_logged_in_as_the_winners_member() {
+        let site = Site::with_a_pending_login_for_ana();
+        site.members
+            .let_another_browser_finish_first(&address("ana"), &member(1, "Ana"));
+
+        let became = site.pick("ana");
+
+        let ana = member(1, "Ana").id();
+        assert_eq!(became, Ok(BecameMember::Existing(ana)));
+        assert_eq!(site.members.members(), [member(1, "Ana")]);
+        assert_eq!(site.sessions.session(key(1)).unwrap().member_id(), ana);
+        assert_eq!(site.attempts.keys(), []);
+    }
+
+    #[test]
+    fn a_pending_login_cancelled_while_it_is_submitted_makes_nobody_a_member() {
+        let site = Site::with_a_pending_login_for_ana();
+        site.members.lose_the_pending_login();
+
+        let became = site.pick("ana");
+
+        assert_eq!(became, Err(BecomeMemberError::NoPendingLogin));
+        assert!(site.members.members().is_empty());
+        assert!(site.members.sessions().is_empty());
         assert_eq!(site.sessions.keys(), []);
     }
 

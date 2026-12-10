@@ -383,7 +383,7 @@ async fn the_right_code_for_an_unknown_address_makes_a_pending_login_and_no_sess
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_pending_login_is_held_for_an_hour_and_its_cookie_is_set_again_to_last_as_long(
+async fn a_pending_login_is_held_for_an_hour_and_its_cookie_is_set_again_to_outlast_it(
     pool: PgPool,
 ) {
     let site = Site::new(&pool);
@@ -394,7 +394,7 @@ async fn a_pending_login_is_held_for_an_hour_and_its_cookie_is_set_again_to_last
     assert_eq!(
         response.header(header::SET_COOKIE),
         format!(
-            "{}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=3600",
+            "{}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=86400",
             asked.cookie
         )
     );

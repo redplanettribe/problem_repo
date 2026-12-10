@@ -26,6 +26,22 @@ pub fn login_cookie(token: &LoginToken) -> String {
     )
 }
 
+/// How long the browser keeps the cookie of a **Pending login**. Far longer than the hour the
+/// Pending login is held (ADR 0012), on purpose: a person who comes back after that hour still
+/// carries the cookie, which by then names nothing, and that is how the login page knows to
+/// tell them too much time passed. The cookie alone is a random token that logs nobody in.
+const PENDING_LOGIN_LIFETIME: Duration = Duration::days(1);
+
+/// The `Set-Cookie` value that hands `token` to the browser again once its **Login code** is
+/// verified and its attempt is a **Pending login**.
+pub fn pending_login_cookie(token: &LoginToken) -> String {
+    format!(
+        "{LOGIN_COOKIE}={}; {ATTRIBUTES}; Max-Age={}",
+        token.as_text(),
+        PENDING_LOGIN_LIFETIME.whole_seconds(),
+    )
+}
+
 /// The `Set-Cookie` value that makes the browser forget its login cookie, once the attempt it
 /// names is gone.
 pub fn cleared_login_cookie() -> String {
@@ -60,6 +76,19 @@ mod tests {
             login_cookie(&token),
             format!(
                 "__Host-login={}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=3600",
+                token.as_text()
+            )
+        );
+    }
+
+    #[test]
+    fn the_cookie_of_a_pending_login_outlasts_the_hour_it_is_held() {
+        let token = LoginToken::generate().unwrap();
+
+        assert_eq!(
+            pending_login_cookie(&token),
+            format!(
+                "__Host-login={}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=86400",
                 token.as_text()
             )
         );

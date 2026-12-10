@@ -289,7 +289,7 @@ async fn login_attempt(
                     description = "When the Member is logged in: the session cookie, and a \
                                    second header that clears the login cookie. When the \
                                    attempt becomes a Pending login: the login cookie again, \
-                                   to last the hour the Pending login is held."
+                                   to outlast the hour the Pending login is held."
                 ),
             ),
         ),

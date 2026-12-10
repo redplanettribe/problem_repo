@@ -11,7 +11,7 @@ use axum::response::{AppendHeaders, IntoResponse, Response};
 use domain::members::UsernameError;
 use time::Duration;
 
-use super::login_cookie::{cleared_login_cookie, login_cookie};
+use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
 use super::session_cookie::session_cookie;
 use crate::members::infrastructure::{LoginToken, SessionToken};
 
@@ -61,10 +61,15 @@ pub fn logged_in(token: &SessionToken) -> Response {
 }
 
 /// On to the page that asks for a **Username**: the code is right and the address is no
-/// **Member**'s yet. The login cookie is set again, so the browser keeps it for the hour the
-/// **Pending login** is held, not for what was left of the hour since the code was sent.
+/// **Member**'s yet. The login cookie is set again, to outlast the hour the **Pending login**
+/// is held: without it the browser would drop the cookie before the hold ends, and with it a
+/// person who comes back too late can be told so.
 pub fn pending_login(token: &LoginToken) -> Response {
-    see_other_with_cookie(USERNAME_PAGE.to_owned(), token)
+    let headers = [
+        (header::LOCATION, USERNAME_PAGE.to_owned()),
+        (header::SET_COOKIE, pending_login_cookie(token)),
+    ];
+    (StatusCode::SEE_OTHER, headers).into_response()
 }
 
 /// To the home page, which welcomes the new **Member** by their **Username**. The session

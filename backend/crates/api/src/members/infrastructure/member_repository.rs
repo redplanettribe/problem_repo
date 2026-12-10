@@ -57,7 +57,11 @@ impl MemberRepository for PgMemberRepository<'_> {
                 inserted => inserted?,
             }
             insert_session(&mut *transaction, session).await?;
-            delete_attempt(&mut transaction, pending_login).await?;
+            if !delete_attempt(&mut transaction, pending_login).await? {
+                // "Cancelar" or the cleanup got there first; dropping the transaction keeps
+                // the site's word that nothing is stored.
+                return Ok(MemberCreation::NoPendingLogin);
+            }
             transaction.commit().await?;
             Ok(MemberCreation::Created)
         };
@@ -90,15 +94,16 @@ fn is_refusal(error: &sqlx::Error) -> bool {
         .is_some_and(|constraint| REFUSALS.contains(&constraint))
 }
 
+/// Deletes the attempt keyed by `token_hash` and answers whether it was still there.
 async fn delete_attempt(
     connection: &mut PgConnection,
     token_hash: LoginAttemptTokenHash,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+) -> Result<bool, sqlx::Error> {
+    let deleted = sqlx::query!(
         "DELETE FROM login_attempts WHERE token_hash = $1",
         token_hash.as_bytes().as_slice(),
     )
     .execute(connection)
-    .await
-    .map(|_| ())
+    .await?;
+    Ok(deleted.rows_affected() == 1)
 }

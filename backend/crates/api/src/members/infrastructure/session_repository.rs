@@ -117,6 +117,11 @@ impl SessionRepository for PgSessionRepository<'_> {
 
 /// Stores a session that has just started, on the pool or inside the transaction that creates
 /// its **Member**.
+///
+/// # Errors
+///
+/// The database's refusal: among others, a session for a **Member** who does not exist
+/// (`sessions_member_id_fkey`).
 pub async fn insert_session(
     executor: impl PgExecutor<'_>,
     session: &Session,

@@ -146,6 +146,9 @@ pub enum MemberCreation {
     /// Nothing was stored: the **Username** is a **Member**'s or is retired, on its folded
     /// form, or the address already is a **Member**'s **Login**.
     Refused,
+    /// Nothing was stored: the **Pending login** was deleted meanwhile, by "Cancelar" or by
+    /// the cleanup.
+    NoPendingLogin,
 }
 
 /// Where **Members** and their **Logins** are kept (ADR 0012).
@@ -162,7 +165,8 @@ pub trait MemberRepository {
     ) -> Result<Option<MemberId>, RepositoryError>;
 
     /// Stores `member` with `address` as their email **Login**, starts `session` for them and
-    /// deletes the **Pending login** keyed by `pending_login`, all of it or nothing.
+    /// deletes the **Pending login** keyed by `pending_login`, all of it or nothing: when the
+    /// Pending login is no longer there to delete, nothing is stored either.
     ///
     /// The **Username** is unique on its folded form among **Members** and the retired ones
     /// (ADR 0013), and an address is the **Login** of one **Member**; storage holds both, so

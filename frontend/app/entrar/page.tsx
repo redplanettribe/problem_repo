@@ -7,6 +7,7 @@ import {
   SEND_LOGIN_CODE_PATH,
   currentMember,
   loginAttempt,
+  wasLoggingIn,
 } from "@/lib/api/members";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -60,8 +61,16 @@ export default async function LoginPage({
       error = t("errors.closed");
       break;
     default:
-      // Arriving with a Pending login whose hour passed, whatever the URL says.
-      if (attempt?.pendingLogin === "expired") error = t("errors.tooLate");
+      // Arriving with a Pending login whose hour passed, whatever the URL says: still stored,
+      // or already deleted by the hourly cleanup, which leaves a login cookie that names
+      // nothing. A Login code that ran out and was cleaned up reads the same, and the copy
+      // fits it too.
+      if (
+        attempt?.pendingLogin === "expired" ||
+        (!attempt && (await wasLoggingIn()))
+      ) {
+        error = t("errors.tooLate");
+      }
   }
 
   return (
