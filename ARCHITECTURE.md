@@ -54,6 +54,11 @@ crates/domain/src/
     mod.rs                 re-exports Problem and ProblemError
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
     application/           not yet built: one file per use case, and the ports they need
+  members/                 the Members feature
+    mod.rs                 re-exports Member, MemberId, Username and UsernameError
+    member.rs              the Member entity and its id value object (MemberId)
+    username.rs            the Username value object, its rules (UsernameError), its folded form,
+                           and the reserved and offensive lists
 ```
 
 ### `backend/crates/api`: the adapters
