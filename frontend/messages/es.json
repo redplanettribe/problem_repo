@@ -19,5 +19,91 @@
     "body": "No pudimos cargar esta página por un error en el servidor. Inténtalo de nuevo en unos minutos.",
     "reference": "Código de referencia:",
     "home": "Volver al inicio"
+  },
+  "Footer": {
+    "privacy": "Privacidad"
+  },
+  "PrivacyNotice": {
+    "title": "Aviso de privacidad",
+    "description": "Qué datos personales guarda Problem Repository de sus Miembros, para qué los usa, cuánto tiempo los conserva y cómo ejercer tus derechos.",
+    "effectiveFrom": "Vigente desde el {date}",
+    "intro": "Este aviso explica qué datos personales tuyos trata Problem Repository, para qué y qué puedes hacer al respecto. Contiene todo lo que pide el artículo 12 de la Ley Orgánica de Protección de Datos Personales de Ecuador.",
+    "summary": {
+      "title": "En pocas palabras",
+      "body": "<ul><li>Puedes leer todo el sitio sin entrar.</li><li>Si entras, guardamos tu correo. Solo lo usamos para enviarte códigos de acceso, y nadie más lo ve.</li><li>Al hacerte Miembro eliges un nombre de usuario. Ese nombre es público: se muestra junto a lo que publiques.</li><li>Para ser Miembro tienes que tener 15 años o más.</li><li>No vendemos tus datos, no mostramos publicidad y no te enviamos boletines ni avisos.</li><li>Tus datos se guardan en Estados Unidos, con dos empresas que trabajan para nosotros: Sevalla y Amazon.</li><li>Puedes dejar el sitio cuando quieras, por tu cuenta, y borramos tus datos en el momento.</li><li>Si tienes dudas o quieres ejercer tus derechos, escríbenos a <contact>{email}</contact>.</li></ul>"
+    },
+    "details": {
+      "title": "El aviso completo"
+    },
+    "items": {
+      "purposes": {
+        "title": "Para qué usamos tus datos",
+        "body": "<p>Usamos tus datos para esto y para nada más:</p><ul><li><strong>Tu correo</strong>, para enviarte un código de acceso cada vez que entras y para reconocerte cuando vuelves.</li><li><strong>Tu nombre de usuario</strong>, para mostrar públicamente quién publicó cada cosa en el sitio.</li><li><strong>La dirección de internet (IP) de tu conexión</strong>, para limitar cuántos códigos de acceso se envían y evitar abusos.</li><li><strong>La fecha en que aceptaste este aviso y la versión que aceptaste</strong>, para poder demostrar que diste tu consentimiento.</li></ul>"
+      },
+      "legalBasis": {
+        "title": "Con qué base legal",
+        "body": "<p>Tu consentimiento. Lo das la primera vez que entras, al marcar dos casillas: una en la que declaras que tienes 15 años o más y otra en la que aceptas este aviso y entiendes que tu nombre de usuario se muestra públicamente junto a lo que publiques. Hasta que no marcas las dos, no eres Miembro.</p><p>La ley te permite dar ese consentimiento por tu cuenta desde los 15 años. Por eso no pueden ser Miembros las personas menores de 15.</p>"
+      },
+      "processing": {
+        "title": "Qué hacemos con tus datos",
+        "body": "<p>Recogemos los datos que nos das, los guardamos, los usamos para lo que dice el punto 1, mostramos tu nombre de usuario en el sitio y los borramos cuando dejas el sitio.</p><p>No vendemos tus datos, no los usamos para publicidad y no los juntamos con datos de otras fuentes. Para mantener tu sesión abierta usamos una cookie propia; no usamos cookies de publicidad ni de seguimiento.</p>"
+      },
+      "retention": {
+        "title": "Cuánto tiempo los guardamos",
+        "body": "<ul><li><strong>Tu correo, tu nombre de usuario y el registro de tu consentimiento</strong>: mientras seas Miembro. No borramos a nadie por llevar tiempo sin entrar.</li><li><strong>Tu sesión en cada dispositivo</strong>: se cierra sola tras 30 días sin usarla y, en todo caso, 90 días después de que entraste.</li><li><strong>Un código de acceso</strong>: sirve 10 minutos. Si demuestras que el correo es tuyo pero no terminas de hacerte Miembro, guardamos ese correo una hora como máximo.</li><li><strong>El registro de cada código enviado</strong> (el correo, la dirección IP y la hora): 24 horas.</li><li><strong>Los registros técnicos del servidor</strong>, que incluyen la dirección IP de cada visita: 30 días.</li><li><strong>Cuando dejas el sitio</strong>, borramos tus datos en el momento. Las copias de seguridad de la base de datos se guardan 7 días, así que en ese plazo tus datos desaparecen también de ellas.</li><li><strong>Tu nombre de usuario, después de dejar el sitio</strong>: conservamos tu nombre de usuario, sin ningún vínculo contigo, para que nadie más lo use.</li><li><strong>El registro de que alguien dejó el sitio</strong>: 5 años, para poder demostrar que cumplimos. Ese registro no guarda tu correo ni tu nombre de usuario.</li><li><strong>Lo que hayas publicado</strong> se queda en el sitio, sin tu nombre.</li></ul>"
+      },
+      "database": {
+        "title": "Dónde están guardados",
+        "body": "<p>Sí existe una base de datos con tus datos: la del sitio, donde están el correo, el nombre de usuario y el registro de consentimiento de cada Miembro. Está en Estados Unidos, en los servidores de Sevalla (punto 10).</p>"
+      },
+      "origin": {
+        "title": "De dónde salen",
+        "body": "<p>Todos los datos nos los das tú: el correo y el nombre de usuario los escribes tú, y la dirección IP la envía tu conexión al visitar el sitio. No obtenemos datos tuyos de otras personas ni de otras empresas.</p>"
+      },
+      "otherPurposes": {
+        "title": "Otros usos",
+        "body": "<p>Ninguno. Si algún día queremos usar tus datos para algo nuevo, cambiaremos este aviso y te pediremos que lo aceptes otra vez antes de seguir. Si no lo aceptas, puedes dejar el sitio.</p>"
+      },
+      "operator": {
+        "title": "Quién responde por tus datos",
+        "body": "<p>Red Planet Tribe opera Problem Repository y responde por tus datos personales. La ley lo llama «responsable del tratamiento».</p><ul><li>Correo: <contact>{email}</contact></li><li>Dirección del domicilio legal: <pending>pendiente, la publicaremos aquí antes de que se pueda entrar al sitio</pending></li><li>Teléfono: <pending>pendiente, lo publicaremos aquí antes de que se pueda entrar al sitio</pending></li></ul>"
+      },
+      "officer": {
+        "title": "Delegado de protección de datos",
+        "body": "<p>No hemos designado un delegado de protección de datos personales. Para cualquier asunto sobre tus datos, escríbenos a <contact>{email}</contact>.</p>"
+      },
+      "transfers": {
+        "title": "Quién más recibe tus datos",
+        "body": "<p>No entregamos tus datos a nadie para que los use por su cuenta. Dos empresas los tratan por encargo nuestro, solo para prestarnos su servicio:</p><ul><li><strong>Sevalla</strong> aloja el sitio y su base de datos. Los datos están en Estados Unidos.</li><li><strong>Amazon SES</strong>, de Amazon Web Services, envía los correos con los códigos de acceso, así que recibe tu correo. Los datos están en Estados Unidos, en la región <code>us-east-1</code>.</li></ul><p>Las dos trabajan bajo un contrato que no les permite usar tus datos para otra cosa.</p><p>Tu nombre de usuario es público: cualquier persona que visite el sitio, desde cualquier país, puede verlo.</p>"
+      },
+      "consequences": {
+        "title": "Qué pasa si no nos das tus datos",
+        "body": "<p>Darnos tus datos es voluntario. Sin un correo no puedes entrar, y sin aceptar este aviso no puedes ser Miembro. Aun así, puedes leer todo el sitio sin entrar.</p>"
+      },
+      "inaccurateData": {
+        "title": "Qué pasa si los datos son incorrectos",
+        "body": "<p>Si escribes mal tu correo, el código llegará a otro buzón o a ninguno, y no podrás entrar. Si pierdes el acceso a tu correo, pierdes también el acceso como Miembro, y quien controle ese correo podrá entrar en tu lugar.</p><p>Tu nombre de usuario no se puede cambiar. Si quieres otro, tienes que dejar el sitio y volver a entrar.</p>"
+      },
+      "withdrawal": {
+        "title": "Cómo retirar tu consentimiento",
+        "body": "<p>Puedes retirarlo cuando quieras y sin dar explicaciones: basta con dejar el sitio. Lo haces por tu cuenta desde tu perfil, con «Dejar el sitio». En ese momento borramos tu correo, tu nombre de usuario y el registro de tu consentimiento, y cerramos tu sesión en todos tus dispositivos.</p><p>Si no puedes entrar, escríbenos a <contact>{email}</contact> y lo hacemos por ti. Si después vuelves con el mismo correo, serás un Miembro nuevo, con otro nombre de usuario.</p>"
+      },
+      "rights": {
+        "title": "Tus derechos y cómo ejercerlos",
+        "body": "<p>La ley te da estos derechos sobre tus datos:</p><ul><li><strong>Acceso</strong>: saber qué datos tuyos tenemos y recibir una copia. Tu perfil ya te muestra tu nombre de usuario, tu correo y la fecha en que aceptaste este aviso.</li><li><strong>Rectificación y actualización</strong>: que corrijamos datos equivocados o desactualizados.</li><li><strong>Eliminación</strong>: que borremos tus datos. Para eso basta con dejar el sitio.</li><li><strong>Oposición, anulación y limitación del tratamiento</strong>: que dejemos de usar tus datos o que los usemos menos.</li><li><strong>No ser objeto de decisiones automatizadas</strong>: el punto 17 explica que no las tomamos.</li></ul><p>Para ejercer cualquiera de ellos, escríbenos a <contact>{email}</contact> desde el correo con el que entras, para que sepamos que eres tú. Es gratis y respondemos en 10 días hábiles como máximo. Dejar el sitio no necesita ningún correo: lo haces por tu cuenta desde tu perfil.</p>"
+      },
+      "portability": {
+        "title": "Cómo llevarte tus datos",
+        "body": "<p>Escríbenos a <contact>{email}</contact> desde el correo con el que entras y te enviamos tus datos en un formato que otro programa pueda leer. Respondemos en 10 días hábiles como máximo.</p>"
+      },
+      "complaints": {
+        "title": "Dónde reclamar",
+        "body": "<p>Escríbenos a <contact>{email}</contact>. Respondemos en 10 días hábiles como máximo.</p><p>Si no respondemos a tiempo o no estás de acuerdo con la respuesta, puedes reclamar ante la Superintendencia de Protección de Datos Personales de Ecuador, en <authority>spdp.gob.ec</authority>.</p>"
+      },
+      "automatedDecisions": {
+        "title": "Decisiones automatizadas y perfiles",
+        "body": "<p>No tomamos decisiones automatizadas sobre ti ni elaboramos perfiles. Las únicas reglas automáticas del sitio son iguales para todas las personas: un límite a cuántos códigos de acceso se envían y las reglas sobre qué nombres de usuario se pueden elegir.</p>"
+      }
+    }
   }
 }

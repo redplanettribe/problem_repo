@@ -6,5 +6,8 @@ export const dynamic = "force-dynamic";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   // Problems have no pages of their own yet; the home page lists them.
-  return [{ url: new URL("/", siteUrl()).href, changeFrequency: "daily" }];
+  return [
+    { url: new URL("/", siteUrl()).href, changeFrequency: "daily" },
+    { url: new URL("/privacidad", siteUrl()).href },
+  ];
 }

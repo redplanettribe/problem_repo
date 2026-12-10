@@ -111,7 +111,8 @@ frontend/
                            globals.css, icon.svg, ...
     _components/           components only the root route's files use: the home page's
                            (problem-list.tsx, empty-state.tsx), the layout's and the error
-                           boundaries' (request-id.tsx, server-error-page.tsx)
+                           boundaries' (request-id.tsx, server-error-page.tsx, site-footer.tsx)
+    privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
   lib/

@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { locale, timeZone } from "@/i18n/locale";
 import { messages } from "@/i18n/messages";
 import { ServerErrorPage } from "./_components/server-error-page";
+import { SiteFooter } from "./_components/site-footer";
 import "./globals.css";
 
 // An error in the root layout replaces it, so this renders its own document and provider.
@@ -23,6 +24,7 @@ export default function GlobalError({
           messages={messages}
         >
           <ServerErrorPage reference={error.digest} />
+          <SiteFooter />
         </NextIntlClientProvider>
       </body>
     </html>
