@@ -26,6 +26,12 @@ const JSON: &str = "application/json";
 /// How long SES is given to answer. The person is waiting on the form they posted.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The response header SES names the kind of an error in, such as `MessageRejected`.
+const ERROR_TYPE_HEADER: &str = "x-amzn-errortype";
+
+/// No kind of error SES reports has a longer name.
+const LONGEST_ERROR_KIND: usize = 64;
+
 /// The SES settings name no SES endpoint: `AWS_REGION` is not a region's name.
 #[derive(Debug, thiserror::Error)]
 #[error("AWS_REGION is not the name of an AWS region: {0}")]
@@ -100,9 +106,13 @@ impl SesSender {
         let answer = tokio::time::timeout(TIMEOUT, self.answer_to(request)).await;
         match answer {
             Ok(Ok((status, _))) if status.is_success() => Ok(()),
-            Ok(Ok((status, body))) => {
-                let body = String::from_utf8_lossy(&body);
-                tracing::error!(status = status.as_u16(), %body, "SES did not accept the email");
+            Ok(Ok((status, kind))) => {
+                let kind = kind.as_ref().map_or("unreported", ErrorKind::as_str);
+                tracing::error!(
+                    status = status.as_u16(),
+                    kind,
+                    "SES did not accept the email"
+                );
                 Err(SenderError)
             }
             Ok(Err(error)) => {
@@ -170,15 +180,65 @@ impl SesSender {
         })
     }
 
-    /// The status and the body SES answers `request` with.
+    /// The status SES answers `request` with, and the kind of error when it reports one.
+    ///
+    /// The body stays here: SES names the recipient in the message of some refusals, and no
+    /// log line may carry an email address.
     async fn answer_to(
         &self,
         request: Request<Full<Bytes>>,
-    ) -> Result<(StatusCode, Bytes), Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<(StatusCode, Option<ErrorKind>), Box<dyn std::error::Error + Send + Sync>> {
         let response = self.client.request(request).await?;
         let status = response.status();
+        if status.is_success() {
+            return Ok((status, None));
+        }
+        let in_header = response
+            .headers()
+            .get(ERROR_TYPE_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(ErrorKind::named_by);
+        if in_header.is_some() {
+            return Ok((status, in_header));
+        }
         let body = response.into_body().collect().await?.to_bytes();
-        Ok((status, body))
+        Ok((status, ErrorKind::in_body(&body)))
+    }
+}
+
+/// The kind of error SES reports when it does not accept an email, such as `MessageRejected`:
+/// the name of the error's type, without the message that comes with it.
+///
+/// Only letters and digits, so whatever SES answers, it cannot hold an email address.
+#[derive(Debug, PartialEq, Eq)]
+struct ErrorKind(String);
+
+impl ErrorKind {
+    /// The kind `error_type` names. SES writes it bare, after a namespace
+    /// (`com.amazonaws.sesv2#MessageRejected`) or before a URI (`MessageRejected:http://...`).
+    fn named_by(error_type: &str) -> Option<Self> {
+        let before_the_uri = error_type.split(':').next()?;
+        let name = before_the_uri.rsplit('#').next()?;
+        let is_a_type_name = !name.is_empty()
+            && name.len() <= LONGEST_ERROR_KIND
+            && name.bytes().all(|byte| byte.is_ascii_alphanumeric());
+        is_a_type_name.then(|| Self(name.to_owned()))
+    }
+
+    /// The kind an error's JSON `body` names in `__type`, for an answer without the header.
+    fn in_body(body: &[u8]) -> Option<Self> {
+        #[derive(serde::Deserialize)]
+        struct Error {
+            #[serde(rename = "__type")]
+            error_type: String,
+        }
+
+        let error: Error = serde_json::from_slice(body).ok()?;
+        Self::named_by(&error.error_type)
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -196,6 +256,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use crate::platform::telemetry::{LogFormat, subscriber};
 
     fn config() -> SesConfig {
         SesConfig {
@@ -221,14 +282,24 @@ mod tests {
     /// A sender that reaches a stand-in for SES on this machine, which answers every email
     /// with `status` and keeps what it was sent.
     async fn sender_reaching_a_stand_in(status: StatusCode) -> (SesSender, Received) {
+        let body = r#"{"message":"the stand-in's answer"}"#;
+        sender_reaching_a_stand_in_that_answers(status, HeaderMap::new(), body).await
+    }
+
+    /// As `sender_reaching_a_stand_in`, with the `headers` and the `body` of the answer.
+    async fn sender_reaching_a_stand_in_that_answers(
+        status: StatusCode,
+        headers: HeaderMap,
+        body: &'static str,
+    ) -> (SesSender, Received) {
         let received = Received::default();
         let keep = received.clone();
         let stand_in = Router::new().route(
             SEND_EMAIL_PATH,
-            post(move |headers: HeaderMap, body: String| async move {
-                let email = serde_json::from_str(&body).unwrap();
-                keep.lock().unwrap().push((headers, email));
-                (status, r#"{"message":"the stand-in's answer"}"#)
+            post(move |sent: HeaderMap, email: String| async move {
+                let email = serde_json::from_str(&email).unwrap();
+                keep.lock().unwrap().push((sent, email));
+                (status, headers, body)
             }),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -314,6 +385,119 @@ mod tests {
         let outcome = sender.send(&ana(), code()).await;
 
         assert_eq!(outcome, Err(SenderError));
+    }
+
+    /// Every byte the subscriber writes, shared with the test.
+    #[derive(Clone, Default)]
+    struct Log(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What production's subscriber logs while Ana's email meets a stand-in for SES that
+    /// refuses it with `status`, `headers` and `body`.
+    async fn log_of_a_refusal(
+        status: StatusCode,
+        headers: HeaderMap,
+        body: &'static str,
+    ) -> String {
+        let (sender, _) = sender_reaching_a_stand_in_that_answers(status, headers, body).await;
+        let log = Log::default();
+        let writer = log.clone();
+        let _guard =
+            tracing::subscriber::set_default(subscriber(LogFormat::Json, "trace", move || {
+                writer.clone()
+            }));
+
+        let outcome = sender.send(&ana(), code()).await;
+
+        assert_eq!(outcome, Err(SenderError));
+        String::from_utf8(log.0.lock().unwrap().clone()).unwrap()
+    }
+
+    /// The refusal SES answers for a recipient it may not send to, which names the recipient.
+    const NAMES_ANA: &str = r#"{"message":"Email address is not verified. The following identities failed the check in region US-EAST-1: ana@correo.com"}"#;
+
+    #[tokio::test]
+    async fn a_refusal_is_logged_with_its_status_and_kind_and_without_what_ses_wrote() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            ERROR_TYPE_HEADER,
+            "MessageRejected:http://internal.amazon.com/coral/com.amazon.coral.service/"
+                .parse()
+                .unwrap(),
+        );
+
+        let log = log_of_a_refusal(StatusCode::BAD_REQUEST, headers, NAMES_ANA).await;
+
+        assert!(log.contains("SES did not accept the email"), "{log}");
+        assert!(log.contains(r#""status":400"#), "{log}");
+        assert!(log.contains(r#""kind":"MessageRejected""#), "{log}");
+        assert!(!log.contains("ana@correo.com"), "{log}");
+        assert!(!log.contains("not verified"), "{log}");
+        assert!(!log.contains("internal.amazon.com"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_without_the_header_is_logged_with_the_kind_its_body_names() {
+        let body = r#"{"__type":"com.amazonaws.sesv2#AccountSuspendedException","message":"ana@correo.com cannot be sent to"}"#;
+
+        let log = log_of_a_refusal(StatusCode::BAD_REQUEST, HeaderMap::new(), body).await;
+
+        assert!(
+            log.contains(r#""kind":"AccountSuspendedException""#),
+            "{log}"
+        );
+        assert!(!log.contains("ana@correo.com"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_that_names_no_kind_is_logged_with_its_status_alone() {
+        let log = log_of_a_refusal(StatusCode::BAD_REQUEST, HeaderMap::new(), NAMES_ANA).await;
+
+        assert!(log.contains(r#""status":400"#), "{log}");
+        assert!(log.contains(r#""kind":"unreported""#), "{log}");
+        assert!(!log.contains("ana@correo.com"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn a_kind_that_is_not_the_name_of_a_type_is_not_logged() {
+        let mut headers = HeaderMap::new();
+        headers.insert(ERROR_TYPE_HEADER, "ana@correo.com".parse().unwrap());
+        let body = r#"{"__type":"Rejected ana@correo.com"}"#;
+
+        let log = log_of_a_refusal(StatusCode::BAD_REQUEST, headers, body).await;
+
+        assert!(log.contains(r#""kind":"unreported""#), "{log}");
+        assert!(!log.contains("ana@correo.com"), "{log}");
+    }
+
+    #[test]
+    fn the_kind_is_the_name_of_the_errors_type() {
+        let kind = |error_type| ErrorKind::named_by(error_type).map(|kind| kind.0);
+
+        assert_eq!(
+            kind("BadRequestException").as_deref(),
+            Some("BadRequestException")
+        );
+        assert_eq!(
+            kind("com.amazonaws.sesv2#TooManyRequestsException").as_deref(),
+            Some("TooManyRequestsException")
+        );
+        assert_eq!(
+            kind("MessageRejected:http://internal.amazon.com/").as_deref(),
+            Some("MessageRejected")
+        );
+        assert_eq!(kind(""), None);
+        assert_eq!(kind(&"A".repeat(LONGEST_ERROR_KIND + 1)), None);
     }
 
     #[tokio::test]
