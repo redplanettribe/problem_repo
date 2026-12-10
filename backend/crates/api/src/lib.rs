@@ -13,9 +13,9 @@ mod problems;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
-// The cleanup, the Operator's command and the sender are for `server`; the rest is what a test needs to log a Member in
-// or stand up a Pending login without walking through the login flow, and to read the Login
-// code its app sent.
+// The cleanup, the Operator's command and the sender are for `server`; the rest is what a test
+// needs to log a Member in or stand up a Pending login without walking through the login flow,
+// and to read the Login code its app sent.
 pub use members::{
     CONSENT_VERSION, CleanUpError, InvalidSesSettings, LOGIN_COOKIE, LoginToken, NoRandomness,
     OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, RecordingSender,

@@ -225,7 +225,7 @@ frontend/
 | The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
-| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets; never a cookie or a session |
+| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets or is a form route that answers a logged-out browser with a `303`, as leaving the site does; never a cookie or a session |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |

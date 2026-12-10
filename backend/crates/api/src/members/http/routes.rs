@@ -549,9 +549,10 @@ async fn leave_the_site(
     let members = PgMemberRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
     // `false` when the Member left from another device a moment ago: this browser is told
-    // the same, since they are gone either way.
+    // the same, since they are gone either way. The log line names nobody: the id is kept
+    // in the departure alone, which forgets it after 8 days (ADR 0017).
     if application::leave_the_site(&members, member.id(), now).await? {
-        tracing::info!(member_id = %member.id(), "a Member left the site");
+        tracing::info!("a Member left the site");
     }
     Ok(login_outcome::left_the_site())
 }

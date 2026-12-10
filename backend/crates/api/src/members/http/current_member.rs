@@ -12,8 +12,9 @@ use crate::members::infrastructure::PgSessionRepository;
 /// The **Member** who made the request: the one their session cookie logs in.
 ///
 /// A handler that needs a **Member** takes `CurrentMember` and is answered `401` for it when
-/// nobody is logged in; a handler that only greets takes `Option<CurrentMember>`. Either way
-/// the request counts as the **Member**'s activity (ADR 0011).
+/// nobody is logged in; a handler that only greets, or a form route that must answer a
+/// logged-out browser with a redirect and not a raw `401`, takes `Option<CurrentMember>`.
+/// Either way the request counts as the **Member**'s activity (ADR 0011).
 #[derive(Debug, Clone)]
 pub struct CurrentMember(pub Member);
 
