@@ -3,6 +3,16 @@ variable "project_id" {
   type        = string
 }
 
+variable "aws_account_id" {
+  description = "The dedicated AWS account login mail is sent from (ADR 0016); an apply with credentials for any other account is refused."
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.aws_account_id))
+    error_message = "An AWS account ID is 12 digits."
+  }
+}
+
 variable "github_repository" {
   description = "The GitHub repository, as owner/name, whose workflows may reach the state."
   type        = string

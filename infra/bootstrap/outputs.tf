@@ -19,3 +19,13 @@ output "tf_apply_service_account" {
   description = "The service account the production environment's apply impersonates."
   value       = google_service_account.tf_apply.email
 }
+
+output "aws_tf_plan_role" {
+  description = "The ARN of the AWS role pull request plans and scheduled drift checks assume."
+  value       = aws_iam_role.tf_plan.arn
+}
+
+output "aws_tf_apply_role" {
+  description = "The ARN of the AWS role the production environment's apply assumes."
+  value       = aws_iam_role.tf_apply.arn
+}

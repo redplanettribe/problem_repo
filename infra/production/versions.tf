@@ -8,6 +8,10 @@ terraform {
       source  = "sevalla/sevalla"
       version = "= 1.2.1"
     }
+    aws = {
+      source  = "hashicorp/aws"
+      version = "= 6.75.0"
+    }
     random = {
       source  = "hashicorp/random"
       version = "= 3.9.1"

@@ -1,11 +1,14 @@
 # Terraform from infra/.terraform-version and, when a service account is given, Google Cloud
 # credentials for the state bucket through Workload Identity Federation (ADR 0004). ci.yml's
 # `infra` plan and scheduled.yml's `drift` (as tf-plan) and deploy.yml's `apply` and `rollback`
-# (as tf-apply) use it.
-# The calling job needs `id-token: write` only when it passes a service account.
+# (as tf-apply) use it. A plan or an apply of infra/production/ also passes the AWS role of the
+# same name (ADR 0016); `rollback` only reads the state, so it passes none.
+# The calling job needs `id-token: write` only when it passes a service account or a role.
 
 name: terraform
-description: Install the pinned Terraform and optionally impersonate a Terraform service account.
+description: >-
+  Install the pinned Terraform and optionally impersonate a Terraform service account and assume
+  an AWS role.
 
 inputs:
   service-account:
@@ -17,6 +20,12 @@ inputs:
   workload-identity-provider:
     description: >-
       infra/bootstrap/'s workload_identity_provider output; required with service-account.
+    required: false
+    default: ""
+  aws-role:
+    description: >-
+      The ARN of the AWS role to assume (infra/bootstrap/'s aws_tf_plan_role or aws_tf_apply_role
+      output). Empty leaves AWS alone.
     required: false
     default: ""
 
@@ -49,3 +58,10 @@ runs:
       with:
         workload_identity_provider: ${{ inputs.workload-identity-provider }}
         service_account: ${{ inputs.service-account }}
+    # Short-lived credentials again: the job's OIDC token is exchanged for the role's, which the
+    # aws provider reads from the environment. The region is infra/production/'s (ADR 0016).
+    - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      if: inputs.aws-role != ''
+      with:
+        role-to-assume: ${{ inputs.aws-role }}
+        aws-region: us-east-1

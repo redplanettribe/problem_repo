@@ -1,5 +1,5 @@
-# The decisions ADR 0004 and ADR 0008 encode in this root, checked against a mocked apply: no
-# credentials and no GCP project are needed.
+# The decisions ADR 0004, ADR 0008 and ADR 0016 encode in this root, checked against a mocked
+# apply: no credentials, no GCP project and no AWS account are needed.
 
 mock_provider "google" {
   # The full name GCP gives the pool, so the principals built from it can be compared verbatim.
@@ -29,8 +29,18 @@ override_resource {
   }
 }
 
+mock_provider "aws" {}
+
+override_resource {
+  target = aws_iam_openid_connect_provider.github
+  values = {
+    arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+  }
+}
+
 variables {
-  project_id = "problem-repo-test"
+  project_id     = "problem-repo-test"
+  aws_account_id = "123456789012"
 }
 
 run "state_bucket" {
@@ -142,5 +152,138 @@ run "who_may_impersonate_the_service_accounts" {
   assert {
     condition     = google_iam_workload_identity_pool_provider.github.attribute_mapping["attribute.event_ref"] == "assertion.event_name + \":\" + assertion.ref"
     error_message = "attribute.event_ref must join the trigger and the ref."
+  }
+}
+
+run "aws_trusts_github_oidc" {
+  command = apply
+
+  assert {
+    condition = (
+      aws_iam_openid_connect_provider.github.url == "https://token.actions.githubusercontent.com"
+      && aws_iam_openid_connect_provider.github.client_id_list == toset(["sts.amazonaws.com"])
+    )
+    error_message = "AWS must trust GitHub Actions' OIDC issuer, for tokens minted for STS only."
+  }
+}
+
+# Each trust policy whole, so a second statement, principal or a dropped condition fails here.
+run "who_may_assume_the_aws_roles" {
+  command = apply
+
+  assert {
+    condition     = aws_iam_role.tf_plan.name == "tf-plan" && aws_iam_role.tf_apply.name == "tf-apply"
+    error_message = "The roles are tf-plan and tf-apply, like the GCP service accounts."
+  }
+
+  # A pull_request_target job has the same subject, and the base branch as its ref.
+  assert {
+    condition = jsondecode(aws_iam_role.tf_plan.assume_role_policy).Statement[0] == {
+      Sid       = "PullRequests"
+      Effect    = "Allow"
+      Principal = { Federated = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
+        StringLike = {
+          "token.actions.githubusercontent.com:sub" = "repo:redplanettribe@199651296/problem_repo@1487281127:pull_request"
+          "token.actions.githubusercontent.com:ref" = "refs/pull/*/merge"
+        }
+      }
+    }
+    error_message = "tf-plan must trust this repo's pull_request runs by their merge ref, which a pull_request_target run never has."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role.tf_plan.assume_role_policy).Statement[1] == {
+      Sid       = "ScheduledOnMain"
+      Effect    = "Allow"
+      Principal = { Federated = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
+        StringLike = {
+          "token.actions.githubusercontent.com:sub"              = "repo:redplanettribe@199651296/problem_repo@1487281127:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:job_workflow_ref" = "redplanettribe/problem_repo/.github/workflows/scheduled.yml@refs/heads/main"
+        }
+      }
+    }
+    error_message = "tf-plan must trust main's scheduled.yml, for the weekly drift check, and no other workflow on main."
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_iam_role.tf_plan.assume_role_policy).Statement) == 2
+    error_message = "Only this repo's pull requests and main's scheduled.yml may assume tf-plan."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role.tf_apply.assume_role_policy).Statement == [{
+      Sid       = "Production"
+      Effect    = "Allow"
+      Principal = { Federated = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
+        StringLike = {
+          "token.actions.githubusercontent.com:sub" = "repo:redplanettribe@199651296/problem_repo@1487281127:environment:production"
+        }
+      }
+    }]
+    error_message = "Only this repo's production environment may assume tf-apply."
+  }
+
+  assert {
+    condition = (
+      output.aws_tf_plan_role == aws_iam_role.tf_plan.arn
+      && output.aws_tf_apply_role == aws_iam_role.tf_apply.arn
+    )
+    error_message = "The roles' ARNs must be outputs, for the GitHub variables the workflows read."
+  }
+}
+
+run "what_the_aws_roles_may_do" {
+  command = apply
+
+  assert {
+    condition = (
+      aws_iam_role_policy.tf_plan.role == "tf-plan"
+      && jsondecode(aws_iam_role_policy.tf_plan.policy).Statement == [
+        {
+          Sid    = "ReadLoginMail"
+          Effect = "Allow"
+          Action = ["ses:Get*", "ses:List*"]
+          Resource = [
+            "arn:aws:ses:us-east-1:123456789012:identity/login.soluciones.redplanettribe.org",
+            "arn:aws:ses:us-east-1:123456789012:configuration-set/problem-repo-login",
+          ]
+        },
+        {
+          Sid      = "ReadSender"
+          Effect   = "Allow"
+          Action   = ["iam:Get*", "iam:List*"]
+          Resource = "arn:aws:iam::123456789012:user/problem-repo/*"
+        },
+      ]
+    )
+    error_message = "tf-plan may only read the identity, the configuration set and the sender."
+  }
+
+  assert {
+    condition = (
+      aws_iam_role_policy.tf_apply.role == "tf-apply"
+      && slice(jsondecode(aws_iam_role_policy.tf_apply.policy).Statement, 0, 2) == jsondecode(aws_iam_role_policy.tf_plan.policy).Statement
+      && slice(jsondecode(aws_iam_role_policy.tf_apply.policy).Statement, 2, length(jsondecode(aws_iam_role_policy.tf_apply.policy).Statement)) == [
+        {
+          Sid    = "UpdateLoginMail"
+          Effect = "Allow"
+          Action = ["ses:Put*", "ses:Update*", "ses:Tag*"]
+          Resource = [
+            "arn:aws:ses:us-east-1:123456789012:identity/login.soluciones.redplanettribe.org",
+            "arn:aws:ses:us-east-1:123456789012:configuration-set/problem-repo-login",
+          ]
+        },
+      ]
+    )
+    error_message = "tf-apply may read what tf-plan reads and update the identity and the configuration set: no create, no delete, nothing on the sender."
   }
 }

@@ -2,11 +2,20 @@
 # processes and env vars, the Postgres database and their internal connection, and the custom
 # domain (decision #26). The API key comes from SEVALLA_API_KEY.
 #
+# It is also the sending side of ADR 0016: the SES domain identity Login codes are mailed from, its
+# configuration set and the IAM user the API sends as, in the dedicated AWS account. AWS
+# credentials come from the environment: CI's OIDC role, or a maintainer's SSO session.
+#
 # Terraform does not manage deployments: CI deploys each image by digest with
 # sevalla/sevalla-deploy (ADR 0008). Creating or destroying any resource here is a
-# maintainer-local apply with a short-lived broad key; CI's keys can only read and update.
+# maintainer-local apply with a short-lived broad key; CI's keys and roles can only read and update.
 
 provider "sevalla" {}
+
+# SES reputation, quotas and suppression belong to an account and region (ADR 0016).
+provider "aws" {
+  region = local.aws_region
+}
 
 locals {
   # The canonical host (decision #26), on the redplanettribe.org zone at Namecheap.
@@ -28,9 +37,47 @@ locals {
   # Alphanumeric, so the password needs no escaping in the URL.
   database_url = "postgres://${sevalla_database.main.db_user}:${random_password.db.result}@${sevalla_database.main.internal_hostname}:${sevalla_database.main.internal_port}/${sevalla_database.main.db_name}"
 
+  # us-east-1 sits in the same metro as Sevalla's us-ashburn-1 (ADR 0016). infra/bootstrap/'s
+  # roles name the region, the identity, the configuration set and the user's path too; change
+  # both together.
+  aws_region = "us-east-1"
+  # Mail comes from a subdomain of its own, so the apex's DMARC and other mail stay untouched.
+  mail_domain       = "login.${local.domain}"
+  mail_from_domain  = "bounce.${local.mail_domain}"
+  login_email_from  = "codigo@${local.mail_domain}"
+  configuration_set = "problem-repo-login"
+
+  # The records SES and receivers need on the zone (ADR 0016): the three Easy DKIM CNAMEs, the
+  # custom MAIL FROM's MX and SPF, which make SPF align, and DMARC for the mail domain alone.
+  mail_dns_records = concat(
+    [
+      for token in aws_sesv2_email_identity.login.dkim_signing_attributes[0].tokens : {
+        type  = "CNAME"
+        name  = "${token}._domainkey.${local.mail_domain}"
+        value = "${token}.dkim.amazonses.com"
+      }
+    ],
+    [
+      # Namecheap's form takes the priority, 10, in a field of its own.
+      { type = "MX", name = local.mail_from_domain, value = "10 feedback-smtp.${local.aws_region}.amazonses.com" },
+      { type = "TXT", name = local.mail_from_domain, value = "v=spf1 include:amazonses.com ~all" },
+      # Strict alignment and no `rua`: nobody reads reports.
+      { type = "TXT", name = "_dmarc.${local.mail_domain}", value = "v=DMARC1; p=reject; adkim=s; aspf=s" },
+    ],
+  )
+
   # Plain configuration, visible in plans.
   env = {
     SITE_URL = local.site_url
+    # The origin the API's CSRF check compares `Origin` with (ADR 0011).
+    PUBLIC_ORIGIN = local.site_url
+    # Login codes go out through SES (ADR 0016). The SDK's standard names let its default
+    # credential chain find the key.
+    LOGIN_CODE_SENDER     = "ses"
+    AWS_REGION            = local.aws_region
+    AWS_ACCESS_KEY_ID     = aws_iam_access_key.ses_sender.id
+    LOGIN_EMAIL_FROM      = local.login_email_from
+    SES_CONFIGURATION_SET = aws_sesv2_configuration_set.login.configuration_set_name
     # The Rust API inside the same container (ADR 0003).
     API_INTERNAL_URL = "http://127.0.0.1:8081"
     RUST_LOG         = "info"
@@ -38,9 +85,10 @@ locals {
   }
   # Secrets: runtime only, and never printed by a plan. The keys stay outside the sensitive map,
   # because Terraform refuses sensitive `for_each` keys.
-  secret_env_keys = toset(["DATABASE_URL"])
+  secret_env_keys = toset(["DATABASE_URL", "AWS_SECRET_ACCESS_KEY"])
   secret_env = sensitive({
-    DATABASE_URL = local.database_url
+    DATABASE_URL          = local.database_url
+    AWS_SECRET_ACCESS_KEY = aws_iam_access_key.ses_sender.secret
   })
 
   # Sevalla's dns_records is a JSON object: a list of `name`, `type` and `value` records per
@@ -51,7 +99,7 @@ locals {
   dns_record_groups = ["verification", "ssl", "origin"]
   # Each record with its full name whether the API gives it full, with a trailing dot, or
   # relative to the zone.
-  dns_records = [
+  site_dns_records = [
     for record in flatten([
       for group in local.dns_record_groups : lookup(local.dns_record_groups_json, group, [])
       ]) : merge(record, {
@@ -190,4 +238,72 @@ resource "sevalla_database_internal_connection" "app" {
 resource "sevalla_application_domain" "site" {
   application_id = sevalla_application.app.id
   name           = local.domain
+}
+
+# Suppresses addresses that bounce or complain, which keeps the account's rates down with no
+# event destination to run (ADR 0016). A code to a suppressed address is silently not delivered.
+resource "aws_sesv2_configuration_set" "login" {
+  configuration_set_name = local.configuration_set
+
+  suppression_options {
+    suppressed_reasons = ["BOUNCE", "COMPLAINT"]
+  }
+
+  reputation_options {
+    reputation_metrics_enabled = true
+  }
+}
+
+# The one identity Terraform manages. It verifies once the DKIM records of the `dns_records`
+# output are on Namecheap; the SES production access request is filed by hand after that.
+resource "aws_sesv2_email_identity" "login" {
+  email_identity         = local.mail_domain
+  configuration_set_name = aws_sesv2_configuration_set.login.configuration_set_name
+
+  dkim_signing_attributes {
+    next_signing_key_length = "RSA_2048_BIT"
+  }
+}
+
+# behavior_on_mx_failure keeps its default, USE_DEFAULT_VALUE: were the MX record lost, mail
+# would still go out from amazonses.com and pass DMARC on DKIM alone, rather than be rejected.
+resource "aws_sesv2_email_identity_mail_from_attributes" "login" {
+  email_identity   = aws_sesv2_email_identity.login.email_identity
+  mail_from_domain = local.mail_from_domain
+}
+
+# Sevalla has no workload identity, so the API sends as this user with a static key, the one
+# long-lived AWS credential (ADR 0016).
+resource "aws_iam_user" "ses_sender" {
+  name = "ses-sender"
+  path = "/problem-repo/"
+}
+
+resource "aws_iam_user_policy" "ses_sender" {
+  name = "send-login-codes"
+  user = aws_iam_user.ses_sender.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "SendLoginCodes"
+      Effect = "Allow"
+      Action = "ses:SendEmail"
+      # SES checks a send against the identity and the configuration set it names.
+      Resource = [
+        aws_sesv2_email_identity.login.arn,
+        aws_sesv2_configuration_set.login.arn,
+      ]
+      Condition = {
+        StringEquals = { "ses:FromAddress" = local.login_email_from }
+      }
+    }]
+  })
+}
+
+# Its secret sits in state beside the database password. Rotate yearly, in a maintainer-local
+# apply, with `terraform apply -replace=aws_iam_access_key.ses_sender`; the weekly check fails
+# once `ses_sender_key_created_at` is more than 365 days old.
+resource "aws_iam_access_key" "ses_sender" {
+  user = aws_iam_user.ses_sender.name
 }

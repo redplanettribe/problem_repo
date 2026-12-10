@@ -19,9 +19,11 @@ There is no `www` host, no apex involvement and no redirect rule.
 ### The records
 
 Three records on the `redplanettribe.org` zone point the subdomain at Sevalla: the `_cf-custom-hostname.soluciones` TXT, the `_acme-challenge.soluciones` TXT and the `soluciones` A record.
+Six more let Amazon SES send Login codes from `login.soluciones.redplanettribe.org` ([ADR 0016](adr/0016-login-codes-sent-through-ses-from-a-dedicated-aws-account.md)): three `<token>._domainkey.login.soluciones` CNAMEs for DKIM, the `bounce.login.soluciones` MX and SPF TXT of the custom MAIL FROM, and the `_dmarc.login.soluciones` TXT.
 They are added by hand, never through Terraform: the Namecheap provider needs API eligibility and an IP allowlist that GitHub-hosted runners cannot meet.
 
 - Take the type, host and value of each from `terraform output dns_records` in `infra/production/`; `just bootstrap-wizard` prints them at its `dns-records` step.
+- The MX record's value in the output starts with its priority, `10`, which Namecheap's form takes in a field of its own.
 - Never use Namecheap's `OVERWRITE` mode on this zone: it would wipe the org's other records.
 - Never add a `CAA` record that excludes `pki.goog`: Sevalla's certificates come from it, and renewal would fail.
 - The weekly drift job compares the live records with that output, so a deleted `_acme-challenge` record shows up before a certificate renewal fails; the [README](../README.md#weekly-checks) says how to restore one.
