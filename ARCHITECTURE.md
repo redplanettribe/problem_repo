@@ -81,7 +81,7 @@ crates/api/src/
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
-    client_ip.rs           TrustedProxies and client IP resolution
+    client.rs              Client: who a request comes from, the way the login caps count it
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check

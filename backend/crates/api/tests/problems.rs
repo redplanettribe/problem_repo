@@ -3,7 +3,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use api::{AppState, TrustedProxies, router};
+use api::{AppState, router};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
@@ -23,7 +23,6 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
     let response = router(AppState {
         pool,
         version: "dev",
-        trusted_proxies: TrustedProxies::default(),
     })
     .oneshot(
         Request::builder()

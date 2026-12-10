@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use api::{AppState, LogFormat, TrustedProxies, router, subscriber};
+use api::{AppState, LogFormat, router, subscriber};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
@@ -56,12 +56,20 @@ const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
 async fn send(
     format: LogFormat,
     directives: &str,
+    request: Request<Body>,
+) -> (axum::response::Response, Buffer) {
+    send_from(SocketAddr::from(NODE_PEER), format, directives, request).await
+}
+
+/// As `send`, with `peer` as the socket peer.
+async fn send_from(
+    peer: SocketAddr,
+    format: LogFormat,
+    directives: &str,
     mut request: Request<Body>,
 ) -> (axum::response::Response, Buffer) {
     // What `backend serve` provides through `into_make_service_with_connect_info`.
-    request
-        .extensions_mut()
-        .insert(ConnectInfo(SocketAddr::from(NODE_PEER)));
+    request.extensions_mut().insert(ConnectInfo(peer));
     let buffer = Buffer::default();
     let writer = buffer.clone();
     let _guard =
@@ -74,7 +82,6 @@ async fn send(
     let response = router(AppState {
         pool,
         version: "dev",
-        trusted_proxies: TrustedProxies::default(),
     })
     .oneshot(request)
     .await
@@ -135,35 +142,90 @@ async fn a_request_id_is_generated_when_none_arrives() {
     assert!(lines.iter().all(|line| line["request_id"] == id.as_str()));
 }
 
-#[tokio::test]
-async fn the_client_ip_comes_from_x_forwarded_for_through_a_trusted_proxy() {
-    let request = Request::get("/api/v1/openapi.json")
-        .header("x-forwarded-for", "10.9.9.9, 203.0.113.7")
-        .body(Body::empty())
-        .unwrap();
+/// The `client_ip` the request log records for a request from `peer` carrying `headers`.
+async fn logged_client(peer: &str, headers: &[(&str, &str)]) -> Value {
+    let mut request = Request::get("/api/v1/openapi.json");
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let peer = SocketAddr::new(peer.parse().unwrap(), 41234);
 
-    let (_, logs) = send(LogFormat::Json, "info", request).await;
+    let (_, logs) = send_from(
+        peer,
+        LogFormat::Json,
+        "info",
+        request.body(Body::empty()).unwrap(),
+    )
+    .await;
 
     let lines = logs.lines();
-    assert!(!lines.is_empty());
+    let client = lines
+        .first()
+        .expect("the request is logged")
+        .get("client_ip")
+        .expect("the line names the client")
+        .clone();
     for line in &lines {
-        assert_eq!(line["client_ip"], "203.0.113.7", "{line:?}");
+        assert_eq!(line["client_ip"], client, "{line:?}");
     }
+    client
 }
 
 #[tokio::test]
-async fn without_x_forwarded_for_the_peer_is_the_client() {
-    let request = Request::get("/api/v1/openapi.json")
-        .body(Body::empty())
-        .unwrap();
+async fn the_client_is_cf_connecting_ip_when_the_peer_is_loopback() {
+    let client = logged_client("127.0.0.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
 
-    let (_, logs) = send(LogFormat::Json, "info", request).await;
+    assert_eq!(client, "203.0.113.7");
+}
 
-    assert!(
-        logs.lines()
-            .iter()
-            .all(|line| line["client_ip"] == "127.0.0.1")
-    );
+#[tokio::test]
+async fn an_ipv6_loopback_peer_is_trusted_too() {
+    let client = logged_client("::1", &[("cf-connecting-ip", "203.0.113.7")]).await;
+
+    assert_eq!(client, "203.0.113.7");
+}
+
+#[tokio::test]
+async fn cf_connecting_ip_is_ignored_when_the_peer_is_not_loopback() {
+    let client = logged_client("198.51.100.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
+
+    assert_eq!(client, "198.51.100.1");
+}
+
+#[tokio::test]
+async fn x_forwarded_for_is_not_read() {
+    let client = logged_client("127.0.0.1", &[("x-forwarded-for", "10.9.9.9, 203.0.113.7")]).await;
+
+    assert_eq!(client, "127.0.0.1");
+}
+
+#[tokio::test]
+async fn without_cf_connecting_ip_the_peer_is_the_client() {
+    let client = logged_client("127.0.0.1", &[]).await;
+
+    assert_eq!(client, "127.0.0.1");
+}
+
+#[tokio::test]
+async fn two_ipv6_addresses_in_the_same_64_are_the_same_client() {
+    let one = logged_client(
+        "127.0.0.1",
+        &[("cf-connecting-ip", "2001:db8:1:2:aaaa:bbbb:cccc:dddd")],
+    )
+    .await;
+    let other = logged_client("127.0.0.1", &[("cf-connecting-ip", "2001:db8:1:2::1")]).await;
+    let neighbour = logged_client("127.0.0.1", &[("cf-connecting-ip", "2001:db8:1:3::1")]).await;
+
+    assert_eq!(one, "2001:db8:1:2::/64");
+    assert_eq!(other, one);
+    assert_ne!(neighbour, one);
+}
+
+#[tokio::test]
+async fn an_ipv6_peer_is_grouped_by_its_64() {
+    let client = logged_client("2001:db8:1:2::9", &[]).await;
+
+    assert_eq!(client, "2001:db8:1:2::/64");
 }
 
 #[tokio::test]

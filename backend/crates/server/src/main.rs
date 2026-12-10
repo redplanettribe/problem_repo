@@ -85,9 +85,8 @@ async fn serve() -> anyhow::Result<()> {
         router(AppState {
             pool,
             version: VERSION,
-            trusted_proxies: config.trusted_proxies,
         })
-        // The TCP peer, which the request log reads the client's address from (ADR 0003).
+        // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())

@@ -11,7 +11,6 @@ mod platform;
 mod problems;
 
 pub use app::{AppState, openapi, openapi_json, router};
-pub use http::client_ip::{InvalidTrustedProxy, TrustedProxies};
 pub use platform::config::{Config, ConfigError};
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
