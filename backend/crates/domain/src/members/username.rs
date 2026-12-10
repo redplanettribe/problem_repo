@@ -30,23 +30,19 @@ pub enum UsernameError {
     NotAvailable,
 }
 
-/// The fewest characters a **Username** may have.
 const MIN_CHARACTERS: usize = 3;
-/// The most characters a **Username** may have.
 const MAX_CHARACTERS: usize = 20;
 
-/// Names nobody may pick, matched against the whole folded form: the site's routes, the
-/// site's and the organisation's names, and words that would pass for a role on the site.
+/// Names nobody may pick, matched against the whole folded form: first the site's routes,
+/// then the site's and the organisation's names, then words that would pass for a role.
 ///
 /// Every entry is already folded (lowercase, no accents), or it could never match.
 const RESERVED: &[&str] = &[
-    // The site's routes.
     "entrar",
     "salir",
     "perfil",
     "privacidad",
     "api",
-    // The site's and the organisation's names.
     "problemrepository",
     "problem_repository",
     "problemrepo",
@@ -56,7 +52,6 @@ const RESERVED: &[&str] = &[
     "redplanettribe",
     "red_planet_tribe",
     "rpt",
-    // Role words.
     "admin",
     "administrador",
     "administradora",
@@ -79,7 +74,7 @@ const RESERVED: &[&str] = &[
 /// Every entry is already folded. Matching anywhere also refuses some innocent names
 /// (`computadora` contains one), which ADR 0013 accepts: the person is told only that the name
 /// is not available and picks another. Keep the list short, and leave out a word that sits
-/// inside many ordinary Spanish words.
+/// inside a common name or surname: `verga` is absent because of `Vergara`.
 const OFFENSIVE: &[&str] = &[
     "cabron",
     "carajo",
@@ -97,11 +92,9 @@ const OFFENSIVE: &[&str] = &[
     "pendej",
     "puta",
     "puto",
-    "verga",
     "zorra",
     "fuck",
     "nigger",
-    "shit",
 ];
 
 /// The unique name a **Member** picks on first login (GLOSSARY.md, ADR 0013).
@@ -133,20 +126,27 @@ impl Username {
         check_characters(typed)?;
         check_length(typed)?;
         check_ends(typed)?;
-        let username = Self::from_storage(typed.to_owned());
-        if is_reserved(&username.folded) || is_offensive(&username.folded) {
+        let folded = fold_all(typed);
+        if is_reserved(&folded) || is_offensive(&folded) {
             return Err(UsernameError::NotAvailable);
         }
-        Ok(username)
+        Ok(Self {
+            as_typed: typed.to_owned(),
+            folded,
+        })
     }
 
     /// Rebuilds a **Username** an adapter read from storage, from the name as typed.
     ///
     /// Nothing is validated: storage only holds what [`Username::new`] accepted, and a stored
     /// **Username** must stay readable even if a rule tightens or a list grows later.
+    ///
+    /// The folded form is derived again here, not read from storage. Storage keeps its own copy
+    /// as the uniqueness key, so a change to the folding must also rewrite the stored copies, or
+    /// the two disagree (ADR 0013 calls that change hard to reverse).
     #[must_use]
     pub fn from_storage(as_typed: String) -> Self {
-        let folded = as_typed.chars().map(fold).collect();
+        let folded = fold_all(&as_typed);
         Self { as_typed, folded }
     }
 
@@ -222,6 +222,10 @@ fn is_allowed(character: char) -> bool {
 /// Whether `character` is a letter of the Spanish alphabet, in either case.
 fn is_letter(character: char) -> bool {
     fold(character).is_ascii_lowercase()
+}
+
+fn fold_all(typed: &str) -> String {
+    typed.chars().map(fold).collect()
 }
 
 /// One character of the folded form: lowercased, its accent removed, ñ read as n.
@@ -434,6 +438,11 @@ mod tests {
                 "name {typed:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_common_surname_is_not_refused_for_a_word_inside_it() {
+        assert_eq!(refusal("Vergara"), None);
     }
 
     #[test]

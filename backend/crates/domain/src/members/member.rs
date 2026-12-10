@@ -66,8 +66,8 @@ impl Member {
     pub const fn from_storage(
         id: MemberId,
         username: Username,
-        consented_at: OffsetDateTime,
         consent_version: u32,
+        consented_at: OffsetDateTime,
     ) -> Self {
         Self {
             id,
@@ -155,8 +155,8 @@ mod tests {
         let member = Member::from_storage(
             MemberId::new(UUID),
             Username::from_storage("Peña".to_owned()),
-            consented_at,
             2,
+            consented_at,
         );
 
         assert_eq!(member.id(), MemberId::new(UUID));

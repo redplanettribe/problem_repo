@@ -56,9 +56,9 @@ crates/domain/src/
     application/           not yet built: one file per use case, and the ports they need
   members/                 the Members feature
     mod.rs                 re-exports Member, MemberId, Username and UsernameError
-    member.rs              the Member entity and its id value object (MemberId)
+    member.rs              the Member entity, its id value object (MemberId) and their unit tests
     username.rs            the Username value object, its rules (UsernameError), its folded form,
-                           and the reserved and offensive lists
+                           the reserved and offensive lists, and its unit tests
 ```
 
 ### `backend/crates/api`: the adapters
