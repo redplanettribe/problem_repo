@@ -16,6 +16,7 @@ This amends ADR 0004, which knew only GCP and Sevalla.
 ## Consequences
 
 - The member account is created by hand, once: the account, a maintainer's IAM Identity Center admin permission set on it, a budget alarm, and the SES production access request in `us-east-1`, which can take days.
+  Amended 2026-12-09: the production access request is filed by hand after the maintainer-local apply, once SES shows the domain identity verified, because the SES console refuses the request until a verified identity exists; the account itself is still created first.
 - `us-east-1` sits in the same metro as Sevalla's `us-ashburn-1`.
 - Mail comes from `codigo@login.soluciones.redplanettribe.org`, a domain identity with Easy DKIM and the custom MAIL FROM `bounce.login.soluciones.redplanettribe.org`, so both SPF and DKIM align.
   Its DMARC record is `_dmarc.login.soluciones.redplanettribe.org` with `v=DMARC1; p=reject; adkim=s; aspf=s` and no reports; the apex's DMARC is untouched.
