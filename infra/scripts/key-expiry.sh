@@ -10,8 +10,11 @@
 # Plain bash, date math included, so it runs the same on Linux and macOS without Terraform.
 set -euo pipefail
 
+# shellcheck source=scripts/rfc3339.sh
+source "$(dirname "${BASH_SOURCE[0]}")/rfc3339.sh"
+
 warning_days=30
-literal='"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z"'
+literal="\"${rfc3339}\""
 
 usage() {
     echo "usage: key-expiry.sh <file> [now]" >&2
@@ -20,29 +23,6 @@ usage() {
 (($# >= 1 && $# <= 2)) || usage
 file="$1"
 now="${2:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
-
-# Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's days_from_civil).
-days_from_civil() {
-    local y=$(($1 - ($2 <= 2))) m=$2 d=$3
-    local era=$((y / 400))
-    local yoe=$((y - era * 400))
-    local doy=$(((153 * (m > 2 ? m - 3 : m + 9) + 2) / 5 + d - 1))
-    local doe=$((yoe * 365 + yoe / 4 - yoe / 100 + doy))
-    echo $((era * 146097 + doe - 719468))
-}
-
-# Seconds since the epoch of the RFC 3339 literal in BASH_REMATCH[1..6], or failure when it names
-# no real time (2027-02-30, 24:00:00).
-epoch_of_match() {
-    local y=$((10#${BASH_REMATCH[1]})) m=$((10#${BASH_REMATCH[2]})) d=$((10#${BASH_REMATCH[3]}))
-    local hh=$((10#${BASH_REMATCH[4]})) mm=$((10#${BASH_REMATCH[5]})) ss=$((10#${BASH_REMATCH[6]}))
-    local month_days=(0 31 28 31 30 31 30 31 31 30 31 30 31)
-    if ((y % 4 == 0 && (y % 100 != 0 || y % 400 == 0))); then
-        month_days[2]=29
-    fi
-    ((m >= 1 && m <= 12 && d >= 1 && d <= month_days[m] && hh < 24 && mm < 60 && ss < 60)) || return 1
-    echo $(($(days_from_civil "${y}" "${m}" "${d}") * 86400 + hh * 3600 + mm * 60 + ss))
-}
 
 if ! [[ "\"${now}\"" =~ ^${literal}$ ]] || ! now_epoch="$(epoch_of_match)"; then
     echo "key-expiry: now must be like 2027-01-01T00:00:00Z, got ${now}" >&2

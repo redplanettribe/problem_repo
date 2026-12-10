@@ -1,5 +1,6 @@
 # The decisions ADR 0004, ADR 0007, ADR 0008 and decision #26 encode in this root, checked against
-# a mocked apply: no Sevalla key and no state bucket are needed. random_password runs for real.
+# a mocked apply, and those of ADR 0016 for login mail: no Sevalla key, no AWS credentials and no
+# state bucket are needed. random_password runs for real.
 
 mock_provider "sevalla" {
   # The records Sevalla asks for on DNS other than Cloudflare, as full names, grouped and in the
@@ -21,6 +22,35 @@ override_module {
     web_size_id      = "size-s1"
     job_size_id      = "size-h1"
     database_size_id = "db-size-db1"
+  }
+}
+
+mock_provider "aws" {}
+
+# The ARNs and the three Easy DKIM tokens as AWS gives them.
+override_resource {
+  target = aws_sesv2_email_identity.login
+  values = {
+    arn = "arn:aws:ses:us-east-1:123456789012:identity/login.soluciones.redplanettribe.org"
+    dkim_signing_attributes = {
+      tokens = ["dkimtoken1", "dkimtoken2", "dkimtoken3"]
+    }
+  }
+}
+
+override_resource {
+  target = aws_sesv2_configuration_set.login
+  values = {
+    arn = "arn:aws:ses:us-east-1:123456789012:configuration-set/problem-repo-login"
+  }
+}
+
+override_resource {
+  target = aws_iam_access_key.ses_sender
+  values = {
+    id          = "AKIAEXAMPLEKEYID"
+    secret      = "example-secret-access-key"
+    create_date = "2026-12-09T12:00:00Z"
   }
 }
 
@@ -122,17 +152,33 @@ run "env_vars" {
     condition = {
       for key, env_var in sevalla_application_environment_variable.config : key => nonsensitive(env_var.value)
       } == {
-      SITE_URL         = "https://soluciones.redplanettribe.org"
-      API_INTERNAL_URL = "http://127.0.0.1:8081"
-      RUST_LOG         = "info"
-      LOG_FORMAT       = "json"
+      SITE_URL              = "https://soluciones.redplanettribe.org"
+      API_INTERNAL_URL      = "http://127.0.0.1:8081"
+      RUST_LOG              = "info"
+      LOG_FORMAT            = "json"
+      PUBLIC_ORIGIN         = "https://soluciones.redplanettribe.org"
+      LOGIN_CODE_SENDER     = "ses"
+      AWS_REGION            = "us-east-1"
+      AWS_ACCESS_KEY_ID     = "AKIAEXAMPLEKEYID"
+      LOGIN_EMAIL_FROM      = "codigo@login.soluciones.redplanettribe.org"
+      SES_CONFIGURATION_SET = "problem-repo-login"
     }
-    error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info and LOG_FORMAT=json."
+    error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info, LOG_FORMAT=json and the six plain login variables of spec #120."
   }
 
   assert {
-    condition     = keys(sevalla_application_environment_variable.secret) == ["DATABASE_URL"]
-    error_message = "DATABASE_URL, and nothing else, must be a secret env var."
+    condition     = sevalla_application_environment_variable.config["PUBLIC_ORIGIN"].value == sevalla_application_environment_variable.config["SITE_URL"].value
+    error_message = "PUBLIC_ORIGIN must come from the same source as SITE_URL."
+  }
+
+  assert {
+    condition     = keys(sevalla_application_environment_variable.secret) == ["AWS_SECRET_ACCESS_KEY", "DATABASE_URL"]
+    error_message = "DATABASE_URL and AWS_SECRET_ACCESS_KEY, and nothing else, must be secret env vars."
+  }
+
+  assert {
+    condition     = nonsensitive(sevalla_application_environment_variable.secret["AWS_SECRET_ACCESS_KEY"].value) == "example-secret-access-key"
+    error_message = "AWS_SECRET_ACCESS_KEY must be the sending key's secret."
   }
 
   assert {
@@ -213,8 +259,14 @@ run "domain" {
       { type = "TXT", name = "_cf-custom-hostname.soluciones.redplanettribe.org", host = "_cf-custom-hostname.soluciones", value = "ownership-token" },
       { type = "TXT", name = "_acme-challenge.soluciones.redplanettribe.org", host = "_acme-challenge.soluciones", value = "acme-token" },
       { type = "A", name = "soluciones.redplanettribe.org", host = "soluciones", value = "203.0.113.10" },
+      { type = "CNAME", name = "dkimtoken1._domainkey.login.soluciones.redplanettribe.org", host = "dkimtoken1._domainkey.login.soluciones", value = "dkimtoken1.dkim.amazonses.com" },
+      { type = "CNAME", name = "dkimtoken2._domainkey.login.soluciones.redplanettribe.org", host = "dkimtoken2._domainkey.login.soluciones", value = "dkimtoken2.dkim.amazonses.com" },
+      { type = "CNAME", name = "dkimtoken3._domainkey.login.soluciones.redplanettribe.org", host = "dkimtoken3._domainkey.login.soluciones", value = "dkimtoken3.dkim.amazonses.com" },
+      { type = "MX", name = "bounce.login.soluciones.redplanettribe.org", host = "bounce.login.soluciones", value = "10 feedback-smtp.us-east-1.amazonses.com" },
+      { type = "TXT", name = "bounce.login.soluciones.redplanettribe.org", host = "bounce.login.soluciones", value = "v=spf1 include:amazonses.com ~all" },
+      { type = "TXT", name = "_dmarc.login.soluciones.redplanettribe.org", host = "_dmarc.login.soluciones", value = "v=DMARC1; p=reject; adkim=s; aspf=s" },
     ]
-    error_message = "dns_records must list each record's type, full name, Namecheap host and value."
+    error_message = "dns_records must list each record's type, full name, Namecheap host and value: the site's, then login mail's."
   }
 }
 
@@ -230,11 +282,96 @@ run "dns_records_with_relative_names" {
   }
 
   assert {
-    condition = output.dns_records == [
+    condition = slice(output.dns_records, 0, 3) == [
       { type = "TXT", name = "_cf-custom-hostname.soluciones.redplanettribe.org", host = "_cf-custom-hostname.soluciones", value = "ownership-token" },
       { type = "TXT", name = "_acme-challenge.soluciones.redplanettribe.org", host = "_acme-challenge.soluciones", value = "acme-token" },
       { type = "A", name = "soluciones.redplanettribe.org", host = "soluciones", value = "203.0.113.10" },
     ]
     error_message = "dns_records must give full names whatever form Sevalla returns them in."
+  }
+}
+
+run "login_mail_identity" {
+  command = apply
+
+  assert {
+    condition     = aws_sesv2_email_identity.login.email_identity == "login.soluciones.redplanettribe.org"
+    error_message = "Login mail must come from the domain identity login.soluciones.redplanettribe.org (ADR 0016)."
+  }
+
+  assert {
+    condition     = aws_sesv2_email_identity.login.dkim_signing_attributes[0].next_signing_key_length == "RSA_2048_BIT"
+    error_message = "The identity must sign with Easy DKIM."
+  }
+
+  assert {
+    condition     = aws_sesv2_email_identity.login.configuration_set_name == "problem-repo-login"
+    error_message = "The configuration set must be the identity's default."
+  }
+
+  assert {
+    condition = (
+      aws_sesv2_email_identity_mail_from_attributes.login.email_identity == "login.soluciones.redplanettribe.org"
+      && aws_sesv2_email_identity_mail_from_attributes.login.mail_from_domain == "bounce.login.soluciones.redplanettribe.org"
+    )
+    error_message = "The identity's custom MAIL FROM must be bounce.login.soluciones.redplanettribe.org (ADR 0016)."
+  }
+}
+
+run "configuration_set" {
+  command = apply
+
+  assert {
+    condition     = toset(aws_sesv2_configuration_set.login.suppression_options[0].suppressed_reasons) == toset(["BOUNCE", "COMPLAINT"])
+    error_message = "The configuration set must suppress addresses that bounce or complain."
+  }
+
+  assert {
+    condition     = aws_sesv2_configuration_set.login.reputation_options[0].reputation_metrics_enabled
+    error_message = "The configuration set must record reputation metrics."
+  }
+
+  assert {
+    condition     = aws_sesv2_configuration_set.login.delivery_options[0].max_delivery_seconds == 600
+    error_message = "SES must stop retrying a Login code once it has expired, 10 minutes after sending (ADR 0012)."
+  }
+}
+
+run "sending_key" {
+  command = apply
+
+  assert {
+    condition     = aws_iam_user.ses_sender.path == "/problem-repo/" && aws_iam_user.ses_sender.name == "ses-sender"
+    error_message = "The API must send as the IAM user /problem-repo/ses-sender."
+  }
+
+  assert {
+    condition     = aws_iam_user_policy.ses_sender.user == "ses-sender" && aws_iam_access_key.ses_sender.user == "ses-sender"
+    error_message = "The policy and the one access key must belong to ses-sender."
+  }
+
+  # The whole policy, so a second statement, action or resource fails here.
+  assert {
+    condition = jsondecode(aws_iam_user_policy.ses_sender.policy) == {
+      Version = "2012-10-17"
+      Statement = [{
+        Sid    = "SendLoginCodes"
+        Effect = "Allow"
+        Action = "ses:SendEmail"
+        Resource = [
+          "arn:aws:ses:us-east-1:123456789012:identity/login.soluciones.redplanettribe.org",
+          "arn:aws:ses:us-east-1:123456789012:configuration-set/problem-repo-login",
+        ]
+        Condition = {
+          StringEquals = { "ses:FromAddress" = "codigo@login.soluciones.redplanettribe.org" }
+        }
+      }]
+    }
+    error_message = "The sending key may only ses:SendEmail, on our identity and configuration set, from codigo@login.soluciones.redplanettribe.org."
+  }
+
+  assert {
+    condition     = output.ses_sender_key_created_at == "2026-12-09T12:00:00Z"
+    error_message = "ses_sender_key_created_at must be the access key's creation time, for the weekly key-age check."
   }
 }

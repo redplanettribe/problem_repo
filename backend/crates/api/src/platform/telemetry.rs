@@ -30,7 +30,7 @@ use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormattedFields, MakeWrit
 use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 
-use crate::http::client_ip::{FORWARDED_FOR_HEADER, TrustedProxies};
+use crate::http::client::Client;
 
 /// The header that carries the request id between the browser, Node and Rust.
 pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
@@ -109,16 +109,14 @@ pub fn init_logging(format: LogFormat) -> Result<(), TryInitError> {
 
 /// Accepts or generates the request id, echoes it in the response and logs each request on a
 /// span that carries it, so every line logged while handling the request has its `request_id`.
-/// The span also names the client's address, read through `trusted_proxies`.
-pub(crate) fn with_request_id(router: Router, trusted_proxies: TrustedProxies) -> Router {
+/// The span also names the client, as `client_ip`.
+pub(crate) fn with_request_id(router: Router) -> Router {
     // The last layer added is the outermost: the id is set before the span is created.
     router
         .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
         .layer(
             TraceLayer::new_for_http()
-                .make_span_with(move |request: &Request<Body>| {
-                    request_span(request, &trusted_proxies)
-                })
+                .make_span_with(request_span::<Body>)
                 .on_response(log_response::<Body>),
         )
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, MakeRequestUuid))
@@ -126,24 +124,17 @@ pub(crate) fn with_request_id(router: Router, trusted_proxies: TrustedProxies) -
 
 /// The span of one request. Health probes arrive every few seconds from compose and Sevalla, so
 /// their spans are `debug` and they leave no line at the default `info`.
-fn request_span<B>(request: &Request<B>, trusted_proxies: &TrustedProxies) -> Span {
+fn request_span<B>(request: &Request<B>) -> Span {
     let headers = request.headers();
     let request_id = headers
         .get(&REQUEST_ID_HEADER)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
     // The peer is known when the server is run with connect info, as `backend serve` is.
-    let client_ip =
-        request
-            .extensions()
-            .get::<ConnectInfo<SocketAddr>>()
-            .map(|ConnectInfo(peer)| {
-                let forwarded_for = headers
-                    .get_all(FORWARDED_FOR_HEADER)
-                    .iter()
-                    .filter_map(|value| value.to_str().ok());
-                trusted_proxies.client_ip(peer.ip(), forwarded_for)
-            });
+    let client = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(peer)| Client::resolve(peer.ip(), headers));
     let method = request.method();
     let uri = request.uri();
     let span = if uri.path().starts_with("/api/health/") {
@@ -165,8 +156,8 @@ fn request_span<B>(request: &Request<B>, trusted_proxies: &TrustedProxies) -> Sp
             client_ip = field::Empty
         )
     };
-    if let Some(client_ip) = client_ip {
-        span.record("client_ip", field::display(client_ip));
+    if let Some(client) = client {
+        span.record("client_ip", field::display(client));
     }
     span
 }

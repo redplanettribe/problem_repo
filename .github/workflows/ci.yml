@@ -214,9 +214,11 @@ jobs:
 
   # Terraform: fmt, validate and the mocked `terraform test` on every root under infra/, for
   # everyone. On same-repo pull requests it then plans the `production` root as `tf-plan` (ADR 0004)
-  # with the `ci-plan` Sevalla key and posts the plan to the job summary. Fork pull requests get
-  # no OIDC token and no secrets, so their plan is skipped with a notice and the job still passes.
-  # Never move the plan to pull_request_target: the workload identity provider refuses it.
+  # with the `ci-plan` Sevalla key and the `tf-plan` AWS role (ADR 0016), and posts the plan to the
+  # job summary. Fork pull requests get no OIDC token and no secrets, so their plan is skipped with
+  # a notice and the job still passes.
+  # Never move the plan to pull_request_target: the workload identity provider and the AWS role
+  # both refuse it.
   infra:
     needs: changes
     if: needs.changes.outputs.infra == 'true'
@@ -224,7 +226,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # The plan's Workload Identity Federation token; the one job in this workflow holding it.
+      # The plan's OIDC token, for Workload Identity Federation and the AWS role; the one job in
+      # this workflow holding it.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -238,6 +241,7 @@ jobs:
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_TF_PLAN_SERVICE_ACCOUNT: ${{ vars.GCP_TF_PLAN_SERVICE_ACCOUNT }}
           TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_TF_PLAN_ROLE: ${{ vars.AWS_TF_PLAN_ROLE }}
           SEVALLA_CI_PLAN_KEY: ${{ secrets.SEVALLA_CI_PLAN_KEY }}
         run: |
           if [[ "${SAME_REPO}" != true ]]; then
@@ -248,7 +252,7 @@ jobs:
             exit 0
           fi
           infra/scripts/require-settings.sh "the production plan" GCP_WORKLOAD_IDENTITY_PROVIDER \
-            GCP_TF_PLAN_SERVICE_ACCOUNT TF_STATE_BUCKET "SEVALLA_CI_PLAN_KEY (secret)"
+            GCP_TF_PLAN_SERVICE_ACCOUNT TF_STATE_BUCKET AWS_TF_PLAN_ROLE "SEVALLA_CI_PLAN_KEY (secret)"
           echo "plan=true" >> "${GITHUB_OUTPUT}"
       # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
       # On pull_request both resolve to the pull request's own tree.
@@ -256,6 +260,7 @@ jobs:
         with:
           service-account: ${{ steps.plan-gate.outputs.plan == 'true' && vars.GCP_TF_PLAN_SERVICE_ACCOUNT || '' }}
           workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          aws-role: ${{ steps.plan-gate.outputs.plan == 'true' && vars.AWS_TF_PLAN_ROLE || '' }}
       # renovate: datasource=github-releases depName=casey/just
       - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:

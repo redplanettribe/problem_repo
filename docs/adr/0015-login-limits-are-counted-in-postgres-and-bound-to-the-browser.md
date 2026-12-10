@@ -15,7 +15,7 @@ The design is resolved in [issue #113](https://github.com/redplanettribe/problem
 
 - "Send me a code" sets a short-lived `__Host-` cookie naming this pending login, and the check accepts a code only with it; a new request voids only the earlier codes of the same browser, so codes requested elsewhere for the same address stay valid until they expire.
 - An address, the trimmed and lowercased Login subject, can be sent a code at most once a minute, 5 times an hour and 10 times a day.
-- A client can be sent at most 20 codes an hour and 50 a day; it is identified by `CF-Connecting-IP`, trusted only when the socket peer is loopback, falling back to the socket peer when the header is absent, and grouped by /64 for IPv6. This names the header that [ADR 0003](0003-nextjs-fronts-rust-in-one-container.md)'s trusted-proxy line leaves open; a forged header still meets the per-address and site-wide caps.
+- A client can be sent at most 20 codes an hour and 50 a day; it is identified by `CF-Connecting-IP`, trusted only when the socket peer is loopback, falling back to the socket peer when the header is absent, and grouped by /64 for IPv6. This replaces the `X-Forwarded-For` trusted-proxy list [ADR 0003](0003-nextjs-fronts-rust-in-one-container.md) first described; a forged header still meets the per-address and site-wide caps.
 - The whole site sends at most 300 codes an hour and 1,000 a day, and reaching that logs a warning; until the window rolls over nobody can log in, while Members already logged in keep their sessions.
 - The limits are constants in code, not environment variables.
 - A request over any cap sends nothing and answers `429` with `Retry-After`; caps apply the same to every address, so the answer never reveals whether one belongs to a Member.

@@ -54,6 +54,11 @@ crates/domain/src/
     mod.rs                 re-exports Problem and ProblemError
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
     application/           not yet built: one file per use case, and the ports they need
+  members/                 the Members feature
+    mod.rs                 re-exports Member, MemberId, Username and UsernameError
+    member.rs              the Member entity, its id value object (MemberId) and their unit tests
+    username.rs            the Username value object, its rules (UsernameError), its folded form,
+                           the reserved and offensive lists, and its unit tests
 ```
 
 ### `backend/crates/api`: the adapters
@@ -76,7 +81,7 @@ crates/api/src/
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
-    client_ip.rs           TrustedProxies and client IP resolution
+    client.rs              Client: who a request comes from, the way the login caps count it
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check
@@ -106,7 +111,8 @@ frontend/
                            globals.css, icon.svg, ...
     _components/           components only the root route's files use: the home page's
                            (problem-list.tsx, empty-state.tsx), the layout's and the error
-                           boundaries' (request-id.tsx, server-error-page.tsx)
+                           boundaries' (request-id.tsx, server-error-page.tsx, site-footer.tsx)
+    privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
   lib/

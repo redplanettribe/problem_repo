@@ -25,9 +25,12 @@ This amends ADR 0004, which knew only GCP and Sevalla.
   A code sent to a suppressed address is silently not delivered, which the response to "send me a code" already hides.
 - `infra/bootstrap/` gains the `aws` provider: the GitHub OIDC identity provider and two IAM roles, `tf-plan`, assumable only from this repo's `pull_request` runs, and `tf-apply`, assumable only from the `production` environment, with the same immutable subjects as the GCP pool and `pull_request_target` refused.
   Their ARNs are GitHub variables beside `GCP_TF_*`, not secrets.
+  Amended 2026-12-09: IAM has no condition key for the token's `event_name`, so `tf-plan` refuses `pull_request_target` by also requiring the token's `ref` to be a pull request's merge ref.
+  `tf-plan` also trusts `scheduled.yml` as it is on `main`, pinned by `job_workflow_ref`, because the weekly drift check plans `infra/production/` ([ADR 0008](0008-every-merge-to-main-deploys-the-tested-tree.md)); unlike the GCP pool, that cannot tell a scheduled run of that file from a dispatched one.
 - `infra/production/` gains the `aws` provider: the identity, MAIL FROM, configuration set, the sending IAM user and its access key, and the env vars that carry them, so the key reaches Sevalla without anyone copying it.
 - `tf-plan` reads; `tf-apply` may only `ses:Put*`, `ses:Update*` and `ses:Tag*` on our identity and configuration set and update the policies under our IAM user path.
   Creating, destroying or replacing anything, including rotating the key, is a maintainer-local apply with their SSO admin session.
+  Amended 2026-12-09: `tf-apply` gets no IAM write at all. Whoever can rewrite the sending user's policy can widen the one static credential, whose secret `tf-apply` reads from state, so a change to that policy is a maintainer-local apply too.
 - Terraform never manages any `aws_sesv2_account_*` setting, the production access request, the account-level suppression list, dedicated IPs, receipt rules, any other identity, Organizations, the budget, IAM Identity Center or the account alias.
 - The app sends as the IAM user `/problem-repo/ses-sender`, whose one access key may only `ses:SendEmail` on our identity and configuration set, conditioned on `ses:FromAddress` being `codigo@login.soluciones.redplanettribe.org`.
   Sevalla has no workload identity, so this static key is the one long-lived AWS credential; its secret sits in state beside the database password.

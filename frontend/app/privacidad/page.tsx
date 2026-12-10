@@ -1,0 +1,112 @@
+import type { Metadata } from "next";
+import { getFormatter, getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+import { openGraphLocale } from "@/i18n/locale";
+
+// The day this text took effect. A change that only fixes wording moves this date; a material
+// change (a new purpose, kind of data or recipient) also bumps the consent version the API
+// holds, in the same pull request (ADR 0014).
+const EFFECTIVE_FROM = "2026-12-09";
+
+const OPERATOR_EMAIL = "privacidad@redplanettribe.org";
+const AUTHORITY_URL = "https://spdp.gob.ec";
+
+// In the law's order, which the copy relies on when it says "punto 10"; each has a title and
+// a body in the message catalogue.
+const ARTICLE_12_ITEMS = [
+  "purposes",
+  "legalBasis",
+  "processing",
+  "retention",
+  "database",
+  "origin",
+  "otherPurposes",
+  "operator",
+  "officer",
+  "transfers",
+  "consequences",
+  "inaccurateData",
+  "withdrawal",
+  "rights",
+  "portability",
+  "complaints",
+  "automatedDecisions",
+] as const;
+
+// What the tags in the catalogue's rich text become.
+const richText = {
+  email: OPERATOR_EMAIL,
+  p: (chunks: ReactNode) => <p>{chunks}</p>,
+  ul: (chunks: ReactNode) => <ul>{chunks}</ul>,
+  li: (chunks: ReactNode) => <li>{chunks}</li>,
+  strong: (chunks: ReactNode) => <strong>{chunks}</strong>,
+  code: (chunks: ReactNode) => <code>{chunks}</code>,
+  contact: (chunks: ReactNode) => (
+    <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+  ),
+  authority: (chunks: ReactNode) => <a href={AUTHORITY_URL}>{chunks}</a>,
+  // Details the Operator fills in under the pre-launch checklist (ADR 0014).
+  pending: (chunks: ReactNode) => <mark>{chunks}</mark>,
+};
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations();
+  const title = t("PrivacyNotice.title");
+  const description = t("PrivacyNotice.description");
+  return {
+    title,
+    description,
+    alternates: { canonical: "/privacidad" },
+    openGraph: {
+      type: "article",
+      url: "/privacidad",
+      siteName: t("Metadata.siteName"),
+      locale: openGraphLocale,
+      title,
+      description,
+    },
+  };
+}
+
+export default async function PrivacyNoticePage() {
+  const [t, format] = await Promise.all([
+    getTranslations("PrivacyNotice"),
+    getFormatter(),
+  ]);
+
+  return (
+    <main className="page privacy-notice">
+      <header className="page-header">
+        <h1>{t("title")}</h1>
+        <p>
+          <time dateTime={EFFECTIVE_FROM}>
+            {t("effectiveFrom", {
+              // A date with no time is midnight UTC; formatting it in Quito's zone would
+              // show the day before.
+              date: format.dateTime(new Date(EFFECTIVE_FROM), {
+                dateStyle: "long",
+                timeZone: "UTC",
+              }),
+            })}
+          </time>
+        </p>
+      </header>
+      <p>{t("intro")}</p>
+      <section aria-labelledby="privacy-summary-title">
+        <h2 id="privacy-summary-title">{t("summary.title")}</h2>
+        {t.rich("summary.body", richText)}
+      </section>
+      <section aria-labelledby="privacy-details-title">
+        <h2 id="privacy-details-title">{t("details.title")}</h2>
+        <ol className="privacy-items">
+          {ARTICLE_12_ITEMS.map((item) => (
+            <li key={item}>
+              <h3>{t(`items.${item}.title`)}</h3>
+              {t.rich(`items.${item}.body`, richText)}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </main>
+  );
+}

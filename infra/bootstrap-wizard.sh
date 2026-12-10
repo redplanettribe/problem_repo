@@ -5,7 +5,8 @@
 # and deleting the broad key. It runs every step it can and prints a checklist where only a human
 # can act (GCP console, Sevalla dashboard, Namecheap), then waits for Enter.
 #
-#   infra/bootstrap-wizard.sh [--dry-run] [--from <step>] [--project <id>] [--repo <owner/name>]
+#   infra/bootstrap-wizard.sh [--dry-run] [--from <step>] [--project <id>] [--aws-account <id>]
+#                             [--repo <owner/name>]
 #
 # --dry-run prints every command and checklist step and runs nothing. --from resumes at a named
 # step (`--help` lists them). Values pass between steps through Terraform's outputs, read again
@@ -17,7 +18,10 @@
 # copies at rest are the ones Terraform keeps in the state bucket.
 #
 # Needs terraform (the version in infra/.terraform-version), gcloud logged in as a maintainer,
-# gh logged in with admin rights on the repository, curl and jq. Bash 3.2 compatible (macOS).
+# gh logged in with admin rights on the repository, curl and jq. infra/bootstrap/ and
+# infra/production/ also reach the dedicated AWS account (ADR 0016), with whatever AWS credentials
+# the environment holds: start the wizard with the account's admin SSO session, e.g. AWS_PROFILE
+# after `aws sso login`. Bash 3.2 compatible (macOS).
 set -euo pipefail
 
 infra="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,6 +72,8 @@ variables=(
     "GCP_TF_PLAN_SERVICE_ACCOUNT tf_plan_service_account"
     "GCP_TF_APPLY_SERVICE_ACCOUNT tf_apply_service_account"
     "TF_STATE_BUCKET state_bucket"
+    "AWS_TF_PLAN_ROLE aws_tf_plan_role"
+    "AWS_TF_APPLY_ROLE aws_tf_apply_role"
 )
 # <secret> <output> [environment]: ci-plan is a repository secret, as pull request plans and
 # the drift check run outside the environment; ci-apply and ci-deploy live in `production` (ADR 0004).
@@ -82,11 +88,13 @@ sevalla_api="https://api.sevalla.com/v3"
 
 usage() {
     cat <<EOF
-usage: infra/bootstrap-wizard.sh [--dry-run] [--from <step>] [--project <id>] [--repo <owner/name>]
+usage: infra/bootstrap-wizard.sh [--dry-run] [--from <step>] [--project <id>] [--aws-account <id>]
+                                 [--repo <owner/name>]
 
   --dry-run           print every command and checklist step; run nothing
   --from <step>       resume at <step>, skipping the ones before it
   --project <id>      the GCP project ID (asked for when a step needs it)
+  --aws-account <id>  the dedicated AWS account's ID (asked for when a step needs it)
   --repo <owner/name> the GitHub repository (default redplanettribe/problem_repo)
 
 Steps, in order:
@@ -100,15 +108,17 @@ EOF
 dry_run=false
 from="${steps[0]}"
 project_id=""
+aws_account_id=""
 repo="redplanettribe/problem_repo"
 while (($# > 0)); do
     case "$1" in
         --dry-run) dry_run=true ;;
-        --from | --project | --repo)
+        --from | --project | --aws-account | --repo)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
                 --from) from="$2" ;;
                 --project) project_id="$2" ;;
+                --aws-account) aws_account_id="$2" ;;
                 --repo) repo="$2" ;;
             esac
             shift
@@ -249,6 +259,20 @@ need_project() {
     bucket="${project_id}-tfstate"
 }
 
+# infra/bootstrap/ refuses to apply with credentials for any other AWS account.
+need_aws_account() {
+    if [[ -z "${aws_account_id}" ]]; then
+        if dry; then
+            aws_account_id="<aws-account-id>"
+        else
+            read -r -p "     The dedicated AWS account's ID: " aws_account_id || die "no AWS account ID on standard input"
+        fi
+    fi
+    if [[ "${aws_account_id}" != "<aws-account-id>" && ! "${aws_account_id}" =~ ^[0-9]{12}$ ]]; then
+        die "'${aws_account_id}' is not an AWS account ID"
+    fi
+}
+
 # The roots after the bootstrap keep their state in the bucket.
 init_remote() {
     need_project
@@ -381,6 +405,7 @@ step_gcp_project() {
 
 step_bootstrap_apply() {
     need_project
+    need_aws_account
     # The google provider bills the API calls to the new project, as a user login needs.
     say "+ export GOOGLE_BILLING_PROJECT=$(quote "${project_id}") USER_PROJECT_OVERRIDE=true"
     export GOOGLE_BILLING_PROJECT="${project_id}" USER_PROJECT_OVERRIDE=true
@@ -392,7 +417,7 @@ step_bootstrap_apply() {
         say "The bucket ${bucket} exists and there is no local state: the state is in the bucket already."
         run rm -f bootstrap/backend_override.tf
         init_remote bootstrap
-        tf bootstrap apply -var="project_id=${project_id}"
+        tf bootstrap apply -var="project_id=${project_id}" -var="aws_account_id=${aws_account_id}"
         return
     fi
     say "The first apply runs from local state, through the git-ignored backend_override.tf"
@@ -400,7 +425,7 @@ step_bootstrap_apply() {
     say "+ printf 'terraform {\\n  backend \"local\" {}\\n}\\n' > bootstrap/backend_override.tf"
     dry || printf 'terraform {\n  backend "local" {}\n}\n' > bootstrap/backend_override.tf
     tf bootstrap init -input=false -reconfigure
-    tf bootstrap apply -var="project_id=${project_id}"
+    tf bootstrap apply -var="project_id=${project_id}" -var="aws_account_id=${aws_account_id}"
 }
 
 step_bootstrap_migrate() {
@@ -590,6 +615,7 @@ step_finish() {
     say "     [ ] Disable the *.sevalla.app domain in the Sevalla dashboard."
     say "     [ ] Create the UptimeRobot monitors on / and /api/health/live, and turn on Sevalla's failed-deploy email."
     say "     [ ] Record the instance's idle RSS."
+    say "     [ ] Once SES shows login.${domain} verified, file the SES production access request in us-east-1 (ADR 0016)."
 }
 
 if dry; then

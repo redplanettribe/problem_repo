@@ -1,5 +1,6 @@
 # The GCP side of ADR 0004: the state bucket, the workload identity federation that lets GitHub
 # Actions reach it without a stored credential, and the two service accounts CI impersonates.
+# The AWS side of ADR 0016 is in aws.tf.
 
 provider "google" {
   project = var.project_id

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The infra scripts against fixtures: key-expiry.sh with a fixed `now`, dns-records.sh
+# The infra scripts against fixtures: key-expiry.sh and key-age.sh with a fixed `now`, dns-records.sh
 # with a fake `dig` that answers from a zone file, image-digest.sh and require-public-image.sh with
 # a fake `docker` that answers from a registry file, require-settings.sh, plan.sh and
 # production-outputs.sh with a fake `terraform`, bootstrap-wizard.sh with fake terraform, gcloud,
@@ -69,6 +69,28 @@ if [[ "$(key_expiry "${access}" 2000-01-01T00:00:00Z | grep -c '^ok:')" != 3 ]];
     failures=$((failures + 1))
 fi
 
+# key-age.sh: fails once the SES sending key is older than 365 days.
+key_age() {
+    "${scripts}/key-age.sh" "$@"
+}
+expect pass "a young sending key" 'created 2026-12-09T12:00:00Z, 30 days ago' -- \
+    key_age 2026-12-09T12:00:00Z 2027-01-08T12:00:00Z
+expect pass "a sending key exactly 365 days old" '365 days ago' -- \
+    key_age 2026-12-09T12:00:00Z 2027-12-09T12:00:00Z
+expect fail "a sending key 365 days and one second old" '365 days ago \(more than 365\); rotate' -- \
+    key_age 2026-12-09T12:00:00Z 2027-12-09T12:00:01Z
+expect fail "a sending key two years old" '730 days ago' -- \
+    key_age 2026-12-09T12:00:00Z 2028-12-08T12:00:00Z
+expect pass "a year with a leap day is 366 days, so 365 days end a day early" '365 days ago' -- \
+    key_age 2027-12-09T12:00:00Z 2028-12-08T12:00:00Z
+expect fail "a creation time that is not one" 'created must be like' -- \
+    key_age 'null' 2027-01-01T00:00:00Z
+expect fail "a creation time after now" 'after now' -- \
+    key_age 2027-01-02T00:00:00Z 2027-01-01T00:00:00Z
+expect fail "a creation date that does not exist" 'created must be like' -- \
+    key_age 2027-02-30T00:00:00Z 2027-03-01T00:00:00Z
+expect fail "no creation time" 'usage' -- key_age
+
 # dns-records.sh: a fake dig answers `dig +short <type> <name>` from ${FAKE_ZONE}, one
 # "<type> <name> <answer>" per line, as dig prints answers (TXT quoted, maybe in chunks).
 mkdir -p "${scratch}/bin"
@@ -121,6 +143,13 @@ expect pass "a CNAME answer and value with trailing dots" 'www.redplanettribe.or
 zone 'CNAME www.redplanettribe.org other.example.net.'
 expect fail "a CNAME pointing elsewhere" 'expected target.example.net, found other.example.net' -- \
     dns_records "${scratch}/cname.tsv"
+printf 'MX\tbounce.login.soluciones.redplanettribe.org\t10 feedback-smtp.us-east-1.amazonses.com\n' > "${scratch}/mx.tsv"
+zone 'MX bounce.login.soluciones.redplanettribe.org 10 feedback-smtp.us-east-1.amazonses.com.'
+expect pass "an MX answer, priority first, with a trailing dot" 'is 10 feedback-smtp.us-east-1.amazonses.com$' -- \
+    dns_records "${scratch}/mx.tsv"
+zone 'MX bounce.login.soluciones.redplanettribe.org 20 feedback-smtp.us-east-1.amazonses.com.'
+expect fail "an MX record with another priority" 'expected 10 feedback-smtp.us-east-1.amazonses.com, found 20 feedback' -- \
+    dns_records "${scratch}/mx.tsv"
 zone "${good[@]}"
 expect fail "an empty dns_records output" 'no DNS records' -- \
     dns_records /dev/null
@@ -472,15 +501,15 @@ all_steps+=" dns-records domain-active domain-primary github-environment github-
 all_steps+=" delete-broad-key finish "
 
 reset_wizard
-expect pass "the wizard's dry run" 'Dry run' -- wizard --dry-run --project wizard-test-1
+expect pass "the wizard's dry run" 'Dry run' -- wizard --dry-run --project wizard-test-1 --aws-account 123456789012
 dry="${scratch}/dry"
-wizard --dry-run --project wizard-test-1 > "${dry}" 2>&1
+wizard --dry-run --project wizard-test-1 --aws-account 123456789012 > "${dry}" 2>&1
 check "the dry run prints every step in order" test "$(step_names "${dry}")" == "${all_steps}"
 check "the dry run runs no command" test ! -s "${WIZ_LOG}"
 check "the dry run keeps the local bootstrap state" test -e "${wiz}/infra/bootstrap/terraform.tfstate"
 check "the dry run writes no backend override" absent "${wiz}/infra/bootstrap/backend_override.tf"
 for line in \
-    '+ terraform -chdir=bootstrap apply -var=project_id=wizard-test-1' \
+    '+ terraform -chdir=bootstrap apply -var=project_id=wizard-test-1 -var=aws_account_id=123456789012' \
     '+ terraform -chdir=bootstrap init -input=false -migrate-state -force-copy -backend-config=bucket=wizard-test-1-tfstate' \
     '+ terraform -chdir=access apply -var=state_bucket=wizard-test-1-tfstate' \
     '+ terraform -chdir=production apply -refresh-only -auto-approve -input=false' \
@@ -527,7 +556,7 @@ check "ci-apply is a production environment secret" \
 check "ci-deploy is a production environment secret" \
     grep -qE 'ci_deploy_token \| gh secret set SEVALLA_CI_DEPLOY_KEY --repo [^ ]+ --env production$' "${dry}"
 
-wizard --dry-run --from github-secrets --project wizard-test-1 > "${scratch}/resumed" 2>&1
+wizard --dry-run --from github-secrets --project wizard-test-1 --aws-account 123456789012 > "${scratch}/resumed" 2>&1
 check "a dry run from github-secrets skips the earlier steps" \
     test "$(step_names "${scratch}/resumed")" == "github-secrets delete-broad-key finish "
 for step in ${all_steps}; do
@@ -536,11 +565,13 @@ for step in ${all_steps}; do
 done
 expect fail "an unknown step" "no step named 'nope'" -- wizard --dry-run --from nope
 expect fail "a malformed project ID" "is not a GCP project ID" -- wizard --dry-run --project 'Bad_Project'
+expect fail "a malformed AWS account ID" "is not an AWS account ID" -- \
+    wizard --dry-run --project wizard-test-1 --aws-account 1234
 
 # A whole run against the fakes. Standard input answers the prompts in order: Enter after the GCP
 # project, Enter after the Sevalla key's checklist, the key, then Enter for the rest.
 wizard_live() {
-    printf '\n\n%s\n\n\n\n\n\n' "${broad_key}" | wizard --project wizard-test-1 "$@"
+    printf '\n\n%s\n\n\n\n\n\n' "${broad_key}" | wizard --project wizard-test-1 --aws-account 123456789012 "$@"
 }
 rot13() {
     tr 'a-zA-Z' 'n-za-mN-ZA-M' <<<"$1"
@@ -568,7 +599,7 @@ for entry in \
 done
 check "the run enabled Cloud Resource Manager, then applied infra/bootstrap/" test \
     "$(grep -E '^(gcloud services enable|terraform -chdir=bootstrap apply)' "${WIZ_LOG}" | head -2 | tr '\n' '|')" == \
-    "gcloud services enable cloudresourcemanager.googleapis.com --project=wizard-test-1|terraform -chdir=bootstrap apply -var=project_id=wizard-test-1|"
+    "gcloud services enable cloudresourcemanager.googleapis.com --project=wizard-test-1|terraform -chdir=bootstrap apply -var=project_id=wizard-test-1 -var=aws_account_id=123456789012|"
 check "the run applied the application, imported the web process, then applied the rest" test \
     "$(grep -E '^terraform -chdir=production (apply|import)' "${WIZ_LOG}" | head -3 | tr '\n' '|')" == \
     "terraform -chdir=production apply -target=sevalla_application.app|terraform -chdir=production import sevalla_application_process.web app-1/web-1|terraform -chdir=production apply|"
@@ -580,7 +611,7 @@ check "the run printed no secret" lacks "${WIZ_NONCE}" "${live}"
 # production-apply again, with the web process in the state: no targeted apply, no import. Standard
 # input: the key, then Enter for the rest.
 wizard_from_production() {
-    printf '%s\n%s\n\n\n\n\n\n' "${broad_key}" "$@" | wizard --project wizard-test-1 --from production-apply
+    printf '%s\n%s\n\n\n\n\n\n' "${broad_key}" "$@" | wizard --project wizard-test-1 --aws-account 123456789012 --from production-apply
 }
 : > "${WIZ_LOG}"
 expect pass "a run resumed at production-apply with the web process in the state" 'Done\.' -- \
@@ -603,7 +634,7 @@ unset WIZ_CURL_WEB
 reset_wizard
 expect fail "production-apply refuses the placeholder as an ID in a live run" 'not a Sevalla process ID' -- \
     env WIZ_CURL_WEB=fail bash -c "printf '%s\n<web-process-id>\n' '${broad_key}' |
-        PATH='${wiz}/bin:${PATH}' SEVALLA_API_KEY= '${wiz}/infra/bootstrap-wizard.sh' --project wizard-test-1 --from production-apply"
+        PATH='${wiz}/bin:${PATH}' SEVALLA_API_KEY= '${wiz}/infra/bootstrap-wizard.sh' --project wizard-test-1 --aws-account 123456789012 --from production-apply"
 
 reset_wizard
 expect pass "a run resumed at github-variables" 'Step 12/15: github-variables' -- \

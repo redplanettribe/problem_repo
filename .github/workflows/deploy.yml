@@ -43,9 +43,10 @@ jobs:
     permissions:
       contents: read
       packages: write # push the image and the attestation to GHCR
-      # Sigstore's signing certificate for the attestation. Neither service account in
-      # infra/bootstrap/ trusts this job's token: tf-plan wants a pull_request or schedule run,
-      # tf-apply the `production` environment. Never give this job `environment: production`.
+      # Sigstore's signing certificate for the attestation. Neither service account and neither
+      # AWS role in infra/bootstrap/ trusts this job's token: tf-plan wants a pull_request or
+      # schedule run, tf-apply the `production` environment. Never give this job
+      # `environment: production`.
       id-token: write
       attestations: write # record the attestation on the repository
     outputs:
@@ -93,7 +94,9 @@ jobs:
   # `terraform apply` on infra/production/ before the deploy, so new env vars exist before the
   # code that reads them, and any drift is corrected (ADR 0008). It runs as `tf-apply`, which
   # trusts only this repository's `production` environment, with the `ci-apply` Sevalla key: read
-  # and update on the app and database, so it can neither create nor destroy (ADR 0004).
+  # and update on the app and database, so it can neither create nor destroy (ADR 0004). The
+  # `tf-apply` AWS role is held to the same: it reads, and updates the SES identity and
+  # configuration set (ADR 0016).
   apply:
     needs: build-push
     if: github.event_name == 'push'
@@ -104,8 +107,8 @@ jobs:
     environment: production
     permissions:
       contents: read
-      # The Workload Identity Federation token; the one job in this workflow that can
-      # impersonate `tf-apply` (build-push's token only signs the attestation).
+      # The OIDC token, for Workload Identity Federation and the AWS role; the one job in this
+      # workflow that can apply as `tf-apply` (build-push's token only signs the attestation).
       id-token: write
     outputs:
       # Terraform's outputs, so the deploy and the smoke check follow the state, not a copy.
@@ -121,11 +124,12 @@ jobs:
           GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           GCP_TF_APPLY_SERVICE_ACCOUNT: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
           TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_TF_APPLY_ROLE: ${{ vars.AWS_TF_APPLY_ROLE }}
           SEVALLA_CI_APPLY_KEY: ${{ secrets.SEVALLA_CI_APPLY_KEY }}
           SEVALLA_CI_DEPLOY_KEY: ${{ secrets.SEVALLA_CI_DEPLOY_KEY }}
         run: >-
           infra/scripts/require-settings.sh "the production apply" GCP_WORKLOAD_IDENTITY_PROVIDER
-          GCP_TF_APPLY_SERVICE_ACCOUNT TF_STATE_BUCKET
+          GCP_TF_APPLY_SERVICE_ACCOUNT TF_STATE_BUCKET AWS_TF_APPLY_ROLE
           "SEVALLA_CI_APPLY_KEY (production environment secret)"
           "SEVALLA_CI_DEPLOY_KEY (production environment secret)"
       # `./` until actionlint parses GitHub's `$/` self-repository syntax (rhysd/actionlint#711).
@@ -134,6 +138,7 @@ jobs:
         with:
           service-account: ${{ vars.GCP_TF_APPLY_SERVICE_ACCOUNT }}
           workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          aws-role: ${{ vars.AWS_TF_APPLY_ROLE }}
       # The plan is saved and posted to the job summary, then exactly that plan is applied. The
       # apply holds the state lock; ci.yml's pull request plans never take it.
       - name: Apply infra/production/

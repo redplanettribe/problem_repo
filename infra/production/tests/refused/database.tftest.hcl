@@ -12,6 +12,8 @@ mock_provider "sevalla" {
   }
 }
 
+mock_provider "aws" {}
+
 override_module {
   target = module.placement
   outputs = {
