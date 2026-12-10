@@ -7,7 +7,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
-use api::{AppState, Config, LogFormat, MIGRATOR, check_schema, clean_up, init_logging, router};
+use api::{
+    AppState, Config, LogFormat, MIGRATOR, SenderAdapter, check_schema, clean_up, init_logging,
+    router,
+};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
@@ -64,6 +67,7 @@ async fn migrate() -> anyhow::Result<()> {
 
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
+    let login_code_sender = SenderAdapter::from_config(&config.login_code_sender)?;
 
     // Connect lazily: after startup, a database blip fails readiness, not the process.
     let pool = PgPoolOptions::new()
@@ -91,6 +95,7 @@ async fn serve() -> anyhow::Result<()> {
             pool,
             version: VERSION,
             public_origin: config.public_origin,
+            login_code_sender,
         })
         // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),

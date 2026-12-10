@@ -34,3 +34,13 @@ impl CurrentMemberResponse {
         }
     }
 }
+
+/// The login attempt of the browser that asks: what its page shows while the person looks for
+/// the Login code.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = LoginAttempt)]
+pub struct LoginAttemptResponse {
+    /// The email address the Login code was sent to, trimmed and lowercased.
+    pub email: String,
+}

@@ -3,6 +3,8 @@ use domain::members::{Member, MemberId, Session, SessionTokenHash, Username};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
+use super::failed;
+
 /// The sessions in Postgres: one row each, keyed by the hash of its token (ADR 0011).
 pub struct PgSessionRepository<'a> {
     pool: &'a PgPool,
@@ -13,14 +15,6 @@ impl<'a> PgSessionRepository<'a> {
     #[must_use]
     pub const fn new(pool: &'a PgPool) -> Self {
         Self { pool }
-    }
-}
-
-/// Logs why storage failed, since the use case is told only that it did.
-fn failed(action: &'static str) -> impl FnOnce(sqlx::Error) -> RepositoryError {
-    move |error| {
-        tracing::error!(%error, "cannot {action}");
-        RepositoryError
     }
 }
 

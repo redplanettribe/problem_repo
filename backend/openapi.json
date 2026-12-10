@@ -62,6 +62,121 @@
         }
       }
     },
+    "/api/v1/login/attempt": {
+      "get": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The login attempt of the browser that asks, named by its login cookie.",
+        "operationId": "getLoginAttempt",
+        "responses": {
+          "200": {
+            "description": "This browser's login attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginAttempt"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This browser has no login attempt",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/login/codes": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Sends a Login code to an email address, then sends the browser to the page that asks for\nit.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The answer is the same whether or not the address belongs to a Member. When no code\nis sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email\naddress), `error=limite&minutos=N` (too many codes for the address or the client; another\nmay be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right\nnow).",
+        "operationId": "sendLoginCode",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCodeForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "A Login code was sent and `Location` is `/entrar/codigo`, with `aviso=reenviado` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when a code was sent: the login cookie, which names this browser's login attempt"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -272,6 +387,29 @@
           }
         }
       },
+      "LoginAttempt": {
+        "type": "object",
+        "description": "The login attempt of the browser that asks: what its page shows while the person looks for\nthe Login code.",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The email address the Login code was sent to, trimmed and lowercased."
+          }
+        }
+      },
+      "LoginCodeForm": {
+        "type": "object",
+        "description": "What the form on `/entrar` posts to ask for a Login code.",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The email address to send the Login code to, as the person typed it. A form without\nthe field is answered like one whose address is not valid."
+          }
+        }
+      },
       "Page_Problem": {
         "type": "object",
         "required": [
@@ -420,6 +558,12 @@
       }
     },
     "securitySchemes": {
+      "loginCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-login",
+        "description": "The login attempt of one browser. The API sets it when it sends a Login code; a browser sends it by itself."
+      },
       "sessionCookie": {
         "type": "apiKey",
         "in": "cookie",

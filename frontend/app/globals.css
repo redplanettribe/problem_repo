@@ -142,8 +142,10 @@ a {
   font-size: 0.875rem;
 }
 
-/* "Salir" is a form's button, since logging out is a POST, but it reads as the link beside it. */
-.site-header button {
+/* A form's button that reads as the link beside it: "Salir" and "Enviarme otro código" are
+   POSTs, so they cannot be links. */
+.site-header button,
+.link-button {
   padding: 0;
   border: 0;
   background: none;
@@ -194,5 +196,69 @@ a {
 }
 
 .privacy-notice a {
+  overflow-wrap: anywhere;
+}
+
+.form {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 24rem;
+}
+
+.form label {
+  font-weight: 600;
+}
+
+.form input {
+  padding: 0.625rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.form input[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.form button {
+  margin-top: 0.5rem;
+  padding: 0.625rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.form-error {
+  margin: 0;
+  color: var(--accent);
+}
+
+.form-notice {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.form-status {
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.form-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.email-address {
   overflow-wrap: anywhere;
 }

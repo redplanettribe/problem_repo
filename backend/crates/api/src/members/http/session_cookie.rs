@@ -1,19 +1,15 @@
 //! The `__Host-session` cookie (ADR 0011). Only this API sets or clears it.
 
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::HeaderMap;
 use domain::members::Session;
 
+use super::cookies::{ATTRIBUTES, cookie_value};
 use crate::members::infrastructure::SessionToken;
 
 /// The name of the cookie that carries a session's token. The `__Host-` prefix makes a browser
 /// refuse it unless it is `Secure`, has `Path=/` and names no `Domain`, so no other host can
 /// set one.
 pub const SESSION_COOKIE: &str = "__Host-session";
-
-/// What every cookie this API sets carries besides its value: unreadable by scripts, sent only
-/// over HTTPS (browsers count `http://localhost` as that), to every path of this host alone,
-/// and with a link followed from another site but not with a request another site makes.
-const ATTRIBUTES: &str = "HttpOnly; Secure; Path=/; SameSite=Lax";
 
 /// The `Set-Cookie` value that hands `token` to the browser at login.
 ///
@@ -36,19 +32,14 @@ pub fn cleared_session_cookie() -> String {
 /// The session token the request's cookies carry, or `None` when they carry none this API
 /// could have issued.
 pub fn session_token(headers: &HeaderMap) -> Option<SessionToken> {
-    headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|value: &HeaderValue| value.to_str().ok())
-        .flat_map(|cookies| cookies.split(';'))
-        .filter_map(|cookie| cookie.trim().split_once('='))
-        .find(|(name, _)| *name == SESSION_COOKIE)
-        .and_then(|(_, value)| SessionToken::parse(value))
+    cookie_value(headers, SESSION_COOKIE).and_then(SessionToken::parse)
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use axum::http::{HeaderValue, header};
 
     use super::*;
 

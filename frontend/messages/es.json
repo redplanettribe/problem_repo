@@ -21,10 +21,32 @@
     "home": "Volver al inicio"
   },
   "Header": {
+    "logIn": "Entrar",
     "logOut": "Salir"
   },
   "Footer": {
     "privacy": "Privacidad"
+  },
+  "LoginPage": {
+    "title": "Entrar",
+    "description": "Entra a Problem Repository con un código que te enviamos a tu correo, sin contraseña.",
+    "lead": "Te enviamos un código a tu correo. No necesitas contraseña, y es igual la primera vez.",
+    "emailLabel": "Tu correo",
+    "submit": "Enviarme un código",
+    "notice": "Para entrar guardamos tu correo. Solo lo usamos para enviarte códigos de acceso. Más detalles en el <privacy>Aviso de privacidad</privacy>.",
+    "errors": {
+      "invalidEmail": "Escribe un correo válido, por ejemplo nombre@correo.com.",
+      "tooMany": "Pediste demasiados códigos. Inténtalo de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "closed": "No podemos enviar códigos en este momento. Inténtalo más tarde."
+    }
+  },
+  "LoginCodePage": {
+    "title": "Revisa tu correo",
+    "sentTo": "Código de 6 números enviado a <address>{email}</address>.",
+    "hint": "El código dura 10 minutos. Si no lo ves, revisa la carpeta de spam.",
+    "resent": "Te enviamos un código nuevo. El anterior ya no sirve.",
+    "resend": "Enviarme otro código",
+    "otherEmail": "Usar otro correo"
   },
   "PrivacyNotice": {
     "title": "Aviso de privacidad",

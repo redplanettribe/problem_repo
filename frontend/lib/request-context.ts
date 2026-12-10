@@ -14,7 +14,8 @@ export async function currentRequestId(): Promise<string | undefined> {
 
 // The cookies the Rust API reads: a Member's session, and a login in progress (ADR 0011).
 const SESSION_COOKIE = "__Host-session";
-const API_COOKIES = [SESSION_COOKIE, "__Host-login"];
+const LOGIN_COOKIE = "__Host-login";
+const API_COOKIES = [SESSION_COOKIE, LOGIN_COOKIE];
 
 // The cookies of the request being rendered, or undefined outside a request (cookies() throws
 // there).
@@ -41,4 +42,10 @@ export async function apiCookieHeader(): Promise<string | undefined> {
 // its session is still live.
 export async function hasSessionCookie(): Promise<boolean> {
   return (await requestCookies())?.has(SESSION_COOKIE) ?? false;
+}
+
+// Whether the request being rendered carries a login cookie at all. The API decides whether it
+// still names a login attempt.
+export async function hasLoginCookie(): Promise<boolean> {
+  return (await requestCookies())?.has(LOGIN_COOKIE) ?? false;
 }

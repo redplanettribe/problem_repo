@@ -1,12 +1,21 @@
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { currentMember } from "@/lib/api/members";
 
-// Logged in, the header shows who the Member is and lets them log out. Logged out it renders
-// nothing yet: "Entrar" arrives with the login pages.
+// Logged out, the header leads to the login page. Logged in, it shows who the Member is and
+// lets them log out.
 export async function SiteHeader() {
-  const member = await currentMember();
-  if (!member) return null;
-  const t = await getTranslations("Header");
+  const [member, t] = await Promise.all([
+    currentMember(),
+    getTranslations("Header"),
+  ]);
+  if (!member) {
+    return (
+      <header className="site-header">
+        <Link href="/entrar">{t("logIn")}</Link>
+      </header>
+    );
+  }
   return (
     <header className="site-header">
       <span>{member.username}</span>

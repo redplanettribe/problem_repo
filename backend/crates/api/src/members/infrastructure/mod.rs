@@ -1,18 +1,40 @@
-//! The Postgres adapter: the session repository, the session token, the write that stores a
-//! **Member**, and the read queries.
+//! The adapters: the Postgres repositories, the tokens the cookies carry, the senders of a
+//! **Login code**, the write that stores a **Member**, and the read queries.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits.
 
+mod login_attempt_repository;
+mod login_email;
+mod login_token;
 mod member_store;
 mod queries;
+mod secret_token;
+mod sender;
+mod ses;
 mod session_repository;
 mod session_token;
+mod sigv4;
 
+use domain::members::application::RepositoryError;
+
+pub use login_attempt_repository::PgLoginAttemptRepository;
+pub use login_token::{LoginToken, issue_login_code};
 pub use member_store::insert_member;
-pub use queries::login_email;
+pub use queries::{login_attempt_address, login_email};
+pub use secret_token::NoRandomness;
+pub use sender::{RecordingSender, SenderAdapter};
+pub use ses::InvalidSesSettings;
 pub use session_repository::PgSessionRepository;
-pub use session_token::{NoRandomness, SessionToken};
+pub use session_token::SessionToken;
 
 /// The issuer of a **Login** that is an email address (ADR 0012); its subject is the address.
 const EMAIL_ISSUER: &str = "email";
+
+/// Logs why storage failed, since the use case is told only that it did.
+fn failed(action: &'static str) -> impl FnOnce(sqlx::Error) -> RepositoryError {
+    move |error| {
+        tracing::error!(%error, "cannot {action}");
+        RepositoryError
+    }
+}

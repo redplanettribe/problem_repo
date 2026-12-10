@@ -12,5 +12,8 @@ mod infrastructure;
 
 pub use cleanup::{CleanUpError, clean_up};
 pub use consent::CONSENT_VERSION;
-pub use http::{CurrentMember, SESSION_COOKIE, routes, session_cookie};
-pub use infrastructure::{NoRandomness, PgSessionRepository, SessionToken, insert_member};
+pub use http::{CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, login_cookie, routes, session_cookie};
+pub use infrastructure::{
+    InvalidSesSettings, LoginToken, NoRandomness, PgSessionRepository, RecordingSender,
+    SenderAdapter, SessionToken, insert_member,
+};

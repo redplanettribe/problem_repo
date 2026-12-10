@@ -5,14 +5,21 @@
 
 mod authenticate;
 mod delete_ended_sessions;
+mod delete_old_send_records;
 #[cfg(test)]
 mod fakes;
 mod log_out;
 mod ports;
+mod send_login_code;
 mod start_session;
 
 pub use authenticate::authenticate;
 pub use delete_ended_sessions::delete_ended_sessions;
+pub use delete_old_send_records::delete_old_send_records;
 pub use log_out::log_out;
-pub use ports::{RepositoryError, SessionRepository};
+pub use ports::{
+    LoginAttemptRepository, LoginCodeSender, RepositoryError, SenderError, SendsCounted,
+    SessionRepository,
+};
+pub use send_login_code::{LoginCodeRequest, LoginCodeSent, SendLoginCodeError, send_login_code};
 pub use start_session::start_session;

@@ -1,7 +1,7 @@
 //! Every API error is an RFC 9457 Problem Details response (`application/problem+json`).
 
 use axum::Json;
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
@@ -26,6 +26,10 @@ pub enum AppError {
     /// cookie, or one whose session has ended (ADR 0011).
     #[error("nobody is logged in")]
     Unauthorized,
+    /// The request's `__Host-login` cookie names no login attempt: there is none, or it names
+    /// one this browser has since replaced (ADR 0012).
+    #[error("this browser has no login attempt")]
+    NoLoginAttempt,
     #[error("no route matches the request")]
     NotFound,
     #[error("the method is not allowed on this route")]
@@ -36,10 +40,22 @@ pub enum AppError {
     /// A use case's port failed. The adapter logged the detail; it is answered generically.
     #[error("the repository failed")]
     Repository,
+    /// The operating system supplied no random bytes for a token or a **Login code**. Logged
+    /// where it failed; answered generically.
+    #[error("the system could not supply random bytes")]
+    NoRandomness,
 }
 
 impl From<QueryRejection> for AppError {
     fn from(rejection: QueryRejection) -> Self {
+        Self::BadRequest(rejection.body_text())
+    }
+}
+
+/// A form that cannot be read is a malformed request: 400, where axum's own answer would be
+/// 415 or 422 in plain text.
+impl From<FormRejection> for AppError {
+    fn from(rejection: FormRejection) -> Self {
         Self::BadRequest(rejection.body_text())
     }
 }
@@ -67,14 +83,16 @@ impl IntoResponse for AppError {
                     SERVER_ERROR_DETAIL.to_owned(),
                 )
             }
-            Self::Repository => (
+            Self::Repository | Self::NoRandomness => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SERVER_ERROR_DETAIL.to_owned(),
             ),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
             other @ Self::Unauthorized => (StatusCode::UNAUTHORIZED, other.to_string()),
             other @ Self::CrossSite => (StatusCode::FORBIDDEN, other.to_string()),
-            other @ Self::NotFound => (StatusCode::NOT_FOUND, other.to_string()),
+            other @ (Self::NotFound | Self::NoLoginAttempt) => {
+                (StatusCode::NOT_FOUND, other.to_string())
+            }
             other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),
         };
         let body = ProblemDetails {

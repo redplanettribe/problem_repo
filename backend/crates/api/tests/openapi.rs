@@ -38,6 +38,7 @@ async fn the_api_serves_the_committed_document() {
         pool,
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
+        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")
@@ -71,6 +72,8 @@ fn the_document_describes_every_endpoint() {
         [
             "/api/health/live",
             "/api/health/ready",
+            "/api/v1/login/attempt",
+            "/api/v1/login/codes",
             "/api/v1/me",
             "/api/v1/problems",
             "/api/v1/session/logout",
@@ -116,4 +119,41 @@ fn logging_out_takes_the_session_cookie_without_needing_one() {
     assert_eq!(log_out["security"], json!([{}, { "sessionCookie": [] }]));
     assert!(log_out["responses"]["303"].is_object());
     assert!(log_out["responses"]["401"].is_null());
+}
+
+#[test]
+fn asking_for_a_login_code_takes_a_form_and_answers_with_a_redirect() {
+    let document = document();
+    let send = &document["paths"]["/api/v1/login/codes"]["post"];
+
+    assert_eq!(
+        send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/LoginCodeForm"
+    );
+    assert!(send["responses"]["303"].is_object());
+    // A cap is a redirect like every other outcome, never a 429 (ADR 0015, amended).
+    assert!(send["responses"]["429"].is_null());
+    assert!(send["security"].is_null());
+}
+
+#[test]
+fn reading_the_login_attempt_declares_the_login_cookie_and_its_404() {
+    let document = document();
+    let attempt = &document["paths"]["/api/v1/login/attempt"]["get"];
+
+    assert_eq!(attempt["security"], json!([{ "loginCookie": [] }]));
+    assert_eq!(
+        document["components"]["securitySchemes"]["loginCookie"],
+        json!({
+            "type": "apiKey",
+            "in": "cookie",
+            "name": api::LOGIN_COOKIE,
+            "description": "The login attempt of one browser. The API sets it when it sends a \
+                            Login code; a browser sends it by itself.",
+        })
+    );
+    assert_eq!(
+        attempt["responses"]["404"]["content"]["application/problem+json"]["schema"]["$ref"],
+        "#/components/schemas/ProblemDetails"
+    );
 }

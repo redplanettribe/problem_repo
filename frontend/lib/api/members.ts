@@ -1,10 +1,11 @@
 import { cache } from "react";
 
 import type { components } from "../api-types";
-import { hasSessionCookie } from "../request-context";
+import { hasLoginCookie, hasSessionCookie } from "../request-context";
 import { api } from "./client";
 
 export type CurrentMember = components["schemas"]["CurrentMember"];
+export type LoginAttempt = components["schemas"]["LoginAttempt"];
 
 /**
  * The Member who is logged in, or null when nobody is.
@@ -24,3 +25,21 @@ export const currentMember = cache(async (): Promise<CurrentMember | null> => {
   if (response.status === 401) return null;
   throw new Error(`Reading the current Member answered ${response.status}`);
 });
+
+/**
+ * The login attempt of the browser whose request is being rendered, or null when it has none:
+ * it never asked for a Login code, or it has since asked for another.
+ *
+ * Any failure other than "no attempt" throws, so the error page renders rather than a page that
+ * sends the person back to ask for a code they already have.
+ */
+export async function loginAttempt(): Promise<LoginAttempt | null> {
+  // Without the cookie the API can only answer 404, so the render skips the call.
+  if (!(await hasLoginCookie())) return null;
+  const { data, response } = await api.GET("/api/v1/login/attempt", {
+    cache: "no-store",
+  });
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading the login attempt answered ${response.status}`);
+}

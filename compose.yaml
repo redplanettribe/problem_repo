@@ -36,6 +36,9 @@ services:
       # The origin the CSRF check compares `Origin` with (ADR 0011): the site's URL, like the
       # frontend's SITE_URL.
       PUBLIC_ORIGIN: ${SITE_URL:-http://localhost:${WEB_PORT:-3000}}
+      # A Login code is written to this service's log instead of emailed, so local work needs
+      # no AWS credentials (ADR 0012). Production's value is `ses`.
+      LOGIN_CODE_SENDER: log
       RUST_LOG: ${RUST_LOG:-info}
       LOG_FORMAT: ${LOG_FORMAT:-pretty}
       # Query macros read the committed `.sqlx/` data, so the backend builds before the database
@@ -122,6 +125,8 @@ services:
       DATABASE_URL: postgres://postgres:postgres@prod-db:5432/problem_repo
       SITE_URL: http://localhost:${PROD_WEB_PORT:-8080}
       PUBLIC_ORIGIN: http://localhost:${PROD_WEB_PORT:-8080}
+      # As in the dev stack: the Login code is in the container's log, not in a mailbox.
+      LOGIN_CODE_SENDER: log
     ports:
       - "127.0.0.1:${PROD_WEB_PORT:-8080}:8080"
     depends_on:

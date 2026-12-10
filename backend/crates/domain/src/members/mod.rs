@@ -2,10 +2,18 @@
 //! (GLOSSARY.md).
 
 pub mod application;
+mod email_address;
+mod login_attempt;
+mod login_code;
 mod member;
+mod send_cap;
 mod session;
 mod username;
 
+pub use email_address::{EmailAddress, InvalidEmailAddress};
+pub use login_attempt::{LoginAttempt, LoginAttemptTokenHash};
+pub use login_code::{LoginCode, LoginCodeHash};
 pub use member::{Member, MemberId};
+pub use send_cap::SendCap;
 pub use session::{Session, SessionTokenHash};
 pub use username::{Username, UsernameError};

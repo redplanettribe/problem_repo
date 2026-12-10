@@ -19,6 +19,8 @@ pub struct AppState {
     pub version: &'static str,
     /// The origin the site is served from, which the CSRF check compares `Origin` with.
     pub public_origin: PublicOrigin,
+    /// What carries a **Login code** to its address (ADR 0012).
+    pub login_code_sender: members::SenderAdapter,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
@@ -29,27 +31,33 @@ pub struct AppState {
         description = "The REST API behind the Problem Repository site. Health probes sit \
                        outside the versioned `/api/v1` contract."
     ),
-    modifiers(&SessionCookieScheme)
+    modifiers(&CookieSchemes)
 )]
 struct ApiDoc;
 
-/// Adds the security scheme a route names, as `sessionCookie`, when it needs a **Member**.
-struct SessionCookieScheme;
+/// Adds the security schemes a route names: `sessionCookie` when it needs a **Member**, and
+/// `loginCookie` when it needs the browser's login attempt.
+struct CookieSchemes;
 
-impl Modify for SessionCookieScheme {
+impl Modify for CookieSchemes {
     fn modify(&self, document: &mut OpenApi) {
-        let scheme = ApiKeyValue::with_description(
+        let session = ApiKeyValue::with_description(
             members::SESSION_COOKIE,
             "The session of a logged-in Member. The API sets it at login and clears it at \
              logout; a browser sends it by itself.",
         );
-        document
-            .components
-            .get_or_insert_default()
-            .add_security_scheme(
-                "sessionCookie",
-                SecurityScheme::ApiKey(ApiKey::Cookie(scheme)),
-            );
+        let login = ApiKeyValue::with_description(
+            members::LOGIN_COOKIE,
+            "The login attempt of one browser. The API sets it when it sends a Login code; a \
+             browser sends it by itself.",
+        );
+        let components = document.components.get_or_insert_default();
+        components.add_security_scheme(
+            "sessionCookie",
+            SecurityScheme::ApiKey(ApiKey::Cookie(session)),
+        );
+        components
+            .add_security_scheme("loginCookie", SecurityScheme::ApiKey(ApiKey::Cookie(login)));
     }
 }
 

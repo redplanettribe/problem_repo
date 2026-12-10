@@ -1,5 +1,6 @@
-//! What the router tests share: the app, a request as a browser on the site makes it, and a
-//! **Member** who is already logged in, so no test walks through the login flow.
+//! What the router tests share: the app, a request as a browser on the site makes it, a
+//! **Member** who is already logged in, so no test walks through the login flow, and the
+//! **Login codes** the app was asked to send.
 //!
 //! The Member, their Login and their session are stored by the same functions the API uses,
 //! so the session token is hashed in one place.
@@ -7,11 +8,14 @@
 // Each test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]
 
+use std::net::SocketAddr;
+
 use api::{
-    AppState, CONSENT_VERSION, PgSessionRepository, SESSION_COOKIE, SessionToken, insert_member,
-    router, session_cookie,
+    AppState, CONSENT_VERSION, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
+    SessionToken, insert_member, router, session_cookie,
 };
 use axum::body::Body;
+use axum::extract::ConnectInfo;
 use axum::http::header::{self, HeaderMap};
 use axum::http::{Method, Request, StatusCode};
 use domain::members::application::start_session;
@@ -41,33 +45,72 @@ impl TestResponse {
     }
 }
 
-/// Sends a request as a browser on the site's own pages does, with `cookie` as its `Cookie`
-/// header when there is one.
-pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>) -> TestResponse {
-    let mut request = Request::builder()
+/// Node's address as Rust sees it in the production container: every request arrives from
+/// loopback, and Cloudflare's header names the visitor (ADR 0015).
+pub const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
+
+/// The site as one test sees it: its database and the **Login codes** it was asked to send.
+pub struct Site {
+    pub pool: PgPool,
+    pub login_codes: RecordingSender,
+}
+
+impl Site {
+    pub fn new(pool: &PgPool) -> Self {
+        Self {
+            pool: pool.clone(),
+            login_codes: RecordingSender::default(),
+        }
+    }
+
+    fn state(&self) -> AppState {
+        AppState {
+            pool: self.pool.clone(),
+            version: "dev",
+            public_origin: "http://localhost:3000".parse().unwrap(),
+            login_code_sender: SenderAdapter::Recording(self.login_codes.clone()),
+        }
+    }
+
+    /// Sends `request` as it is, from the socket peer `peer`.
+    pub async fn send_from(
+        &self,
+        peer: impl Into<SocketAddr>,
+        mut request: Request<Body>,
+    ) -> TestResponse {
+        // What `backend serve` provides through `into_make_service_with_connect_info`.
+        request.extensions_mut().insert(ConnectInfo(peer.into()));
+        let response = router(self.state()).oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        TestResponse {
+            status,
+            headers,
+            body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        }
+    }
+}
+
+/// A request as a browser on the site's own pages makes it, to be finished with a body.
+pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder {
+    Request::builder()
         .method(method)
         .uri(uri)
         // Without it the CSRF check refuses every write (ADR 0011).
-        .header("sec-fetch-site", "same-origin");
+        .header("sec-fetch-site", "same-origin")
+}
+
+/// Sends a request as a browser on the site's own pages does, with `cookie` as its `Cookie`
+/// header when there is one.
+pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>) -> TestResponse {
+    let mut request = from_the_site(method, uri);
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }
-    let response = router(AppState {
-        pool: pool.clone(),
-        version: "dev",
-        public_origin: "http://localhost:3000".parse().unwrap(),
-    })
-    .oneshot(request.body(Body::empty()).unwrap())
-    .await
-    .unwrap();
-    let status = response.status();
-    let headers = response.headers().clone();
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    TestResponse {
-        status,
-        headers,
-        body: serde_json::from_slice(&body).unwrap_or(Value::Null),
-    }
+    Site::new(pool)
+        .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
+        .await
 }
 
 /// A **Member** logged in on one device.

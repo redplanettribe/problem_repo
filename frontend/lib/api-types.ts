@@ -38,6 +38,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/login/attempt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The login attempt of the browser that asks, named by its login cookie. */
+        get: operations["getLoginAttempt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login/codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sends a Login code to an email address, then sends the browser to the page that asks for
+         *     it.
+         * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
+         *     `303`. The answer is the same whether or not the address belongs to a Member. When no code
+         *     is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
+         *     address), `error=limite&minutos=N` (too many codes for the address or the client; another
+         *     may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
+         *     now).
+         */
+        post: operations["sendLoginCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -117,6 +160,22 @@ export interface components {
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
             version: string;
+        };
+        /**
+         * @description The login attempt of the browser that asks: what its page shows while the person looks for
+         *     the Login code.
+         */
+        LoginAttempt: {
+            /** @description The email address the Login code was sent to, trimmed and lowercased. */
+            email: string;
+        };
+        /** @description What the form on `/entrar` posts to ask for a Login code. */
+        LoginCodeForm: {
+            /**
+             * @description The email address to send the Login code to, as the person typed it. A form without
+             *     the field is answered like one whose address is not valid.
+             */
+            email?: string;
         };
         Page_Problem: {
             items: {
@@ -244,6 +303,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ready"];
+                };
+            };
+        };
+    };
+    getLoginAttempt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This browser's login attempt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginAttempt"];
+                };
+            };
+            /** @description This browser has no login attempt */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sendLoginCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["LoginCodeForm"];
+            };
+        };
+        responses: {
+            /** @description A Login code was sent and `Location` is `/entrar/codigo`, with `aviso=reenviado` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    /** @description Only when a code was sent: the login cookie, which names this browser's login attempt */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

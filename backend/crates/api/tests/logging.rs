@@ -83,6 +83,7 @@ async fn send_from(
         pool,
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
+        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(request)
     .await
