@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import {
+  CHECK_LOGIN_CODE_PATH,
   SEND_LOGIN_CODE_PATH,
   currentMember,
   loginAttempt,
@@ -26,13 +27,45 @@ export default async function LoginCodePage({
   searchParams: SearchParams;
 }) {
   if (await currentMember()) redirect("/");
-  // The address comes from the API, through the browser's login cookie, never from the URL.
-  const attempt = await loginAttempt();
-  if (!attempt) redirect("/entrar");
-  const [query, t] = await Promise.all([
+  // The address and the state of the code come from the API, through the browser's login
+  // cookie, never from the URL.
+  const [attempt, query, t] = await Promise.all([
+    loginAttempt(),
     searchParams,
     getTranslations("LoginCodePage"),
   ]);
+
+  if (!attempt) {
+    // Without an attempt there is no address to show. The API sends a code typed in a browser
+    // that has none back here to say so; anyone else has nothing to do on this page.
+    if (query.error !== "navegador") redirect("/entrar");
+    return (
+      <main className="page">
+        <header className="page-header">
+          <h1>{t("title")}</h1>
+        </header>
+        <p className="form-error" role="alert">
+          {t("errors.otherBrowser")}
+        </p>
+        <div className="form-links">
+          <Link href="/entrar">{t("askAgain")}</Link>
+        </div>
+      </main>
+    );
+  }
+
+  // Whether the code still works is the attempt's to say, so the page says so on any visit,
+  // not only after a refused try. The API's outcome in the URL only chooses between the
+  // messages about what was typed; one this page does not know shows no message.
+  const codeIsVoid = !attempt.codeCanBeTried;
+  let error: string | undefined;
+  if (codeIsVoid) {
+    error = t("errors.void");
+  } else if (query.error === "formato") {
+    error = t("errors.notSixDigits");
+  } else if (query.error === "incorrecto") {
+    error = t("errors.wrong", { tries: attempt.triesLeft });
+  }
 
   return (
     <main className="page">
@@ -47,12 +80,42 @@ export default async function LoginCodePage({
           })}
         </p>
       </header>
-      {query.aviso === "reenviado" && (
+      {query.aviso === "reenviado" && !codeIsVoid && (
         <p className="form-status" role="status">
           {t("resent")}
         </p>
       )}
-      <p>{t("hint")}</p>
+      {/* A plain form the browser itself posts to the Rust API, which sets the session cookie
+          and answers 303; it works without JavaScript. `noValidate` leaves the check of the
+          digits to the API, so the message is the same Spanish one in every browser. */}
+      <form
+        className="form"
+        method="post"
+        action={CHECK_LOGIN_CODE_PATH}
+        noValidate
+      >
+        <label htmlFor="login-code">{t("codeLabel")}</label>
+        <input
+          id="login-code"
+          name="code"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          disabled={codeIsVoid}
+          aria-invalid={error && !codeIsVoid ? true : undefined}
+          aria-describedby={error ? "login-code-error" : "login-code-hint"}
+        />
+        {error ? (
+          <p id="login-code-error" className="form-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p id="login-code-hint">{t("hint")}</p>
+        )}
+        <button type="submit" disabled={codeIsVoid}>
+          {t("submit")}
+        </button>
+      </form>
       <div className="form-links">
         {/* Asking again is the same form as asking the first time, for the same address: a
             POST the browser itself makes, since it sends an email and voids the earlier

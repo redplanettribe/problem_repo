@@ -125,6 +125,13 @@ just dev
 `just dev` starts the stack, loads sample **Problems** and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
+### Logging in locally
+
+The seed also creates one **Member**, `vecina`, whose **Login** is `vecina@example.test`.
+To log in as her, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
+Any other address gets a code the same way.
+Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
+
 Before you open a pull request, run:
 
 ```sh

@@ -1,7 +1,8 @@
 use time::OffsetDateTime;
 
 use crate::members::{
-    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, Session, SessionTokenHash,
+    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
+    SessionTokenHash,
 };
 
 /// Storage failed. The adapter has already logged why.
@@ -89,6 +90,22 @@ pub trait LoginAttemptRepository {
         sent_at: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
 
+    /// The attempt keyed by `token_hash`, if there is one. The repository applies no rule: it
+    /// hands back an attempt whose **Login code** is void like any other.
+    async fn find(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<LoginAttempt>, RepositoryError>;
+
+    /// Takes one try from the attempt keyed by `token_hash` and answers how many are left, or
+    /// `None` when there is no such attempt or it had none to take.
+    ///
+    /// It must be one atomic step, so that requests made at once cannot share a try.
+    async fn spend_try(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<u32>, RepositoryError>;
+
     /// Deletes the attempt keyed by `token_hash`, so its **Login code** no longer works.
     ///
     /// Answers the address the deleted attempt was for, or `None` when there was none.
@@ -99,6 +116,20 @@ pub trait LoginAttemptRepository {
 
     /// Deletes the record of every **Login code** sent at or before `sent_at_or_before`.
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
+}
+
+/// Where **Members** and their **Logins** are kept (ADR 0012).
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait MemberRepository {
+    /// The **Member** whose email **Login** is `address`, or `None` when the address belongs
+    /// to no Member.
+    async fn find_by_email_login(
+        &self,
+        address: &EmailAddress,
+    ) -> Result<Option<MemberId>, RepositoryError>;
 }
 
 /// The **Login code** could not be handed over for delivery. The adapter has already logged

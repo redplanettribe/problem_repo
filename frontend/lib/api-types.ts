@@ -55,6 +55,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/login/attempt/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Checks the Login code a person typed and, when it is right and its address is a Member's
+         *     Login, logs that Member in and sends the browser to the home page.
+         * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
+         *     `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
+         *     When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
+         *     `error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was
+         *     sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
+         *     works, so a new one must be asked for) or `error=navegador` (this browser has no login
+         *     attempt: the code was asked for from another one). A right code for an address that is no
+         *     Member's Login starts no session, and `Location` is `/entrar/nombre`.
+         */
+        post: operations["checkLoginCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login/codes": {
         parameters: {
             query?: never;
@@ -166,8 +194,18 @@ export interface components {
          *     the Login code.
          */
         LoginAttempt: {
+            /**
+             * @description Whether the Login code that was sent can still be typed: it has tries left and its
+             *     10 minutes have not passed. When it cannot, only a new code helps.
+             */
+            codeCanBeTried: boolean;
             /** @description The email address the Login code was sent to, trimmed and lowercased. */
             email: string;
+            /**
+             * Format: int32
+             * @description How many more times a Login code may be typed before the one that was sent is void.
+             */
+            triesLeft: number;
         };
         /** @description What the form on `/entrar` posts to ask for a Login code. */
         LoginCodeForm: {
@@ -249,6 +287,14 @@ export interface components {
          * @enum {string}
          */
         ReadyStatus: "ready" | "unavailable";
+        /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
+        TypedLoginCodeForm: {
+            /**
+             * @description The Login code as the person typed it. A form without the field is answered like one
+             *     whose code is not 6 digits.
+             */
+            code?: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -327,6 +373,59 @@ export interface operations {
             };
             /** @description This browser has no login attempt */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    checkLoginCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["TypedLoginCodeForm"];
+            };
+        };
+        responses: {
+            /** @description The Member is logged in and `Location` is `/`; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    /** @description Only when the Member is logged in: the session cookie, and a second header that clears the login cookie */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

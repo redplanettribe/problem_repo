@@ -364,7 +364,10 @@ async fn the_page_reads_the_address_the_code_went_to_through_the_browsers_cookie
     let response = attempt(&site, Some(&login_cookie(&sent))).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.body, json!({ "email": "ana@example.test" }));
+    assert_eq!(
+        response.body,
+        json!({ "email": "ana@example.test", "triesLeft": 5, "codeCanBeTried": true })
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -436,7 +439,7 @@ async fn a_new_request_from_the_same_browser_for_another_address_voids_its_earli
     assert_code_was_sent(&second);
     assert_no_login_attempt(&attempt(&site, Some(&earlier)).await);
     let now = attempt(&site, Some(&login_cookie(&second))).await;
-    assert_eq!(now.body, json!({ "email": "ana.perez@example.test" }));
+    assert_eq!(now.body["email"], "ana.perez@example.test");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

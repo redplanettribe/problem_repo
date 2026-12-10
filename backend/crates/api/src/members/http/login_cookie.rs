@@ -26,6 +26,12 @@ pub fn login_cookie(token: &LoginToken) -> String {
     )
 }
 
+/// The `Set-Cookie` value that makes the browser forget its login cookie, once the attempt it
+/// names is gone.
+pub fn cleared_login_cookie() -> String {
+    format!("{LOGIN_COOKIE}=; {ATTRIBUTES}; Max-Age=0")
+}
+
 /// The login token the request's cookies carry, or `None` when they carry none this API could
 /// have issued.
 pub fn login_token(headers: &HeaderMap) -> Option<LoginToken> {
@@ -56,6 +62,14 @@ mod tests {
                 "__Host-login={}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=3600",
                 token.as_text()
             )
+        );
+    }
+
+    #[test]
+    fn the_cleared_cookie_expires_at_once_with_the_attributes_it_was_set_with() {
+        assert_eq!(
+            cleared_login_cookie(),
+            "__Host-login=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0"
         );
     }
 

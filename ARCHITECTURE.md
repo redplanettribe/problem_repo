@@ -63,19 +63,20 @@ crates/domain/src/
                            the reserved and offensive lists, and its unit tests
     email_address.rs       the EmailAddress value object: an address as a Login keeps it, trimmed
                            and lowercased
-    login_code.rs          the LoginCode value object, 6 digits, and what is stored of it
-                           (LoginCodeHash)
+    login_code.rs          the LoginCode value object, 6 digits, how a typed one is read, and
+                           what is stored of it (LoginCodeHash)
     login_attempt.rs       the LoginAttempt entity: its key (LoginAttemptTokenHash), the 10 minutes
-                           its Login code lasts and its 5 tries
+                           its Login code lasts, its 5 tries and whether the code can still be
+                           tried
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
-      ports.rs             SessionRepository, LoginAttemptRepository and RepositoryError;
-                           LoginCodeSender and SenderError
+      ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository and
+                           RepositoryError; LoginCodeSender and SenderError
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
-                           delete_ended_sessions, send_login_code, delete_old_send_records), each
-                           with its unit tests
+                           delete_ended_sessions, send_login_code, log_in_with_code,
+                           delete_old_send_records), each with its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
 ```
 
@@ -92,17 +93,17 @@ crates/api/src/
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today
     cleanup.rs             clean_up(), which `backend serve` runs every hour
     http/
-      routes.rs            the handlers (me, log_out, send_login_code, login_attempt) and their
-                           #[utoipa::path] annotations
-      requests.rs          the request DTOs (LoginCodeForm); private to http
+      routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
+                           check_login_code) and their #[utoipa::path] annotations
+      requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm); private to http
       responses.rs         the response DTOs (CurrentMemberResponse, LoginAttemptResponse);
                            private to http
       current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
       cookies.rs           what both cookies share: their attributes and how one is read
       session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
-      login_outcome.rs     where the browser is sent after asking for a Login code: the 303s and
-                           the outcome codes their query strings carry
+      login_outcome.rs     where the browser is sent after asking for a Login code and after
+                           typing one: the 303s and the outcome codes their query strings carry
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
@@ -116,10 +117,12 @@ crates/api/src/
       ses.rs               SesSender: the one request to the SES HTTP API
       sigv4.rs             AWS Signature Version 4, which signs that request
       login_email.rs       the subject and the body of the email, in Spanish
+      member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
+                           the Member an email Login belongs to
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            only the tests' helper calls it until the use case that creates a
                            Member runs it inside its transaction
-      queries.rs           the read queries (login_email, login_attempt_address)
+      queries.rs           the read queries (login_email)
   problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
     http/
@@ -155,7 +158,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 `src/main.rs` is the `backend` binary (`migrate` and `serve`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
 `server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, and calls `api::clean_up` every hour.
 
-Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, and `backend/openapi.json` the generated API contract.
+Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
 ### `frontend`: rendering only
 
@@ -171,7 +174,7 @@ frontend/
                            site-footer.tsx)
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     entrar/page.tsx        the login page: the form that asks for a Login code
-    entrar/codigo/page.tsx the page that says where the Login code went
+    entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     perfil/page.tsx        the private profile page: what the site holds about the Member
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
@@ -275,7 +278,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs` and logging in with one in `tests/login_code.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
@@ -399,7 +402,7 @@ A use case need not be driven by a handler: `members::clean_up`, which `backend 
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
 | The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | With the first use case that can break one |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code` does (`http/login_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code` and `check_login_code` do (`http/login_outcome.rs`).
 
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before:
 

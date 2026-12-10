@@ -62,6 +62,37 @@ impl LoginAttempt {
         }
     }
 
+    /// The attempt as storage holds it; nothing is validated.
+    #[must_use]
+    pub const fn from_storage(
+        token_hash: LoginAttemptTokenHash,
+        address: EmailAddress,
+        code_hash: LoginCodeHash,
+        tries_left: u32,
+        code_expires_at: OffsetDateTime,
+    ) -> Self {
+        Self {
+            token_hash,
+            address,
+            code_hash,
+            tries_left,
+            code_expires_at,
+        }
+    }
+
+    /// Whether the **Login code** can still be typed at `now`: it has tries left and its
+    /// 10 minutes have not passed. A code that cannot is void, and only a new one helps.
+    #[must_use]
+    pub fn code_can_be_tried(&self, now: OffsetDateTime) -> bool {
+        self.tries_left > 0 && now < self.code_expires_at
+    }
+
+    /// Whether `typed`, hashed as the code that was sent was, is that code.
+    #[must_use]
+    pub fn code_is(&self, typed: LoginCodeHash) -> bool {
+        self.code_hash == typed
+    }
+
     /// The attempt's key.
     #[must_use]
     pub const fn token_hash(&self) -> LoginAttemptTokenHash {
@@ -125,5 +156,46 @@ mod tests {
     #[test]
     fn a_login_code_starts_with_5_tries() {
         assert_eq!(started().tries_left(), 5);
+    }
+
+    #[test]
+    fn a_login_code_can_be_tried_until_its_10_minutes_have_passed() {
+        let attempt = started();
+
+        assert!(attempt.code_can_be_tried(NOW));
+        assert!(attempt.code_can_be_tried(NOW + Duration::minutes(10) - Duration::SECOND));
+        assert!(!attempt.code_can_be_tried(NOW + Duration::minutes(10)));
+    }
+
+    #[test]
+    fn a_login_code_with_no_tries_left_cannot_be_tried() {
+        let address = EmailAddress::new("ana@correo.com").unwrap();
+        let one_left = LoginAttempt::from_storage(KEY, address.clone(), CODE_HASH, 1, NOW);
+        let none_left = LoginAttempt::from_storage(KEY, address, CODE_HASH, 0, NOW);
+
+        assert!(one_left.code_can_be_tried(NOW - Duration::SECOND));
+        assert!(!none_left.code_can_be_tried(NOW - Duration::SECOND));
+    }
+
+    #[test]
+    fn only_the_code_that_was_sent_is_the_code() {
+        let attempt = started();
+
+        assert!(attempt.code_is(CODE_HASH));
+        assert!(!attempt.code_is(LoginCodeHash::new([8; 32])));
+    }
+
+    #[test]
+    fn an_attempt_rebuilt_from_storage_keeps_every_stored_field() {
+        let address = EmailAddress::new("ana@correo.com").unwrap();
+        let expires_at = NOW + Duration::minutes(3);
+
+        let attempt = LoginAttempt::from_storage(KEY, address, CODE_HASH, 2, expires_at);
+
+        assert_eq!(attempt.token_hash(), KEY);
+        assert_eq!(attempt.address().as_str(), "ana@correo.com");
+        assert_eq!(attempt.code_hash(), CODE_HASH);
+        assert_eq!(attempt.tries_left(), 2);
+        assert_eq!(attempt.code_expires_at(), expires_at);
     }
 }

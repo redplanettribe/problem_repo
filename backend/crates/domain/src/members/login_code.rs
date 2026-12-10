@@ -11,6 +11,9 @@ impl LoginCode {
     /// How many codes there are: every number of 6 digits, leading zeros included.
     pub const COUNT: u32 = 1_000_000;
 
+    /// How many digits a code is written with.
+    const DIGITS: usize = 6;
+
     /// The code whose digits spell `number`, or `None` when `number` has more than 6 digits.
     ///
     /// The caller draws `number` at random, so this value object stays pure.
@@ -21,6 +24,17 @@ impl LoginCode {
         } else {
             None
         }
+    }
+
+    /// The code a person typed as `typed`, or `None` when that is not 6 digits. Spaces around
+    /// the digits are dropped, since a code is often pasted from the email.
+    #[must_use]
+    pub fn parse(typed: &str) -> Option<Self> {
+        let digits = typed.trim();
+        if digits.len() != Self::DIGITS || !digits.bytes().all(|digit| digit.is_ascii_digit()) {
+            return None;
+        }
+        digits.parse().ok().and_then(Self::new)
     }
 }
 
@@ -81,6 +95,33 @@ mod tests {
     fn a_number_of_more_than_6_digits_is_not_a_code() {
         assert_eq!(LoginCode::new(1_000_000), None);
         assert_eq!(LoginCode::new(u32::MAX), None);
+    }
+
+    #[test]
+    fn six_typed_digits_are_a_code_leading_zeros_included() {
+        assert_eq!(LoginCode::parse("123456"), LoginCode::new(123_456));
+        assert_eq!(LoginCode::parse("000042"), LoginCode::new(42));
+    }
+
+    #[test]
+    fn the_spaces_around_a_typed_code_are_dropped() {
+        assert_eq!(LoginCode::parse(" 123456\n"), LoginCode::new(123_456));
+    }
+
+    #[test]
+    fn what_is_not_6_digits_is_not_a_code() {
+        for typed in [
+            "",
+            "12345",
+            "1234567",
+            "12345a",
+            "123 456",
+            "+12345",
+            "-12345",
+            "１２３４５６",
+        ] {
+            assert_eq!(LoginCode::parse(typed), None, "{typed:?}");
+        }
     }
 
     #[test]

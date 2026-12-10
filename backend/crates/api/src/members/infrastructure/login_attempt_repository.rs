@@ -1,5 +1,5 @@
 use domain::members::application::{LoginAttemptRepository, RepositoryError, SendsCounted};
-use domain::members::{EmailAddress, LoginAttempt, LoginAttemptTokenHash};
+use domain::members::{EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCodeHash};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
@@ -84,6 +84,51 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         start.await.map_err(failed("start the login attempt"))
     }
 
+    async fn find(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<LoginAttempt>, RepositoryError> {
+        let row = sqlx::query!(
+            "SELECT address, code_hash, tries_left, code_expires_at
+             FROM login_attempts WHERE token_hash = $1",
+            token_hash.as_bytes().as_slice(),
+        )
+        .fetch_optional(self.pool)
+        .await
+        .map_err(failed("read the login attempt"))?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let code_hash = <[u8; 32]>::try_from(row.code_hash).map_err(|_| {
+            tracing::error!("the login attempt's code hash is not a SHA-256 hash");
+            RepositoryError
+        })?;
+        Ok(Some(LoginAttempt::from_storage(
+            token_hash,
+            EmailAddress::from_storage(row.address),
+            LoginCodeHash::new(code_hash),
+            tries(row.tries_left)?,
+            row.code_expires_at,
+        )))
+    }
+
+    async fn spend_try(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<u32>, RepositoryError> {
+        // One statement, so two checks made at once each take their own try or none.
+        let tries_left = sqlx::query_scalar!(
+            "UPDATE login_attempts SET tries_left = tries_left - 1
+             WHERE token_hash = $1 AND tries_left > 0
+             RETURNING tries_left",
+            token_hash.as_bytes().as_slice(),
+        )
+        .fetch_optional(self.pool)
+        .await
+        .map_err(failed("take a try from the login attempt"))?;
+        tries_left.map(tries).transpose()
+    }
+
     async fn void(
         &self,
         token_hash: LoginAttemptTokenHash,
@@ -108,6 +153,14 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         .map(|_| ())
         .map_err(failed("delete the old records of sent Login codes"))
     }
+}
+
+/// The tries left as the entity counts them; the schema keeps them from being negative.
+fn tries(stored: i64) -> Result<u32, RepositoryError> {
+    u32::try_from(stored).map_err(|error| {
+        tracing::error!(%error, "the login attempt's tries left are out of range");
+        RepositoryError
+    })
 }
 
 async fn insert_attempt(

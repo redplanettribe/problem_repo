@@ -1,4 +1,4 @@
-use domain::members::Member;
+use domain::members::{LoginAttempt, Member};
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -43,4 +43,20 @@ impl CurrentMemberResponse {
 pub struct LoginAttemptResponse {
     /// The email address the Login code was sent to, trimmed and lowercased.
     pub email: String,
+    /// How many more times a Login code may be typed before the one that was sent is void.
+    pub tries_left: u32,
+    /// Whether the Login code that was sent can still be typed: it has tries left and its
+    /// 10 minutes have not passed. When it cannot, only a new code helps.
+    pub code_can_be_tried: bool,
+}
+
+impl LoginAttemptResponse {
+    /// `attempt` as its browser sees it at `now`.
+    pub fn new(attempt: &LoginAttempt, now: OffsetDateTime) -> Self {
+        Self {
+            email: attempt.address().as_str().to_owned(),
+            tries_left: attempt.tries_left(),
+            code_can_be_tried: attempt.code_can_be_tried(now),
+        }
+    }
 }

@@ -49,7 +49,7 @@ Run everything from the repository root.
 | `.github/` | `just check-workflows` | actionlint, zizmor, the Renovate config, the issue forms, shellcheck and the scripts' tests |
 | docs | `just check-docs` | Relative links and anchors in the Markdown files, and every `just` command quoted in `README.md`, `CONTRIBUTING.md` and this file |
 | generated files | `just gen` | Rewrites `.sqlx/`, `backend/openapi.json` and the TypeScript API types; run it after changing a query, an API route or a migration |
-| local stack | `just dev` | Starts the stack, seeds sample **Problems** and prints the URL; `just logs` follows it, `just down` stops it |
+| local stack | `just dev` | Starts the stack, seeds sample **Problems** and the **Member** `vecina`, and prints the URL and how to log in; `just logs` follows it, `just down` stops it |
 | database | `just db-reset` | Rebuilds the local database from the migrations and the seed |
 
 `just` on its own lists every recipe.

@@ -6,8 +6,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    LoginAttemptRepository, LoginCodeSender, RepositoryError, SenderError, SendsCounted,
-    SessionRepository,
+    LoginAttemptRepository, LoginCodeSender, MemberRepository, RepositoryError, SenderError,
+    SendsCounted, SessionRepository,
 };
 use crate::members::{
     EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
@@ -190,6 +190,12 @@ impl InMemoryLoginAttempts {
         self
     }
 
+    /// Keeps `attempt` as storage would hand it back.
+    pub fn with_attempt(self, attempt: LoginAttempt) -> Self {
+        self.attempts.borrow_mut().push(attempt);
+        self
+    }
+
     /// Makes every later call fail.
     pub fn fail(&self) {
         self.failing.set(true);
@@ -274,6 +280,39 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
         Ok(())
     }
 
+    async fn find(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<LoginAttempt>, RepositoryError> {
+        self.working()?;
+        Ok(self.attempt(token_hash))
+    }
+
+    async fn spend_try(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<u32>, RepositoryError> {
+        self.working()?;
+        let mut attempts = self.attempts.borrow_mut();
+        let Some(attempt) = attempts
+            .iter_mut()
+            .find(|attempt| attempt.token_hash() == token_hash)
+        else {
+            return Ok(None);
+        };
+        let Some(tries_left) = attempt.tries_left().checked_sub(1) else {
+            return Ok(None);
+        };
+        *attempt = LoginAttempt::from_storage(
+            token_hash,
+            attempt.address().clone(),
+            attempt.code_hash(),
+            tries_left,
+            attempt.code_expires_at(),
+        );
+        Ok(Some(tries_left))
+    }
+
     async fn void(
         &self,
         token_hash: LoginAttemptTokenHash,
@@ -292,6 +331,42 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
             .borrow_mut()
             .retain(|send| send.sent_at > sent_at_or_before);
         Ok(())
+    }
+}
+
+/// The email **Logins** of **Members**, kept in memory. It can be told to fail.
+#[derive(Default)]
+pub struct InMemoryMembers {
+    logins: RefCell<Vec<(EmailAddress, MemberId)>>,
+    failing: Cell<bool>,
+}
+
+impl InMemoryMembers {
+    /// Keeps `address` as the email **Login** of `member`.
+    pub fn with_login(self, address: &EmailAddress, member: &Member) -> Self {
+        self.logins
+            .borrow_mut()
+            .push((address.clone(), member.id()));
+        self
+    }
+
+    /// Makes every later call fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+}
+
+impl MemberRepository for InMemoryMembers {
+    async fn find_by_email_login(
+        &self,
+        address: &EmailAddress,
+    ) -> Result<Option<MemberId>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let logins = self.logins.borrow();
+        let login = logins.iter().find(|(login, _)| login == address);
+        Ok(login.map(|(_, member_id)| *member_id))
     }
 }
 

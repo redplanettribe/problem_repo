@@ -12,6 +12,10 @@ export type LoginAttempt = components["schemas"]["LoginAttempt"];
 // typing it as a path of the contract makes a renamed route a type error.
 export const SEND_LOGIN_CODE_PATH = "/api/v1/login/codes" satisfies keyof paths;
 
+// Where the form on the code page posts the Login code a person typed, on the same terms.
+export const CHECK_LOGIN_CODE_PATH =
+  "/api/v1/login/attempt/code" satisfies keyof paths;
+
 /**
  * The Member who is logged in, or null when nobody is.
  *
@@ -33,7 +37,8 @@ export const currentMember = cache(async (): Promise<CurrentMember | null> => {
 
 /**
  * The login attempt of the browser whose request is being rendered, or null when it has none:
- * it never asked for a Login code, or it has since asked for another.
+ * it never asked for a Login code, it has since asked for another, or it logged in with it.
+ * An attempt whose code has run out is still answered, and says so.
  *
  * Any failure other than "no attempt" throws, so the error page renders rather than a page that
  * sends the person back to ask for a code they already have.

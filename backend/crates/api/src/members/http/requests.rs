@@ -9,3 +9,12 @@ pub struct LoginCodeForm {
     #[serde(default)]
     pub email: String,
 }
+
+/// What the form on `/entrar/codigo` posts to log in with a Login code.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TypedLoginCodeForm {
+    /// The Login code as the person typed it. A form without the field is answered like one
+    /// whose code is not 6 digits.
+    #[serde(default)]
+    pub code: String,
+}

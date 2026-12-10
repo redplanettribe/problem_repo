@@ -5,15 +5,18 @@ use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
-use domain::members::EmailAddress;
-use domain::members::application::{self, LoginCodeRequest, LoginCodeSent, SendLoginCodeError};
+use domain::members::application::{
+    self, CodeCheck, CodeChecked, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent,
+    SendLoginCodeError,
+};
+use domain::members::{EmailAddress, LoginCode};
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::login_cookie::login_token;
 use super::login_outcome;
-use super::requests::LoginCodeForm;
+use super::requests::{LoginCodeForm, TypedLoginCodeForm};
 use super::responses::{CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
@@ -22,7 +25,8 @@ use crate::http::error::{AppError, ProblemDetails};
 // Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::CurrentMember;
 use crate::members::infrastructure::{
-    self, LoginToken, PgLoginAttemptRepository, PgSessionRepository, issue_login_code,
+    self, LoginToken, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
+    SessionToken, issue_login_code,
 };
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
@@ -32,6 +36,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(log_out))
         .routes(routes!(send_login_code))
         .routes(routes!(login_attempt))
+        .routes(routes!(check_login_code))
 }
 
 /// The Member who is logged in.
@@ -238,8 +243,102 @@ async fn login_attempt(
     headers: HeaderMap,
 ) -> Result<Json<LoginAttemptResponse>, AppError> {
     let token = login_token(&headers).ok_or(AppError::NoLoginAttempt)?;
-    let email = infrastructure::login_attempt_address(&state.pool, token.hash())
+    let attempt = PgLoginAttemptRepository::new(&state.pool)
+        .find(token.hash())
         .await?
         .ok_or(AppError::NoLoginAttempt)?;
-    Ok(Json(LoginAttemptResponse { email }))
+    let now = OffsetDateTime::now_utc();
+    Ok(Json(LoginAttemptResponse::new(&attempt, now)))
+}
+
+/// Checks the Login code a person typed and, when it is right and its address is a Member's
+/// Login, logs that Member in and sends the browser to the home page.
+///
+/// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
+/// `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
+/// When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
+/// `error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was
+/// sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
+/// works, so a new one must be asked for) or `error=navegador` (this browser has no login
+/// attempt: the code was asked for from another one). A right code for an address that is no
+/// Member's Login starts no session, and `Location` is `/entrar/nombre`.
+#[utoipa::path(
+    post,
+    path = "/login/attempt/code",
+    tag = "members",
+    operation_id = "checkLoginCode",
+    security((), ("loginCookie" = [])),
+    request_body(
+        content = TypedLoginCodeForm,
+        content_type = "application/x-www-form-urlencoded",
+    ),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Member is logged in and `Location` is `/`; or nobody is, and \
+                           `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` \
+                           when the address is no Member's Login.",
+            headers(
+                ("Location" = String, description = "The page of the site to show next"),
+                (
+                    "Set-Cookie" = String,
+                    description = "Only when the Member is logged in: the session cookie, and \
+                                   a second header that clears the login cookie"
+                ),
+            ),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn check_login_code(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    form: Result<Form<TypedLoginCodeForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let Form(form) = form?;
+    let Some(login) = login_token(&headers) else {
+        return Ok(login_outcome::other_browser());
+    };
+    let Some(code) = LoginCode::parse(&form.code) else {
+        return Ok(login_outcome::not_a_code());
+    };
+    let session = SessionToken::generate()?;
+    let check = CodeCheck {
+        attempt: login.hash(),
+        typed_code: login.code_hash(code),
+        session: session.hash(),
+    };
+    let attempts = PgLoginAttemptRepository::new(&state.pool);
+    let members = PgMemberRepository::new(&state.pool);
+    let sessions = PgSessionRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let checked = application::log_in_with_code(&attempts, &members, &sessions, check, now).await?;
+    Ok(match checked {
+        CodeChecked::LoggedIn(member_id) => {
+            tracing::info!(%member_id, "a Member logged in");
+            login_outcome::logged_in(&session)
+        }
+        CodeChecked::NoMember => login_outcome::no_member_yet(),
+        // The page reads the tries left from the attempt; the URL only chooses the copy.
+        CodeChecked::Wrong { .. } => login_outcome::wrong_code(),
+        CodeChecked::Void => login_outcome::void_code(),
+        CodeChecked::NoAttempt => login_outcome::other_browser(),
+    })
 }

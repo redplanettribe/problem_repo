@@ -73,6 +73,7 @@ fn the_document_describes_every_endpoint() {
             "/api/health/live",
             "/api/health/ready",
             "/api/v1/login/attempt",
+            "/api/v1/login/attempt/code",
             "/api/v1/login/codes",
             "/api/v1/me",
             "/api/v1/problems",
@@ -134,6 +135,21 @@ fn asking_for_a_login_code_takes_a_form_and_answers_with_a_redirect() {
     // A cap is a redirect like every other outcome, never a 429 (ADR 0015, amended).
     assert!(send["responses"]["429"].is_null());
     assert!(send["security"].is_null());
+}
+
+#[test]
+fn typing_a_login_code_takes_a_form_and_the_login_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let check = &document["paths"]["/api/v1/login/attempt/code"]["post"];
+
+    assert_eq!(
+        check["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/TypedLoginCodeForm"
+    );
+    // A code typed without the cookie is a redirect too, so the cookie is not required.
+    assert_eq!(check["security"], json!([{}, { "loginCookie": [] }]));
+    assert!(check["responses"]["303"].is_object());
+    assert!(check["responses"]["404"].is_null());
 }
 
 #[test]

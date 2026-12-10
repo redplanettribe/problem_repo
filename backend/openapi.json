@@ -108,6 +108,81 @@
         ]
       }
     },
+    "/api/v1/login/attempt/code": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Checks the Login code a person typed and, when it is right and its address is a Member's\nLogin, logs that Member in and sends the browser to the home page.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.\nWhen nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:\n`error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was\nsent; the login attempt says how many tries are left), `error=caducado` (the code no longer\nworks, so a new one must be asked for) or `error=navegador` (this browser has no login\nattempt: the code was asked for from another one). A right code for an address that is no\nMember's Login starts no session, and `Location` is `/entrar/nombre`.",
+        "operationId": "checkLoginCode",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TypedLoginCodeForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Member is logged in and `Location` is `/`; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when the Member is logged in: the session cookie, and a second header that clears the login cookie"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/login/codes": {
       "post": {
         "tags": [
@@ -391,12 +466,24 @@
         "type": "object",
         "description": "The login attempt of the browser that asks: what its page shows while the person looks for\nthe Login code.",
         "required": [
-          "email"
+          "email",
+          "triesLeft",
+          "codeCanBeTried"
         ],
         "properties": {
+          "codeCanBeTried": {
+            "type": "boolean",
+            "description": "Whether the Login code that was sent can still be typed: it has tries left and its\n10 minutes have not passed. When it cannot, only a new code helps."
+          },
           "email": {
             "type": "string",
             "description": "The email address the Login code was sent to, trimmed and lowercased."
+          },
+          "triesLeft": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many more times a Login code may be typed before the one that was sent is void.",
+            "minimum": 0
           }
         }
       },
@@ -555,6 +642,16 @@
           "ready",
           "unavailable"
         ]
+      },
+      "TypedLoginCodeForm": {
+        "type": "object",
+        "description": "What the form on `/entrar/codigo` posts to log in with a Login code.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
+          }
+        }
       }
     },
     "securitySchemes": {

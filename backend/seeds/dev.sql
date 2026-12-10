@@ -1,4 +1,4 @@
--- Sample Problems for local development only; production gets no seed data (ADR 0007).
+-- Sample Problems and one Member for local development only; production gets no seed data (ADR 0007).
 -- Applied by `just dev`, `just db-reset` and `just seed`. Idempotent: every row has a fixed id
 -- and fixed timestamps, so running it again leaves the same rows.
 INSERT INTO problems (id, title, description, created_at, updated_at)
@@ -32,3 +32,21 @@ VALUES
         '2026-12-01 19:45:00-05'
     )
 ON CONFLICT (id) DO NOTHING;
+
+-- One Member to log in as on the local stack: ask for a Login code for vecina@example.test at
+-- /entrar and read it in the backend's logs (`LOGIN_CODE_SENDER=log`). She consented to the
+-- Privacy notice version in force, `CONSENT_VERSION` in the `api` crate; a test holds the two
+-- together.
+INSERT INTO members (id, username, username_folded, consented_at, consent_version)
+VALUES (
+    '019af5a0-6c00-7000-8000-0000000000a1',
+    'vecina',
+    'vecina',
+    '2026-12-01 09:00:00-05',
+    1
+)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO logins (issuer, subject, member_id)
+VALUES ('email', 'vecina@example.test', '019af5a0-6c00-7000-8000-0000000000a1')
+ON CONFLICT (issuer, subject) DO NOTHING;

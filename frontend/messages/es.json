@@ -45,8 +45,17 @@
     "sentTo": "Código de 6 números enviado a <address>{email}</address>.",
     "hint": "El código dura 10 minutos. Si no lo ves, revisa la carpeta de spam.",
     "resent": "Te enviamos un código nuevo. El anterior ya no sirve.",
+    "codeLabel": "Tu código",
+    "submit": "Entrar",
     "resend": "Enviarme otro código",
-    "otherEmail": "Usar otro correo"
+    "otherEmail": "Usar otro correo",
+    "askAgain": "Pedir un código nuevo",
+    "errors": {
+      "notSixDigits": "El código tiene 6 números.",
+      "wrong": "Ese código no es correcto. {tries, plural, one {Te queda # intento} other {Te quedan # intentos}}.",
+      "void": "Ese código ya no sirve. Pide uno nuevo.",
+      "otherBrowser": "Ese código se pidió desde otro navegador. Pide uno nuevo desde aquí, o vuelve al navegador donde lo pediste."
+    }
   },
   "ProfilePage": {
     "title": "Tu perfil",

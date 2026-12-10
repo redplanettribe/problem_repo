@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE login_attempts SET tries_left = tries_left - 1\n             WHERE token_hash = $1 AND tries_left > 0\n             RETURNING tries_left",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tries_left",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "login_attempts",
+            "name": "tries_left"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "548fd0f71c8ac48441e2350f7d00937d5b0721ce693c33ceebe71d2b1e27252f"
+}
