@@ -27,3 +27,5 @@ The design is resolved in [issue #113](https://github.com/redplanettribe/problem
 - With 5 tries per code and 10 codes a day per address, a guesser gets about 50 tries a day against a million codes.
 - Rows of sent Login codes are kept for 24 hours after use so they can be counted, and the hourly cleanup task of ADR 0011 deletes older ones.
 - The site shows, in Spanish: "Pediste demasiados códigos. Inténtalo de nuevo en N minutos." for an address or client cap; "No podemos enviar códigos en este momento. Inténtalo más tarde." for the site-wide cap; "Ese código ya no sirve. Pide uno nuevo." for a code that is expired or has had 5 wrong tries.
+  Amended 2026-12-10: the same message shows to a browser whose login cookie names a login attempt that no longer exists, because its code was used or the cleanup deleted it once expired.
+  That browser is the one that asked, so it is not told the code was asked for from another browser; that message is only for a browser that carries no login cookie.

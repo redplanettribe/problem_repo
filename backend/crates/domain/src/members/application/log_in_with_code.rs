@@ -42,9 +42,9 @@ pub enum CodeChecked {
     /// The code no longer works, right or wrong: its 10 minutes passed, its tries ran out, or
     /// it was already used. Only a new code helps.
     Void,
-    /// The attempt the browser names is gone: its code was used, or ran out and was cleaned
-    /// up, or the browser has since asked for another. Only a new code helps. A browser that
-    /// names no attempt at all never gets this far (ADR 0015).
+    /// No login attempt has the key the browser gave: its code was used, or ran out and was
+    /// cleaned up, or the key was never one. Nothing is taken from any attempt, and only a new
+    /// code helps (ADR 0015).
     NoAttempt,
 }
 

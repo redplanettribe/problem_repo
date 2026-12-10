@@ -177,10 +177,10 @@ pub fn void_code() -> Response {
     see_other(format!("{CODE_PAGE}?error=caducado"))
 }
 
-/// Back to the code page, which has no address to show and leads to the form that asks for a
-/// code: this browser carries a login cookie whose attempt is gone, so its code no longer
-/// works. The cookie outlives the attempt, which the hourly cleanup deletes once the code has
-/// run out and a login deletes at once.
+/// Back to the code page, as for any code that no longer works: this browser carries a login
+/// cookie whose attempt is gone, so it is the browser that asked. The cookie outlives the
+/// attempt, which the hourly cleanup deletes once the code has run out and a login deletes at
+/// once.
 pub fn attempt_is_gone() -> Response {
     void_code()
 }

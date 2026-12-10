@@ -267,9 +267,9 @@ async fn login_attempt(
 /// works, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the
 /// browser's login cookie names a login attempt that is gone, because it was used or cleaned
 /// up) or `error=navegador` (the browser carries no login cookie: the code was asked for from
-/// another one). A right code for an address that is no
-/// Member's Login starts no session: the login attempt becomes a Pending login, held for an
-/// hour, and `Location` is `/entrar/nombre`.
+/// another one). A right code for an address that is no Member's Login starts no session: the
+/// login attempt becomes a Pending login, held for an hour, and `Location` is
+/// `/entrar/nombre`.
 #[utoipa::path(
     post,
     path = "/login/attempt/code",
