@@ -91,19 +91,13 @@ mod tests {
             .with_login(&address("bea"), &member(2, "bea"))
     }
 
-    const TICKED: bool = true;
-    const UNTICKED: bool = false;
-
-    /// What the re-consent page hands over for `member` while `consent_version` is in force.
-    fn form(
-        member: &Member,
-        accepts_privacy_notice: bool,
-        consent_version: u32,
-    ) -> ConsentRequest<'_> {
+    /// What the re-consent page hands over when `member` ticks the box while version 2 of the
+    /// **Privacy notice** is in force.
+    fn form(member: &Member) -> ConsentRequest<'_> {
         ConsentRequest {
             member,
-            accepts_privacy_notice,
-            consent_version,
+            accepts_privacy_notice: true,
+            consent_version: 2,
         }
     }
 
@@ -112,11 +106,7 @@ mod tests {
         let members = site();
         let jose = member(1, "José");
 
-        let accepted = block_on(accept_privacy_notice(
-            &members,
-            form(&jose, TICKED, 2),
-            LATER,
-        ));
+        let accepted = block_on(accept_privacy_notice(&members, form(&jose), LATER));
 
         assert_eq!(accepted, Ok(PrivacyNoticeAccepted::ConsentRecorded));
         let [jose, _] = members.members().try_into().unwrap();
@@ -131,7 +121,7 @@ mod tests {
 
         block_on(accept_privacy_notice(
             &members,
-            form(&member(1, "José"), TICKED, 2),
+            form(&member(1, "José")),
             LATER,
         ))
         .unwrap();
@@ -146,7 +136,10 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            form(&member(1, "José"), UNTICKED, 2),
+            ConsentRequest {
+                accepts_privacy_notice: false,
+                ..form(&member(1, "José"))
+            },
             LATER,
         ));
 
@@ -160,7 +153,10 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            form(&member(1, "José"), TICKED, 1),
+            ConsentRequest {
+                consent_version: 1,
+                ..form(&member(1, "José"))
+            },
             LATER,
         ));
 
@@ -174,7 +170,11 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            form(&member(1, "José"), UNTICKED, 1),
+            ConsentRequest {
+                accepts_privacy_notice: false,
+                consent_version: 1,
+                ..form(&member(1, "José"))
+            },
             LATER,
         ));
 
@@ -188,7 +188,7 @@ mod tests {
 
         let accepted = block_on(accept_privacy_notice(
             &members,
-            form(&member(1, "José"), TICKED, 2),
+            form(&member(1, "José")),
             LATER,
         ));
 
