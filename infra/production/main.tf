@@ -253,6 +253,15 @@ resource "aws_sesv2_configuration_set" "login" {
   reputation_options {
     reputation_metrics_enabled = true
   }
+
+  # A Login code expires 10 minutes after it is sent (ADR 0012), so SES stops retrying a slow
+  # receiver then rather than after its default 14 hours. Declared in full because the provider
+  # reads an unset block back as max_delivery_seconds = 0 and plans to remove it on every run.
+  # OPTIONAL is SES's default: a receiver without TLS still gets its code.
+  delivery_options {
+    max_delivery_seconds = 600
+    tls_policy           = "OPTIONAL"
+  }
 }
 
 # The one identity Terraform manages. It verifies once the DKIM records of the `dns_records`

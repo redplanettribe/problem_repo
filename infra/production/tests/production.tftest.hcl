@@ -330,6 +330,11 @@ run "configuration_set" {
     condition     = aws_sesv2_configuration_set.login.reputation_options[0].reputation_metrics_enabled
     error_message = "The configuration set must record reputation metrics."
   }
+
+  assert {
+    condition     = aws_sesv2_configuration_set.login.delivery_options[0].max_delivery_seconds == 600
+    error_message = "SES must stop retrying a Login code once it has expired, 10 minutes after sending (ADR 0012)."
+  }
 }
 
 run "sending_key" {
