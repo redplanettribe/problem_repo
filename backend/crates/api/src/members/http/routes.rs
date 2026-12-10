@@ -264,8 +264,10 @@ async fn login_attempt(
 /// When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
 /// `error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was
 /// sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
-/// works, so a new one must be asked for) or `error=navegador` (this browser has no login
-/// attempt: the code was asked for from another one). A right code for an address that is no
+/// works, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the
+/// browser's login cookie names a login attempt that is gone, because it was used or cleaned
+/// up) or `error=navegador` (the browser carries no login cookie: the code was asked for from
+/// another one). A right code for an address that is no
 /// Member's Login starts no session: the login attempt becomes a Pending login, held for an
 /// hour, and `Location` is `/entrar/nombre`.
 #[utoipa::path(
@@ -347,7 +349,7 @@ async fn check_login_code(
         // The page reads the tries left from the attempt; the URL only chooses the copy.
         CodeChecked::Wrong { .. } => login_outcome::wrong_code(),
         CodeChecked::Void => login_outcome::void_code(),
-        CodeChecked::NoAttempt => login_outcome::other_browser(),
+        CodeChecked::NoAttempt => login_outcome::attempt_is_gone(),
     })
 }
 

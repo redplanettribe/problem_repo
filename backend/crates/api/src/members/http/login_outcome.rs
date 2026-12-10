@@ -177,8 +177,16 @@ pub fn void_code() -> Response {
     see_other(format!("{CODE_PAGE}?error=caducado"))
 }
 
-/// Back to the code page: this browser has no login attempt, so the code was asked for from
-/// another one.
+/// Back to the code page, which has no address to show and leads to the form that asks for a
+/// code: this browser carries a login cookie whose attempt is gone, so its code no longer
+/// works. The cookie outlives the attempt, which the hourly cleanup deletes once the code has
+/// run out and a login deletes at once.
+pub fn attempt_is_gone() -> Response {
+    void_code()
+}
+
+/// Back to the code page: this browser carries no login cookie, so the code was asked for
+/// from another one.
 pub fn other_browser() -> Response {
     see_other(format!("{CODE_PAGE}?error=navegador"))
 }

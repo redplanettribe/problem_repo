@@ -42,8 +42,9 @@ pub enum CodeChecked {
     /// The code no longer works, right or wrong: its 10 minutes passed, its tries ran out, or
     /// it was already used. Only a new code helps.
     Void,
-    /// The browser has no login attempt: it never asked for a code, or it has since asked for
-    /// another. A code asked for from another browser ends here (ADR 0015).
+    /// The attempt the browser names is gone: its code was used, or ran out and was cleaned
+    /// up, or the browser has since asked for another. Only a new code helps. A browser that
+    /// names no attempt at all never gets this far (ADR 0015).
     NoAttempt,
 }
 

@@ -36,16 +36,24 @@ export default async function LoginCodePage({
   ]);
 
   if (!attempt) {
-    // Without an attempt there is no address to show. The API sends a code typed in a browser
-    // that has none back here to say so; anyone else has nothing to do on this page.
-    if (query.error !== "navegador") redirect("/entrar");
+    // Without an attempt there is no address to show, so no form either. The API sends a code
+    // typed in such a browser back here to say why: its attempt is gone, or it never had a
+    // login cookie. Anyone else has nothing to do on this page.
+    let error: string;
+    if (query.error === "caducado") {
+      error = t("errors.void");
+    } else if (query.error === "navegador") {
+      error = t("errors.otherBrowser");
+    } else {
+      redirect("/entrar");
+    }
     return (
       <main className="page">
         <header className="page-header">
           <h1>{t("title")}</h1>
         </header>
         <p className="form-error" role="alert">
-          {t("errors.otherBrowser")}
+          {error}
         </p>
         <div className="form-links">
           <Link href="/entrar">{t("askAgain")}</Link>

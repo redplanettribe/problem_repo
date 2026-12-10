@@ -194,8 +194,9 @@ async fn a_code_is_accepted_once(pool: PgPool) {
 
     let second_use = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
-    // The attempt went with the first use, so this browser no longer has one.
-    assert_refused(&second_use, "navegador");
+    // The attempt went with the first use: the browser still names it, so its code is one
+    // that no longer works, not one from another browser.
+    assert_refused(&second_use, "caducado");
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 2);
 }
 
@@ -287,19 +288,49 @@ async fn an_expired_code_is_refused_and_its_attempt_still_says_whose_it_was(pool
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_code_typed_without_its_browsers_cookie_is_refused_and_takes_no_try(pool: PgPool) {
+async fn a_code_typed_after_the_cleanup_deleted_its_attempt_no_longer_works(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let asked = ask_for_code(&site, &vecina.email).await;
+    let_the_codes_age(&pool, "10 minutes").await;
+    api::clean_up(&pool).await.unwrap();
+    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 0);
+
+    let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
+
+    // This is the browser that asked: it is told its code ran out, not that another asked.
+    assert_refused(&response, "caducado");
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_code_typed_without_a_login_cookie_is_refused_and_takes_no_try(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let asked = ask_for_code(&site, &vecina.email).await;
+
+    let without_cookie = type_code(&site, None, &asked.code).await;
+    let with_the_session = type_code(&site, Some(&vecina.cookie), &asked.code).await;
+
+    for response in [&without_cookie, &with_the_session] {
+        assert_refused(response, "navegador");
+    }
+    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    assert_eq!(read.body["triesLeft"], 5);
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_code_typed_with_a_login_cookie_that_names_no_attempt_takes_no_try(pool: PgPool) {
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
     let forged = format!("__Host-login={}", "ab".repeat(32));
 
-    let without_cookie = type_code(&site, None, &asked.code).await;
-    let with_a_forged_one = type_code(&site, Some(&forged), &asked.code).await;
-    let with_the_session = type_code(&site, Some(&vecina.cookie), &asked.code).await;
+    let response = type_code(&site, Some(&forged), &asked.code).await;
 
-    for response in [&without_cookie, &with_a_forged_one, &with_the_session] {
-        assert_refused(response, "navegador");
-    }
+    // The API cannot tell a forged cookie from one whose attempt is gone.
+    assert_refused(&response, "caducado");
     let read = get(&site, ATTEMPT, &asked.cookie).await;
     assert_eq!(read.body["triesLeft"], 5);
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
