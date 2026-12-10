@@ -13,6 +13,47 @@ _Avoid_: Need, request, necesidad, issue
 An open-source project that addresses one or more Problems.
 _Avoid_: Project, repo, app, solución
 
+**Member**:
+A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
+A Member is known publicly by their Username.
+_Avoid_: User, account, contributor (a contributor is someone who contributes code to this repository), usuario
+
+**Username**:
+The unique name a Member picks on first login, and in v1 the whole of their profile; the site calls it "nombre de usuario", the one place "usuario" appears.
+Two Usernames that differ only in capitals or accents are the same Username.
+_Avoid_: Handle, nickname, alias, display name
+
+**Posted by**:
+The Member who put a Problem or Solution on the site; every Problem is posted by exactly one Member, or by nobody once that Member has left the site.
+The Member who posts a Solution is usually not one of the people who made it.
+_Avoid_: Author, owner, creator
+
 **Requesting a Solution**:
 Posting a Problem that has no Solution yet; it is not a separate concept from a Problem.
 _Avoid_: Request (as a noun), ticket
+
+**Login**:
+One way a Member proves who they are, such as a particular Google Account or email address; a Member has one or more Logins, and a returning Member is recognised by their Login, never by their Username.
+_Avoid_: Account, credential, provider, identity
+
+**Login code**:
+A short-lived, single-use number emailed to an address to prove that whoever is logging in controls it.
+_Avoid_: OTP, token, PIN, password
+
+**Pending login**:
+A Login someone has proven but not yet turned into a Member by picking a Username and consenting; it lasts at most an hour and is discarded if they do not finish.
+_Avoid_: Guest, unregistered user, signup
+
+**Operator**:
+Red Planet Tribe, the legal person responsible for the site and for the personal data of its Members; the "responsable del tratamiento" of Ecuador's data protection law.
+Distinct from a maintainer, who works on the code.
+_Avoid_: Owner, admin, controller, responsable
+
+**Privacy notice**:
+The page that tells a person, in Spanish, what the Operator does with their personal data, and that they consent to before becoming a Member.
+_Avoid_: Privacy policy, terms, aviso legal
+
+**Leaving the site**:
+A Member ending their membership themselves: their Logins, Username and consent are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
+Someone who comes back with the same email address is a new Member.
+_Avoid_: Account deletion, unsubscribing, deactivation, darse de baja

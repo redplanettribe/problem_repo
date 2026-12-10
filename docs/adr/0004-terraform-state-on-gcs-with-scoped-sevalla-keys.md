@@ -34,3 +34,4 @@ App and database live in `us-ashburn-1`, the closest Sevalla location to Ecuador
 - The database has `prevent_destroy`, and its size is changed with care: resizing a DB1 database on OCI deletes its backups.
 - Terraform does not manage deployments (CI pushes the image and triggers them), the domain (none yet), or GitHub repository settings.
 - The Terraform CLI version is pinned in `infra/.terraform-version` and mirrored in `required_version`; the provider is `~> 1.2` with a committed `.terraform.lock.hcl` hashed for linux_amd64, darwin_arm64 and darwin_amd64; Renovate bumps them with no auto-merge.
+- Amended 2026-12-09: production also uses AWS, for sending login codes through SES, with CI reaching it through GitHub OIDC roles that read and update but never create or delete, and state still on GCS; see [ADR 0016](0016-login-codes-sent-through-ses-from-a-dedicated-aws-account.md).

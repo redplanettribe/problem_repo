@@ -1,0 +1,30 @@
+# Leaving the site erases a Member at once and retires their username
+
+Withdrawing consent must be as easy as giving it ([ADR 0014](0014-a-person-becomes-a-member-by-consenting-at-first-login-from-age-15.md)), so a **Member** leaves the site themselves, and leaving erases them at once, in one transaction, during the request.
+The Member's Logins, username, consent record, every session on every device, and any **Pending login** and sent Login code rows for their address are deleted with a real `DELETE`, and so is the Member row itself.
+Two things outlive them, neither linked to the person: the folded form of their username, kept in a list of retired usernames so that nobody else can take it, and what they posted, kept without their name.
+Art. 15 LOPDP accepts either deleting data or making it permanently unrecognisable; deleting leaves nothing to argue about, and anonymised data is outside the law while its owner cannot be identified (art. 2 LOPDP).
+
+## Considered Options
+
+- **Marking the Member as leaving and erasing within the 10 working day deadline**: leaves room for second thoughts, but every query must handle a half-departed Member.
+- **A login code to confirm**: guards against someone using an unlocked session on a shared computer, but makes leaving harder than logging in and spends a code against the login limits, while a malicious leave exposes no data.
+- **A tombstone Member that keeps the id**: keeps a departed Member's posts grouped together, and grouped texts can identify the person again.
+- **Deleting what the Member posted**: orphans the Solutions linked to their Problems; the catalogue belongs to the community.
+- **Freeing the username after leaving**: lets someone pass for the Member who left, against the never-reused rule of the username ADR.
+- **A keyed hash of the retired username**: unreadable in a database dump, but adds a secret to protect a string that was already public.
+
+## Consequences
+
+- "Dejar el sitio" sits on a private page reached from the username in the header (working route `/perfil`), which also shows the username, the login email and when the Member consented; the consent screen's "Dejar el sitio" leads to the same confirmation.
+  Its look belongs to the screens of the login spec.
+- Confirming is one page that says what is erased, that the username never returns, that what they posted stays without their name, and that coming back makes them someone new, with a "Sí, dejar el sitio" form POST under the session ADR's CSRF check.
+- This refines ADR 0014, which says leaving erases the username: the folded form stays, with no id, no date and no link, and the Privacy notice says so ("conservamos tu nombre de usuario, sin ningún vínculo contigo, para que nadie más lo use").
+  Retired usernames are checked like the curated reserved list, so a Member who comes back cannot pick their old one.
+- The posting specs inherit an amended rule: a **Problem** (and a **Solution**) is posted by exactly one Member, or by nobody once that Member has left, shown as "alguien que dejó el sitio"; a Member who wants a post gone deletes it before leaving.
+- A `departures` table records each leave in the same transaction, with `member_id` and `departed_at`.
+  The hourly cleanup task clears `member_id` once it is older than the longest database backup retention plus a day (8 days, against Sevalla's daily dump kept 7 days), and deletes the row after 5 years.
+  Restoring a backup is followed by re-applying the leave to every `member_id` still listed, so lengthening backup retention means lengthening that window.
+- The `departures` row is the record of a self-service leave that art. 15 RGLOPDP requires.
+  The Operator's log of emailed requests keeps the date received, the right asked for, the date answered, the outcome and the Member's id, never the email address or the username.
+- A Member who cannot log in asks by email, and the Operator runs `backend member leave --username <name>`, which calls the same use case as the button.
