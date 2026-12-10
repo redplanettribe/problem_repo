@@ -29,7 +29,7 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 /// The response header SES names the kind of an error in, such as `MessageRejected`.
 const ERROR_TYPE_HEADER: &str = "x-amzn-errortype";
 
-/// No kind of error SES reports has a longer name.
+/// A longer name is not taken for a kind: the kinds SES documents are far shorter.
 const LONGEST_ERROR_KIND: usize = 64;
 
 /// The SES settings name no SES endpoint: `AWS_REGION` is not a region's name.
@@ -105,8 +105,8 @@ impl SesSender {
             })?;
         let answer = tokio::time::timeout(TIMEOUT, self.answer_to(request)).await;
         match answer {
-            Ok(Ok((status, _))) if status.is_success() => Ok(()),
-            Ok(Ok((status, kind))) => {
+            Ok(Ok(Answer::Accepted)) => Ok(()),
+            Ok(Ok(Answer::Refused { status, kind })) => {
                 let kind = kind.as_ref().map_or("unreported", ErrorKind::as_str);
                 tracing::error!(
                     status = status.as_u16(),
@@ -180,30 +180,43 @@ impl SesSender {
         })
     }
 
-    /// The status SES answers `request` with, and the kind of error when it reports one.
+    /// What SES answers `request` with.
     ///
-    /// The body stays here: SES names the recipient in the message of some refusals, and no
-    /// log line may carry an email address.
+    /// The body stays here: SES names the recipient in the message of some refusals, and the
+    /// log of a refused send must not hold a person's email address.
     async fn answer_to(
         &self,
         request: Request<Full<Bytes>>,
-    ) -> Result<(StatusCode, Option<ErrorKind>), Box<dyn std::error::Error + Send + Sync>> {
+    ) -> Result<Answer, Box<dyn std::error::Error + Send + Sync>> {
         let response = self.client.request(request).await?;
         let status = response.status();
-        if status.is_success() {
-            return Ok((status, None));
-        }
         let in_header = response
             .headers()
             .get(ERROR_TYPE_HEADER)
             .and_then(|value| value.to_str().ok())
             .and_then(ErrorKind::named_by);
-        if in_header.is_some() {
-            return Ok((status, in_header));
+        // Read to its end even when nothing in it is wanted, so the connection can be used again.
+        let body = response.into_body().collect().await;
+        if status.is_success() {
+            body?;
+            return Ok(Answer::Accepted);
         }
-        let body = response.into_body().collect().await?.to_bytes();
-        Ok((status, ErrorKind::in_body(&body)))
+        // A refusal whose body cannot be read is still a refusal with a status to log.
+        let kind = in_header.or_else(|| ErrorKind::in_body(&body.ok()?.to_bytes()));
+        Ok(Answer::Refused { status, kind })
     }
+}
+
+/// What SES answers an email with, as far as the sender and its log may know it.
+enum Answer {
+    /// SES took the email for delivery.
+    Accepted,
+    /// SES did not accept the email.
+    Refused {
+        status: StatusCode,
+        /// `None` when the answer names no kind of error.
+        kind: Option<ErrorKind>,
+    },
 }
 
 /// The kind of error SES reports when it does not accept an email, such as `MessageRejected`:
@@ -228,13 +241,13 @@ impl ErrorKind {
     /// The kind an error's JSON `body` names in `__type`, for an answer without the header.
     fn in_body(body: &[u8]) -> Option<Self> {
         #[derive(serde::Deserialize)]
-        struct Error {
+        struct ErrorBody {
             #[serde(rename = "__type")]
             error_type: String,
         }
 
-        let error: Error = serde_json::from_slice(body).ok()?;
-        Self::named_by(&error.error_type)
+        let named: ErrorBody = serde_json::from_slice(body).ok()?;
+        Self::named_by(&named.error_type)
     }
 
     fn as_str(&self) -> &str {
