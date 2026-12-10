@@ -33,6 +33,9 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/problem_repo
       API_BIND_ADDR: 0.0.0.0:8081
+      # The origin the CSRF check compares `Origin` with (ADR 0011): the site's URL, like the
+      # frontend's SITE_URL.
+      PUBLIC_ORIGIN: ${SITE_URL:-http://localhost:${WEB_PORT:-3000}}
       RUST_LOG: ${RUST_LOG:-info}
       LOG_FORMAT: ${LOG_FORMAT:-pretty}
       # Query macros read the committed `.sqlx/` data, so the backend builds before the database
@@ -118,6 +121,7 @@ services:
       PORT: "8080"
       DATABASE_URL: postgres://postgres:postgres@prod-db:5432/problem_repo
       SITE_URL: http://localhost:${PROD_WEB_PORT:-8080}
+      PUBLIC_ORIGIN: http://localhost:${PROD_WEB_PORT:-8080}
     ports:
       - "127.0.0.1:${PROD_WEB_PORT:-8080}:8080"
     depends_on:

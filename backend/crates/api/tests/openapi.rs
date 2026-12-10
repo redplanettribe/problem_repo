@@ -37,6 +37,7 @@ async fn the_api_serves_the_committed_document() {
     let response = router(AppState {
         pool,
         version: "dev",
+        public_origin: "http://localhost:3000".parse().unwrap(),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")

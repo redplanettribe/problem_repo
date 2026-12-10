@@ -82,6 +82,7 @@ async fn send_from(
     let response = router(AppState {
         pool,
         version: "dev",
+        public_origin: "http://localhost:3000".parse().unwrap(),
     })
     .oneshot(request)
     .await

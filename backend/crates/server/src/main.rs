@@ -85,6 +85,7 @@ async fn serve() -> anyhow::Result<()> {
         router(AppState {
             pool,
             version: VERSION,
+            public_origin: config.public_origin,
         })
         // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),

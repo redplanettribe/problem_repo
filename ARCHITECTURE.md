@@ -82,6 +82,7 @@ crates/api/src/
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
     client.rs              Client: who a request comes from, the way the login caps count it
+    csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check

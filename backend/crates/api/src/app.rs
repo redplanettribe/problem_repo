@@ -1,10 +1,11 @@
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Json, Router, middleware};
 use sqlx::PgPool;
 use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 
+use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
 use crate::{health, problems};
@@ -15,6 +16,8 @@ pub struct AppState {
     pub pool: PgPool,
     /// The build's git SHA, or `dev` for local builds.
     pub version: &'static str,
+    /// The origin the site is served from, which the CSRF check compares `Origin` with.
+    pub public_origin: PublicOrigin,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
@@ -48,6 +51,12 @@ pub fn router(state: AppState) -> Router {
         )
         .fallback(error::not_found)
         .method_not_allowed_fallback(error::method_not_allowed)
+        // Around every route and both fallbacks, so a write route added later is protected
+        // without asking for it (ADR 0011).
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            csrf::refuse_cross_site_writes,
+        ))
         .with_state(state);
     telemetry::with_request_id(router)
 }

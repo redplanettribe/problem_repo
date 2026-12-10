@@ -16,6 +16,9 @@ pub enum AppError {
     /// The request is malformed; the message is shown to the client.
     #[error("{0}")]
     BadRequest(String),
+    /// A state-changing request that did not come from the site itself (ADR 0011).
+    #[error("the request did not come from this site")]
+    CrossSite,
     #[error("no route matches the request")]
     NotFound,
     #[error("the method is not allowed on this route")]
@@ -55,6 +58,7 @@ impl IntoResponse for AppError {
                 )
             }
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
+            other @ Self::CrossSite => (StatusCode::FORBIDDEN, other.to_string()),
             other @ Self::NotFound => (StatusCode::NOT_FOUND, other.to_string()),
             other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),
         };
