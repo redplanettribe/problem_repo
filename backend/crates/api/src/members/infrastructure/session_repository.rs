@@ -116,13 +116,13 @@ impl SessionRepository for PgSessionRepository<'_> {
 
     async fn delete_ended(
         &self,
-        started_by: OffsetDateTime,
-        last_seen_by: OffsetDateTime,
+        started_at_or_before: OffsetDateTime,
+        last_seen_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError> {
         sqlx::query!(
             "DELETE FROM sessions WHERE created_at <= $1 OR last_seen_at <= $2",
-            started_by,
-            last_seen_by,
+            started_at_or_before,
+            last_seen_at_or_before,
         )
         .execute(self.pool)
         .await

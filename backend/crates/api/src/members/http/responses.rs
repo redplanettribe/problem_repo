@@ -30,7 +30,7 @@ impl CurrentMemberResponse {
             username: member.username().as_typed().to_owned(),
             email,
             consented_at: member.consented_at(),
-            consent_is_current: member.consent_version() == CONSENT_VERSION,
+            consent_is_current: member.consent_is_current(CONSENT_VERSION),
         }
     }
 }

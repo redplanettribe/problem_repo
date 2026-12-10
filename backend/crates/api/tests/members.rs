@@ -368,6 +368,8 @@ async fn me_answers_the_member_who_is_logged_in(pool: PgPool) {
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
+    // The cookie is set once at login and never renewed (ADR 0011).
+    assert!(response.headers.get(header::SET_COOKIE).is_none());
     assert_eq!(
         response.body,
         json!({

@@ -38,11 +38,11 @@ pub trait SessionRepository {
         token_hash: SessionTokenHash,
     ) -> Result<Option<Session>, RepositoryError>;
 
-    /// Deletes every session that started at or before `started_by`, or was last seen at or
-    /// before `last_seen_by`.
+    /// Deletes every session that started at or before `started_at_or_before`, or was last
+    /// seen at or before `last_seen_at_or_before`.
     async fn delete_ended(
         &self,
-        started_by: OffsetDateTime,
-        last_seen_by: OffsetDateTime,
+        started_at_or_before: OffsetDateTime,
+        last_seen_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
 }

@@ -135,12 +135,13 @@ impl SessionRepository for InMemorySessions {
 
     async fn delete_ended(
         &self,
-        started_by: OffsetDateTime,
-        last_seen_by: OffsetDateTime,
+        started_at_or_before: OffsetDateTime,
+        last_seen_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError> {
         self.working()?;
         self.sessions.borrow_mut().retain(|session| {
-            session.created_at() > started_by && session.last_seen_at() > last_seen_by
+            session.created_at() > started_at_or_before
+                && session.last_seen_at() > last_seen_at_or_before
         });
         Ok(())
     }

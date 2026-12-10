@@ -91,7 +91,9 @@ crates/api/src/
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
       session_token.rs     SessionToken: the random token and the one place that hashes it
-      member_store.rs      insert_member(), the write that stores a Member and their Login
+      member_store.rs      insert_member(), the write that stores a Member and their Login;
+                           only the tests' helper calls it until the use case that creates a
+                           Member runs it inside its transaction
       queries.rs           the read queries (login_email)
   problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
@@ -346,7 +348,10 @@ impl SessionRepository for PgSessionRepository<'_> {
 async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
     if let Some(token) = session_token(&headers) {
         let sessions = PgSessionRepository::new(&state.pool);
-        end_session(&sessions, token.hash(), OffsetDateTime::now_utc()).await?;
+        let now = OffsetDateTime::now_utc();
+        if let Some(member_id) = application::log_out(&sessions, token.hash(), now).await? {
+            tracing::info!(%member_id, "a Member logged out");
+        }
     }
     // 303 to `/`, clearing the cookie
 }

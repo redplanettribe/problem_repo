@@ -2,7 +2,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use domain::members::application::log_out as end_session;
+use domain::members::application;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -89,7 +89,10 @@ async fn me(
 async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
     if let Some(token) = session_token(&headers) {
         let sessions = PgSessionRepository::new(&state.pool);
-        end_session(&sessions, token.hash(), OffsetDateTime::now_utc()).await?;
+        let now = OffsetDateTime::now_utc();
+        if let Some(member_id) = application::log_out(&sessions, token.hash(), now).await? {
+            tracing::info!(%member_id, "a Member logged out");
+        }
     }
     let logged_out = (
         StatusCode::SEE_OTHER,

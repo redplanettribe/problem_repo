@@ -16,28 +16,29 @@ export async function currentRequestId(): Promise<string | undefined> {
 const SESSION_COOKIE = "__Host-session";
 const API_COOKIES = [SESSION_COOKIE, "__Host-login"];
 
-// The `Cookie` header an API call made while rendering carries: only the cookies the API
-// reads, never the browser's whole header. Undefined when the request has none of them, and
-// outside a request (cookies() throws there).
-export async function apiCookieHeader(): Promise<string | undefined> {
+// The cookies of the request being rendered, or undefined outside a request (cookies() throws
+// there).
+async function requestCookies() {
   try {
-    const jar = await cookies();
-    const pairs = API_COOKIES.flatMap((name) => {
-      const cookie = jar.get(name);
-      return cookie ? [`${name}=${cookie.value}`] : [];
-    });
-    return pairs.length > 0 ? pairs.join("; ") : undefined;
+    return await cookies();
   } catch {
     return undefined;
   }
 }
 
+// The `Cookie` header an API call made while rendering carries: only the cookies the API
+// reads, never the browser's whole header. Undefined when the request has none of them.
+export async function apiCookieHeader(): Promise<string | undefined> {
+  const jar = await requestCookies();
+  const pairs = API_COOKIES.flatMap((name) => {
+    const cookie = jar?.get(name);
+    return cookie ? [`${name}=${cookie.value}`] : [];
+  });
+  return pairs.length > 0 ? pairs.join("; ") : undefined;
+}
+
 // Whether the request being rendered carries a session cookie at all. The API decides whether
 // its session is still live.
 export async function hasSessionCookie(): Promise<boolean> {
-  try {
-    return (await cookies()).has(SESSION_COOKIE);
-  } catch {
-    return false;
-  }
+  return (await requestCookies())?.has(SESSION_COOKIE) ?? false;
 }
