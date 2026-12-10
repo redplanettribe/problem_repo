@@ -59,7 +59,7 @@ Restoring it must not bring any of them back ([ADR 0017](adr/0017-leaving-the-si
 The restored database cannot say which leaves those are: its own record of departures is as old as the backup.
 The list is therefore saved from the database that is about to be replaced.
 
-All three commands run in the production container, like the one above.
+Every command below runs in the production container, like the one above.
 
 1. Save the departures list, as the last thing before the restore:
 
@@ -69,10 +69,14 @@ All three commands run in the production container, like the one above.
 
    It prints one line per departure that still holds the id the Member had: the id, a space, and when they left.
    Copy the output to a file outside the database and outside the container, which a restart empties.
-   An empty output means nobody left in the last 8 days, and then steps 3 and 4 have nothing to do.
+   The logs share that output, so check that every line of the file is an id and a time and remove any that is not.
+   A Member who leaves between this step and the restore is not in the list, and the restore brings them back.
+   An empty output means nobody left in the last 8 days, and then steps 4 and 5 have nothing to do.
 2. Restore the backup in Sevalla.
    A restore replaces all the data, so whoever became a Member after the backup is gone and logs in as a new person.
-3. Apply the leaves again, at once, by handing the saved list to the command on its standard input:
+3. If a migration was deployed after the backup was taken, the restored schema is older than the release, and the next command refuses to run against it.
+   Run `backend migrate` first, as every deploy does.
+4. Apply the leaves again, at once, by handing the saved list to the command on its standard input:
 
    ```sh
    backend member reapply-leaves < departures.txt
@@ -82,14 +86,16 @@ All three commands run in the production container, like the one above.
    Each Member in the list whom the backup brought back is erased as leaving erased them, and each departure the backup did not hold is recorded again with the time the Member left.
    The log line says how many departures were listed and how many Members were erased again.
    A line that is not an id and a time stops the command before it changes anything, and the error names the line.
-4. Run step 3 a second time and check that it reports no Member erased again.
+   Until it has run, a Member the backup brought back can use the site again with the sessions it also brought back.
+5. Run step 4 a second time and check that it reports no Member erased again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
-5. Delete the saved list: it holds the ids of people who left.
+6. Delete the saved list: it holds the ids of people who left.
 
 What this cannot repair:
 
 - If the database could not be read before the restore, there is no list.
   Write one by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`.
+  List no leave older than 8 days: the backup already holds it, and its departure, which has forgotten the id, would be recorded a second time.
   A leave made with the "Sí, dejar el sitio" button since the backup is then not applied again, and the Member is back until they leave once more.
 - A Member who both joined and left after the backup has their departure recorded again, but not their **Username** retired again: the list holds no names.
 - A departure forgets its Member id after 8 days, a day more than the 7 days Sevalla keeps a backup.

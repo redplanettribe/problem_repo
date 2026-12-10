@@ -26,7 +26,7 @@ pub async fn login_email(pool: &PgPool, member_id: MemberId) -> Result<String, s
 /// # Errors
 ///
 /// The database's failure.
-pub async fn departures_with_member_id(
+pub async fn departures_that_hold_a_member_id(
     pool: &PgPool,
 ) -> Result<Vec<(MemberId, OffsetDateTime)>, sqlx::Error> {
     let departures = sqlx::query!(

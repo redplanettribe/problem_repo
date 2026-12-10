@@ -5,10 +5,13 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use super::infrastructure::{PgMemberRepository, departures_with_member_id, member_with_username};
+use super::infrastructure::{
+    PgMemberRepository, departures_that_hold_a_member_id, member_with_username,
+};
 
-/// The Operator's command could not finish. What failed is already in the log, and nothing
-/// changed: the **Member** is as they were.
+/// The Operator's command could not finish. What failed is already in the log. The one thing
+/// the command was doing did not happen: a **Member** who was leaving is as they were, and a
+/// leave that was being applied again is not applied.
 #[derive(Debug, thiserror::Error)]
 #[error("the Operator's command could not finish")]
 pub struct OperatorCommandError;
@@ -58,10 +61,12 @@ pub async fn leave_by_username(
 ///
 /// [`OperatorCommandError`] when the database refused.
 pub async fn list_departures(pool: &PgPool) -> Result<String, OperatorCommandError> {
-    let departures = departures_with_member_id(pool).await.map_err(|error| {
-        tracing::error!(%error, "cannot read the departures");
-        OperatorCommandError
-    })?;
+    let departures = departures_that_hold_a_member_id(pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "cannot read the departures");
+            OperatorCommandError
+        })?;
     let mut list = String::new();
     for (member_id, departed_at) in departures {
         let departed_at = departed_at.format(&Rfc3339).map_err(|error| {

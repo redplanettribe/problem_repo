@@ -139,7 +139,7 @@ crates/api/src/
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
                            and erase_member_again(), the same after a backup restore
       queries.rs           the read queries (login_email, member_with_username,
-                           departures_with_member_id)
+                           departures_that_hold_a_member_id)
   problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
     http/

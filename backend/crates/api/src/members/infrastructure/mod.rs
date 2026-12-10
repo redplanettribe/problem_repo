@@ -24,7 +24,7 @@ pub use login_attempt_repository::PgLoginAttemptRepository;
 pub use login_token::{LoginToken, issue_login_code};
 pub use member_repository::PgMemberRepository;
 pub use member_store::insert_member;
-pub use queries::{departures_with_member_id, login_email, member_with_username};
+pub use queries::{departures_that_hold_a_member_id, login_email, member_with_username};
 pub use secret_token::NoRandomness;
 pub use sender::{RecordingSender, SenderAdapter};
 pub use ses::InvalidSesSettings;
