@@ -7,6 +7,7 @@ import { currentRequestId } from "@/lib/request-context";
 import { siteUrl } from "@/lib/site-url";
 import { RequestIdProvider } from "./_components/request-id";
 import { SiteFooter } from "./_components/site-footer";
+import { SiteHeader } from "./_components/site-header";
 import "./globals.css";
 
 // Every page renders on each request, never from a cache (ADR 0001). Set on the root layout so
@@ -35,6 +36,7 @@ export default async function RootLayout({
         {/* Gives the Client Components (the error page) the server's locale and messages,
             and the request id the 500 page shows. */}
         <NextIntlClientProvider>
+          <SiteHeader />
           <RequestIdProvider requestId={requestId}>
             {children}
           </RequestIdProvider>

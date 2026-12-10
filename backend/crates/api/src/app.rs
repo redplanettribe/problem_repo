@@ -1,14 +1,15 @@
 use axum::routing::get;
 use axum::{Json, Router, middleware};
 use sqlx::PgPool;
-use utoipa::OpenApi as _;
 use utoipa::openapi::OpenApi;
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::{Modify, OpenApi as _};
 use utoipa_axum::router::OpenApiRouter;
 
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, problems};
+use crate::{health, members, problems};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -22,12 +23,35 @@ pub struct AppState {
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
 #[derive(utoipa::OpenApi)]
-#[openapi(info(
-    title = "Problem Repository API",
-    description = "The REST API behind the Problem Repository site. Health probes sit outside \
-                   the versioned `/api/v1` contract."
-))]
+#[openapi(
+    info(
+        title = "Problem Repository API",
+        description = "The REST API behind the Problem Repository site. Health probes sit \
+                       outside the versioned `/api/v1` contract."
+    ),
+    modifiers(&SessionCookieScheme)
+)]
 struct ApiDoc;
+
+/// Adds the security scheme a route names, as `sessionCookie`, when it needs a **Member**.
+struct SessionCookieScheme;
+
+impl Modify for SessionCookieScheme {
+    fn modify(&self, document: &mut OpenApi) {
+        let scheme = ApiKeyValue::with_description(
+            members::SESSION_COOKIE,
+            "The session of a logged-in Member. The API sets it at login and clears it at \
+             logout; a browser sends it by itself.",
+        );
+        document
+            .components
+            .get_or_insert_default()
+            .add_security_scheme(
+                "sessionCookie",
+                SecurityScheme::ApiKey(ApiKey::Cookie(scheme)),
+            );
+    }
+}
 
 /// Where the API serves its own OpenAPI document.
 const OPENAPI_PATH: &str = "/api/v1/openapi.json";
@@ -36,6 +60,7 @@ const OPENAPI_PATH: &str = "/api/v1/openapi.json";
 fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
+        .nest("/api/v1", members::routes())
         .nest("/api/v1/problems", problems::routes())
 }
 

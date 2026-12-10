@@ -20,6 +20,9 @@
     "reference": "Código de referencia:",
     "home": "Volver al inicio"
   },
+  "Header": {
+    "logOut": "Salir"
+  },
   "Footer": {
     "privacy": "Privacidad"
   },

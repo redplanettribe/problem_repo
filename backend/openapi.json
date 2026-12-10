@@ -62,6 +62,52 @@
         }
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The Member who is logged in.",
+        "operationId": "getCurrentMember",
+        "responses": {
+          "200": {
+            "description": "The current Member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentMember"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems": {
       "get": {
         "tags": [
@@ -126,10 +172,94 @@
           }
         }
       }
+    },
+    "/api/v1/session/logout": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Logs the Member out of this device only, then sends the browser to the home page.",
+        "description": "A plain HTML form posts here. It answers the same when nobody is logged in, so \"Salir\"\npressed on a page rendered before the session ended still lands on the home page.",
+        "operationId": "logOut",
+        "responses": {
+          "303": {
+            "description": "Logged out. The session cookie is cleared and `Location` is `/`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Always `/`"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Clears the session cookie"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "CurrentMember": {
+        "type": "object",
+        "description": "The Member who is logged in, as only they may see themselves.",
+        "required": [
+          "username",
+          "email",
+          "consentedAt",
+          "consentIsCurrent"
+        ],
+        "properties": {
+          "consentIsCurrent": {
+            "type": "boolean",
+            "description": "Whether that consent is to the Privacy notice in force today. When it is not, the\nMember is asked to accept the current one."
+          },
+          "consentedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the Member last accepted the Privacy notice. RFC 3339."
+          },
+          "email": {
+            "type": "string",
+            "description": "The email address the Member logs in with. Private to the Member."
+          },
+          "username": {
+            "type": "string",
+            "description": "The Username, exactly as the Member typed it."
+          }
+        }
+      },
       "Live": {
         "type": "object",
         "required": [
@@ -287,6 +417,14 @@
           "ready",
           "unavailable"
         ]
+      }
+    },
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-session",
+        "description": "The session of a logged-in Member. The API sets it at login and clears it at logout; a browser sends it by itself."
       }
     }
   }

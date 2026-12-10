@@ -11,6 +11,9 @@ use utoipa::ToSchema;
 /// and `RUST_LOG` directives naming `api::error` keep matching.
 const TARGET: &str = "api::error";
 
+/// What a client is told about a failure that is the server's: nothing of its cause.
+const SERVER_ERROR_DETAIL: &str = "The server could not complete the request.";
+
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     /// The request is malformed; the message is shown to the client.
@@ -19,6 +22,10 @@ pub enum AppError {
     /// A state-changing request that did not come from the site itself (ADR 0011).
     #[error("the request did not come from this site")]
     CrossSite,
+    /// The route needs a **Member** and nobody is logged in: the request carries no session
+    /// cookie, or one whose session has ended (ADR 0011).
+    #[error("nobody is logged in")]
+    Unauthorized,
     #[error("no route matches the request")]
     NotFound,
     #[error("the method is not allowed on this route")]
@@ -26,6 +33,9 @@ pub enum AppError {
     /// Logged in detail, answered generically.
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    /// A use case's port failed. The adapter logged the detail; it is answered generically.
+    #[error("the repository failed")]
+    Repository,
 }
 
 impl From<QueryRejection> for AppError {
@@ -54,10 +64,15 @@ impl IntoResponse for AppError {
                 tracing::error!(target: TARGET, %error, "database error");
                 (
                     StatusCode::INTERNAL_SERVER_ERROR,
-                    "The server could not complete the request.".to_owned(),
+                    SERVER_ERROR_DETAIL.to_owned(),
                 )
             }
+            Self::Repository => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                SERVER_ERROR_DETAIL.to_owned(),
+            ),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
+            other @ Self::Unauthorized => (StatusCode::UNAUTHORIZED, other.to_string()),
             other @ Self::CrossSite => (StatusCode::FORBIDDEN, other.to_string()),
             other @ Self::NotFound => (StatusCode::NOT_FOUND, other.to_string()),
             other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),

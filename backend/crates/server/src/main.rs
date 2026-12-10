@@ -1,12 +1,14 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
-//! `backend serve` checks every embedded migration is applied, then runs the HTTP API.
+//! `backend serve` checks every embedded migration is applied, then runs the HTTP API and,
+//! every hour, the cleanup (ADR 0011).
 
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
-use api::{AppState, Config, LogFormat, MIGRATOR, check_schema, init_logging, router};
+use api::{AppState, Config, LogFormat, MIGRATOR, check_schema, clean_up, init_logging, router};
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
@@ -80,6 +82,9 @@ async fn serve() -> anyhow::Result<()> {
         .with_context(|| format!("cannot bind {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, version = VERSION, "listening");
 
+    // Not awaited: it runs for as long as the API serves, and ends with the process.
+    tokio::spawn(clean_up_every_hour(pool.clone()));
+
     axum::serve(
         listener,
         router(AppState {
@@ -93,6 +98,25 @@ async fn serve() -> anyhow::Result<()> {
     .with_graceful_shutdown(shutdown_signal())
     .await
     .context("server error")
+}
+
+/// How often the cleanup runs.
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Runs the cleanup at start and then every hour, for as long as the API serves.
+///
+/// A run that fails is logged and the next one tries again: nothing depends on it, because
+/// lookups ignore what it would have deleted.
+async fn clean_up_every_hour(pool: PgPool) {
+    let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
+    // After a stall, run once and wait the full hour, rather than catching up in a burst.
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        interval.tick().await;
+        if let Err(error) = clean_up(&pool).await {
+            tracing::warn!(%error, "the hourly cleanup failed; it runs again in an hour");
+        }
+    }
 }
 
 async fn shutdown_signal() {

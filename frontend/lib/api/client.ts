@@ -3,7 +3,7 @@ import createClient from "openapi-fetch";
 import { apiInternalUrl } from "../api-internal-url";
 import type { paths } from "../api-types";
 import { logger } from "../logger";
-import { currentRequestId } from "../request-context";
+import { apiCookieHeader, currentRequestId } from "../request-context";
 import { REQUEST_ID_HEADER } from "../request-id";
 
 // The raw client under every API call the frontend makes: typed by `lib/api-types.ts`, which
@@ -27,12 +27,18 @@ function callFields(request: Request) {
   };
 }
 
-// Every call forwards the id of the request being rendered, so Rust logs it too, and leaves one
-// line saying how the API answered.
+// Every call forwards the id of the request being rendered, so Rust logs it too, and the
+// cookies the API reads, so Rust knows which Member is asking; it leaves one line saying how the
+// API answered. Nothing here handles a `Set-Cookie`: only the browser's own requests to /api
+// set or clear a cookie (ADR 0011).
 api.use({
   async onRequest({ request }) {
-    const requestId = await currentRequestId();
+    const [requestId, cookie] = await Promise.all([
+      currentRequestId(),
+      apiCookieHeader(),
+    ]);
     if (requestId) request.headers.set(REQUEST_ID_HEADER, requestId);
+    if (cookie) request.headers.set("cookie", cookie);
     started.set(request, performance.now());
     return request;
   },

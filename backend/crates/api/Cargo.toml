@@ -7,8 +7,11 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+domain.workspace = true
+getrandom.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 time = { workspace = true, features = ["serde", "formatting", "parsing"] }
@@ -23,6 +26,8 @@ uuid = { workspace = true, features = ["serde"] }
 http-body-util.workspace = true
 tokio.workspace = true
 tower.workspace = true
+# The tests issue each Member's id themselves, as the use case that creates a Member will.
+uuid = { workspace = true, features = ["v7"] }
 
 [lints]
 workspace = true

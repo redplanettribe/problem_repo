@@ -1,0 +1,36 @@
+use domain::members::Member;
+use serde::Serialize;
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+
+use crate::members::CONSENT_VERSION;
+
+/// The Member who is logged in, as only they may see themselves.
+// Named `CurrentMember` in the API contract; the suffix keeps it apart from the extractor here.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CurrentMember)]
+pub struct CurrentMemberResponse {
+    /// The Username, exactly as the Member typed it.
+    pub username: String,
+    /// The email address the Member logs in with. Private to the Member.
+    pub email: String,
+    /// When the Member last accepted the Privacy notice. RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub consented_at: OffsetDateTime,
+    /// Whether that consent is to the Privacy notice in force today. When it is not, the
+    /// Member is asked to accept the current one.
+    pub consent_is_current: bool,
+}
+
+impl CurrentMemberResponse {
+    /// `member` with the address of their email **Login**, which the entity does not hold.
+    pub fn new(member: &Member, email: String) -> Self {
+        Self {
+            username: member.username().as_typed().to_owned(),
+            email,
+            consented_at: member.consented_at(),
+            consent_is_current: member.consent_version() == CONSENT_VERSION,
+        }
+    }
+}

@@ -22,15 +22,16 @@ flowchart TD
     server["server: the binaries"] --> app["api: app.rs, the composition root"]
     app --> http["api: &lt;feature&gt;/http"]
     http -- "calls, maps with From" --> infrastructure["api: &lt;feature&gt;/infrastructure"]
-    http -. "write path, not yet built" .-> application["domain: application (use cases, ports)"]
-    infrastructure -. "write path, not yet built" .-> application
+    http -. "write path" .-> application["domain: application (use cases, ports)"]
+    infrastructure -. "write path" .-> application
     application -.-> domain["domain: entities"]
     frontend["frontend: lib/api/&lt;feature&gt;.ts"] -- "HTTP, typed by openapi.json" --> http
 ```
 
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
-The dotted arrows are the write path: it is designed, and described [below](#the-write-path-not-yet-built), but no write feature has been built, so today `api` does not depend on the `domain` crate at all.
+A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, and Problems is still read-only.
 
 Two paths cross these layers:
 
@@ -45,7 +46,7 @@ Each adapter owns its representation.
 
 ### `backend/crates/domain`: the inner layers
 
-Its only dependencies are `uuid`, `time` and `thiserror`.
+Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its tests: the use cases are `async` and `tokio` is banned here, so a test blocks on one with `pollster::block_on`.
 
 ```text
 crates/domain/src/
@@ -53,12 +54,20 @@ crates/domain/src/
   problems/                the Problems feature
     mod.rs                 re-exports Problem and ProblemError
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
-    application/           not yet built: one file per use case, and the ports they need
   members/                 the Members feature
-    mod.rs                 re-exports Member, MemberId, Username and UsernameError
+    mod.rs                 re-exports Member, MemberId, Session, SessionTokenHash, Username and
+                           UsernameError
     member.rs              the Member entity, its id value object (MemberId) and their unit tests
+    session.rs             the Session entity: its key (SessionTokenHash), the 30 days idle and
+                           90 days absolute it lasts, and its unit tests
     username.rs            the Username value object, its rules (UsernameError), its folded form,
                            the reserved and offensive lists, and its unit tests
+    application/           the use cases and the ports they need
+      mod.rs               re-exports each use case and the ports
+      ports.rs             SessionRepository and RepositoryError
+      <use_case>.rs        one file per use case (authenticate, log_out, start_session,
+                           delete_ended_sessions), each with its unit tests
+      fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
 ```
 
 ### `backend/crates/api`: the adapters
@@ -68,7 +77,23 @@ crates/api/src/
   lib.rs                   the crate's public surface, re-exported for `server` and the tests
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
   health.rs                the health probes, a feature with no domain
-  problems/                the Problems feature, the shape a new feature copies
+  members/                 the Members feature, the shape a feature that writes copies
+    mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up
+                           and what the tests need to log a Member in
+    consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today
+    cleanup.rs             clean_up(), which `backend serve` runs every hour
+    http/
+      routes.rs            the handlers (me, log_out) and their #[utoipa::path] annotations
+      responses.rs         the response DTOs (CurrentMemberResponse); private to http
+      current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
+      session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
+      errors.rs            the mapping from the use cases' errors into AppError
+    infrastructure/
+      session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
+      session_token.rs     SessionToken: the random token and the one place that hashes it
+      member_store.rs      insert_member(), the write that stores a Member and their Login
+      queries.rs           the read queries (login_email)
+  problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
     http/
       mod.rs
@@ -88,6 +113,8 @@ crates/api/src/
     db.rs                  MIGRATOR and the schema check
     telemetry.rs           logging, the request id and the request log
 crates/api/tests/          one file per feature or contract, driving the router
+  common/mod.rs            what the files share: a request as a browser on the site makes it, and
+                           logged_in_member(), which hands a test a logged-in Member's cookie
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
@@ -98,7 +125,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 ### `backend/crates/server`: the binaries
 
 `src/main.rs` is the `backend` binary (`migrate` and `serve`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
-`server` holds no feature code: it reads the configuration, builds the pool and `AppState`, and serves `api::router`.
+`server` holds no feature code: it reads the configuration, builds the pool and `AppState`, serves `api::router`, and calls `api::clean_up` every hour.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, and `backend/openapi.json` the generated API contract.
 
@@ -112,7 +139,8 @@ frontend/
                            globals.css, icon.svg, ...
     _components/           components only the root route's files use: the home page's
                            (problem-list.tsx, empty-state.tsx), the layout's and the error
-                           boundaries' (request-id.tsx, server-error-page.tsx, site-footer.tsx)
+                           boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
+                           site-footer.tsx)
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
@@ -120,8 +148,11 @@ frontend/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
       problems.ts          the Problems API module: listProblems() and the Problem type
+      members.ts           the Members API module: currentMember(), cached for the request being
+                           rendered, and the CurrentMember type
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
-    *.ts                   helpers with no UI: the logger, the request id, the site and API URLs
+    *.ts                   helpers with no UI: the logger, the request id and the cookies an API
+                           call forwards (request-context.ts), the site and API URLs
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   proxy.ts                 gives every request its request id
@@ -133,20 +164,23 @@ frontend/
 | You are adding | It goes in |
 |---|---|
 | An entity, a value object or a rule about one | `crates/domain/src/<feature>/<entity>.rs`, with its `thiserror` enum |
-| A use case, with its error enum | `crates/domain/src/<feature>/application/<use_case>.rs` (not yet built) |
-| A port: a trait a use case needs the outside world to implement | `crates/domain/src/<feature>/application/` (not yet built) |
+| A use case, with its error enum | `crates/domain/src/<feature>/application/<use_case>.rs` |
+| A port: a trait a use case needs the outside world to implement | `crates/domain/src/<feature>/application/ports.rs` |
 | The sqlx implementation of a port | `crates/api/src/<feature>/infrastructure/` |
 | A read query, and the read model it fills | `crates/api/src/<feature>/infrastructure/queries.rs` and `read_models.rs` |
 | A handler and its OpenAPI annotation | `crates/api/src/<feature>/http/routes.rs` |
 | A request or response DTO | `crates/api/src/<feature>/http/` (`responses.rs` today) |
 | The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
-| A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/`; nest its routes in `app.rs` |
+| A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
+| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets; never a cookie or a session |
+| Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
 | Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
-| A backend test of an entity | The entity's own file |
+| A backend test of an entity or a use case | The entity's or the use case's own file |
+| Something several test files of `api` need | `crates/api/tests/common/mod.rs` |
 | A backend test of an endpoint, a query or a schema rule of a feature | `crates/api/tests/<feature>.rs` |
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
 | A frontend helper with no UI | `frontend/lib/` |
@@ -169,7 +203,7 @@ Never silence a check to get past it: move the code to where it belongs.
 | `infrastructure` cannot name a DTO | The compiler: `http/responses` is a private module of the feature's `http` |
 | `infrastructure` imports nothing from `http`, the feature's or the shared one, and derives no `serde` or `utoipa` trait | Review |
 | `http` uses `infrastructure` only to call its queries and adapters, and to map with `From` | Review |
-| A feature imports nothing from another feature's layers | Review |
+| A feature imports from another feature only what its `mod.rs` re-exports, never its layers | Review |
 | Inside the `domain` crate, entities import nothing from `application` | Review |
 | Functions stay short, with one level of abstraction | Clippy's `too_many_lines` and `cognitive_complexity` at their default thresholds, in the workspace lints |
 | No `unwrap`, `expect`, `todo!`, `unimplemented!`, `dbg!` or printing; no `unsafe` | The workspace lints in `backend/Cargo.toml`, with clippy at `-D warnings`; test code opts out of `unwrap` and `expect` with an `allow` at the top of the file or the test module |
@@ -208,8 +242,8 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | Layer | How it is tested | Where |
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
-| `application` | Unit tests of each use case against a handwritten in-memory fake of its port; no mocking crate | The use case's own file in `crates/domain` (not yet built) |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule | `crates/api/tests/<feature>.rs` |
+| `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
@@ -230,111 +264,108 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `Problem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`.
 A failed call throws, so the error page renders rather than an empty list.
 
-## The write path (not yet built)
+## The write path
 
-No write feature has been asked for, so nothing below exists except the **Problem** entity.
-This is the pattern the first write feature follows; when the code and this section disagree, fix whichever is wrong in the same pull request.
-The example is posting a **Problem**.
+Logging out is the reference, in `crates/domain/src/members/` and `crates/api/src/members/`.
+When the code and this section disagree, fix whichever is wrong in the same pull request.
 
-**1. The entity** enforces the rule (built: `crates/domain/src/problems/problem.rs`).
-`Problem::new` rejects a blank title with `ProblemError::BlankTitle`; `Problem::from_storage` rebuilds one without validating, for adapters.
+**1. The entity** enforces the rule.
+`Session` (`crates/domain/src/members/session.rs`) knows how long it lasts: `is_live(now)` answers whether it still logs its **Member** in.
+An entity has a constructor that applies its rules (`Session::start`, `Problem::new`, which rejects a blank title with `ProblemError::BlankTitle`) and a `from_storage` that rebuilds one without validating, for adapters.
 
 **2. The port** is a native `async fn` trait the use case needs, with an opaque error: the use case must not know what storage is behind it.
 
 ```rust
-// crates/domain/src/problems/application/ports.rs
+// crates/domain/src/members/application/ports.rs
 
 /// Storage failed. The adapter has already logged why.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the repository failed")]
 pub struct RepositoryError;
 
-pub trait ProblemRepository {
-    async fn insert(&self, problem: &Problem) -> Result<(), RepositoryError>;
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait SessionRepository {
+    async fn delete(&self, token_hash: SessionTokenHash)
+    -> Result<Option<Session>, RepositoryError>;
+    // ...
 }
 ```
 
-**3. The use case** is a function generic over the port, with its own error enum wrapping the domain error and the port's.
+`rustc`'s `async_fn_in_trait` lint warns about a public trait with an `async fn`, because a caller cannot name the future's `Send` bound.
+The use cases are generic, so that bound is resolved at each call site and the concern does not arise: every port carries the `#[expect]` above, with that reason.
+
+**3. The use case** is a function generic over the port, handed the current time, so it knows nothing of cookies, HTTP or the clock.
 There is no `async-trait` and no `dyn`.
+A use case that can break a domain rule has its own `thiserror` enum wrapping the domain error and the port's; one that can only fail in storage, like this one, answers the port's error.
 
 ```rust
-// crates/domain/src/problems/application/post_problem.rs
+// crates/domain/src/members/application/log_out.rs
 
-#[derive(Debug, thiserror::Error)]
-pub enum PostProblemError {
-    #[error(transparent)]
-    InvalidProblem(#[from] ProblemError),
-    #[error(transparent)]
-    Repository(#[from] RepositoryError),
-}
-
-pub async fn post_problem<R: ProblemRepository>(
-    repository: &R,
-    title: String,
-    description: String,
-) -> Result<Problem, PostProblemError> {
-    let problem = Problem::new(Uuid::now_v7(), title, description, OffsetDateTime::now_utc())?;
-    repository.insert(&problem).await?;
-    Ok(problem)
+pub async fn log_out<R: SessionRepository>(
+    sessions: &R,
+    token_hash: SessionTokenHash,
+    now: OffsetDateTime,
+) -> Result<Option<MemberId>, RepositoryError> {
+    let ended = sessions.delete(token_hash).await?;
+    Ok(ended
+        .filter(|session| session.is_live(now))
+        .map(|session| session.member_id()))
 }
 ```
 
-Its unit tests pass a handwritten fake, a struct that keeps what was inserted in memory and can be told to fail.
+Its unit tests, in the same file, pass a handwritten fake from `application/fakes.rs`: a struct that keeps the sessions in memory and can be told to fail.
+They block on the use case with `pollster::block_on`, since `tokio` is banned from the `domain` crate.
 
-**4. The sqlx adapter** implements the port in `crates/api/src/problems/infrastructure/`, maps `sqlx::Error` into `RepositoryError` and logs the detail there.
+**4. The sqlx adapter** implements the port in `crates/api/src/members/infrastructure/`, maps `sqlx::Error` into `RepositoryError` and logs the detail there.
 
 ```rust
-impl ProblemRepository for PgProblemRepository<'_> {
-    async fn insert(&self, problem: &Problem) -> Result<(), RepositoryError> {
-        sqlx::query!(
-            "INSERT INTO problems (id, title, description, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5)",
-            problem.id(),
-            problem.title(),
-            problem.description(),
-            problem.created_at(),
-            problem.updated_at(),
+impl SessionRepository for PgSessionRepository<'_> {
+    async fn delete(
+        &self,
+        token_hash: SessionTokenHash,
+    ) -> Result<Option<Session>, RepositoryError> {
+        let row = sqlx::query!(
+            "DELETE FROM sessions WHERE token_hash = $1
+             RETURNING member_id, created_at, last_seen_at",
+            token_hash.as_bytes().as_slice(),
         )
-        .execute(self.pool)
+        .fetch_optional(self.pool)
         .await
-        .map(|_| ())
-        .map_err(|error| {
-            tracing::error!(%error, "cannot insert the Problem");
-            RepositoryError
-        })
+        .map_err(failed("end the session"))?;
+        Ok(row.map(|row| /* Session::from_storage(...) */))
     }
 }
 ```
 
-**5. The handler** builds the adapter from `AppState`, calls the use case and maps the entity to the response DTO with `From`.
+**5. The handler** builds the adapter from `AppState`, reads the clock, calls the use case and maps the result to the response.
 
 ```rust
-async fn post(
-    State(state): State<AppState>,
-    body: Result<Json<PostProblemBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<ProblemResponse>), AppError> {
-    let Json(body) = body?;
-    let repository = PgProblemRepository::new(&state.pool);
-    let problem = post_problem(&repository, body.title, body.description).await?;
-    Ok((StatusCode::CREATED, Json(ProblemResponse::from(problem))))
+async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AppError> {
+    if let Some(token) = session_token(&headers) {
+        let sessions = PgSessionRepository::new(&state.pool);
+        end_session(&sessions, token.hash(), OffsetDateTime::now_utc()).await?;
+    }
+    // 303 to `/`, clearing the cookie
 }
 ```
 
-**6. The errors** map to statuses in `http`, with a `From<PostProblemError> for AppError`:
+A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way.
 
-| What happened | Status |
-|---|---|
-| The body cannot be parsed | **400**, like an invalid query string today |
-| The request is well formed but breaks a domain rule (`PostProblemError::InvalidProblem`) | **422**, with the rule's message as `detail` |
-| The repository failed (`PostProblemError::Repository`) | **500**, generic; the adapter logged the detail |
+**6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
-What the first write feature still has to add, because nothing needed it before:
+| What happened | Status | Built |
+|---|---|---|
+| Nobody is logged in and the route needs a **Member** (`AppError::Unauthorized`, answered by the `CurrentMember` extractor) | **401** | Yes |
+| The repository failed (`RepositoryError`, into `AppError::Repository`) | **500**, generic; the adapter logged the detail | Yes |
+| The body cannot be parsed | **400**, like an invalid query string today | With the first route that takes a body |
+| The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | With the first use case that can break one |
 
-- `domain = { path = "crates/domain" }` in `[workspace.dependencies]` and in `api`'s manifest.
-- `From<Problem> for ProblemResponse` beside the DTO, and the `PostProblemBody` request DTO.
-- `AppError` variants for 422 and for a repository failure, their Problem Details responses, and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422).
-- The `v7` feature of `uuid` for the `domain` crate, if the use case issues the id as above.
-  Today the column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature decides who issues them and rewords that comment.
-- A way to run an `async` use case in the `domain` crate's unit tests: `tokio` is banned there, so it needs a small executor as a dev-dependency.
-- A decision on `rustc`'s `async_fn_in_trait` lint, which warns about a public trait with an `async fn`.
-  The use cases are generic, so the future's `Send` bound is resolved at each call site and the lint's concern does not apply; allow it on the trait with that reason.
+What the first feature that takes a body or can break a domain rule still has to add, because nothing needed it before:
+
+- `AppError` variants for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
+- The `v7` feature of `uuid` for the `domain` crate, if a use case issues an id.
+  Today the `problems` column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature that posts a **Problem** decides who issues them and rewords that comment.
+  The tables of Member login have no such defaults: the use case that creates a **Member** issues the id and passes in every time.

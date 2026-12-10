@@ -10,15 +10,18 @@ publish = false
 [workspace.dependencies]
 anyhow = "1.0.105"
 axum = "0.8.9"
+getrandom = "0.4.4"
 http-body-util = "0.1.5"
+pollster = "0.4.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.11.3"
 thiserror = "2.0.21"
 # `time` and `uuid` carry no features here: the `domain` crate uses them bare, and `api` turns
 # on what its adapters need (serde, formatting).
 time = "0.3.55"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "migrate", "time", "uuid"] }
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
 tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["request-id", "trace", "util"] }
 tracing = "0.1.44"
@@ -28,6 +31,7 @@ utoipa-axum = "0.3.0"
 uuid = "1.29.3"
 
 api = { path = "crates/api" }
+domain = { path = "crates/domain" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
