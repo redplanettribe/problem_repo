@@ -211,7 +211,8 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port; no mocking crate | The use case's own file in `crates/domain` (not yet built) |
 | `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule | `crates/api/tests/<feature>.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
-| The schema and the process | Migrations, logging and health probes | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs` |
+| The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
 
 Adapters are not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.

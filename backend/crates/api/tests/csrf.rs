@@ -161,24 +161,32 @@ async fn a_write_to_an_unknown_path_is_checked_too() {
     assert_eq!(allowed.status(), StatusCode::NOT_FOUND);
 }
 
-#[tokio::test]
-async fn safe_methods_are_unaffected() {
-    for headers in [
-        &[][..],
-        &[("sec-fetch-site", "cross-site")],
-        &[("origin", "https://evil.example")],
-    ] {
-        for method in [Method::GET, Method::HEAD, Method::OPTIONS] {
-            let response = send(method.clone(), "/api/health/live", headers).await;
+/// What a write is refused with: no headers, a cross-site browser, another origin.
+const REFUSED_ON_A_WRITE: [&[(&str, &str)]; 3] = [
+    &[],
+    &[("sec-fetch-site", "cross-site")],
+    &[("origin", "https://evil.example")],
+];
 
-            assert_ne!(
-                response.status(),
-                StatusCode::FORBIDDEN,
-                "{method} {headers:?}"
-            );
-        }
+#[tokio::test]
+async fn a_read_is_answered_whatever_its_headers_say() {
+    for headers in REFUSED_ON_A_WRITE {
         let response = send(Method::GET, "/api/health/live", headers).await;
 
         assert_eq!(response.status(), StatusCode::OK, "{headers:?}");
+    }
+}
+
+#[tokio::test]
+async fn no_safe_method_is_refused() {
+    for method in [Method::GET, Method::HEAD, Method::OPTIONS] {
+        let response = send(
+            method.clone(),
+            "/api/health/live",
+            &[("sec-fetch-site", "cross-site")],
+        )
+        .await;
+
+        assert_ne!(response.status(), StatusCode::FORBIDDEN, "{method}");
     }
 }

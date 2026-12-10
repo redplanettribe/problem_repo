@@ -42,5 +42,6 @@ fn serve_refuses_to_start_when_public_origin_is_not_an_origin() {
         assert!(!output.status.success(), "{value:?}");
         let log = String::from_utf8(output.stdout).unwrap();
         assert!(log.contains("PUBLIC_ORIGIN is not an origin"), "{log}");
+        assert_eq!(log.matches("not an origin").count(), 1, "{log}");
     }
 }

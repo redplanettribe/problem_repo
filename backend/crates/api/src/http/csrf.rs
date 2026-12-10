@@ -29,6 +29,7 @@ const SAME_ORIGIN: &str = "same-origin";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicOrigin(String);
 
+/// Why a `PUBLIC_ORIGIN` value was refused; it carries the value so the start-up error shows it.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("not an origin (a scheme, a host and an optional port, with no path): {0}")]
 pub struct InvalidPublicOrigin(String);
@@ -67,13 +68,22 @@ fn serialise_origin(value: &str) -> Option<String> {
     // Whatever follows the host must be a port; this also refuses `user@host`.
     let port = match authority.as_str().strip_prefix(host)? {
         "" => None,
-        after_host => Some(after_host.strip_prefix(':')?.parse::<u16>().ok()?),
+        after_host => Some(parse_port(after_host.strip_prefix(':')?)?),
     };
     let host = host.to_ascii_lowercase();
     Some(match port {
         Some(port) if port != default_port => format!("{scheme}://{host}:{port}"),
         _ => format!("{scheme}://{host}"),
     })
+}
+
+/// A port written in digits only: `u16`'s own parser would also take a leading `+`.
+fn parse_port(value: &str) -> Option<u16> {
+    if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        value.parse().ok()
+    } else {
+        None
+    }
 }
 
 /// The middleware around every route: lets safe methods through and refuses any other request
@@ -163,6 +173,8 @@ mod tests {
             "https://user:secret@example.org",
             "https://example.org:",
             "https://example.org:port",
+            "https://example.org:+443",
+            "https://example.org:-1",
             "https://example.org:99999",
             "https://example.org https://other.example",
             " https://example.org",

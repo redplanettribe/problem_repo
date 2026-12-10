@@ -21,10 +21,11 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("{name} is not a valid socket address: {value}")]
     InvalidAddr { name: &'static str, value: String },
-    #[error("{name} is {source}")]
+    #[error("{name} is {reason}")]
     InvalidOrigin {
         name: &'static str,
-        source: InvalidPublicOrigin,
+        /// Not the error's `source`, which the log would print a second time after the message.
+        reason: InvalidPublicOrigin,
     },
 }
 
@@ -52,5 +53,5 @@ fn parse_origin(name: &'static str) -> Result<PublicOrigin, ConfigError> {
     env::var(name)
         .map_err(|_| ConfigError::Missing(name))?
         .parse()
-        .map_err(|source| ConfigError::InvalidOrigin { name, source })
+        .map_err(|reason| ConfigError::InvalidOrigin { name, reason })
 }
