@@ -3,6 +3,7 @@
 //! A use case is a function generic over its ports that is handed the current time, so it
 //! knows nothing of cookies, HTTP or the clock.
 
+mod accept_privacy_notice;
 mod authenticate;
 mod become_member;
 mod cancel_pending_login;
@@ -20,6 +21,7 @@ mod reapply_leave;
 mod send_login_code;
 mod start_session;
 
+pub use accept_privacy_notice::{AcceptPrivacyNoticeError, accept_privacy_notice};
 pub use authenticate::authenticate;
 pub use become_member::{BecameMember, BecomeMemberError, MembershipRequest, become_member};
 pub use cancel_pending_login::cancel_pending_login;

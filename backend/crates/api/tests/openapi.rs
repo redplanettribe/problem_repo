@@ -77,6 +77,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/login/attempt/code",
             "/api/v1/login/codes",
             "/api/v1/me",
+            "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
             "/api/v1/problems",
@@ -179,6 +180,21 @@ fn cancelling_a_pending_login_takes_the_login_cookie_without_needing_one() {
     assert_eq!(cancel["security"], json!([{}, { "loginCookie": [] }]));
     assert!(cancel["responses"]["303"].is_object());
     assert!(cancel["responses"]["404"].is_null());
+}
+
+#[test]
+fn accepting_the_privacy_notice_takes_a_form_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let accept = &document["paths"]["/api/v1/me/consent"]["post"];
+
+    assert_eq!(
+        accept["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/ConsentForm"
+    );
+    // A logged-out browser is answered with a redirect too, so the cookie is not required.
+    assert_eq!(accept["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(accept["responses"]["303"].is_object());
+    assert!(accept["responses"]["401"].is_null());
 }
 
 #[test]

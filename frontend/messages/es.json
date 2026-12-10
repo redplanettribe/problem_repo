@@ -113,7 +113,20 @@
       "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
     },
     "confirm": "Sí, dejar el sitio",
-    "stay": "No, quedarme"
+    "stay": "No, quedarme",
+    "declined": "Si no aceptas el nuevo aviso, no puedes seguir siendo Miembro.",
+    "back": "Volver"
+  },
+  "ConsentPage": {
+    "title": "Actualizamos el aviso de privacidad",
+    "greeting": "Hola, {username}. Cambiamos el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>: {change}. Para seguir entrando necesitamos que lo aceptes.",
+    "change": "publicamos su primera versión",
+    "accepts": "Acepto el Aviso de privacidad vigente. Mi nombre de usuario se sigue mostrando públicamente junto a lo que publique.",
+    "submit": "Aceptar y seguir",
+    "decline": "No acepto",
+    "errors": {
+      "box": "Marca la casilla para aceptar el aviso."
+    }
   },
   "PrivacyNotice": {
     "title": "Aviso de privacidad",

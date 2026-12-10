@@ -6,8 +6,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
 use domain::members::application::{
-    self, BecameMember, BecomeMemberError, CodeCheck, CodeChecked, LoginAttemptRepository,
-    LoginCodeRequest, LoginCodeSent, MembershipRequest, SendLoginCodeError,
+    self, AcceptPrivacyNoticeError, BecameMember, BecomeMemberError, CodeCheck, CodeChecked,
+    LoginAttemptRepository, LoginCodeRequest, LoginCodeSent, MembershipRequest, SendLoginCodeError,
 };
 use domain::members::{EmailAddress, LoginCode, MemberId};
 use time::OffsetDateTime;
@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::login_cookie::login_token;
 use super::login_outcome;
-use super::requests::{LoginCodeForm, MembershipForm, TypedLoginCodeForm};
+use super::requests::{ConsentForm, LoginCodeForm, MembershipForm, TypedLoginCodeForm};
 use super::responses::{CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
@@ -40,6 +40,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(check_login_code))
         .routes(routes!(become_member))
         .routes(routes!(cancel_pending_login))
+        .routes(routes!(accept_privacy_notice))
         .routes(routes!(leave_the_site))
 }
 
@@ -493,6 +494,73 @@ async fn cancel_pending_login(
         application::cancel_pending_login(&attempts, login.hash()).await?;
     }
     Ok(login_outcome::cancelled())
+}
+
+/// The Member who is logged in accepts the Privacy notice in force, after a material change
+/// to it made their consent an older one, then the browser is sent to the home page.
+///
+/// A plain HTML form posts here, the "Aceptar y seguir" of `/privacidad/aceptar`, so every
+/// answer but a malformed or cross-site request is a `303`. The version in force and the
+/// moment are recorded in place of the consent the Member gave before, and `GET /me` then
+/// answers `consentIsCurrent: true`. A Member whose consent already is to the version in force
+/// keeps the date they consented. When the box is not ticked nothing is recorded and
+/// `Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes
+/// and `Location` is `/entrar`.
+#[utoipa::path(
+    post,
+    path = "/me/consent",
+    tag = "members",
+    operation_id = "acceptPrivacyNotice",
+    security((), ("sessionCookie" = [])),
+    request_body(content = ConsentForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Member's consent is to the Privacy notice in force and \
+                           `Location` is `/`; or the box is not ticked, and `Location` is \
+                           `/privacidad/aceptar?error=casilla`; or nobody is logged in, and \
+                           `Location` is `/entrar`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn accept_privacy_notice(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    form: Result<Form<ConsentForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let Form(form) = form?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(login_outcome::nobody_to_accept());
+    };
+    let members = PgMemberRepository::new(&state.pool);
+    let accepts = form.accepts_privacy_notice.is_some();
+    let now = OffsetDateTime::now_utc();
+    let accepted =
+        application::accept_privacy_notice(&members, &member, accepts, CONSENT_VERSION, now).await;
+    match accepted {
+        Ok(()) => Ok(login_outcome::privacy_notice_accepted()),
+        Err(AcceptPrivacyNoticeError::BoxNotTicked) => Ok(login_outcome::consent_box_not_ticked()),
+        Err(AcceptPrivacyNoticeError::Repository(error)) => Err(error.into()),
+    }
 }
 
 /// The Member who is logged in leaves the site and is erased at once, then the browser is

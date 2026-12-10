@@ -353,6 +353,75 @@
         ]
       }
     },
+    "/api/v1/me/consent": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The Member who is logged in accepts the Privacy notice in force, after a material change\nto it made their consent an older one, then the browser is sent to the home page.",
+        "description": "A plain HTML form posts here, the \"Aceptar y seguir\" of `/privacidad/aceptar`, so every\nanswer but a malformed or cross-site request is a `303`. The version in force and the\nmoment are recorded in place of the consent the Member gave before, and `GET /me` then\nanswers `consentIsCurrent: true`. A Member whose consent already is to the version in force\nkeeps the date they consented. When the box is not ticked nothing is recorded and\n`Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes\nand `Location` is `/entrar`.",
+        "operationId": "acceptPrivacyNotice",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar?error=casilla`; or nobody is logged in, and `Location` is `/entrar`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/leave": {
       "post": {
         "tags": [
@@ -606,6 +675,19 @@
   },
   "components": {
     "schemas": {
+      "ConsentForm": {
+        "type": "object",
+        "description": "What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force.",
+        "properties": {
+          "accepts_privacy_notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The box that accepts the Privacy notice in force: present, with any value, when it is\nticked, as a browser posts a checkbox."
+          }
+        }
+      },
       "CurrentMember": {
         "type": "object",
         "description": "The Member who is logged in, as only they may see themselves.",

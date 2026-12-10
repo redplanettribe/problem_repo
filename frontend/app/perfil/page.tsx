@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { currentMember } from "@/lib/api/members";
+import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +16,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function ProfilePage() {
-  const member = await currentMember();
+  const member = await currentMemberWithCurrentConsent();
   if (!member) redirect("/entrar");
   const [t, format] = await Promise.all([
     getTranslations("ProfilePage"),

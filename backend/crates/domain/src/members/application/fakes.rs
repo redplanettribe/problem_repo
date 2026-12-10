@@ -577,6 +577,26 @@ impl MemberRepository for InMemoryMembers {
         Ok(MemberCreation::Created)
     }
 
+    async fn record_consent(
+        &self,
+        member_id: MemberId,
+        consent_version: u32,
+        consented_at: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.working()?;
+        for member in self.members.borrow_mut().iter_mut() {
+            if member.id() == member_id {
+                *member = Member::from_storage(
+                    member_id,
+                    member.username().clone(),
+                    consent_version,
+                    consented_at,
+                );
+            }
+        }
+        Ok(())
+    }
+
     async fn erase(
         &self,
         member_id: MemberId,

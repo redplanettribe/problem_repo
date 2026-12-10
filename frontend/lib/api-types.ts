@@ -149,6 +149,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The Member who is logged in accepts the Privacy notice in force, after a material change
+         *     to it made their consent an older one, then the browser is sent to the home page.
+         * @description A plain HTML form posts here, the "Aceptar y seguir" of `/privacidad/aceptar`, so every
+         *     answer but a malformed or cross-site request is a `303`. The version in force and the
+         *     moment are recorded in place of the consent the Member gave before, and `GET /me` then
+         *     answers `consentIsCurrent: true`. A Member whose consent already is to the version in force
+         *     keeps the date they consented. When the box is not ticked nothing is recorded and
+         *     `Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes
+         *     and `Location` is `/entrar`.
+         */
+        post: operations["acceptPrivacyNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/leave": {
         parameters: {
             query?: never;
@@ -246,6 +273,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
+        ConsentForm: {
+            /**
+             * @description The box that accepts the Privacy notice in force: present, with any value, when it is
+             *     ticked, as a browser posts a checkbox.
+             */
+            accepts_privacy_notice?: string | null;
+        };
         /** @description The Member who is logged in, as only they may see themselves. */
         CurrentMember: {
             /**
@@ -658,6 +693,57 @@ export interface operations {
             };
             /** @description Nobody is logged in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    acceptPrivacyNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ConsentForm"];
+            };
+        };
+        responses: {
+            /** @description The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar?error=casilla`; or nobody is logged in, and `Location` is `/entrar`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

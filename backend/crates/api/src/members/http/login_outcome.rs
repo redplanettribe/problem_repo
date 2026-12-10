@@ -1,6 +1,6 @@
 //! Where the browser is sent after it asked for a **Login code**, after it typed one, after
-//! it picked a **Username** or pressed "Cancelar", and after its **Member** left the site
-//! (spec #120).
+//! it picked a **Username** or pressed "Cancelar", after its **Member** accepted a changed
+//! **Privacy notice**, and after they left the site (spec #120).
 //!
 //! Every form is a plain HTML one, so every answer is a `303` to a page of the site, and an
 //! answer that sent nothing, logged nobody in or made nobody a **Member** names why with a
@@ -27,6 +27,10 @@ const CODE_PAGE: &str = "/entrar/codigo";
 
 /// The page where a person who is not a **Member** yet picks a **Username**.
 const USERNAME_PAGE: &str = "/entrar/nombre";
+
+/// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
+/// change to it (ADR 0014).
+const RECONSENT_PAGE: &str = "/privacidad/aceptar";
 
 /// To the code page, with the cookie that names the attempt.
 pub fn code_sent(token: &LoginToken) -> Response {
@@ -136,6 +140,24 @@ pub fn left_the_site() -> Response {
 /// To the form that asks for a code: nobody is logged in, so nobody left. The private pages
 /// send a logged-out person there too.
 pub fn nobody_to_leave() -> Response {
+    see_other(LOGIN_PAGE.to_owned())
+}
+
+/// To the home page: the **Member**'s consent is to the **Privacy notice** in force, so the
+/// site no longer asks them.
+pub fn privacy_notice_accepted() -> Response {
+    see_other(HOME_PAGE.to_owned())
+}
+
+/// Back to the page that asks a **Member** to accept the **Privacy notice** in force: its box
+/// was not ticked.
+pub fn consent_box_not_ticked() -> Response {
+    see_other(format!("{RECONSENT_PAGE}?error=casilla"))
+}
+
+/// To the form that asks for a code: nobody is logged in, so nobody accepted anything. The
+/// private pages send a logged-out person there too.
+pub fn nobody_to_accept() -> Response {
     see_other(LOGIN_PAGE.to_owned())
 }
 

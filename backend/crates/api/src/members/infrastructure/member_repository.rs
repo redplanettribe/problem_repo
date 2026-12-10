@@ -74,6 +74,24 @@ impl MemberRepository for PgMemberRepository<'_> {
         create.await.map_err(failed("create the Member"))
     }
 
+    async fn record_consent(
+        &self,
+        member_id: MemberId,
+        consent_version: u32,
+        consented_at: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "UPDATE members SET consent_version = $2, consented_at = $3 WHERE id = $1",
+            member_id.as_uuid(),
+            i64::from(consent_version),
+            consented_at,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("record the Member's consent"))?;
+        Ok(())
+    }
+
     async fn erase(
         &self,
         member_id: MemberId,

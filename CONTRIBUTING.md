@@ -217,6 +217,25 @@ Migrations follow expand/contract and are immutable once applied in production (
 - Expand/contract applies to environment variables too: add the new one before the code that reads it, and remove the old one only once no deployed code reads it.
 - `just check` lints the migrations your branch adds with squawk, and CODEOWNERS sends every change under `backend/migrations/` to the maintainers.
 
+### Changing the Privacy notice
+
+The **Privacy notice** is `frontend/app/privacidad/page.tsx`, with its text in `frontend/messages/es.json`, and a **Member** consents to one version of it ([ADR 0014](docs/adr/0014-a-person-becomes-a-member-by-consenting-at-first-login-from-age-15.md)).
+Which kind of change you make decides what else the pull request touches.
+
+A change that only fixes wording, such as a typo or a clearer sentence, moves `EFFECTIVE_FROM` in that page, the date behind "Vigente desde", and nothing else.
+
+A material change, which is a new purpose, a new kind of data or a new recipient, also asks every **Member** to accept the notice again, so in the same pull request:
+
+1. Move `EFFECTIVE_FROM`, as above.
+2. Add 1 to `CONSENT_VERSION` in `backend/crates/api/src/members/consent.rs`.
+   The API holds no other copy, and `GET /api/v1/me` reports every **Member** whose consent is to a lower number.
+3. Write the same number as the `consent_version` of the seeded **Member** in `backend/seeds/dev.sql`; a test fails until you do.
+4. Set `CHANGED_ON` in `frontend/app/privacidad/aceptar/page.tsx` to the day the change takes effect, and rewrite `ConsentPage.change` in `frontend/messages/es.json` to say what changed, in a few words that finish the sentence "Cambiamos el Aviso de privacidad el <date>: ...".
+   That page is what a **Member** sees on their next visit, and it is the only place that tells them what they are accepting.
+
+Never lower `CONSENT_VERSION` and never bump it for a wording fix: every **Member** would be stopped and asked for a consent the site already has.
+To see the re-consent page on the local stack, log in as `vecina` and set her `consent_version` to a lower number in the local database (`UPDATE members SET consent_version = 0;`); `just db-reset` puts it back.
+
 ## AI-assisted contributions
 
 AI-assisted contributions are welcome, and disclosing them is required, without stigma:

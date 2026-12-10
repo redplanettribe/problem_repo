@@ -32,3 +32,11 @@ pub struct MembershipForm {
     /// The box that accepts the Privacy notice: present, with any value, when it is ticked.
     pub accepts_privacy_notice: Option<String>,
 }
+
+/// What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ConsentForm {
+    /// The box that accepts the Privacy notice in force: present, with any value, when it is
+    /// ticked, as a browser posts a checkbox.
+    pub accepts_privacy_notice: Option<String>,
+}

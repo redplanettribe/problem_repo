@@ -79,8 +79,8 @@ crates/domain/src/
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
-                           delete_old_send_records, leave_the_site, forget_old_departures,
-                           reapply_leave), each with its unit tests
+                           delete_old_send_records, accept_privacy_notice, leave_the_site,
+                           forget_old_departures, reapply_leave), each with its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
 ```
 
@@ -95,7 +95,8 @@ crates/api/src/
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
                            the Operator's commands and what the tests need to log a Member in
                            or stand up a Pending login
-    consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today
+    consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today;
+                           CONTRIBUTING.md says when to bump it
     cleanup.rs             clean_up(), which `backend serve` runs every hour
     operator.rs            what the `backend member` commands run for the Operator:
                            leave_by_username(), the use case of the "Sí, dejar el sitio"
@@ -104,9 +105,10 @@ crates/api/src/
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
                            check_login_code, become_member, cancel_pending_login,
-                           leave_the_site) and their #[utoipa::path] annotations
-      requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm, MembershipForm);
-                           private to http
+                           accept_privacy_notice, leave_the_site) and their #[utoipa::path]
+                           annotations
+      requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm, MembershipForm,
+                           ConsentForm); private to http
       responses.rs         the response DTOs (CurrentMemberResponse, LoginAttemptResponse,
                            PendingLoginResponse); private to http
       current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
@@ -114,8 +116,9 @@ crates/api/src/
       session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
       login_outcome.rs     where the browser is sent after asking for a Login code, after
-                           typing one, after picking a Username or cancelling and after leaving
-                           the site: the 303s and the outcome codes their query strings carry
+                           typing one, after picking a Username or cancelling, after accepting
+                           a changed Privacy notice and after leaving the site: the 303s and
+                           the outcome codes their query strings carry
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
@@ -131,9 +134,10 @@ crates/api/src/
       login_email.rs       the subject and the body of the email, in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
-                           creates a Member, the one that erases a Member, the one that erases
-                           a Member a restored backup brought back, and how the records of
-                           departures age
+                           creates a Member, the consent a Member gives again to a changed
+                           Privacy notice, the transaction that erases a Member, the one that
+                           erases a Member a restored backup brought back, and how the records
+                           of departures age
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
@@ -192,12 +196,15 @@ frontend/
                            boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
                            site-footer.tsx)
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
+    privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
+                           older Privacy notice to accept the one in force, or to leave
     entrar/page.tsx        the login page: the form that asks for a Login code
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
                            consents
     perfil/page.tsx        the private profile page: what the site holds about the Member
-    perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm
+    perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm;
+                           it is also where "No acepto" of the re-consent page leads
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
   lib/
@@ -209,7 +216,8 @@ frontend/
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id and the cookies an API
                            call forwards (request-context.ts), the site and API URLs,
-                           the address the Operator is written to (operator.ts)
+                           the address the Operator is written to (operator.ts), the Member a
+                           page renders for once their consent is current (consent.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   proxy.ts                 gives every request its request id
@@ -242,6 +250,7 @@ frontend/
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
 | A frontend helper with no UI | `frontend/lib/` |
 | A page, layout or error boundary | `frontend/app/<route>/` |
+| A page that renders for a logged-in **Member** | It asks who is logged in with `currentMemberWithCurrentConsent()` of `frontend/lib/consent.ts`, not `currentMember()`, so a **Member** whose consent is to an older **Privacy notice** is sent to the re-consent page. Only that page, the Privacy notice and the leave confirmation show to such a Member; the header, and a page that sends every logged-in Member elsewhere, as the login pages do, still ask `currentMember()` |
 | A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
 | A component the files of several routes import | `frontend/components/` |
 | User-facing copy | `frontend/messages/es.json`, in Spanish; the email that carries a **Login code** is written by the adapter that sends it (`login_email.rs`) |
@@ -300,7 +309,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs` and leaving the site in `tests/leave.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs` and leaving the site in `tests/leave.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
@@ -424,7 +433,7 @@ A use case need not be driven by a handler: `members::clean_up`, which `backend 
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
 | The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | With the first use case that can break one |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code` and `become_member` do (`http/login_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.

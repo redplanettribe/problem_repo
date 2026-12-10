@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { openGraphLocale } from "@/i18n/locale";
-import { currentMember } from "@/lib/api/members";
 import { listProblems } from "@/lib/api/problems";
+import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { EmptyState } from "./_components/empty-state";
 import { ProblemList } from "./_components/problem-list";
 
@@ -36,7 +36,7 @@ export default async function HomePage({
 }) {
   const [problems, member, query, t] = await Promise.all([
     listProblems(),
-    currentMember(),
+    currentMemberWithCurrentConsent(),
     searchParams,
     getTranslations("HomePage"),
   ]);

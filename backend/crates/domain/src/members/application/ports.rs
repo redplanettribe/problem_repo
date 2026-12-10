@@ -180,6 +180,17 @@ pub trait MemberRepository {
         pending_login: LoginAttemptTokenHash,
     ) -> Result<MemberCreation, RepositoryError>;
 
+    /// Records that the **Member** `member_id` consented at `consented_at` to the
+    /// **Privacy notice** at `consent_version`, in place of the consent they gave before
+    /// (ADR 0014). When there is no such Member, as when they left the site a moment ago,
+    /// nothing changes.
+    async fn record_consent(
+        &self,
+        member_id: MemberId,
+        consent_version: u32,
+        consented_at: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
     /// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers
     /// whether there was such a Member; when there was none, nothing changes (ADR 0017).
     ///

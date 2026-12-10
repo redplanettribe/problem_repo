@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { LEAVE_THE_SITE_PATH, currentMember } from "@/lib/api/members";
+import { RECONSENT_PAGE } from "@/lib/consent";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("LeavePage");
@@ -26,11 +27,16 @@ export default async function LeavePage() {
   const member = await currentMember();
   if (!member) redirect("/entrar");
   const t = await getTranslations("LeavePage");
+  // A Member whose consent is to an older Privacy notice can only be here because they do not
+  // accept the one in force: every other page sends them to the re-consent page, whose "No
+  // acepto" leads here. So the API's answer chooses this copy, not the URL.
+  const declinedTheNotice = !member.consentIsCurrent;
 
   return (
     <main className="page">
       <header className="page-header">
         <h1>{t("title")}</h1>
+        {declinedTheNotice && <p>{t("declined")}</p>}
         <p>{t("lead")}</p>
       </header>
       <ul className="consequences">
@@ -48,7 +54,11 @@ export default async function LeavePage() {
         <button type="submit">{t("confirm")}</button>
       </form>
       <div className="form-links">
-        <Link href="/perfil">{t("stay")}</Link>
+        {declinedTheNotice ? (
+          <Link href={RECONSENT_PAGE}>{t("back")}</Link>
+        ) : (
+          <Link href="/perfil">{t("stay")}</Link>
+        )}
       </div>
     </main>
   );
