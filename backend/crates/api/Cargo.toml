@@ -25,14 +25,13 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
-uuid = { workspace = true, features = ["serde"] }
+# `v7`: the handler that creates a Member issues their id, as the tests' helper does.
+uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
 # The tests write a moment as a literal.
 time = { workspace = true, features = ["macros"] }
 tower.workspace = true
-# The tests issue each Member's id themselves, as the use case that creates a Member will.
-uuid = { workspace = true, features = ["v7"] }
 
 [lints]
 workspace = true

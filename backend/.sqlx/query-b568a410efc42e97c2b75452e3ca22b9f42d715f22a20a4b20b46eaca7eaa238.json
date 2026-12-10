@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM login_attempts WHERE coalesce(hold_expires_at, code_expires_at) <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b568a410efc42e97c2b75452e3ca22b9f42d715f22a20a4b20b46eaca7eaa238"
+}

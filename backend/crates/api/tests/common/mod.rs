@@ -1,9 +1,9 @@
 //! What the router tests share: the app, a request as a browser on the site makes it, a
-//! **Member** who is already logged in, so no test walks through the login flow, and the
-//! **Login codes** the app was asked to send.
+//! **Member** who is already logged in and a person with a **Pending login**, so no test
+//! walks through the login flow, and the **Login codes** the app was asked to send.
 //!
-//! The Member, their Login and their session are stored by the same functions the API uses,
-//! so the session token is hashed in one place.
+//! The Member, their Login, their session and the Pending login are stored by the same
+//! functions the API uses, so each token is hashed in one place.
 
 // Each test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]
@@ -11,15 +11,16 @@
 use std::net::SocketAddr;
 
 use api::{
-    AppState, CONSENT_VERSION, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
-    SessionToken, insert_member, router, session_cookie,
+    AppState, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
+    PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
+    insert_member, login_cookie, router, session_cookie,
 };
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::header::{self, HeaderMap};
 use axum::http::{Method, Request, StatusCode};
-use domain::members::application::start_session;
-use domain::members::{Member, MemberId, Username};
+use domain::members::application::{LoginAttemptRepository, start_session};
+use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -159,15 +160,50 @@ pub async fn log_in(pool: &PgPool, member: &Member) -> String {
     )
     .await
     .unwrap();
-    cookie_header(&session_cookie(&token))
+    cookie_header(&session_cookie(&token), SESSION_COOKIE)
 }
 
-/// The `Cookie` header a browser sends after being answered `set_cookie`: its name and value,
-/// without the attributes.
-fn cookie_header(set_cookie: &str) -> String {
+/// Stands up a **Pending login**: a browser proved just now that it controls `email`
+/// (lowercase, as it is stored), which is no **Member**'s **Login**, and has yet to pick a
+/// **Username**. Answers the `Cookie` header that browser sends.
+pub async fn pending_login(pool: &PgPool, email: &str) -> String {
+    let token = LoginToken::generate().unwrap();
+    let code_hash = token.code_hash(LoginCode::new(123_456).unwrap());
+    let now = OffsetDateTime::now_utc();
+    let address = EmailAddress::new(email).unwrap();
+    let attempt = LoginAttempt::start(token.hash(), address, code_hash, now);
+    let attempts = PgLoginAttemptRepository::new(pool);
+    attempts.start(&attempt, "203.0.113.7", now).await.unwrap();
+    let held = attempts
+        .hold_as_pending_login(token.hash(), now, LoginAttempt::hold_ends(now))
+        .await
+        .unwrap();
+    assert!(held, "the attempt was not held as a Pending login");
+    cookie_header(&login_cookie(&token), LOGIN_COOKIE)
+}
+
+/// The `Cookie` header a browser sends after being answered `set_cookie`, which sets the
+/// cookie called `name`: its name and value, without the attributes.
+fn cookie_header(set_cookie: &str, name: &str) -> String {
     let pair = set_cookie.split(';').next().unwrap();
-    assert!(pair.starts_with(SESSION_COOKIE), "{set_cookie}");
+    assert!(pair.starts_with(name), "{set_cookie}");
     pair.to_owned()
+}
+
+/// Lets `interval` (Postgres syntax, such as `59 minutes`) pass for every login attempt and
+/// **Pending login**, by moving when its code expires, when it was verified and when its hold
+/// ends that far into the past. Nothing sleeps.
+pub async fn let_login_attempts_age(pool: &PgPool, interval: &str) {
+    sqlx::query(
+        "UPDATE login_attempts
+         SET code_expires_at = code_expires_at - $1::interval,
+             verified_at = verified_at - $1::interval,
+             hold_expires_at = hold_expires_at - $1::interval",
+    )
+    .bind(interval)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 /// Lets `interval` (Postgres syntax, such as `29 days`) pass for every session, by moving when

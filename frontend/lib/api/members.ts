@@ -16,6 +16,12 @@ export const SEND_LOGIN_CODE_PATH = "/api/v1/login/codes" satisfies keyof paths;
 export const CHECK_LOGIN_CODE_PATH =
   "/api/v1/login/attempt/code" satisfies keyof paths;
 
+// Where the form on the Username page posts to turn a Pending login into a Member, and where
+// its "Cancelar" posts to have the Pending login deleted, on the same terms.
+export const BECOME_MEMBER_PATH = "/api/v1/members" satisfies keyof paths;
+export const CANCEL_PENDING_LOGIN_PATH =
+  "/api/v1/login/attempt/cancel" satisfies keyof paths;
+
 /**
  * The Member who is logged in, or null when nobody is.
  *
@@ -38,7 +44,8 @@ export const currentMember = cache(async (): Promise<CurrentMember | null> => {
 /**
  * The login attempt of the browser whose request is being rendered, or null when it has none:
  * it never asked for a Login code, it has since asked for another, or it logged in with it.
- * An attempt whose code has run out is still answered, and says so.
+ * An attempt whose code has run out is still answered, and says so, and so does one that is a
+ * Pending login: the person proved the address and has yet to pick a Username.
  *
  * Any failure other than "no attempt" throws, so the error page renders rather than a page that
  * sends the person back to ask for a code they already have.

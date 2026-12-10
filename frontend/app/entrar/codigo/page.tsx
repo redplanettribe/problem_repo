@@ -54,6 +54,11 @@ export default async function LoginCodePage({
     );
   }
 
+  // The code was already verified: the person is picking a Username, or took more than the
+  // hour they had to, which the login page says.
+  if (attempt.pendingLogin === "live") redirect("/entrar/nombre");
+  if (attempt.pendingLogin === "expired") redirect("/entrar?error=caducado");
+
   // Whether the code still works is the attempt's to say, so the page says so on any visit,
   // not only after a refused try. The API's outcome in the URL only chooses between the
   // messages about what was typed; one this page does not know shows no message.

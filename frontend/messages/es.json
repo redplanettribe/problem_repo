@@ -11,6 +11,10 @@
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
+    },
+    "notices": {
+      "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
+      "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese."
     }
   },
   "ServerError": {
@@ -37,7 +41,8 @@
     "errors": {
       "invalidEmail": "Escribe un correo válido, por ejemplo nombre@correo.com.",
       "tooMany": "Pediste demasiados códigos. Inténtalo de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
-      "closed": "No podemos enviar códigos en este momento. Inténtalo más tarde."
+      "closed": "No podemos enviar códigos en este momento. Inténtalo más tarde.",
+      "tooLate": "Pasó demasiado tiempo. Pide un código nuevo."
     }
   },
   "LoginCodePage": {
@@ -55,6 +60,27 @@
       "wrong": "Ese código no es correcto. {tries, plural, one {Te queda # intento} other {Te quedan # intentos}}.",
       "void": "Ese código ya no sirve. Pide uno nuevo.",
       "otherBrowser": "Ese código se pidió desde otro navegador. Pide uno nuevo desde aquí, o vuelve al navegador donde lo pediste."
+    }
+  },
+  "UsernamePage": {
+    "title": "Te damos la bienvenida",
+    "lead": "Es tu primera vez aquí. Elige el nombre con el que te verá la comunidad.",
+    "usernameLabel": "Elige tu nombre de usuario",
+    "hint": "De 3 a 20 caracteres: letras, números y guion bajo (_), empezando con una letra. Se muestra tal como lo escribas. <strong>No podrás cambiarlo después.</strong>",
+    "isOldEnough": "Tengo 15 años o más.",
+    "acceptsNotice": "Acepto el <privacy>Aviso de privacidad</privacy>. Entiendo que mi nombre de usuario se muestra públicamente junto a lo que publique.",
+    "submit": "Crear mi nombre de usuario",
+    "cancel": "Cancelar",
+    "cancelHint": "Si sales ahora no guardamos nada. Tu correo solo queda pendiente hasta que elijas un nombre.",
+    "errors": {
+      "tooShort": "Usa al menos 3 caracteres.",
+      "tooLong": "Usa como máximo 20 caracteres.",
+      "spaces": "No uses espacios.",
+      "characters": "Usa solo letras, números y guion bajo (_).",
+      "start": "Empieza con una letra.",
+      "end": "No termines con guion bajo (_).",
+      "notAvailable": "Ese nombre de usuario no está disponible.",
+      "boxes": "Marca las dos casillas para crear tu nombre de usuario."
     }
   },
   "ProfilePage": {

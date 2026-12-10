@@ -6,28 +6,29 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
 use domain::members::application::{
-    self, CodeCheck, CodeChecked, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent,
-    SendLoginCodeError,
+    self, BecameMember, BecomeMemberError, CodeCheck, CodeChecked, LoginAttemptRepository,
+    LoginCodeRequest, LoginCodeSent, MembershipRequest, SendLoginCodeError,
 };
-use domain::members::{EmailAddress, LoginCode};
+use domain::members::{EmailAddress, LoginCode, MemberId};
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::login_cookie::login_token;
 use super::login_outcome;
-use super::requests::{LoginCodeForm, TypedLoginCodeForm};
+use super::requests::{LoginCodeForm, MembershipForm, TypedLoginCodeForm};
 use super::responses::{CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
 // Through the feature's surface, as a handler of any other feature asks for it.
-use crate::members::CurrentMember;
 use crate::members::infrastructure::{
     self, LoginToken, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
     SessionToken, issue_login_code,
 };
+use crate::members::{CONSENT_VERSION, CurrentMember};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -37,6 +38,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(send_login_code))
         .routes(routes!(login_attempt))
         .routes(routes!(check_login_code))
+        .routes(routes!(become_member))
+        .routes(routes!(cancel_pending_login))
 }
 
 /// The Member who is logged in.
@@ -261,7 +264,8 @@ async fn login_attempt(
 /// sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
 /// works, so a new one must be asked for) or `error=navegador` (this browser has no login
 /// attempt: the code was asked for from another one). A right code for an address that is no
-/// Member's Login starts no session, and `Location` is `/entrar/nombre`.
+/// Member's Login starts no session: the login attempt becomes a Pending login, held for an
+/// hour, and `Location` is `/entrar/nombre`.
 #[utoipa::path(
     post,
     path = "/login/attempt/code",
@@ -282,8 +286,10 @@ async fn login_attempt(
                 ("Location" = String, description = "The page of the site to show next"),
                 (
                     "Set-Cookie" = String,
-                    description = "Only when the Member is logged in: the session cookie, and \
-                                   a second header that clears the login cookie"
+                    description = "When the Member is logged in: the session cookie, and a \
+                                   second header that clears the login cookie. When the \
+                                   attempt becomes a Pending login: the login cookie again, \
+                                   to last the hour the Pending login is held."
                 ),
             ),
         ),
@@ -335,10 +341,155 @@ async fn check_login_code(
             tracing::info!(%member_id, "a Member logged in");
             login_outcome::logged_in(&session)
         }
-        CodeChecked::NoMember => login_outcome::no_member_yet(),
+        CodeChecked::PendingLogin => login_outcome::pending_login(&login),
         // The page reads the tries left from the attempt; the URL only chooses the copy.
         CodeChecked::Wrong { .. } => login_outcome::wrong_code(),
         CodeChecked::Void => login_outcome::void_code(),
         CodeChecked::NoAttempt => login_outcome::other_browser(),
     })
+}
+
+/// Turns this browser's Pending login into a Member, with the Username the person picked,
+/// logs them in and sends the browser to the home page.
+///
+/// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
+/// `303`. The Member, their Login, their consent to the Privacy notice in force and their
+/// session are stored together, and the Pending login is deleted with them. When nobody
+/// becomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in
+/// `nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the
+/// Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
+/// no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
+/// Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
+/// logged in as that Member and `Location` is `/?aviso=existente`.
+#[utoipa::path(
+    post,
+    path = "/members",
+    tag = "members",
+    operation_id = "becomeMember",
+    security((), ("loginCookie" = [])),
+    request_body(content = MembershipForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The person is a Member, logged in, and `Location` is \
+                           `/?aviso=bienvenida`, or `/?aviso=existente` when they already were \
+                           one; or nobody became a Member, and `Location` is `/entrar/nombre` \
+                           or `/entrar` with an `error`.",
+            headers(
+                ("Location" = String, description = "The page of the site to show next"),
+                (
+                    "Set-Cookie" = String,
+                    description = "Only when the person is logged in: the session cookie, and \
+                                   a second header that clears the login cookie"
+                ),
+            ),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn become_member(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    form: Result<Form<MembershipForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let Form(form) = form?;
+    let Some(login) = login_token(&headers) else {
+        return Ok(login_outcome::no_pending_login());
+    };
+    let session = SessionToken::generate()?;
+    let request = MembershipRequest {
+        pending_login: login.hash(),
+        typed_username: &form.username,
+        is_15_or_older: form.is_15_or_older.is_some(),
+        accepts_privacy_notice: form.accepts_privacy_notice.is_some(),
+        consent_version: CONSENT_VERSION,
+        member_id: MemberId::new(Uuid::now_v7()),
+        session_token_hash: session.hash(),
+    };
+    let attempts = PgLoginAttemptRepository::new(&state.pool);
+    let members = PgMemberRepository::new(&state.pool);
+    let sessions = PgSessionRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let became = application::become_member(&attempts, &members, &sessions, request, now).await;
+    match became {
+        Ok(BecameMember::New(member_id)) => {
+            tracing::info!(%member_id, "a person became a Member");
+            Ok(login_outcome::became_member(&session))
+        }
+        Ok(BecameMember::Existing(member_id)) => {
+            tracing::info!(%member_id, "a Member logged in from a second Pending login");
+            Ok(login_outcome::already_a_member(&session))
+        }
+        Err(BecomeMemberError::NoPendingLogin) => Ok(login_outcome::no_pending_login()),
+        Err(BecomeMemberError::Username(error)) => {
+            Ok(login_outcome::username_refused(error, &form.username))
+        }
+        Err(BecomeMemberError::BoxesNotTicked) => {
+            Ok(login_outcome::boxes_not_ticked(&form.username))
+        }
+        Err(BecomeMemberError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// Deletes this browser's Pending login, so nothing is kept about a person who did not become
+/// a Member, then sends the browser to the home page.
+///
+/// A plain HTML form posts here, the "Cancelar" of `/entrar/nombre`. It answers the same when
+/// the browser has no Pending login.
+#[utoipa::path(
+    post,
+    path = "/login/attempt/cancel",
+    tag = "members",
+    operation_id = "cancelPendingLogin",
+    security((), ("loginCookie" = [])),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Pending login is deleted, the login cookie is cleared and \
+                           `Location` is `/`.",
+            headers(
+                ("Location" = String, description = "Always `/`"),
+                ("Set-Cookie" = String, description = "Clears the login cookie"),
+            ),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn cancel_pending_login(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    if let Some(login) = login_token(&headers) {
+        let attempts = PgLoginAttemptRepository::new(&state.pool);
+        application::cancel_pending_login(&attempts, login.hash()).await?;
+    }
+    Ok(login_outcome::cancelled())
 }

@@ -106,7 +106,20 @@ pub trait LoginAttemptRepository {
         token_hash: LoginAttemptTokenHash,
     ) -> Result<Option<u32>, RepositoryError>;
 
-    /// Deletes the attempt keyed by `token_hash`, so its **Login code** no longer works.
+    /// Holds the attempt keyed by `token_hash` as a **Pending login** from `verified_at`
+    /// until `hold_expires_at`, and answers whether it did: `false` when there is no such
+    /// attempt or its code was verified before.
+    ///
+    /// It must be one atomic step, so that a code verified twice at once is held once.
+    async fn hold_as_pending_login(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+        verified_at: OffsetDateTime,
+        hold_expires_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError>;
+
+    /// Deletes the attempt keyed by `token_hash`, **Pending login** or not, so its
+    /// **Login code** no longer works.
     ///
     /// Answers the address the deleted attempt was for, or `None` when there was none.
     async fn void(
@@ -114,8 +127,25 @@ pub trait LoginAttemptRepository {
         token_hash: LoginAttemptTokenHash,
     ) -> Result<Option<EmailAddress>, RepositoryError>;
 
+    /// Deletes every attempt that had expired at `expired_at_or_before`: one whose code ran
+    /// out of time unverified, and a **Pending login** whose hold ended.
+    async fn delete_expired(
+        &self,
+        expired_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
     /// Deletes the record of every **Login code** sent at or before `sent_at_or_before`.
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
+}
+
+/// What became of storing a new **Member**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberCreation {
+    /// The **Member** exists and is logged in; their **Pending login** is gone.
+    Created,
+    /// Nothing was stored: the **Username** is a **Member**'s or is retired, on its folded
+    /// form, or the address already is a **Member**'s **Login**.
+    Refused,
 }
 
 /// Where **Members** and their **Logins** are kept (ADR 0012).
@@ -130,6 +160,20 @@ pub trait MemberRepository {
         &self,
         address: &EmailAddress,
     ) -> Result<Option<MemberId>, RepositoryError>;
+
+    /// Stores `member` with `address` as their email **Login**, starts `session` for them and
+    /// deletes the **Pending login** keyed by `pending_login`, all of it or nothing.
+    ///
+    /// The **Username** is unique on its folded form among **Members** and the retired ones
+    /// (ADR 0013), and an address is the **Login** of one **Member**; storage holds both, so
+    /// two people who ask at once cannot both be answered [`MemberCreation::Created`].
+    async fn create(
+        &self,
+        member: &Member,
+        address: &EmailAddress,
+        session: &Session,
+        pending_login: LoginAttemptTokenHash,
+    ) -> Result<MemberCreation, RepositoryError>;
 }
 
 /// The **Login code** could not be handed over for delivery. The adapter has already logged

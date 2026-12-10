@@ -89,7 +89,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         token_hash: LoginAttemptTokenHash,
     ) -> Result<Option<LoginAttempt>, RepositoryError> {
         let row = sqlx::query!(
-            "SELECT address, code_hash, tries_left, code_expires_at
+            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at
              FROM login_attempts WHERE token_hash = $1",
             token_hash.as_bytes().as_slice(),
         )
@@ -109,6 +109,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
             LoginCodeHash::new(code_hash),
             tries_left_from_storage(row.tries_left)?,
             row.code_expires_at,
+            row.hold_expires_at,
         )))
     }
 
@@ -129,6 +130,26 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         tries_left.map(tries_left_from_storage).transpose()
     }
 
+    async fn hold_as_pending_login(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+        verified_at: OffsetDateTime,
+        hold_expires_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        // One statement, so a code verified twice at once is held from the first moment only.
+        let held = sqlx::query!(
+            "UPDATE login_attempts SET verified_at = $2, hold_expires_at = $3
+             WHERE token_hash = $1 AND verified_at IS NULL",
+            token_hash.as_bytes().as_slice(),
+            verified_at,
+            hold_expires_at,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("hold the login attempt as a Pending login"))?;
+        Ok(held.rows_affected() == 1)
+    }
+
     async fn void(
         &self,
         token_hash: LoginAttemptTokenHash,
@@ -141,6 +162,21 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         .await
         .map_err(failed("void the login attempt"))?;
         Ok(address.map(EmailAddress::from_storage))
+    }
+
+    async fn delete_expired(
+        &self,
+        expired_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        // `LoginAttempt::has_expired`, as SQL: the hold decides once there is one.
+        sqlx::query!(
+            "DELETE FROM login_attempts WHERE coalesce(hold_expires_at, code_expires_at) <= $1",
+            expired_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map(|_| ())
+        .map_err(failed("delete the expired login attempts"))
     }
 
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError> {

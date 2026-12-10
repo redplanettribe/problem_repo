@@ -18,3 +18,17 @@ pub struct TypedLoginCodeForm {
     #[serde(default)]
     pub code: String,
 }
+
+/// What the form on `/entrar/nombre` posts to turn a Pending login into a Member.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MembershipForm {
+    /// The Username as the person typed it. A form without the field is answered like one
+    /// whose Username is too short.
+    #[serde(default)]
+    pub username: String,
+    /// The box "Tengo 15 años o más.": present, with any value, when it is ticked, as a
+    /// browser posts a checkbox.
+    pub is_15_or_older: Option<String>,
+    /// The box that accepts the Privacy notice: present, with any value, when it is ticked.
+    pub accepts_privacy_notice: Option<String>,
+}

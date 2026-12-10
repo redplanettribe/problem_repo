@@ -28,6 +28,9 @@ impl LoginAttemptTokenHash {
 ///
 /// It belongs to the browser whose cookie carries its token: the **Login code** it holds can
 /// only be checked from there, so nobody else can spend its tries or void it (ADR 0015).
+///
+/// Once its code is verified for an address that is no **Member**'s **Login**, it is held as
+/// a **Pending login** (GLOSSARY.md) until the person picks a **Username** and consents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginAttempt {
     token_hash: LoginAttemptTokenHash,
@@ -35,6 +38,7 @@ pub struct LoginAttempt {
     code_hash: LoginCodeHash,
     tries_left: u32,
     code_expires_at: OffsetDateTime,
+    hold_expires_at: Option<OffsetDateTime>,
 }
 
 impl LoginAttempt {
@@ -43,6 +47,11 @@ impl LoginAttempt {
 
     /// How many wrong codes may be typed before the **Login code** is void.
     pub const TRIES: u32 = 5;
+
+    /// How long a **Pending login** is held after its code is verified: an hour, absolute,
+    /// however often the person comes back. It is held before consent, which is why it is
+    /// short (ADR 0012).
+    pub const PENDING_LOGIN_LIFETIME: Duration = Duration::hours(1);
 
     /// The attempt that starts at `now`, when a **Login code** hashed as `code_hash` is sent
     /// to `address` for the browser whose token hashes to `token_hash`.
@@ -59,10 +68,12 @@ impl LoginAttempt {
             code_hash,
             tries_left: Self::TRIES,
             code_expires_at: now + Self::CODE_LIFETIME,
+            hold_expires_at: None,
         }
     }
 
-    /// The attempt as storage holds it; nothing is validated.
+    /// The attempt as storage holds it; nothing is validated. `hold_expires_at` is the moment
+    /// its hold as a **Pending login** ends, or `None` when its code was never verified.
     #[must_use]
     pub const fn from_storage(
         token_hash: LoginAttemptTokenHash,
@@ -70,6 +81,7 @@ impl LoginAttempt {
         code_hash: LoginCodeHash,
         tries_left: u32,
         code_expires_at: OffsetDateTime,
+        hold_expires_at: Option<OffsetDateTime>,
     ) -> Self {
         Self {
             token_hash,
@@ -77,14 +89,44 @@ impl LoginAttempt {
             code_hash,
             tries_left,
             code_expires_at,
+            hold_expires_at,
         }
     }
 
-    /// Whether the **Login code** can still be typed at `now`: it has tries left and its
-    /// 10 minutes have not passed. A code that cannot is void, and only a new one helps.
+    /// The moment the hold of an attempt verified at `verified_at` ends.
+    #[must_use]
+    pub fn hold_ends(verified_at: OffsetDateTime) -> OffsetDateTime {
+        verified_at + Self::PENDING_LOGIN_LIFETIME
+    }
+
+    /// Whether the **Login code** can still be typed at `now`: it was not verified already,
+    /// it has tries left and its 10 minutes have not passed. A code that cannot is void, and
+    /// only a new one helps.
     #[must_use]
     pub fn code_can_be_tried(&self, now: OffsetDateTime) -> bool {
-        self.tries_left > 0 && now < self.code_expires_at
+        self.hold_expires_at.is_none() && self.tries_left > 0 && now < self.code_expires_at
+    }
+
+    /// Whether the attempt is a **Pending login** at `now`: its code was verified for an
+    /// address with no **Member**, less than an hour ago.
+    #[must_use]
+    pub fn is_pending_login(&self, now: OffsetDateTime) -> bool {
+        self.hold_expires_at
+            .is_some_and(|hold_expires_at| now < hold_expires_at)
+    }
+
+    /// Whether the attempt was a **Pending login** whose hour has passed at `now`.
+    #[must_use]
+    pub fn pending_login_has_expired(&self, now: OffsetDateTime) -> bool {
+        self.hold_expires_at
+            .is_some_and(|hold_expires_at| hold_expires_at <= now)
+    }
+
+    /// Whether nothing can be done with the attempt any more at `now`, so the cleanup deletes
+    /// it: its code ran out of time unverified, or its hold as a **Pending login** ended.
+    #[must_use]
+    pub fn has_expired(&self, now: OffsetDateTime) -> bool {
+        self.hold_expires_at.unwrap_or(self.code_expires_at) <= now
     }
 
     /// Whether `typed`, hashed as the code that was sent was, is that code.
@@ -121,6 +163,13 @@ impl LoginAttempt {
     #[must_use]
     pub const fn code_expires_at(&self) -> OffsetDateTime {
         self.code_expires_at
+    }
+
+    /// The moment the hold as a **Pending login** ends, or `None` when the code was never
+    /// verified.
+    #[must_use]
+    pub const fn hold_expires_at(&self) -> Option<OffsetDateTime> {
+        self.hold_expires_at
     }
 }
 
@@ -170,8 +219,8 @@ mod tests {
     #[test]
     fn a_login_code_with_no_tries_left_cannot_be_tried() {
         let address = EmailAddress::new("ana@correo.com").unwrap();
-        let one_left = LoginAttempt::from_storage(KEY, address.clone(), CODE_HASH, 1, NOW);
-        let none_left = LoginAttempt::from_storage(KEY, address, CODE_HASH, 0, NOW);
+        let one_left = LoginAttempt::from_storage(KEY, address.clone(), CODE_HASH, 1, NOW, None);
+        let none_left = LoginAttempt::from_storage(KEY, address, CODE_HASH, 0, NOW, None);
 
         assert!(one_left.code_can_be_tried(NOW - Duration::SECOND));
         assert!(!none_left.code_can_be_tried(NOW - Duration::SECOND));
@@ -190,12 +239,74 @@ mod tests {
         let address = EmailAddress::new("ana@correo.com").unwrap();
         let expires_at = NOW + Duration::minutes(3);
 
-        let attempt = LoginAttempt::from_storage(KEY, address, CODE_HASH, 2, expires_at);
+        let held_until = NOW + Duration::minutes(63);
+
+        let attempt =
+            LoginAttempt::from_storage(KEY, address, CODE_HASH, 2, expires_at, Some(held_until));
 
         assert_eq!(attempt.token_hash(), KEY);
         assert_eq!(attempt.address().as_str(), "ana@correo.com");
         assert_eq!(attempt.code_hash(), CODE_HASH);
         assert_eq!(attempt.tries_left(), 2);
         assert_eq!(attempt.code_expires_at(), expires_at);
+        assert_eq!(attempt.hold_expires_at(), Some(held_until));
+    }
+
+    /// The attempt of [`started`], verified `after` it started for an address with no Member.
+    fn verified(after: Duration) -> LoginAttempt {
+        let attempt = started();
+        LoginAttempt::from_storage(
+            KEY,
+            attempt.address().clone(),
+            CODE_HASH,
+            4,
+            attempt.code_expires_at(),
+            Some(LoginAttempt::hold_ends(NOW + after)),
+        )
+    }
+
+    #[test]
+    fn an_attempt_that_starts_is_not_a_pending_login() {
+        let attempt = started();
+
+        assert_eq!(attempt.hold_expires_at(), None);
+        assert!(!attempt.is_pending_login(NOW));
+        assert!(!attempt.pending_login_has_expired(NOW + Duration::days(1)));
+    }
+
+    #[test]
+    fn a_pending_login_is_held_for_an_hour_from_the_moment_its_code_was_verified() {
+        let verified_at = Duration::minutes(4);
+        let attempt = verified(verified_at);
+        let an_hour_later = NOW + verified_at + Duration::hours(1);
+
+        assert!(attempt.is_pending_login(NOW + verified_at));
+        assert!(attempt.is_pending_login(an_hour_later - Duration::SECOND));
+        assert!(!attempt.is_pending_login(an_hour_later));
+        assert!(!attempt.pending_login_has_expired(an_hour_later - Duration::SECOND));
+        assert!(attempt.pending_login_has_expired(an_hour_later));
+    }
+
+    #[test]
+    fn the_code_of_a_pending_login_cannot_be_tried_again() {
+        assert!(!verified(Duration::ZERO).code_can_be_tried(NOW));
+    }
+
+    #[test]
+    fn an_unverified_attempt_has_expired_once_its_code_has() {
+        let attempt = started();
+
+        assert!(!attempt.has_expired(NOW + Duration::minutes(10) - Duration::SECOND));
+        assert!(attempt.has_expired(NOW + Duration::minutes(10)));
+    }
+
+    #[test]
+    fn a_pending_login_has_expired_only_once_its_hour_has_passed() {
+        let attempt = verified(Duration::minutes(9));
+        let hold_ends = NOW + Duration::minutes(69);
+
+        // Its code ran out long before, which no longer matters.
+        assert!(!attempt.has_expired(hold_ends - Duration::SECOND));
+        assert!(attempt.has_expired(hold_ends));
     }
 }

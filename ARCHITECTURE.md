@@ -66,16 +66,17 @@ crates/domain/src/
     login_code.rs          the LoginCode value object, 6 digits, how a typed one is read, and
                            what is stored of it (LoginCodeHash)
     login_attempt.rs       the LoginAttempt entity: its key (LoginAttemptTokenHash), the 10 minutes
-                           its Login code lasts, its 5 tries and whether the code can still be
-                           tried
+                           its Login code lasts, its 5 tries, whether the code can still be
+                           tried, and the hour it is held as a Pending login once verified
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
-      ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository and
-                           RepositoryError; LoginCodeSender and SenderError
+      ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
+                           MemberCreation) and RepositoryError; LoginCodeSender and SenderError
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
+                           become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records), each with its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
 ```
@@ -89,21 +90,25 @@ crates/api/src/
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up
-                           and what the tests need to log a Member in
+                           and what the tests need to log a Member in or stand up a Pending
+                           login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today
     cleanup.rs             clean_up(), which `backend serve` runs every hour
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
-                           check_login_code) and their #[utoipa::path] annotations
-      requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm); private to http
-      responses.rs         the response DTOs (CurrentMemberResponse, LoginAttemptResponse);
+                           check_login_code, become_member, cancel_pending_login) and their
+                           #[utoipa::path] annotations
+      requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm, MembershipForm);
                            private to http
+      responses.rs         the response DTOs (CurrentMemberResponse, LoginAttemptResponse,
+                           PendingLoginResponse); private to http
       current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
       cookies.rs           what both cookies share: their attributes and how one is read
       session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
-      login_outcome.rs     where the browser is sent after asking for a Login code and after
-                           typing one: the 303s and the outcome codes their query strings carry
+      login_outcome.rs     where the browser is sent after asking for a Login code, after
+                           typing one and after picking a Username or cancelling: the 303s and
+                           the outcome codes their query strings carry
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
@@ -118,10 +123,10 @@ crates/api/src/
       sigv4.rs             AWS Signature Version 4, which signs that request
       login_email.rs       the subject and the body of the email, in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
-                           the Member an email Login belongs to
+                           the Member an email Login belongs to, and the one transaction that
+                           creates a Member
       member_store.rs      insert_member(), the write that stores a Member and their Login;
-                           only the tests' helper calls it until the use case that creates a
-                           Member runs it inside its transaction
+                           that transaction runs it, and the tests' helper calls it directly
       queries.rs           the read queries (login_email)
   problems/                the Problems feature, the shape a read-only feature copies
     mod.rs                 re-exports routes()
@@ -144,8 +149,10 @@ crates/api/src/
     telemetry.rs           logging, the request id and the request log
 crates/api/tests/          one file per feature or contract, driving the router
   common/mod.rs            what the files share: a request as a browser on the site makes it,
-                           logged_in_member(), which hands a test a logged-in Member's cookie, and
-                           Site, which keeps the Login codes a test's app was asked to send
+                           logged_in_member(), which hands a test a logged-in Member's cookie,
+                           pending_login(), which hands it the cookie of a person who has yet to
+                           pick a Username, and Site, which keeps the Login codes a test's app
+                           was asked to send
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
@@ -175,6 +182,8 @@ frontend/
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     entrar/page.tsx        the login page: the form that asks for a Login code
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
+    entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
+                           consents
     perfil/page.tsx        the private profile page: what the site holds about the Member
     <route>/_components/   components only that route uses
   components/              components shared across routes; created with its first file
@@ -278,7 +287,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs` and logging in with one in `tests/login_code.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs` and becoming a **Member** in `tests/become_member.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
@@ -402,11 +411,13 @@ A use case need not be driven by a handler: `members::clean_up`, which `backend 
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
 | The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | With the first use case that can break one |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code` and `check_login_code` do (`http/login_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code` and `become_member` do (`http/login_outcome.rs`).
+
+A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before:
 
 - An `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
-- The `v7` feature of `uuid` for the `domain` crate, if a use case issues an id.
+- Who issues a **Problem**'s id.
   Today the `problems` column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature that posts a **Problem** decides who issues them and rewords that comment.
-  The tables of Member login have no such defaults: the use case that creates a **Member** issues the id and passes in every time.
+  The tables of Member login have no such defaults: the handler that creates a **Member** issues the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and reads the clock, and hands both to the use case, so the `domain` crate draws nothing at random.

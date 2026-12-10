@@ -3,7 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { SEND_LOGIN_CODE_PATH, currentMember } from "@/lib/api/members";
+import {
+  SEND_LOGIN_CODE_PATH,
+  currentMember,
+  loginAttempt,
+} from "@/lib/api/members";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -30,15 +34,22 @@ export default async function LoginPage({
 }) {
   // Someone who is already logged in has nothing to do here.
   if (await currentMember()) redirect("/");
-  const [query, t] = await Promise.all([
+  const [attempt, query, t] = await Promise.all([
+    loginAttempt(),
     searchParams,
     getTranslations("LoginPage"),
   ]);
+  // Someone who proved their address less than an hour ago goes on to pick a Username, without
+  // a new code.
+  if (attempt?.pendingLogin === "live") redirect("/entrar/nombre");
 
   // The API sends the browser back here with why no code was sent; the copy is chosen here.
   // An outcome this page does not know shows no message.
   let error: string | undefined;
   switch (query.error) {
+    case "caducado":
+      error = t("errors.tooLate");
+      break;
     case "correo":
       error = t("errors.invalidEmail");
       break;
@@ -48,6 +59,9 @@ export default async function LoginPage({
     case "cerrado":
       error = t("errors.closed");
       break;
+    default:
+      // Arriving with a Pending login whose hour passed, whatever the URL says.
+      if (attempt?.pendingLogin === "expired") error = t("errors.tooLate");
   }
 
   return (

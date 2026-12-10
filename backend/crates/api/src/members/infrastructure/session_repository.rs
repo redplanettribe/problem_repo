@@ -1,6 +1,6 @@
 use domain::members::application::{RepositoryError, SessionRepository};
 use domain::members::{Member, MemberId, Session, SessionTokenHash, Username};
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use time::OffsetDateTime;
 
 use super::failed;
@@ -20,19 +20,9 @@ impl<'a> PgSessionRepository<'a> {
 
 impl SessionRepository for PgSessionRepository<'_> {
     async fn insert(&self, session: &Session) -> Result<(), RepositoryError> {
-        let token_hash = session.token_hash();
-        sqlx::query!(
-            "INSERT INTO sessions (token_hash, member_id, created_at, last_seen_at)
-             VALUES ($1, $2, $3, $4)",
-            token_hash.as_bytes().as_slice(),
-            session.member_id().as_uuid(),
-            session.created_at(),
-            session.last_seen_at(),
-        )
-        .execute(self.pool)
-        .await
-        .map(|_| ())
-        .map_err(failed("start the session"))
+        insert_session(self.pool, session)
+            .await
+            .map_err(failed("start the session"))
     }
 
     async fn find(
@@ -123,4 +113,24 @@ impl SessionRepository for PgSessionRepository<'_> {
         .map(|_| ())
         .map_err(failed("delete the sessions that have ended"))
     }
+}
+
+/// Stores a session that has just started, on the pool or inside the transaction that creates
+/// its **Member**.
+pub async fn insert_session(
+    executor: impl PgExecutor<'_>,
+    session: &Session,
+) -> Result<(), sqlx::Error> {
+    let token_hash = session.token_hash();
+    sqlx::query!(
+        "INSERT INTO sessions (token_hash, member_id, created_at, last_seen_at)
+         VALUES ($1, $2, $3, $4)",
+        token_hash.as_bytes().as_slice(),
+        session.member_id().as_uuid(),
+        session.created_at(),
+        session.last_seen_at(),
+    )
+    .execute(executor)
+    .await
+    .map(|_| ())
 }

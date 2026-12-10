@@ -108,13 +108,68 @@
         ]
       }
     },
+    "/api/v1/login/attempt/cancel": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Deletes this browser's Pending login, so nothing is kept about a person who did not become\na Member, then sends the browser to the home page.",
+        "description": "A plain HTML form posts here, the \"Cancelar\" of `/entrar/nombre`. It answers the same when\nthe browser has no Pending login.",
+        "operationId": "cancelPendingLogin",
+        "responses": {
+          "303": {
+            "description": "The Pending login is deleted, the login cookie is cleared and `Location` is `/`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Always `/`"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Clears the login cookie"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/login/attempt/code": {
       "post": {
         "tags": [
           "members"
         ],
         "summary": "Checks the Login code a person typed and, when it is right and its address is a Member's\nLogin, logs that Member in and sends the browser to the home page.",
-        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.\nWhen nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:\n`error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was\nsent; the login attempt says how many tries are left), `error=caducado` (the code no longer\nworks, so a new one must be asked for) or `error=navegador` (this browser has no login\nattempt: the code was asked for from another one). A right code for an address that is no\nMember's Login starts no session, and `Location` is `/entrar/nombre`.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.\nWhen nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:\n`error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was\nsent; the login attempt says how many tries are left), `error=caducado` (the code no longer\nworks, so a new one must be asked for) or `error=navegador` (this browser has no login\nattempt: the code was asked for from another one). A right code for an address that is no\nMember's Login starts no session: the login attempt becomes a Pending login, held for an\nhour, and `Location` is `/entrar/nombre`.",
         "operationId": "checkLoginCode",
         "requestBody": {
           "content": {
@@ -140,7 +195,7 @@
                 "schema": {
                   "type": "string"
                 },
-                "description": "Only when the Member is logged in: the session cookie, and a second header that clears the login cookie"
+                "description": "When the Member is logged in: the session cookie, and a second header that clears the login cookie. When the attempt becomes a Pending login: the login cookie again, to last the hour the Pending login is held."
               }
             }
           },
@@ -294,6 +349,81 @@
         "security": [
           {
             "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/members": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Turns this browser's Pending login into a Member, with the Username the person picked,\nlogs them in and sends the browser to the home page.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The Member, their Login, their consent to the Privacy notice in force and their\nsession are stored together, and the Pending login is deleted with them. When nobody\nbecomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in\n`nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the\nUsername breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With\nno live Pending login, `Location` is `/entrar?error=caducado`. When the address became a\nMember's Login meanwhile, from another browser, what was typed is ignored: the browser is\nlogged in as that Member and `Location` is `/?aviso=existente`.",
+        "operationId": "becomeMember",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/MembershipForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when the person is logged in: the session cookie, and a second header that clears the login cookie"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "loginCookie": []
           }
         ]
       }
@@ -464,11 +594,12 @@
       },
       "LoginAttempt": {
         "type": "object",
-        "description": "The login attempt of the browser that asks: what its page shows while the person looks for\nthe Login code.",
+        "description": "The login attempt of the browser that asks: what its page shows while the person looks for\nthe Login code, and whether they have gone on to pick a Username.",
         "required": [
           "email",
           "triesLeft",
-          "codeCanBeTried"
+          "codeCanBeTried",
+          "pendingLogin"
         ],
         "properties": {
           "codeCanBeTried": {
@@ -478,6 +609,10 @@
           "email": {
             "type": "string",
             "description": "The email address the Login code was sent to, trimmed and lowercased."
+          },
+          "pendingLogin": {
+            "$ref": "#/components/schemas/PendingLogin",
+            "description": "Whether the attempt is a Pending login, and whether it is still held."
           },
           "triesLeft": {
             "type": "integer",
@@ -494,6 +629,30 @@
           "email": {
             "type": "string",
             "description": "The email address to send the Login code to, as the person typed it. A form without\nthe field is answered like one whose address is not valid."
+          }
+        }
+      },
+      "MembershipForm": {
+        "type": "object",
+        "description": "What the form on `/entrar/nombre` posts to turn a Pending login into a Member.",
+        "properties": {
+          "accepts_privacy_notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The box that accepts the Privacy notice: present, with any value, when it is ticked."
+          },
+          "is_15_or_older": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The box \"Tengo 15 años o más.\": present, with any value, when it is ticked, as a\nbrowser posts a checkbox."
+          },
+          "username": {
+            "type": "string",
+            "description": "The Username as the person typed it. A form without the field is answered like one\nwhose Username is too short."
           }
         }
       },
@@ -560,6 +719,15 @@
             "description": "The number of items across every page."
           }
         }
+      },
+      "PendingLogin": {
+        "type": "string",
+        "description": "Whether a login attempt is a Pending login: its Login code was verified for an address\nthat is no Member's Login, and the person has yet to pick a Username and consent.",
+        "enum": [
+          "none",
+          "live",
+          "expired"
+        ]
       },
       "Problem": {
         "type": "object",

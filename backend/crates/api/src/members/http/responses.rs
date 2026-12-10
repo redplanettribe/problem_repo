@@ -35,8 +35,34 @@ impl CurrentMemberResponse {
     }
 }
 
+/// Whether a login attempt is a Pending login: its Login code was verified for an address
+/// that is no Member's Login, and the person has yet to pick a Username and consent.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PendingLogin)]
+pub enum PendingLoginResponse {
+    /// The code was not verified: the person has yet to type it.
+    None,
+    /// The Pending login is held, so the person can become a Member.
+    Live,
+    /// The Pending login was held for its hour, and the person must ask for a new code.
+    Expired,
+}
+
+impl PendingLoginResponse {
+    fn new(attempt: &LoginAttempt, now: OffsetDateTime) -> Self {
+        if attempt.is_pending_login(now) {
+            Self::Live
+        } else if attempt.pending_login_has_expired(now) {
+            Self::Expired
+        } else {
+            Self::None
+        }
+    }
+}
+
 /// The login attempt of the browser that asks: what its page shows while the person looks for
-/// the Login code.
+/// the Login code, and whether they have gone on to pick a Username.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = LoginAttempt)]
@@ -48,6 +74,8 @@ pub struct LoginAttemptResponse {
     /// Whether the Login code that was sent can still be typed: it has tries left and its
     /// 10 minutes have not passed. When it cannot, only a new code helps.
     pub code_can_be_tried: bool,
+    /// Whether the attempt is a Pending login, and whether it is still held.
+    pub pending_login: PendingLoginResponse,
 }
 
 impl LoginAttemptResponse {
@@ -57,6 +85,7 @@ impl LoginAttemptResponse {
             email: attempt.address().as_str().to_owned(),
             tries_left: attempt.tries_left(),
             code_can_be_tried: attempt.code_can_be_tried(now),
+            pending_login: PendingLoginResponse::new(attempt, now),
         }
     }
 }

@@ -129,7 +129,7 @@ The [README's command table](README.md#quickstart) explains the everyday recipes
 
 The seed also creates one **Member**, `vecina`, whose **Login** is `vecina@example.test`.
 To log in as her, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
-Any other address gets a code the same way.
+Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
 
 Before you open a pull request, run:

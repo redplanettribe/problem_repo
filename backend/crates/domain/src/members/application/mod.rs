@@ -4,7 +4,10 @@
 //! knows nothing of cookies, HTTP or the clock.
 
 mod authenticate;
+mod become_member;
+mod cancel_pending_login;
 mod delete_ended_sessions;
+mod delete_expired_login_attempts;
 mod delete_old_send_records;
 #[cfg(test)]
 mod fakes;
@@ -15,13 +18,16 @@ mod send_login_code;
 mod start_session;
 
 pub use authenticate::authenticate;
+pub use become_member::{BecameMember, BecomeMemberError, MembershipRequest, become_member};
+pub use cancel_pending_login::cancel_pending_login;
 pub use delete_ended_sessions::delete_ended_sessions;
+pub use delete_expired_login_attempts::delete_expired_login_attempts;
 pub use delete_old_send_records::delete_old_send_records;
 pub use log_in_with_code::{CodeCheck, CodeChecked, log_in_with_code};
 pub use log_out::log_out;
 pub use ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberRepository, RepositoryError, SenderError,
-    SendsCounted, SessionRepository,
+    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, RepositoryError,
+    SenderError, SendsCounted, SessionRepository,
 };
 pub use send_login_code::{LoginCodeRequest, LoginCodeSent, SendLoginCodeError, send_login_code};
 pub use start_session::start_session;

@@ -218,6 +218,27 @@ a {
   border-radius: 0.5rem;
 }
 
+/* A box and the sentence it ticks, side by side; the sentence is not a field's name, so it is
+   not bold. */
+.form .form-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.form .form-check input {
+  flex: none;
+  margin: 0.3rem 0 0;
+  padding: 0;
+}
+
+.form-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 .form input[aria-invalid="true"] {
   border-color: var(--accent);
 }
@@ -249,6 +270,11 @@ a {
   margin-top: 2rem;
   font-size: 0.875rem;
   color: var(--muted);
+}
+
+/* The hint of the link just above it, not a notice about the whole page. */
+.form-notice-near {
+  margin-top: 0.5rem;
 }
 
 .form-status {

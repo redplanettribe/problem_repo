@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO sessions (token_hash, member_id, created_at, last_seen_at)\n             VALUES ($1, $2, $3, $4)",
+  "query": "INSERT INTO sessions (token_hash, member_id, created_at, last_seen_at)\n         VALUES ($1, $2, $3, $4)",
   "describe": {
     "columns": [],
     "parameters": {
@@ -13,5 +13,5 @@
     },
     "nullable": []
   },
-  "hash": "e7a0b2be548f6d33b4c759465d3b185dd4913c9a8753efe2c847c9233d270322"
+  "hash": "3d08d6fe79d446bd7c5630517a587684166f6493717fca872d09a3aa66dec040"
 }

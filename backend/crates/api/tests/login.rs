@@ -366,7 +366,7 @@ async fn the_page_reads_the_address_the_code_went_to_through_the_browsers_cookie
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
         response.body,
-        json!({ "email": "ana@example.test", "triesLeft": 5, "codeCanBeTried": true })
+        json!({ "email": "ana@example.test", "triesLeft": 5, "codeCanBeTried": true, "pendingLogin": "none" })
     );
 }
 

@@ -2,7 +2,9 @@ use time::OffsetDateTime;
 
 use super::ports::{LoginAttemptRepository, MemberRepository, RepositoryError, SessionRepository};
 use super::start_session::start_session;
-use crate::members::{LoginAttemptTokenHash, LoginCodeHash, MemberId, SessionTokenHash};
+use crate::members::{
+    LoginAttempt, LoginAttemptTokenHash, LoginCodeHash, MemberId, SessionTokenHash,
+};
 
 /// What a browser hands over to log in: the **Login code** a person typed, for its own login
 /// attempt.
@@ -27,8 +29,10 @@ pub enum CodeChecked {
     /// The code is right and its address is the **Login** of this **Member**, who now has a
     /// session. The attempt is gone, so the code cannot be used again.
     LoggedIn(MemberId),
-    /// The code is right, and its address is no **Member**'s **Login**. No session started.
-    NoMember,
+    /// The code is right, and its address is no **Member**'s **Login**. No session started:
+    /// the attempt is held as a **Pending login** until the person picks a **Username** and
+    /// consents, for an hour at most. Typing a code again while it is held answers the same.
+    PendingLogin,
     /// The code is not the one that was sent. It may be typed `tries_left` more times, at
     /// least once.
     Wrong {
@@ -50,6 +54,9 @@ pub enum CodeChecked {
 /// made at once cannot try more codes than there are tries. A right code is used up by
 /// deleting its attempt, and only the check that deletes it starts a session.
 ///
+/// A right code for an address with no **Member** turns the attempt into a **Pending login**,
+/// held for an hour from `now` with nothing reserved and nobody logged in.
+///
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed. A try may have been taken, and a right code may
@@ -69,6 +76,9 @@ where
     let Some(attempt) = attempts.find(check.attempt_token_hash).await? else {
         return Ok(CodeChecked::NoAttempt);
     };
+    if attempt.is_pending_login(now) {
+        return Ok(CodeChecked::PendingLogin);
+    }
     if !attempt.code_can_be_tried(now) {
         return Ok(CodeChecked::Void);
     }
@@ -82,7 +92,14 @@ where
         });
     }
     let Some(member_id) = members.find_by_email_login(attempt.address()).await? else {
-        return Ok(CodeChecked::NoMember);
+        let held = attempts
+            .hold_as_pending_login(check.attempt_token_hash, now, LoginAttempt::hold_ends(now))
+            .await?;
+        return Ok(if held {
+            CodeChecked::PendingLogin
+        } else {
+            CodeChecked::Void
+        });
     };
     if attempts.void(check.attempt_token_hash).await?.is_none() {
         return Ok(CodeChecked::Void);
@@ -103,7 +120,6 @@ mod tests {
         member,
     };
     use super::*;
-    use crate::members::LoginAttempt;
 
     const RIGHT: LoginCodeHash = LoginCodeHash::new([1; 32]);
     const WRONG: LoginCodeHash = LoginCodeHash::new([2; 32]);
@@ -280,9 +296,47 @@ mod tests {
 
         let checked = site.check(RIGHT, Duration::ZERO).unwrap();
 
-        assert_eq!(checked, CodeChecked::NoMember);
+        assert_eq!(checked, CodeChecked::PendingLogin);
         assert_eq!(site.sessions.keys(), []);
         assert_eq!(site.attempts.keys(), [attempt_key(1)]);
+    }
+
+    #[test]
+    fn the_right_code_for_an_address_with_no_member_is_held_as_a_pending_login_for_an_hour() {
+        let site = Site::with_a_code_sent_to_nobody_yet();
+        let verified_at = NOW + Duration::minutes(3);
+
+        site.check(RIGHT, Duration::minutes(3)).unwrap();
+
+        let attempt = site.attempts.attempt(attempt_key(1)).unwrap();
+        assert_eq!(
+            attempt.hold_expires_at(),
+            Some(verified_at + Duration::hours(1))
+        );
+        assert!(attempt.is_pending_login(verified_at));
+    }
+
+    #[test]
+    fn a_code_typed_again_while_the_pending_login_is_held_takes_no_try_and_extends_nothing() {
+        let site = Site::with_a_code_sent_to_nobody_yet();
+        site.check(RIGHT, Duration::ZERO).unwrap();
+        let held = site.attempts.attempt(attempt_key(1)).unwrap();
+
+        let again = site.check(WRONG, Duration::minutes(59)).unwrap();
+
+        assert_eq!(again, CodeChecked::PendingLogin);
+        assert_eq!(site.attempts.attempt(attempt_key(1)).unwrap(), held);
+    }
+
+    #[test]
+    fn the_code_of_a_pending_login_whose_hour_passed_is_void() {
+        let site = Site::with_a_code_sent_to_nobody_yet();
+        site.check(RIGHT, Duration::ZERO).unwrap();
+
+        let later = site.check(RIGHT, Duration::hours(1)).unwrap();
+
+        assert_eq!(later, CodeChecked::Void);
+        assert_eq!(site.sessions.keys(), []);
     }
 
     #[test]

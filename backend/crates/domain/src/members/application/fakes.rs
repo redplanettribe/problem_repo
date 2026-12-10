@@ -2,16 +2,16 @@
 
 use std::cell::{Cell, RefCell};
 
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberRepository, RepositoryError, SenderError,
-    SendsCounted, SessionRepository,
+    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, RepositoryError,
+    SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
-    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
-    SessionTokenHash, Username,
+    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, Member, MemberId,
+    Session, SessionTokenHash, Username,
 };
 
 /// The moment the tests call "now".
@@ -163,6 +163,27 @@ pub fn address(name: &str) -> EmailAddress {
     EmailAddress::from_storage(format!("{name}@correo.com"))
 }
 
+/// What is stored of a **Login code**; no other call of `code_hash` with a different `seed`
+/// answers it.
+pub const fn code_hash(seed: u8) -> LoginCodeHash {
+    LoginCodeHash::new([seed; 32])
+}
+
+/// The **Pending login** keyed by `attempt_key(seed)`: the address `name@correo.com`, proven
+/// at `verified_at` with a code sent a minute before, and no **Member** yet.
+pub fn pending_login(seed: u8, name: &str, verified_at: OffsetDateTime) -> LoginAttempt {
+    let sent_at = verified_at - Duration::minutes(1);
+    let attempt = LoginAttempt::start(attempt_key(seed), address(name), code_hash(seed), sent_at);
+    LoginAttempt::from_storage(
+        attempt.token_hash(),
+        attempt.address().clone(),
+        attempt.code_hash(),
+        attempt.tries_left() - 1,
+        attempt.code_expires_at(),
+        Some(LoginAttempt::hold_ends(verified_at)),
+    )
+}
+
 /// The record that a **Login code** was sent.
 struct SendRecord {
     address: EmailAddress,
@@ -309,8 +330,35 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
             attempt.code_hash(),
             tries_left,
             attempt.code_expires_at(),
+            attempt.hold_expires_at(),
         );
         Ok(Some(tries_left))
+    }
+
+    async fn hold_as_pending_login(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+        _verified_at: OffsetDateTime,
+        hold_expires_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let mut attempts = self.attempts.borrow_mut();
+        let Some(attempt) = attempts
+            .iter_mut()
+            .find(|attempt| attempt.token_hash() == token_hash)
+            .filter(|attempt| attempt.hold_expires_at().is_none())
+        else {
+            return Ok(false);
+        };
+        *attempt = LoginAttempt::from_storage(
+            token_hash,
+            attempt.address().clone(),
+            attempt.code_hash(),
+            attempt.tries_left(),
+            attempt.code_expires_at(),
+            Some(hold_expires_at),
+        );
+        Ok(true)
     }
 
     async fn void(
@@ -325,6 +373,17 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
         Ok(voided.map(|voided| voided.address().clone()))
     }
 
+    async fn delete_expired(
+        &self,
+        expired_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.working()?;
+        self.attempts
+            .borrow_mut()
+            .retain(|attempt| !attempt.has_expired(expired_at_or_before));
+        Ok(())
+    }
+
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError> {
         self.working()?;
         self.sends
@@ -334,19 +393,33 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
     }
 }
 
-/// The email **Logins** of **Members**, kept in memory. It can be told to fail.
+/// The **Members** and their email **Logins**, kept in memory, with what creating a Member
+/// writes beside them: the session it starts and the **Pending login** it deletes. It can be
+/// told to fail.
 #[derive(Default)]
 pub struct InMemoryMembers {
+    members: RefCell<Vec<Member>>,
     logins: RefCell<Vec<(EmailAddress, MemberId)>>,
+    retired_usernames: RefCell<Vec<String>>,
+    sessions: RefCell<Vec<Session>>,
+    deleted_pending_logins: RefCell<Vec<LoginAttemptTokenHash>>,
     failing: Cell<bool>,
+    failing_to_create: Cell<bool>,
 }
 
 impl InMemoryMembers {
-    /// Keeps `address` as the email **Login** of `member`.
+    /// Keeps `member`, with `address` as their email **Login**.
     pub fn with_login(self, address: &EmailAddress, member: &Member) -> Self {
+        self.members.borrow_mut().push(member.clone());
         self.logins
             .borrow_mut()
             .push((address.clone(), member.id()));
+        self
+    }
+
+    /// Keeps `folded` as the **Username** of a Member who left the site.
+    pub fn with_retired_username(self, folded: &str) -> Self {
+        self.retired_usernames.borrow_mut().push(folded.to_owned());
         self
     }
 
@@ -355,12 +428,46 @@ impl InMemoryMembers {
         self.failing.set(true);
     }
 
+    /// Makes creating a **Member** fail, while the reads still work.
+    pub fn fail_to_create(&self) {
+        self.failing_to_create.set(true);
+    }
+
+    /// Every **Member** kept, in the order they were stored.
+    pub fn members(&self) -> Vec<Member> {
+        self.members.borrow().clone()
+    }
+
+    /// The sessions that creating a **Member** started.
+    pub fn sessions(&self) -> Vec<Session> {
+        self.sessions.borrow().clone()
+    }
+
+    /// The keys of the **Pending logins** that creating a **Member** deleted.
+    pub fn deleted_pending_logins(&self) -> Vec<LoginAttemptTokenHash> {
+        self.deleted_pending_logins.borrow().clone()
+    }
+
     fn working(&self) -> Result<(), RepositoryError> {
         if self.failing.get() {
             Err(RepositoryError)
         } else {
             Ok(())
         }
+    }
+
+    fn username_is_free(&self, username: &Username) -> bool {
+        let taken = self
+            .members
+            .borrow()
+            .iter()
+            .any(|member| member.username() == username);
+        let retired = self
+            .retired_usernames
+            .borrow()
+            .iter()
+            .any(|retired| retired == username.folded());
+        !taken && !retired
     }
 }
 
@@ -373,6 +480,34 @@ impl MemberRepository for InMemoryMembers {
         let logins = self.logins.borrow();
         let login = logins.iter().find(|(login, _)| login == address);
         Ok(login.map(|(_, member_id)| *member_id))
+    }
+
+    async fn create(
+        &self,
+        member: &Member,
+        address: &EmailAddress,
+        session: &Session,
+        pending_login: LoginAttemptTokenHash,
+    ) -> Result<MemberCreation, RepositoryError> {
+        self.working()?;
+        if self.failing_to_create.get() {
+            return Err(RepositoryError);
+        }
+        let is_a_login = self
+            .logins
+            .borrow()
+            .iter()
+            .any(|(login, _)| login == address);
+        if is_a_login || !self.username_is_free(member.username()) {
+            return Ok(MemberCreation::Refused);
+        }
+        self.members.borrow_mut().push(member.clone());
+        self.logins
+            .borrow_mut()
+            .push((address.clone(), member.id()));
+        self.sessions.borrow_mut().push(session.clone());
+        self.deleted_pending_logins.borrow_mut().push(pending_login);
+        Ok(MemberCreation::Created)
     }
 }
 

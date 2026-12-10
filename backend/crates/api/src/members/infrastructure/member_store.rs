@@ -7,7 +7,8 @@ use super::EMAIL_ISSUER;
 ///
 /// `address` is the address as the **Login** keeps it, trimmed and lowercased (ADR 0012).
 /// It takes a connection so that the caller can make both rows, and whatever else becoming a
-/// **Member** writes, one transaction.
+/// **Member** writes, one transaction: `PgMemberRepository::create` does, and the tests'
+/// helper stores a **Member** with it directly.
 ///
 /// # Errors
 ///

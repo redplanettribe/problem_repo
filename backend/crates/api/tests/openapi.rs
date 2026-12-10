@@ -73,9 +73,11 @@ fn the_document_describes_every_endpoint() {
             "/api/health/live",
             "/api/health/ready",
             "/api/v1/login/attempt",
+            "/api/v1/login/attempt/cancel",
             "/api/v1/login/attempt/code",
             "/api/v1/login/codes",
             "/api/v1/me",
+            "/api/v1/members",
             "/api/v1/problems",
             "/api/v1/session/logout",
         ]
@@ -150,6 +152,47 @@ fn typing_a_login_code_takes_a_form_and_the_login_cookie_and_answers_with_a_redi
     assert_eq!(check["security"], json!([{}, { "loginCookie": [] }]));
     assert!(check["responses"]["303"].is_object());
     assert!(check["responses"]["404"].is_null());
+}
+
+#[test]
+fn becoming_a_member_takes_a_form_and_the_login_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let become_member = &document["paths"]["/api/v1/members"]["post"];
+
+    assert_eq!(
+        become_member["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/MembershipForm"
+    );
+    assert_eq!(
+        become_member["security"],
+        json!([{}, { "loginCookie": [] }])
+    );
+    assert!(become_member["responses"]["303"].is_object());
+}
+
+#[test]
+fn cancelling_a_pending_login_takes_the_login_cookie_without_needing_one() {
+    let document = document();
+    let cancel = &document["paths"]["/api/v1/login/attempt/cancel"]["post"];
+
+    assert_eq!(cancel["security"], json!([{}, { "loginCookie": [] }]));
+    assert!(cancel["responses"]["303"].is_object());
+    assert!(cancel["responses"]["404"].is_null());
+}
+
+#[test]
+fn the_login_attempt_says_whether_it_is_a_pending_login() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(
+        schemas["LoginAttempt"]["properties"]["pendingLogin"]["$ref"],
+        "#/components/schemas/PendingLogin"
+    );
+    assert_eq!(
+        schemas["PendingLogin"]["enum"],
+        json!(["none", "live", "expired"])
+    );
 }
 
 #[test]

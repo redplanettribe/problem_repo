@@ -55,6 +55,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/login/attempt/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deletes this browser's Pending login, so nothing is kept about a person who did not become
+         *     a Member, then sends the browser to the home page.
+         * @description A plain HTML form posts here, the "Cancelar" of `/entrar/nombre`. It answers the same when
+         *     the browser has no Pending login.
+         */
+        post: operations["cancelPendingLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login/attempt/code": {
         parameters: {
             query?: never;
@@ -74,7 +96,8 @@ export interface paths {
          *     sent; the login attempt says how many tries are left), `error=caducado` (the code no longer
          *     works, so a new one must be asked for) or `error=navegador` (this browser has no login
          *     attempt: the code was asked for from another one). A right code for an address that is no
-         *     Member's Login starts no session, and `Location` is `/entrar/nombre`.
+         *     Member's Login starts no session: the login attempt becomes a Pending login, held for an
+         *     hour, and `Location` is `/entrar/nombre`.
          */
         post: operations["checkLoginCode"];
         delete?: never;
@@ -120,6 +143,35 @@ export interface paths {
         get: operations["getCurrentMember"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turns this browser's Pending login into a Member, with the Username the person picked,
+         *     logs them in and sends the browser to the home page.
+         * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
+         *     `303`. The Member, their Login, their consent to the Privacy notice in force and their
+         *     session are stored together, and the Pending login is deleted with them. When nobody
+         *     becomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in
+         *     `nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the
+         *     Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
+         *     no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
+         *     Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
+         *     logged in as that Member and `Location` is `/?aviso=existente`.
+         */
+        post: operations["becomeMember"];
         delete?: never;
         options?: never;
         head?: never;
@@ -191,7 +243,7 @@ export interface components {
         };
         /**
          * @description The login attempt of the browser that asks: what its page shows while the person looks for
-         *     the Login code.
+         *     the Login code, and whether they have gone on to pick a Username.
          */
         LoginAttempt: {
             /**
@@ -201,6 +253,8 @@ export interface components {
             codeCanBeTried: boolean;
             /** @description The email address the Login code was sent to, trimmed and lowercased. */
             email: string;
+            /** @description Whether the attempt is a Pending login, and whether it is still held. */
+            pendingLogin: components["schemas"]["PendingLogin"];
             /**
              * Format: int32
              * @description How many more times a Login code may be typed before the one that was sent is void.
@@ -214,6 +268,21 @@ export interface components {
              *     the field is answered like one whose address is not valid.
              */
             email?: string;
+        };
+        /** @description What the form on `/entrar/nombre` posts to turn a Pending login into a Member. */
+        MembershipForm: {
+            /** @description The box that accepts the Privacy notice: present, with any value, when it is ticked. */
+            accepts_privacy_notice?: string | null;
+            /**
+             * @description The box "Tengo 15 años o más.": present, with any value, when it is ticked, as a
+             *     browser posts a checkbox.
+             */
+            is_15_or_older?: string | null;
+            /**
+             * @description The Username as the person typed it. A form without the field is answered like one
+             *     whose Username is too short.
+             */
+            username?: string;
         };
         Page_Problem: {
             items: {
@@ -248,6 +317,12 @@ export interface components {
              */
             total: number;
         };
+        /**
+         * @description Whether a login attempt is a Pending login: its Login code was verified for an address
+         *     that is no Member's Login, and the person has yet to pick a Username and consent.
+         * @enum {string}
+         */
+        PendingLogin: "none" | "live" | "expired";
         /** @description A concrete need someone in the community has. */
         Problem: {
             /**
@@ -391,6 +466,46 @@ export interface operations {
             };
         };
     };
+    cancelPendingLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Pending login is deleted, the login cookie is cleared and `Location` is `/`. */
+            303: {
+                headers: {
+                    /** @description Always `/` */
+                    Location?: string;
+                    /** @description Clears the login cookie */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     checkLoginCode: {
         parameters: {
             query?: never;
@@ -409,7 +524,7 @@ export interface operations {
                 headers: {
                     /** @description The page of the site to show next */
                     Location?: string;
-                    /** @description Only when the Member is logged in: the session cookie, and a second header that clears the login cookie */
+                    /** @description When the Member is logged in: the session cookie, and a second header that clears the login cookie. When the attempt becomes a Pending login: the login cookie again, to last the hour the Pending login is held. */
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
@@ -517,6 +632,59 @@ export interface operations {
             };
             /** @description Nobody is logged in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    becomeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["MembershipForm"];
+            };
+        };
+        responses: {
+            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    /** @description Only when the person is logged in: the session cookie, and a second header that clears the login cookie */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

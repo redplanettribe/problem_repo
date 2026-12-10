@@ -14,11 +14,12 @@ mod problems;
 pub use app::{AppState, openapi, openapi_json, router};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The cleanup and the sender are for `server`; the rest is what a test needs to log a Member in
-// without walking through the login flow, and to read the Login code its app sent.
+// or stand up a Pending login without walking through the login flow, and to read the Login
+// code its app sent.
 pub use members::{
     CONSENT_VERSION, CleanUpError, InvalidSesSettings, LOGIN_COOKIE, LoginToken, NoRandomness,
-    PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, clean_up,
-    insert_member, login_cookie, session_cookie,
+    PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
+    SessionToken, clean_up, insert_member, login_cookie, session_cookie,
 };
 pub use platform::config::{Config, ConfigError, LoginCodeSenderConfig, SesConfig};
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};

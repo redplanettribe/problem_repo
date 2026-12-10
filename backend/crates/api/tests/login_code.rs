@@ -128,6 +128,14 @@ async fn let_the_codes_age(pool: &PgPool, interval: &str) {
         .unwrap();
 }
 
+/// Lets the minute pass in which an address may be sent only one code. Nothing sleeps.
+async fn let_time_pass_for_the_caps(pool: &PgPool) {
+    sqlx::query("UPDATE sent_login_codes SET sent_at = sent_at - interval '2 minutes'")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_returning_member_who_types_their_code_is_logged_in_and_lands_on_the_home_page(
     pool: PgPool,
@@ -203,7 +211,7 @@ async fn a_wrong_code_is_refused_and_takes_one_of_the_5_tries(pool: PgPool) {
     let read = get(&site, ATTEMPT, &asked.cookie).await;
     assert_eq!(
         read.body,
-        json!({ "email": "vecina@example.test", "triesLeft": 4, "codeCanBeTried": true })
+        json!({ "email": "vecina@example.test", "triesLeft": 4, "codeCanBeTried": true, "pendingLogin": "none" })
     );
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
 }
@@ -242,7 +250,7 @@ async fn a_sixth_try_is_refused_even_with_the_right_code(pool: PgPool) {
     let read = get(&site, ATTEMPT, &asked.cookie).await;
     assert_eq!(
         read.body,
-        json!({ "email": "vecina@example.test", "triesLeft": 0, "codeCanBeTried": false })
+        json!({ "email": "vecina@example.test", "triesLeft": 0, "codeCanBeTried": false, "pendingLogin": "none" })
     );
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
 }
@@ -273,7 +281,7 @@ async fn an_expired_code_is_refused_and_its_attempt_still_says_whose_it_was(pool
     let read = get(&site, ATTEMPT, &asked.cookie).await;
     assert_eq!(
         read.body,
-        json!({ "email": "vecina@example.test", "triesLeft": 5, "codeCanBeTried": false })
+        json!({ "email": "vecina@example.test", "triesLeft": 5, "codeCanBeTried": false, "pendingLogin": "none" })
     );
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
 }
@@ -350,7 +358,7 @@ async fn a_form_without_the_code_is_answered_like_one_that_is_not_6_digits(pool:
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_right_code_for_an_address_with_no_member_starts_no_session(pool: PgPool) {
+async fn the_right_code_for_an_unknown_address_makes_a_pending_login_and_no_session(pool: PgPool) {
     let site = Site::new(&pool);
     let asked = ask_for_code(&site, "nadie@example.test").await;
 
@@ -358,9 +366,90 @@ async fn the_right_code_for_an_address_with_no_member_starts_no_session(pool: Pg
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(response.header(header::LOCATION), "/entrar/nombre");
-    assert!(set_cookies(&response).is_empty());
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+    let me = get(&site, ME, &asked.cookie).await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+    let attempt = get(&site, ATTEMPT, &asked.cookie).await;
+    assert_eq!(
+        attempt.body,
+        json!({
+            "email": "nadie@example.test",
+            "triesLeft": 4,
+            "codeCanBeTried": false,
+            "pendingLogin": "live",
+        })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_pending_login_is_held_for_an_hour_and_its_cookie_is_set_again_to_last_as_long(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+    let asked = ask_for_code(&site, "nadie@example.test").await;
+
+    let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
+
+    assert_eq!(
+        response.header(header::SET_COOKIE),
+        format!(
+            "{}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=3600",
+            asked.cookie
+        )
+    );
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM login_attempts
+             WHERE hold_expires_at = verified_at + interval '1 hour'
+               AND verified_at > now() - interval '1 minute'"
+        )
+        .await,
+        1
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_code_typed_again_while_the_pending_login_is_held_goes_on_to_the_username_page(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+    let asked = ask_for_code(&site, "nadie@example.test").await;
+    type_code(&site, Some(&asked.cookie), &asked.code).await;
+
+    let again = type_code(&site, Some(&asked.cookie), asked.wrong_code()).await;
+
+    assert_eq!(again.header(header::LOCATION), "/entrar/nombre");
+    let attempt = get(&site, ATTEMPT, &asked.cookie).await;
+    assert_eq!(attempt.body["triesLeft"], 4);
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_new_code_asked_for_from_the_same_browser_discards_its_pending_login(pool: PgPool) {
+    let site = Site::new(&pool);
+    let asked = ask_for_code(&site, "nadie@example.test").await;
+    type_code(&site, Some(&asked.cookie), &asked.code).await;
+    let_time_pass_for_the_caps(&pool).await;
+
+    let request = from_the_site(Method::POST, SEND)
+        .header(header::CONTENT_TYPE, FORM)
+        .header(header::COOKIE, &asked.cookie)
+        .body(Body::from("email=nadie%40example.test"))
+        .unwrap();
+    site.send_from(NODE_PEER, request).await;
+
+    let earlier = get(&site, ATTEMPT, &asked.cookie).await;
+    assert_eq!(earlier.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM login_attempts WHERE verified_at IS NOT NULL"
+        )
+        .await,
+        0
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
