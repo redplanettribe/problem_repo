@@ -47,10 +47,12 @@ pub enum SendLoginCodeError {
         wait: Duration,
     },
     /// The cap on the whole site is reached: nobody can be sent a code until its window rolls
-    /// over.
+    /// over. It is answered whatever the caps on the address and the client say, because
+    /// waiting those out would not help.
     #[error("the site has sent as many Login codes as it may")]
     SiteCapReached,
-    /// The attempt is stored and counted, but the sender could not take the code.
+    /// The sender could not take the code. The send is counted all the same, and the code this
+    /// browser already had still works.
     #[error("the Login code could not be sent")]
     NotSent,
     /// Storage failed.
@@ -62,8 +64,8 @@ pub enum SendLoginCodeError {
 /// at `now`, unless a cap is reached (ADR 0012, ADR 0015).
 ///
 /// The same happens whether or not the address belongs to a **Member**: nothing here looks.
-/// A code sent to the same browser before is void from now on; codes other browsers asked for
-/// are untouched. Over a cap nothing is sent, stored or voided.
+/// Once the new code is sent, the code the same browser had before is void; codes other
+/// browsers asked for are untouched. Over a cap nothing is sent, stored or voided.
 ///
 /// # Errors
 ///
@@ -74,6 +76,13 @@ pub async fn send_login_code<R: LoginAttemptRepository, S: LoginCodeSender>(
     request: LoginCodeRequest<'_>,
     now: OffsetDateTime,
 ) -> Result<LoginCodeSent, SendLoginCodeError> {
+    let across_the_site = SendsCounted::AcrossTheSite;
+    if longest_wait(attempts, &SendCap::SITE_WIDE, across_the_site, now)
+        .await?
+        .is_some()
+    {
+        return Err(SendLoginCodeError::SiteCapReached);
+    }
     let to_address = SendsCounted::ToAddress(&request.address);
     let from_client = SendsCounted::FromClient(request.client);
     let wait = longest_wait(attempts, &SendCap::PER_ADDRESS, to_address, now)
@@ -82,23 +91,19 @@ pub async fn send_login_code<R: LoginAttemptRepository, S: LoginCodeSender>(
     if let Some(wait) = wait {
         return Err(SendLoginCodeError::TooMany { wait });
     }
-    let across_the_site = SendsCounted::AcrossTheSite;
-    if longest_wait(attempts, &SendCap::SITE_WIDE, across_the_site, now)
-        .await?
-        .is_some()
-    {
-        return Err(SendLoginCodeError::SiteCapReached);
-    }
 
     let attempt = LoginAttempt::start(request.token_hash, request.address, request.code_hash, now);
     // Stored and counted before it is sent, so a sender that keeps failing still meets the caps.
-    let voided = attempts
-        .start(&attempt, request.client, now, request.voids)
-        .await?;
+    attempts.start(&attempt, request.client, now).await?;
     sender
         .send(attempt.address(), request.code)
         .await
         .map_err(|_| SendLoginCodeError::NotSent)?;
+    // Only now: had the send failed, the browser would be left with no code that works.
+    let voided = match request.voids {
+        Some(earlier) => attempts.void(earlier).await?,
+        None => None,
+    };
     Ok(if voided.as_ref() == Some(attempt.address()) {
         LoginCodeSent::Replacement
     } else {
@@ -458,6 +463,43 @@ mod tests {
         assert_eq!(sender.sent().len(), 1);
         assert_eq!(attempts.keys(), [attempt_key(1)]);
         assert_eq!(attempts.send_times(), [NOW - SECOND]);
+    }
+
+    #[test]
+    fn the_site_wide_cap_is_answered_even_when_the_address_must_wait_too() {
+        let attempts = sent_across_the_site(300, Duration::minutes(30)).with_send(
+            &address("ana"),
+            "198.51.100.1",
+            NOW - Duration::seconds(20),
+        );
+        let sender = InMemorySender::default();
+
+        let outcome = send(&attempts, &sender, request("ana", 1));
+
+        assert_eq!(outcome, Err(SendLoginCodeError::SiteCapReached));
+    }
+
+    #[test]
+    fn a_code_the_sender_cannot_take_leaves_the_browsers_earlier_code_working() {
+        let attempts = InMemoryLoginAttempts::default();
+        let sender = InMemorySender::default();
+        block_on(send_login_code(
+            &attempts,
+            &sender,
+            request("ana", 1),
+            NOW - Duration::minutes(1),
+        ))
+        .unwrap();
+        sender.fail();
+
+        let again = LoginCodeRequest {
+            voids: Some(attempt_key(1)),
+            ..request("ana", 2)
+        };
+        let outcome = send(&attempts, &sender, again);
+
+        assert_eq!(outcome, Err(SendLoginCodeError::NotSent));
+        assert!(attempts.attempt(attempt_key(1)).is_some());
     }
 
     #[test]

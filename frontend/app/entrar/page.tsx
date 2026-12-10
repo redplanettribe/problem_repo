@@ -3,8 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { currentMember } from "@/lib/api/members";
-import { SEND_LOGIN_CODE_ACTION } from "@/lib/login";
+import { SEND_LOGIN_CODE_PATH, currentMember } from "@/lib/api/members";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -63,7 +62,7 @@ export default async function LoginPage({
       <form
         className="form"
         method="post"
-        action={SEND_LOGIN_CODE_ACTION}
+        action={SEND_LOGIN_CODE_PATH}
         noValidate
       >
         <label htmlFor="login-email">{t("emailLabel")}</label>

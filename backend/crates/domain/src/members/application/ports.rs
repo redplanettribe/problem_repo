@@ -81,15 +81,20 @@ pub trait LoginAttemptRepository {
     ) -> Result<Option<OffsetDateTime>, RepositoryError>;
 
     /// Stores `attempt` and records that its **Login code** was sent at `sent_at` because
-    /// `client` asked, and deletes the attempt keyed by `voided`, all or nothing.
-    ///
-    /// Answers the address the deleted attempt was for, or `None` when nothing was deleted.
+    /// `client` asked, both or neither.
     async fn start(
         &self,
         attempt: &LoginAttempt,
         client: &str,
         sent_at: OffsetDateTime,
-        voided: Option<LoginAttemptTokenHash>,
+    ) -> Result<(), RepositoryError>;
+
+    /// Deletes the attempt keyed by `token_hash`, so its **Login code** no longer works.
+    ///
+    /// Answers the address the deleted attempt was for, or `None` when there was none.
+    async fn void(
+        &self,
+        token_hash: LoginAttemptTokenHash,
     ) -> Result<Option<EmailAddress>, RepositoryError>;
 
     /// Deletes the record of every **Login code** sent at or before `sent_at_or_before`.

@@ -94,7 +94,7 @@ impl SesSender {
         let request = self
             .signed_request(address, code, OffsetDateTime::now_utc())
             .map_err(|error| {
-                tracing::error!(%error, "cannot build the request to SES");
+                tracing::error!(error, "cannot build the request to SES");
                 SenderError
             })?;
         let answer = tokio::time::timeout(TIMEOUT, self.answer_to(request)).await;
@@ -122,7 +122,7 @@ impl SesSender {
         address: &EmailAddress,
         code: LoginCode,
         now: OffsetDateTime,
-    ) -> Result<Request<Full<Bytes>>, axum::http::Error> {
+    ) -> Result<Request<Full<Bytes>>, Box<dyn std::error::Error + Send + Sync>> {
         let body = self.email(address, code).to_string();
         let amz_date = sigv4::amz_date(now);
         let authorization = sigv4::authorization(
@@ -143,13 +143,14 @@ impl SesSender {
                 secret_access_key: &self.config.secret_access_key,
             },
             now,
-        );
-        Request::post(format!("{}{SEND_EMAIL_PATH}", self.origin))
+        )?;
+        let request = Request::post(format!("{}{SEND_EMAIL_PATH}", self.origin))
             .header(header::HOST, &self.host)
             .header(header::CONTENT_TYPE, JSON)
             .header("x-amz-date", amz_date)
             .header(header::AUTHORIZATION, authorization)
-            .body(Full::new(Bytes::from(body)))
+            .body(Full::new(Bytes::from(body)))?;
+        Ok(request)
     }
 
     /// The email as the SES API v2 `SendEmail` operation takes it.

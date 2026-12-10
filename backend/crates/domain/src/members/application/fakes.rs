@@ -164,7 +164,7 @@ pub fn address(name: &str) -> EmailAddress {
 }
 
 /// The record that a **Login code** was sent.
-struct Send {
+struct SendRecord {
     address: EmailAddress,
     client: String,
     sent_at: OffsetDateTime,
@@ -175,14 +175,14 @@ struct Send {
 #[derive(Default)]
 pub struct InMemoryLoginAttempts {
     attempts: RefCell<Vec<LoginAttempt>>,
-    sends: RefCell<Vec<Send>>,
+    sends: RefCell<Vec<SendRecord>>,
     failing: Cell<bool>,
 }
 
 impl InMemoryLoginAttempts {
     /// Keeps the record of a code sent to `address` at `sent_at` because `client` asked.
     pub fn with_send(self, address: &EmailAddress, client: &str, sent_at: OffsetDateTime) -> Self {
-        self.sends.borrow_mut().push(Send {
+        self.sends.borrow_mut().push(SendRecord {
             address: address.clone(),
             client: client.to_owned(),
             sent_at,
@@ -263,21 +263,26 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
         attempt: &LoginAttempt,
         client: &str,
         sent_at: OffsetDateTime,
-        voided: Option<LoginAttemptTokenHash>,
-    ) -> Result<Option<EmailAddress>, RepositoryError> {
+    ) -> Result<(), RepositoryError> {
         self.working()?;
-        let voided = voided.and_then(|token_hash| self.attempt(token_hash));
-        if let Some(voided) = &voided {
-            self.attempts
-                .borrow_mut()
-                .retain(|kept| kept.token_hash() != voided.token_hash());
-        }
         self.attempts.borrow_mut().push(attempt.clone());
-        self.sends.borrow_mut().push(Send {
+        self.sends.borrow_mut().push(SendRecord {
             address: attempt.address().clone(),
             client: client.to_owned(),
             sent_at,
         });
+        Ok(())
+    }
+
+    async fn void(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<EmailAddress>, RepositoryError> {
+        self.working()?;
+        let voided = self.attempt(token_hash);
+        self.attempts
+            .borrow_mut()
+            .retain(|kept| kept.token_hash() != token_hash);
         Ok(voided.map(|voided| voided.address().clone()))
     }
 

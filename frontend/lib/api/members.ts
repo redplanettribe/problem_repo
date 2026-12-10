@@ -1,11 +1,16 @@
 import { cache } from "react";
 
-import type { components } from "../api-types";
+import type { components, paths } from "../api-types";
 import { hasLoginCookie, hasSessionCookie } from "../request-context";
 import { api } from "./client";
 
 export type CurrentMember = components["schemas"]["CurrentMember"];
 export type LoginAttempt = components["schemas"]["LoginAttempt"];
+
+// Where a form posts to ask for a Login code. The browser itself makes that request, to a path
+// of the site which Next forwards to the API (ADR 0003), so it is not a call made from here;
+// typing it as a path of the contract makes a renamed route a type error.
+export const SEND_LOGIN_CODE_PATH = "/api/v1/login/codes" satisfies keyof paths;
 
 /**
  * The Member who is logged in, or null when nobody is.

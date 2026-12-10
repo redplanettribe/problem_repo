@@ -61,6 +61,7 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("{name} is not a valid socket address: {value}")]
     InvalidAddr { name: &'static str, value: String },
+    /// `LOGIN_CODE_SENDER` names a sender that configuration cannot select.
     #[error("{name} must be `log` or `ses`, not `{value}`")]
     InvalidSender { name: &'static str, value: String },
     #[error("{name} is {reason}")]

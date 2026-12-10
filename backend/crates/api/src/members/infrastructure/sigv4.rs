@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use hmac::digest::InvalidLength;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
@@ -54,11 +55,16 @@ fn date_stamp(now: OffsetDateTime) -> String {
 }
 
 /// The value of the `Authorization` header that signs `request` at `now`.
+///
+/// # Errors
+///
+/// [`InvalidLength`] when HMAC refuses a key, which it does for none: it takes a key of any
+/// length.
 pub(super) fn authorization(
     request: &SignedRequest<'_>,
     credentials: &Credentials<'_>,
     now: OffsetDateTime,
-) -> String {
+) -> Result<String, InvalidLength> {
     let signed_headers = request
         .headers
         .iter()
@@ -81,12 +87,12 @@ pub(super) fn authorization(
         &date_stamp(now),
         request.region,
         request.service,
-    );
-    let signature = hex(&hmac(&key, string_to_sign.as_bytes()));
-    format!(
+    )?;
+    let signature = hex(&hmac(&key, string_to_sign.as_bytes())?);
+    Ok(format!(
         "{ALGORITHM} Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
         credentials.access_key_id
-    )
+    ))
 }
 
 /// The request in the one form both sides hash.
@@ -105,21 +111,23 @@ fn canonical_request(request: &SignedRequest<'_>, signed_headers: &str) -> Strin
 }
 
 /// The key a day's requests to one service in one region are signed with.
-fn signing_key(secret_access_key: &str, date: &str, region: &str, service: &str) -> [u8; 32] {
+fn signing_key(
+    secret_access_key: &str,
+    date: &str,
+    region: &str,
+    service: &str,
+) -> Result<[u8; 32], InvalidLength> {
     let secret = format!("AWS4{secret_access_key}");
-    let date_key = hmac(secret.as_bytes(), date.as_bytes());
-    let region_key = hmac(&date_key, region.as_bytes());
-    let service_key = hmac(&region_key, service.as_bytes());
+    let date_key = hmac(secret.as_bytes(), date.as_bytes())?;
+    let region_key = hmac(&date_key, region.as_bytes())?;
+    let service_key = hmac(&region_key, service.as_bytes())?;
     hmac(&service_key, b"aws4_request")
 }
 
-fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
-    // HMAC takes a key of any length, so this never fails; an all-zero answer would only make
-    // AWS refuse the request.
-    Hmac::<Sha256>::new_from_slice(key).map_or([0; 32], |mut mac| {
-        mac.update(message);
-        mac.finalize().into_bytes().into()
-    })
+fn hmac(key: &[u8], message: &[u8]) -> Result<[u8; 32], InvalidLength> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)?;
+    mac.update(message);
+    Ok(mac.finalize().into_bytes().into())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -144,7 +152,7 @@ mod tests {
     #[test]
     fn the_signing_key_is_the_one_aws_documents_for_its_example() {
         // "Examples of how to derive a signing key for Signature Version 4".
-        let key = signing_key(EXAMPLE_SECRET, "20120215", "us-east-1", "iam");
+        let key = signing_key(EXAMPLE_SECRET, "20120215", "us-east-1", "iam").unwrap();
 
         assert_eq!(
             hex(&key),
@@ -171,7 +179,8 @@ mod tests {
             secret_access_key: EXAMPLE_SECRET,
         };
 
-        let header = authorization(&request, &credentials, datetime!(2015-08-30 12:36:00 UTC));
+        let header =
+            authorization(&request, &credentials, datetime!(2015-08-30 12:36:00 UTC)).unwrap();
 
         assert_eq!(
             header,

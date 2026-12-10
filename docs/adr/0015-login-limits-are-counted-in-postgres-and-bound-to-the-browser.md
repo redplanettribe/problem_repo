@@ -22,7 +22,8 @@ The design is resolved in [issue #113](https://github.com/redplanettribe/problem
   Amended 2026-12-10: a request over a cap still sends nothing, but it answers `303` back to `/entrar`, like every other outcome of the form, and not `429` with `Retry-After`.
   The form is a plain HTML one that works without JavaScript, so a browser would show the person a raw `429`, and Next.js cannot render in its place ([ADR 0001](0001-nextjs-as-thin-ssr-frontend.md)).
   The `Location` names the outcome in its query string, and the page picks the Spanish copy: `error=limite&minutos=N` for an address or client cap, with the whole minutes to wait, rounded up, and `error=cerrado` for the site-wide cap.
-  A code the sender could not take answers `error=cerrado` too, and still counts against the caps.
+  When the site-wide cap and a cap on the address or the client are both reached, the site-wide one is answered, since waiting the other out would not help.
+  A code the sender could not take answers `error=cerrado` too; it still counts against the caps, and the code the browser already had keeps working.
 - With 5 tries per code and 10 codes a day per address, a guesser gets about 50 tries a day against a million codes.
 - Rows of sent Login codes are kept for 24 hours after use so they can be counted, and the hourly cleanup task of ADR 0011 deletes older ones.
 - The site shows, in Spanish: "Pediste demasiados códigos. Inténtalo de nuevo en N minutos." for an address or client cap; "No podemos enviar códigos en este momento. Inténtalo más tarde." for the site-wide cap; "Ese código ya no sirve. Pide uno nuevo." for a code that is expired or has had 5 wrong tries.

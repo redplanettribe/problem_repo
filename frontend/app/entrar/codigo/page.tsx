@@ -3,8 +3,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { currentMember, loginAttempt } from "@/lib/api/members";
-import { SEND_LOGIN_CODE_ACTION } from "@/lib/login";
+import {
+  SEND_LOGIN_CODE_PATH,
+  currentMember,
+  loginAttempt,
+} from "@/lib/api/members";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -54,7 +57,7 @@ export default async function LoginCodePage({
         {/* Asking again is the same form as asking the first time, for the same address: a
             POST the browser itself makes, since it sends an email and voids the earlier
             code. */}
-        <form method="post" action={SEND_LOGIN_CODE_ACTION}>
+        <form method="post" action={SEND_LOGIN_CODE_PATH}>
           <input type="hidden" name="email" value={attempt.email} />
           <button type="submit" className="link-button">
             {t("resend")}

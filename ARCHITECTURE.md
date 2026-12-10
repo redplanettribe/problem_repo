@@ -217,7 +217,7 @@ frontend/
 | A page, layout or error boundary | `frontend/app/<route>/` |
 | A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
 | A component the files of several routes import | `frontend/components/` |
-| User-facing copy | `frontend/messages/es.json`, in Spanish |
+| User-facing copy | `frontend/messages/es.json`, in Spanish; the email that carries a **Login code** is written by the adapter that sends it (`login_email.rs`) |
 
 After changing a query, a route or a migration, run `just gen` and commit what it rewrites.
 

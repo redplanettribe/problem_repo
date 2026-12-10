@@ -74,20 +74,28 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         attempt: &LoginAttempt,
         client: &str,
         sent_at: OffsetDateTime,
-        voided: Option<LoginAttemptTokenHash>,
-    ) -> Result<Option<EmailAddress>, RepositoryError> {
+    ) -> Result<(), RepositoryError> {
         let start = async {
             let mut transaction = self.pool.begin().await?;
-            let voided_address = match voided {
-                Some(token_hash) => delete_attempt(&mut transaction, token_hash).await?,
-                None => None,
-            };
             insert_attempt(&mut transaction, attempt).await?;
             record_send(&mut transaction, attempt.address(), client, sent_at).await?;
-            transaction.commit().await?;
-            Ok(voided_address)
+            transaction.commit().await
         };
         start.await.map_err(failed("start the login attempt"))
+    }
+
+    async fn void(
+        &self,
+        token_hash: LoginAttemptTokenHash,
+    ) -> Result<Option<EmailAddress>, RepositoryError> {
+        let address = sqlx::query_scalar!(
+            "DELETE FROM login_attempts WHERE token_hash = $1 RETURNING address",
+            token_hash.as_bytes().as_slice(),
+        )
+        .fetch_optional(self.pool)
+        .await
+        .map_err(failed("void the login attempt"))?;
+        Ok(address.map(EmailAddress::from_storage))
     }
 
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError> {
@@ -100,20 +108,6 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         .map(|_| ())
         .map_err(failed("delete the old records of sent Login codes"))
     }
-}
-
-/// Deletes the attempt keyed by `token_hash` and answers the address it was for.
-async fn delete_attempt(
-    connection: &mut PgConnection,
-    token_hash: LoginAttemptTokenHash,
-) -> Result<Option<EmailAddress>, sqlx::Error> {
-    let address = sqlx::query_scalar!(
-        "DELETE FROM login_attempts WHERE token_hash = $1 RETURNING address",
-        token_hash.as_bytes().as_slice(),
-    )
-    .fetch_optional(connection)
-    .await?;
-    Ok(address.map(EmailAddress::from_storage))
 }
 
 async fn insert_attempt(
