@@ -16,13 +16,12 @@ const CF_CONNECTING_IP: &str = "cf-connecting-ip";
 
 /// How many leading bits of an IPv6 address name the client. A visitor is usually handed a whole
 /// /64 and can pick any address in it, so a cap counted per address would never be reached.
-const IPV6_PREFIX: u32 = 64;
+const IPV6_PREFIX_LEN: u32 = 64;
 
 /// Who a request comes from: an IPv4 address, or the /64 of an IPv6 address.
 ///
-/// Its `Display` form (`203.0.113.7`, `2001:db8:1:2::/64`) is what the request log records and
-/// what storage keeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// Its `Display` form (`203.0.113.7`, `2001:db8:1:2::/64`) is what the request log records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Client(IpAddr);
 
 impl Client {
@@ -34,13 +33,18 @@ impl Client {
         } else {
             peer
         };
-        Self(match address {
-            IpAddr::V4(_) => address,
-            IpAddr::V6(v6) => {
-                let network = u128::from(v6) & (u128::MAX << (128 - IPV6_PREFIX));
-                IpAddr::from(network.to_be_bytes())
-            }
-        })
+        Self(network_of(address))
+    }
+}
+
+/// An IPv4 address as it is; an IPv6 address with every bit past its /64 cleared.
+fn network_of(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V4(_) => address,
+        IpAddr::V6(v6) => {
+            let network = u128::from(v6) & (u128::MAX << (128 - IPV6_PREFIX_LEN));
+            IpAddr::from(network.to_be_bytes())
+        }
     }
 }
 
@@ -48,7 +52,7 @@ impl fmt::Display for Client {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0 {
             IpAddr::V4(address) => address.fmt(f),
-            IpAddr::V6(network) => write!(f, "{network}/{IPV6_PREFIX}"),
+            IpAddr::V6(network) => write!(f, "{network}/{IPV6_PREFIX_LEN}"),
         }
     }
 }

@@ -143,12 +143,12 @@ async fn a_request_id_is_generated_when_none_arrives() {
 }
 
 /// The `client_ip` the request log records for a request from `peer` carrying `headers`.
-async fn logged_client(peer: &str, headers: &[(&str, &str)]) -> Value {
+async fn logged_client_ip(peer: &str, headers: &[(&str, &str)]) -> Value {
     let mut request = Request::get("/api/v1/openapi.json");
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    let peer = SocketAddr::new(peer.parse().unwrap(), 41234);
+    let peer = SocketAddr::new(peer.parse().unwrap(), NODE_PEER.1);
 
     let (_, logs) = send_from(
         peer,
@@ -173,48 +173,88 @@ async fn logged_client(peer: &str, headers: &[(&str, &str)]) -> Value {
 
 #[tokio::test]
 async fn the_client_is_cf_connecting_ip_when_the_peer_is_loopback() {
-    let client = logged_client("127.0.0.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
+    let client = logged_client_ip("127.0.0.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
 
     assert_eq!(client, "203.0.113.7");
 }
 
 #[tokio::test]
 async fn an_ipv6_loopback_peer_is_trusted_too() {
-    let client = logged_client("::1", &[("cf-connecting-ip", "203.0.113.7")]).await;
+    let client = logged_client_ip("::1", &[("cf-connecting-ip", "203.0.113.7")]).await;
 
     assert_eq!(client, "203.0.113.7");
 }
 
 #[tokio::test]
+async fn an_ipv4_mapped_loopback_peer_is_trusted_too() {
+    let client = logged_client_ip("::ffff:127.0.0.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
+
+    assert_eq!(client, "203.0.113.7");
+}
+
+#[tokio::test]
+async fn an_ipv4_mapped_cf_connecting_ip_is_its_ipv4_address() {
+    let client = logged_client_ip("127.0.0.1", &[("cf-connecting-ip", "::ffff:203.0.113.7")]).await;
+
+    assert_eq!(client, "203.0.113.7");
+}
+
+#[tokio::test]
+async fn a_cf_connecting_ip_that_is_not_an_address_is_ignored() {
+    let client = logged_client_ip(
+        "127.0.0.1",
+        &[("cf-connecting-ip", "203.0.113.7, 198.51.100.1")],
+    )
+    .await;
+
+    assert_eq!(client, "127.0.0.1");
+}
+
+#[tokio::test]
+async fn a_repeated_cf_connecting_ip_is_ignored() {
+    let client = logged_client_ip(
+        "127.0.0.1",
+        &[
+            ("cf-connecting-ip", "203.0.113.7"),
+            ("cf-connecting-ip", "198.51.100.1"),
+        ],
+    )
+    .await;
+
+    assert_eq!(client, "127.0.0.1");
+}
+
+#[tokio::test]
 async fn cf_connecting_ip_is_ignored_when_the_peer_is_not_loopback() {
-    let client = logged_client("198.51.100.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
+    let client = logged_client_ip("198.51.100.1", &[("cf-connecting-ip", "203.0.113.7")]).await;
 
     assert_eq!(client, "198.51.100.1");
 }
 
 #[tokio::test]
 async fn x_forwarded_for_is_not_read() {
-    let client = logged_client("127.0.0.1", &[("x-forwarded-for", "10.9.9.9, 203.0.113.7")]).await;
+    let client =
+        logged_client_ip("127.0.0.1", &[("x-forwarded-for", "10.9.9.9, 203.0.113.7")]).await;
 
     assert_eq!(client, "127.0.0.1");
 }
 
 #[tokio::test]
 async fn without_cf_connecting_ip_the_peer_is_the_client() {
-    let client = logged_client("127.0.0.1", &[]).await;
+    let client = logged_client_ip("127.0.0.1", &[]).await;
 
     assert_eq!(client, "127.0.0.1");
 }
 
 #[tokio::test]
 async fn two_ipv6_addresses_in_the_same_64_are_the_same_client() {
-    let one = logged_client(
+    let one = logged_client_ip(
         "127.0.0.1",
         &[("cf-connecting-ip", "2001:db8:1:2:aaaa:bbbb:cccc:dddd")],
     )
     .await;
-    let other = logged_client("127.0.0.1", &[("cf-connecting-ip", "2001:db8:1:2::1")]).await;
-    let neighbour = logged_client("127.0.0.1", &[("cf-connecting-ip", "2001:db8:1:3::1")]).await;
+    let other = logged_client_ip("127.0.0.1", &[("cf-connecting-ip", "2001:db8:1:2::1")]).await;
+    let neighbour = logged_client_ip("127.0.0.1", &[("cf-connecting-ip", "2001:db8:1:3::1")]).await;
 
     assert_eq!(one, "2001:db8:1:2::/64");
     assert_eq!(other, one);
@@ -223,7 +263,7 @@ async fn two_ipv6_addresses_in_the_same_64_are_the_same_client() {
 
 #[tokio::test]
 async fn an_ipv6_peer_is_grouped_by_its_64() {
-    let client = logged_client("2001:db8:1:2::9", &[]).await;
+    let client = logged_client_ip("2001:db8:1:2::9", &[]).await;
 
     assert_eq!(client, "2001:db8:1:2::/64");
 }
