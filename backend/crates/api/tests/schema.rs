@@ -84,3 +84,47 @@ async fn a_fully_migrated_database_has_the_search_extensions(pool: PgPool) {
 
     assert_eq!(installed, ["pg_trgm", "unaccent"]);
 }
+
+/// The migration that gives every Problem its number (ADR 0018).
+const NUMBER_PROBLEMS: i64 = 20261211130000;
+
+#[sqlx::test(migrations = false)]
+async fn problems_that_predate_their_numbers_are_numbered_in_order_of_creation(pool: PgPool) {
+    let before = embedded_versions()
+        .into_iter()
+        .take_while(|version| *version < NUMBER_PROBLEMS)
+        .last()
+        .unwrap();
+    MIGRATOR.run_to(before, &pool).await.unwrap();
+    // Inserted out of order of creation, two of them at the same instant so the id breaks the tie.
+    sqlx::query(
+        "INSERT INTO problems (id, title, description, created_at)
+         VALUES ('019af5a0-6c00-7000-8000-000000000003', 'Third', '', '2026-03-01Z'),
+                ('019af5a0-6c00-7000-8000-000000000002', 'Second', '', '2026-02-01Z'),
+                ('019af5a0-6c00-7000-8000-000000000001', 'First', '', '2026-02-01Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    MIGRATOR.run(&pool).await.unwrap();
+    sqlx::query("INSERT INTO problems (title, description) VALUES ('Fourth', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let numbered: Vec<(i64, String)> =
+        sqlx::query_as("SELECT number, title FROM problems ORDER BY number")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        numbered,
+        [
+            (1, "First".to_owned()),
+            (2, "Second".to_owned()),
+            (3, "Third".to_owned()),
+            (4, "Fourth".to_owned()),
+        ]
+    );
+}

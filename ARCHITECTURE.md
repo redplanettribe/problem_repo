@@ -454,4 +454,5 @@ What the first feature that takes a JSON body or answers a broken domain rule as
 - An `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
 - Who issues a **Problem**'s id.
   Today the `problems` column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature that posts a **Problem** decides who issues them and rewords that comment.
+  A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
   The tables of Member login have no such defaults: the handler that creates a **Member** issues the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and reads the clock, and hands both to the use case, so the `domain` crate draws nothing at random.

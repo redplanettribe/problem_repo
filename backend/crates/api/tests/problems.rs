@@ -259,11 +259,58 @@ async fn an_unsupported_method_is_a_method_not_allowed_problem(pool: PgPool) {
     assert_eq!(response.body["status"], 405);
 }
 
+/// Every Problem's number and title, in order of number.
+async fn numbered(pool: &PgPool) -> Vec<(i64, String)> {
+    sqlx::query_as("SELECT number, title FROM problems ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn new_problems_are_numbered_in_the_order_they_are_inserted(pool: PgPool) {
+    for title in ["First", "Second", "Third"] {
+        sqlx::query("INSERT INTO problems (title, description) VALUES ($1, '')")
+            .bind(title)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        numbered(&pool).await,
+        [
+            (1, "First".to_owned()),
+            (2, "Second".to_owned()),
+            (3, "Third".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_problems_with_the_same_number_are_rejected_by_the_schema(pool: PgPool) {
+    sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'First', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let result =
+        sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'Second', '')")
+            .execute(&pool)
+            .await;
+
+    let error = result.unwrap_err();
+    let constraint = error
+        .as_database_error()
+        .and_then(|error| error.constraint());
+    assert_eq!(constraint, Some("problems_number_key"));
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_dev_seed_is_idempotent(pool: PgPool) {
-    async fn snapshot(pool: &PgPool) -> Vec<(String, String, String)> {
+    async fn snapshot(pool: &PgPool) -> Vec<(String, i64, String, String)> {
         sqlx::query_as(
-            "SELECT id::text, title, created_at::text || ' ' || updated_at::text
+            "SELECT id::text, number, title, created_at::text || ' ' || updated_at::text
              FROM problems ORDER BY id",
         )
         .fetch_all(pool)
@@ -278,4 +325,36 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
 
     assert_eq!(once.len(), 4);
     assert_eq!(once, twice);
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPool) {
+    assert_eq!(
+        numbered(&pool).await,
+        [
+            (1, "Horarios de buses en tiempo real".to_owned()),
+            (2, "Turnos en centros de salud del barrio".to_owned()),
+            (3, "Inventario compartido de la feria".to_owned()),
+            (4, "Reportar baches y luminarias dañadas".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_inserted_after_the_dev_seed_twice_takes_the_next_number(pool: PgPool) {
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    sqlx::query("INSERT INTO problems (title, description) VALUES ('After the seed', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        numbered(&pool).await.last().unwrap(),
+        &(5, "After the seed".to_owned())
+    );
 }
