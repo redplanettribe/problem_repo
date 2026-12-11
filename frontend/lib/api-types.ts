@@ -250,6 +250,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/sitemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every visible Problem's address and last change, in order of number, for the site's sitemap.
+         *     Not paged: one sitemap file holds 50,000 addresses.
+         */
+        get: operations["listProblemSitemapEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}": {
         parameters: {
             query?: never;
@@ -501,6 +521,29 @@ export interface components {
              */
             slug: string;
             title: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            updatedAt: string;
+        };
+        /**
+         * @description What the sitemap lists for a Problem: what its address is built from, and when it last
+         *     changed.
+         */
+        ProblemSitemapEntry: {
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1; never changed and never given to
+             *     another Problem (ADR 0018).
+             */
+            number: number;
+            /**
+             * @description The decorative part of its address, derived from the current title: lowercase `a` to
+             *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+             *     nothing usable (ADR 0018).
+             */
+            slug: string;
             /**
              * Format: date-time
              * @description RFC 3339.
@@ -977,6 +1020,35 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listProblemSitemapEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every visible Problem's sitemap entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemSitemapEntry"][];
                 };
             };
             /** @description The server could not complete the request */

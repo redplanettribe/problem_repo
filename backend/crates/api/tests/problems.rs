@@ -423,3 +423,59 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
         assert!(response.body["detail"].is_string(), "{number}");
     }
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_sitemap_read_of_an_empty_table_is_an_empty_list(pool: PgPool) {
+    let response = get(pool, "/api/v1/problems/sitemap").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.body, json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_sitemap_read_has_every_problems_number_slug_and_last_change_in_order_of_number(
+    pool: PgPool,
+) {
+    // Inserted out of order, and more than a page of the list, so neither the order of
+    // insertion nor paging can pass for the order of number.
+    sqlx::query(
+        "INSERT INTO problems (number, title, description, created_at, updated_at)
+         VALUES (3, 'Niños sin agua, otra vez', '', '2026-11-02 08:30:00-05',
+                 '2026-11-03 09:00:00.5-05'),
+                (1, '¿¿??', '', '2026-01-01Z', '2026-01-01Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO problems (number, title, description)
+         SELECT n, 'Problem ' || n, '' FROM generate_series(4, 103) AS n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let response = get(pool, "/api/v1/problems/sitemap").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    let entries = response.body.as_array().unwrap();
+    assert_eq!(entries.len(), 102);
+    assert_eq!(
+        entries[..2],
+        [
+            json!({ "number": 1, "slug": "", "updatedAt": "2026-01-01T00:00:00Z" }),
+            json!({
+                "number": 3,
+                "slug": "ninos-sin-agua-otra-vez",
+                "updatedAt": "2026-11-03T14:00:00.5Z",
+            }),
+        ]
+    );
+    let numbers: Vec<i64> = entries
+        .iter()
+        .map(|entry| entry["number"].as_i64().unwrap())
+        .collect();
+    let in_order: Vec<i64> = [1, 3].into_iter().chain(4..=103).collect();
+    assert_eq!(numbers, in_order);
+}

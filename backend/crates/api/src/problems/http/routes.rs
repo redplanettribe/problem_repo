@@ -4,7 +4,7 @@ use axum::extract::{Path, Query, State};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::responses::{ProblemListItemResponse, ProblemResponse};
+use super::responses::{ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
@@ -15,6 +15,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list))
         .routes(routes!(read))
+        .routes(routes!(sitemap))
 }
 
 /// One page of Problems, newest first, each with its excerpt rather than its whole description.
@@ -90,6 +91,37 @@ async fn read(
         .await?
         .ok_or(AppError::NoProblem)?;
     Ok(Json(ProblemResponse::from(problem)))
+}
+
+/// Every visible Problem's address and last change, in order of number, for the site's sitemap.
+/// Not paged: one sitemap file holds 50,000 addresses.
+// The router matches this static path before `/{number}`, so "sitemap" is never read as a
+// number.
+#[utoipa::path(
+    get,
+    path = "/sitemap",
+    tag = "problems",
+    operation_id = "listProblemSitemapEntries",
+    responses(
+        (status = OK, description = "Every visible Problem's sitemap entry", body = [ProblemSitemapEntryResponse]),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn sitemap(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<ProblemSitemapEntryResponse>>, AppError> {
+    let entries = infrastructure::sitemap(&state.pool).await?;
+    Ok(Json(
+        entries
+            .into_iter()
+            .map(ProblemSitemapEntryResponse::from)
+            .collect(),
+    ))
 }
 
 /// A Problem's number as the site writes it (ADR 0018): digits only, no sign, no leading zero,

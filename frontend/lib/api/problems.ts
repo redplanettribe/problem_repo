@@ -4,6 +4,8 @@ import { api } from "./client";
 export type Problem = components["schemas"]["Problem"];
 /** A Problem as the list shows it: its excerpt, not its whole description. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
+/** A Problem as the sitemap lists it: its address's parts and when it last changed. */
+export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
 
 /**
  * The address of a Problem's page (ADR 0018): its number and the slug of its current title, or
@@ -50,4 +52,24 @@ export async function readProblem(number: number): Promise<Problem | null> {
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Reading Problem ${number} answered ${response.status}`);
+}
+
+/**
+ * Every visible Problem's sitemap entry, in order of number.
+ *
+ * Any failure throws, so the sitemap fails rather than tell search engines that the Problems it
+ * left out are gone.
+ */
+export async function listProblemSitemapEntries(): Promise<
+  ProblemSitemapEntry[]
+> {
+  const { data, response } = await api.GET("/api/v1/problems/sitemap", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Listing the sitemap's Problems answered ${response.status}`,
+    );
+  }
+  return data;
 }

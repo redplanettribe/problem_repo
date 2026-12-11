@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use domain::text;
 
-use crate::problems::infrastructure::ProblemReadModel;
+use crate::problems::infrastructure::{ProblemReadModel, SitemapEntryReadModel};
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
 // Named `Problem` in the API contract; the suffix keeps it apart from the domain entity here.
@@ -91,6 +91,35 @@ impl From<ProblemReadModel> for ProblemListItemResponse {
             title: problem.title,
             excerpt: text::excerpt(&problem.description),
             created_at: problem.created_at,
+            updated_at: problem.updated_at,
+        }
+    }
+}
+
+/// What the sitemap lists for a Problem: what its address is built from, and when it last
+/// changed.
+// Named `ProblemSitemapEntry` in the API contract, as `ProblemResponse` is named `Problem`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemSitemapEntry)]
+pub struct ProblemSitemapEntryResponse {
+    /// The public number its address carries, from 1; never changed and never given to
+    /// another Problem (ADR 0018).
+    pub number: i64,
+    /// The decorative part of its address, derived from the current title: lowercase `a` to
+    /// `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+    /// nothing usable (ADR 0018).
+    pub slug: String,
+    /// RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+impl From<SitemapEntryReadModel> for ProblemSitemapEntryResponse {
+    fn from(problem: SitemapEntryReadModel) -> Self {
+        Self {
+            number: problem.number,
+            slug: text::slug(&problem.title),
             updated_at: problem.updated_at,
         }
     }

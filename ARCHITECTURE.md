@@ -153,16 +153,19 @@ crates/api/src/
     mod.rs                 re-exports routes()
     http/
       mod.rs
-      routes.rs            the handlers (list, read) and their #[utoipa::path] annotations
+      routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
-                           description), built with From, which adds the slug and the excerpt
-                           of the domain crate's `text`; private to http
+                           description, ProblemSitemapEntryResponse for the sitemap), built
+                           with From, which adds the slug and the excerpt of the domain crate's
+                           `text`; private to http
     infrastructure/
       mod.rs
-      queries.rs           the read queries (list, count, by_number) and visible_problems!, the
-                           one place that decides which Problems a read shows
-      read_models.rs       the structs the read queries fill (ProblemReadModel)
+      queries.rs           the read queries (list, count, by_number, sitemap) and
+                           visible_problems!, the one place that decides which Problems a read
+                           shows
+      read_models.rs       the structs the read queries fill (ProblemReadModel,
+                           SitemapEntryReadModel)
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
@@ -223,9 +226,9 @@ frontend/
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
-      problems.ts          the Problems API module: listProblems(), readProblem(), the Problem and
-                           ProblemListItem types, and problemPath(), the one function that
-                           builds a Problem's address
+      problems.ts          the Problems API module: listProblems(), readProblem(),
+                           listProblemSitemapEntries(), their types, and problemPath(), the one
+                           function that builds a Problem's address
       members.ts           the Members API module: currentMember(), cached for the request being
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
@@ -358,6 +361,7 @@ The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::N
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
 A failed call throws, so the error page renders rather than an empty list.
 `readProblem()` answers null for the API's `404` only, so `app/problemas/[address]/page.tsx` renders the `404` page for that and the error page for any other failure.
+`app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
 
