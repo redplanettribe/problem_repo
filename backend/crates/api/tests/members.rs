@@ -1,11 +1,20 @@
-//! The rules the schema itself holds for Members, asserted on a freshly migrated Postgres per
-//! test. No code reads these tables yet, so the tests speak SQL; the endpoint tests of the
-//! `members` feature join them here.
+//! The Members feature, on a freshly migrated Postgres per test: first the rules the schema
+//! itself holds, which speak SQL, then the endpoints and the cleanup, which drive the router
+//! with a Member the shared helper has already logged in.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod common;
+
+use axum::http::{Method, StatusCode, header};
+use serde_json::json;
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
+
+use common::{TestResponse, let_time_pass, log_in, logged_in_member, send};
 
 const ANA: &str = "019af5a0-6c00-7000-8000-00000000000a";
 const BEA: &str = "019af5a0-6c00-7000-8000-00000000000b";
@@ -324,4 +333,358 @@ async fn a_departure_names_a_member_who_is_gone_and_can_forget_their_id(pool: Pg
     )
     .await;
     assert_eq!(forgotten, 1);
+}
+
+async fn me(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
+    send(pool, Method::GET, "/api/v1/me", cookie).await
+}
+
+async fn log_out(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
+    send(pool, Method::POST, "/api/v1/session/logout", cookie).await
+}
+
+fn assert_nobody_is_logged_in(response: &TestResponse) {
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        response.header(header::CONTENT_TYPE),
+        "application/problem+json"
+    );
+    assert_eq!(
+        response.body,
+        json!({
+            "type": "about:blank",
+            "title": "Unauthorized",
+            "status": 401,
+            "detail": "nobody is logged in",
+        })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_answers_the_member_who_is_logged_in(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "Vecina").await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
+    // The cookie is set once at login and never renewed (ADR 0011).
+    assert!(response.headers.get(header::SET_COOKIE).is_none());
+    assert_eq!(
+        response.body,
+        json!({
+            "username": "Vecina",
+            "email": "vecina@example.test",
+            "consentedAt": vecina.member.consented_at().format(&Rfc3339).unwrap(),
+            "consentIsCurrent": true,
+        })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_answers_each_member_as_themselves(pool: PgPool) {
+    let ana = logged_in_member(&pool, "ana").await;
+    let bea = logged_in_member(&pool, "bea").await;
+
+    assert_eq!(me(&pool, Some(&ana.cookie)).await.body["username"], "ana");
+    assert_eq!(me(&pool, Some(&bea.cookie)).await.body["username"], "bea");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_answers_401_without_a_session_cookie(pool: PgPool) {
+    logged_in_member(&pool, "vecina").await;
+
+    let response = me(&pool, None).await;
+
+    assert_nobody_is_logged_in(&response);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_answers_401_to_a_token_that_is_no_members_session(pool: PgPool) {
+    logged_in_member(&pool, "vecina").await;
+    let forged = format!("{}={}", api::SESSION_COOKIE, "ab".repeat(32));
+
+    let response = me(&pool, Some(&forged)).await;
+
+    assert_nobody_is_logged_in(&response);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_answers_401_to_a_session_cookie_that_is_not_a_token(pool: PgPool) {
+    let malformed = format!("{}=not-a-token", api::SESSION_COOKIE);
+
+    let response = me(&pool, Some(&malformed)).await;
+
+    assert_nobody_is_logged_in(&response);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_session_cookie_is_read_from_among_the_browsers_other_cookies(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let cookies = format!("theme=dark; {}; __Host-login=abc", vecina.cookie);
+
+    let response = me(&pool, Some(&cookies)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_whose_consent_is_to_an_older_privacy_notice_is_reported_as_such(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    sqlx::query("UPDATE members SET consent_version = $1")
+        .bind(i64::from(api::CONSENT_VERSION) - 1)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body["consentIsCurrent"], false);
+}
+
+#[test]
+fn the_session_cookie_lasts_90_days_and_is_kept_from_scripts_other_sites_and_plain_http() {
+    let token = api::SessionToken::generate().unwrap();
+
+    let set_cookie = api::session_cookie(&token);
+
+    assert_eq!(
+        set_cookie,
+        format!(
+            "__Host-session={}; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=7776000",
+            token.as_text()
+        )
+    );
+    assert_eq!(90 * 24 * 60 * 60, 7_776_000);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_session_still_works_just_short_of_30_days_idle(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let_time_pass(&pool, "30 days -1 minute").await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_session_ends_after_30_days_idle(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let_time_pass(&pool, "30 days").await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_nobody_is_logged_in(&response);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn any_authenticated_request_is_activity_so_the_30_days_count_from_the_last_one(
+    pool: PgPool,
+) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let_time_pass(&pool, "29 days").await;
+    me(&pool, Some(&vecina.cookie)).await;
+    let_time_pass(&pool, "29 days").await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_request_within_the_hour_of_the_last_recorded_activity_writes_nothing(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let_time_pass(&pool, "59 minutes").await;
+    let last_seen_before = last_seen_at(&pool).await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    // Asserted on the row: the rule is about what is written, which no response shows.
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(last_seen_at(&pool).await, last_seen_before);
+}
+
+async fn last_seen_at(pool: &PgPool) -> OffsetDateTime {
+    sqlx::query_scalar("SELECT last_seen_at FROM sessions")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_active_session_still_works_just_short_of_90_days_after_login(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    for _ in 0..3 {
+        let_time_pass(&pool, "29 days").await;
+        me(&pool, Some(&vecina.cookie)).await;
+    }
+    let_time_pass(&pool, "3 days -1 minute").await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_session_ends_90_days_after_login_however_active_the_member_is(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    for _ in 0..3 {
+        let_time_pass(&pool, "29 days").await;
+        me(&pool, Some(&vecina.cookie)).await;
+    }
+    let_time_pass(&pool, "3 days").await;
+
+    let response = me(&pool, Some(&vecina.cookie)).await;
+
+    assert_nobody_is_logged_in(&response);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logging_out_clears_the_cookie_and_sends_the_browser_home(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+
+    let response = log_out(&pool, Some(&vecina.cookie)).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.header(header::LOCATION), "/");
+    assert_eq!(
+        response.header(header::SET_COOKIE),
+        "__Host-session=; HttpOnly; Secure; Path=/; SameSite=Lax; Max-Age=0"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_session_no_longer_works_after_logging_out(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+
+    log_out(&pool, Some(&vecina.cookie)).await;
+
+    assert_nobody_is_logged_in(&me(&pool, Some(&vecina.cookie)).await);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logging_out_on_one_device_leaves_the_member_logged_in_on_another(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let other_device = log_in(&pool, &vecina.member).await;
+
+    log_out(&pool, Some(&vecina.cookie)).await;
+
+    let response = me(&pool, Some(&other_device)).await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body["username"], "vecina");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logging_out_leaves_every_other_member_logged_in(pool: PgPool) {
+    let ana = logged_in_member(&pool, "ana").await;
+    let bea = logged_in_member(&pool, "bea").await;
+
+    log_out(&pool, Some(&ana.cookie)).await;
+
+    assert_eq!(me(&pool, Some(&bea.cookie)).await.status, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logging_out_when_nobody_is_logged_in_still_sends_the_browser_home(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+    let_time_pass(&pool, "30 days").await;
+
+    for cookie in [None, Some(vecina.cookie.as_str())] {
+        let response = log_out(&pool, cookie).await;
+
+        assert_eq!(response.status, StatusCode::SEE_OTHER);
+        assert_eq!(response.header(header::LOCATION), "/");
+        assert!(response.header(header::SET_COOKIE).ends_with("Max-Age=0"));
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn logging_out_refuses_get(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "vecina").await;
+
+    let response = send(
+        &pool,
+        Method::GET,
+        "/api/v1/session/logout",
+        Some(&vecina.cookie),
+    )
+    .await;
+
+    assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(me(&pool, Some(&vecina.cookie)).await.status, StatusCode::OK);
+}
+
+/// Logs in a Member whose session started `started_ago` and was last seen `last_seen_ago`
+/// (Postgres intervals), and answers their id.
+async fn member_with_session(
+    pool: &PgPool,
+    username: &str,
+    started_ago: &str,
+    last_seen_ago: &str,
+) -> Uuid {
+    let id = logged_in_member(pool, username).await.member.id().as_uuid();
+    sqlx::query(
+        "UPDATE sessions
+         SET created_at = now() - $2::interval, last_seen_at = now() - $3::interval
+         WHERE member_id = $1",
+    )
+    .bind(id)
+    .bind(started_ago)
+    .bind(last_seen_ago)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_deletes_exactly_the_sessions_that_have_ended(pool: PgPool) {
+    member_with_session(&pool, "idle", "40 days", "30 days").await;
+    member_with_session(&pool, "old", "90 days", "0 days").await;
+    let almost_old = member_with_session(&pool, "almost_old", "90 days -1 minute", "0 days").await;
+    let resting = member_with_session(&pool, "resting", "40 days", "30 days -1 minute").await;
+    let fresh = member_with_session(&pool, "fresh", "0 days", "0 days").await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM sessions ORDER BY created_at")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, [almost_old, resting, fresh]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_leaves_the_members_whose_sessions_ended(pool: PgPool) {
+    logged_in_member(&pool, "vecina").await;
+    let_time_pass(&pool, "90 days").await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn seeding_twice_leaves_one_member_vecina_with_one_login(pool: PgPool) {
+    const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
+
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    let members: Vec<(String, String)> = sqlx::query_as("SELECT id::text, username FROM members")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        members,
+        [(
+            "019af5a0-6c00-7000-8000-0000000000a1".to_owned(),
+            "vecina".to_owned()
+        )]
+    );
+    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 1);
 }

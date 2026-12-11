@@ -126,6 +126,13 @@ just dev
 `just dev` starts the stack, loads sample **Problems** and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
+### Logging in locally
+
+The seed also creates one **Member**, `vecina`, whose **Login** is `vecina@example.test`.
+To log in as her, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
+Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
+Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
+
 Before you open a pull request, run:
 
 ```sh
@@ -210,6 +217,25 @@ Migrations follow expand/contract and are immutable once applied in production (
   CI's `migrations-immutable` check fails when a pull request changes one, and only a maintainer's `migration-fix` label overrides it, for a migration that failed in production and never applied there.
 - Expand/contract applies to environment variables too: add the new one before the code that reads it, and remove the old one only once no deployed code reads it.
 - `just check` lints the migrations your branch adds with squawk, and CODEOWNERS sends every change under `backend/migrations/` to the maintainers.
+
+### Changing the Privacy notice
+
+The **Privacy notice** is `frontend/app/privacidad/page.tsx`, with its text in `frontend/messages/es.json`, and a **Member** consents to one version of it ([ADR 0014](docs/adr/0014-a-person-becomes-a-member-by-consenting-at-first-login-from-age-15.md)).
+Which kind of change you make decides what else the pull request touches.
+
+A change that only fixes wording, such as a typo or a clearer sentence, moves `EFFECTIVE_FROM` in that page, the date behind "Vigente desde", and nothing else.
+
+A material change, which is a new purpose, a new kind of data or a new recipient, also asks every **Member** to accept the notice again, so in the same pull request:
+
+1. Move `EFFECTIVE_FROM`, as above.
+2. Add 1 to `CONSENT_VERSION` in `backend/crates/api/src/members/consent.rs`.
+   The API holds no other copy, and `GET /api/v1/me` reports every **Member** whose consent is to a lower number.
+3. Write the same number as the `consent_version` of the seeded **Member** in `backend/seeds/dev.sql`; a test fails until you do.
+4. Set `CHANGED_ON` in `frontend/app/privacidad/aceptar/page.tsx` to the day the change takes effect, and rewrite `ConsentPage.change` in `frontend/messages/es.json` to say what changed, in a few words that finish the sentence "Cambiamos el Aviso de privacidad el <date>: ...".
+   That page is what a **Member** sees on their next visit, and it is the only place that tells them what they are accepting.
+
+Never lower `CONSENT_VERSION` and never bump it for a wording fix: every **Member** would be stopped and asked for a consent the site already has.
+To see the re-consent page on the local stack, log in as `vecina` and set her `consent_version` to a lower number in the local database (`UPDATE members SET consent_version = 0;`); `just db-reset` puts it back.
 
 ## AI-assisted contributions
 

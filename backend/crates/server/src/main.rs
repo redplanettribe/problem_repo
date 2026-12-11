@@ -1,16 +1,26 @@
 //! The `backend` binary. `backend migrate` applies the embedded migrations (ADR 0007);
-//! `backend serve` checks every embedded migration is applied, then runs the HTTP API.
+//! `backend serve` checks every embedded migration is applied, then runs the HTTP API and,
+//! every hour, the cleanup (ADR 0011). `backend member leave --username <name>` is the
+//! Operator's command for a **Member** who asks by email to leave the site, and
+//! `backend member departures` and `backend member reapply-leaves` are the two the Operator
+//! runs around the restore of a database backup (ADR 0017).
 
+use std::io::Write;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
-use api::{AppState, Config, LogFormat, MIGRATOR, check_schema, init_logging, router};
+use api::{
+    AppState, Config, LogFormat, MIGRATOR, SenderAdapter, check_schema, clean_up, init_logging,
+    leave_by_username, list_departures, reapply_leaves, router,
+};
+use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
-const USAGE: &str = "usage: backend <migrate|serve>";
+const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
+    |member departures|member reapply-leaves>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -23,12 +33,17 @@ async fn main() -> anyhow::Result<ExitCode> {
     // JSON lines unless LOG_FORMAT=pretty, filtered by RUST_LOG (observability decision #29).
     init_logging(LogFormat::from_env()?).context("cannot install the logger")?;
 
-    let command = std::env::args().nth(1);
-    let result = match command.as_deref() {
-        Some("migrate") => migrate().await,
-        Some("serve") => serve().await,
-        Some(other) => Err(anyhow!("unknown command `{other}`; {USAGE}")),
-        None => Err(anyhow!("missing command; {USAGE}")),
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let result = match arguments.as_slice() {
+        ["migrate", ..] => migrate().await,
+        ["serve", ..] => serve().await,
+        ["member", "leave", "--username", username] => member_leave(username).await,
+        ["member", "departures"] => member_departures().await,
+        ["member", "reapply-leaves"] => member_reapply_leaves().await,
+        ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
+        [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
+        [] => Err(anyhow!("missing command; {USAGE}")),
     };
     // A failure is a log line like any other, so the platform's log viewer shows why the
     // process exited.
@@ -60,8 +75,73 @@ async fn migrate() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Makes the **Member** known by `username` leave the site, then exits: the same erasure as
+/// the "Sí, dejar el sitio" button, for a Member who cannot log in and asked by email.
+///
+/// The log line carries the id the Member had and never the name: the id is what the
+/// Operator's log of the request keeps (ADR 0017).
+async fn member_leave(username: &str) -> anyhow::Result<()> {
+    let pool = operator_pool().await?;
+    let left = leave_by_username(&pool, username).await?;
+    pool.close().await;
+    let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
+    tracing::info!(%member_id, "the Member left the site");
+    Ok(())
+}
+
+/// Writes the departures list to standard output, then exits: what the Operator saves before
+/// restoring a database backup, for `backend member reapply-leaves` to read afterwards.
+///
+/// On success it logs nothing, so the output is the list and nothing else.
+async fn member_departures() -> anyhow::Result<()> {
+    let pool = operator_pool().await?;
+    let departures = list_departures(&pool).await?;
+    pool.close().await;
+    std::io::stdout()
+        .write_all(departures.as_bytes())
+        .context("cannot write the departures list")
+}
+
+/// Applies again every leave of the departures list on standard input, then exits: what the
+/// Operator runs after restoring a database backup, so that it brings no erased **Member**
+/// back (ADR 0017).
+///
+/// The log line counts and names nobody: the ids are in the list the Operator holds.
+async fn member_reapply_leaves() -> anyhow::Result<()> {
+    let departures = std::io::read_to_string(std::io::stdin())
+        .context("cannot read the departures list from standard input")?;
+    let pool = operator_pool().await?;
+    let reapplied = reapply_leaves(&pool, &departures).await;
+    pool.close().await;
+    let reapplied = reapplied?;
+    tracing::info!(
+        listed = reapplied.listed,
+        erased_again = reapplied.erased_again,
+        "the leaves are applied again"
+    );
+    Ok(())
+}
+
+/// The one connection an Operator's command works over.
+async fn operator_pool() -> anyhow::Result<PgPool> {
+    let config = Config::from_env()?;
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(10))
+        .connect(&config.database_url)
+        .await
+        .context("cannot connect to the database")?;
+    // An erasure names every table that holds something of a Member, so no command of the
+    // Operator runs against a schema other than the one this binary was built for.
+    check_schema(&pool)
+        .await
+        .context("the database schema check failed")?;
+    Ok(pool)
+}
+
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
+    let login_code_sender = SenderAdapter::from_config(&config.login_code_sender)?;
 
     // Connect lazily: after startup, a database blip fails readiness, not the process.
     let pool = PgPoolOptions::new()
@@ -80,11 +160,16 @@ async fn serve() -> anyhow::Result<()> {
         .with_context(|| format!("cannot bind {}", config.bind_addr))?;
     tracing::info!(addr = %config.bind_addr, version = VERSION, "listening");
 
+    // Not awaited: it runs for as long as the API serves, and ends with the process.
+    tokio::spawn(clean_up_every_hour(pool.clone()));
+
     axum::serve(
         listener,
         router(AppState {
             pool,
             version: VERSION,
+            public_origin: config.public_origin,
+            login_code_sender,
         })
         // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),
@@ -92,6 +177,25 @@ async fn serve() -> anyhow::Result<()> {
     .with_graceful_shutdown(shutdown_signal())
     .await
     .context("server error")
+}
+
+/// How often the cleanup runs.
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Runs the cleanup at start and then every hour, for as long as the API serves.
+///
+/// A run that fails is logged and the next one tries again: nothing depends on it, because
+/// lookups ignore what it would have deleted.
+async fn clean_up_every_hour(pool: PgPool) {
+    let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
+    // After a stall, run once and wait the full hour, rather than catching up in a burst.
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        interval.tick().await;
+        if let Err(error) = clean_up(&pool).await {
+            tracing::warn!(%error, "the hourly cleanup failed; it runs again in an hour");
+        }
+    }
 }
 
 async fn shutdown_signal() {

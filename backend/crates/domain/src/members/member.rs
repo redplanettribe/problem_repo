@@ -100,6 +100,13 @@ impl Member {
     pub const fn consent_version(&self) -> u32 {
         self.consent_version
     }
+
+    /// Whether the **Member**'s consent is to the **Privacy notice** at `current_version`,
+    /// the one in force. When it is not, they are asked again (ADR 0014).
+    #[must_use]
+    pub const fn consent_is_current(&self, current_version: u32) -> bool {
+        self.consent_version == current_version
+    }
 }
 
 #[cfg(test)]
@@ -146,6 +153,14 @@ mod tests {
 
         assert_eq!(member.consented_at(), NOW);
         assert_eq!(member.consent_version(), 3);
+    }
+
+    #[test]
+    fn consent_is_current_only_when_it_is_to_the_version_in_force() {
+        let member = Member::new(MemberId::new(UUID), Username::new("ana").unwrap(), 2, NOW);
+
+        assert!(member.consent_is_current(2));
+        assert!(!member.consent_is_current(3));
     }
 
     #[test]

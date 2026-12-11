@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE departures SET member_id = NULL\n             WHERE member_id IS NOT NULL AND departed_at <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "764f26d8a7fa8d36c4089dfbaf2f094a8905472d4e6710fd7589e20a4a63097c"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT member_id AS \"member_id!\", departed_at FROM departures\n           WHERE member_id IS NOT NULL ORDER BY departed_at, member_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "member_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "departures",
+            "name": "member_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "departed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "departures",
+            "name": "departed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "74efbdda1a2270bee580bd8b4cb6fbee1da56d8337caad236fa8bbff0fdf592f"
+}

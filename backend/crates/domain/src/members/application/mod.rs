@@ -1,0 +1,43 @@
+//! The use cases of the Members feature and the ports they need.
+//!
+//! A use case is a function generic over its ports that is handed the current time, so it
+//! knows nothing of cookies, HTTP or the clock.
+
+mod accept_privacy_notice;
+mod authenticate;
+mod become_member;
+mod cancel_pending_login;
+mod delete_ended_sessions;
+mod delete_expired_login_attempts;
+mod delete_old_send_records;
+#[cfg(test)]
+mod fakes;
+mod forget_old_departures;
+mod leave_the_site;
+mod log_in_with_code;
+mod log_out;
+mod ports;
+mod reapply_leave;
+mod send_login_code;
+mod start_session;
+
+pub use accept_privacy_notice::{
+    AcceptPrivacyNoticeError, ConsentRequest, PrivacyNoticeAccepted, accept_privacy_notice,
+};
+pub use authenticate::authenticate;
+pub use become_member::{BecameMember, BecomeMemberError, MembershipRequest, become_member};
+pub use cancel_pending_login::cancel_pending_login;
+pub use delete_ended_sessions::delete_ended_sessions;
+pub use delete_expired_login_attempts::delete_expired_login_attempts;
+pub use delete_old_send_records::delete_old_send_records;
+pub use forget_old_departures::forget_old_departures;
+pub use leave_the_site::leave_the_site;
+pub use log_in_with_code::{CodeCheck, CodeChecked, log_in_with_code};
+pub use log_out::log_out;
+pub use ports::{
+    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, RepositoryError,
+    SenderError, SendsCounted, SessionRepository,
+};
+pub use reapply_leave::reapply_leave;
+pub use send_login_code::{LoginCodeRequest, LoginCodeSent, SendLoginCodeError, send_login_code};
+pub use start_session::start_session;

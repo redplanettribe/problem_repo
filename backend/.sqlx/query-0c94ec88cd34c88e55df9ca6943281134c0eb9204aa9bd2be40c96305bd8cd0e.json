@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE login_attempts SET verified_at = $2, hold_expires_at = $3\n             WHERE token_hash = $1 AND verified_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0c94ec88cd34c88e55df9ca6943281134c0eb9204aa9bd2be40c96305bd8cd0e"
+}

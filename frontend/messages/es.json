@@ -11,6 +11,11 @@
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
+    },
+    "notices": {
+      "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
+      "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
+      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo."
     }
   },
   "ServerError": {
@@ -20,8 +25,108 @@
     "reference": "Código de referencia:",
     "home": "Volver al inicio"
   },
+  "Header": {
+    "logIn": "Entrar",
+    "logOut": "Salir"
+  },
   "Footer": {
     "privacy": "Privacidad"
+  },
+  "LoginPage": {
+    "title": "Entrar",
+    "description": "Entra a Problem Repository con un código que te enviamos a tu correo, sin contraseña.",
+    "lead": "Te enviamos un código a tu correo. No necesitas contraseña, y es igual la primera vez.",
+    "emailLabel": "Tu correo",
+    "submit": "Enviarme un código",
+    "notice": "Para entrar guardamos tu correo. Solo lo usamos para enviarte códigos de acceso. Más detalles en el <privacy>Aviso de privacidad</privacy>.",
+    "errors": {
+      "invalidEmail": "Escribe un correo válido, por ejemplo nombre@correo.com.",
+      "tooMany": "Pediste demasiados códigos. Inténtalo de nuevo en {minutes, plural, one {# minuto} other {# minutos}}.",
+      "closed": "No podemos enviar códigos en este momento. Inténtalo más tarde.",
+      "tooLate": "Pasó demasiado tiempo. Pide un código nuevo."
+    }
+  },
+  "LoginCodePage": {
+    "title": "Revisa tu correo",
+    "sentTo": "Código de 6 números enviado a <address>{email}</address>.",
+    "hint": "El código dura 10 minutos. Si no lo ves, revisa la carpeta de spam.",
+    "resent": "Te enviamos un código nuevo. El anterior ya no sirve.",
+    "codeLabel": "Tu código",
+    "submit": "Entrar",
+    "resend": "Enviarme otro código",
+    "otherEmail": "Usar otro correo",
+    "askAgain": "Pedir un código nuevo",
+    "errors": {
+      "notSixDigits": "El código tiene 6 números.",
+      "wrong": "Ese código no es correcto. {tries, plural, one {Te queda # intento} other {Te quedan # intentos}}.",
+      "void": "Ese código ya no sirve. Pide uno nuevo.",
+      "otherBrowser": "Ese código se pidió desde otro navegador. Pide uno nuevo desde aquí, o vuelve al navegador donde lo pediste."
+    }
+  },
+  "UsernamePage": {
+    "title": "Te damos la bienvenida",
+    "lead": "Es tu primera vez aquí. Elige el nombre con el que te verá la comunidad.",
+    "usernameLabel": "Elige tu nombre de usuario",
+    "hint": "De 3 a 20 caracteres: letras, números y guion bajo (_), empezando con una letra. Se muestra tal como lo escribas. <strong>No podrás cambiarlo después.</strong>",
+    "isOldEnough": "Tengo 15 años o más.",
+    "acceptsNotice": "Acepto el <privacy>Aviso de privacidad</privacy>. Entiendo que mi nombre de usuario se muestra públicamente junto a lo que publique.",
+    "submit": "Crear mi nombre de usuario",
+    "cancel": "Cancelar",
+    "cancelHint": "Si sales ahora no guardamos nada. Tu correo solo queda pendiente hasta que elijas un nombre.",
+    "errors": {
+      "tooShort": "Usa al menos 3 caracteres.",
+      "tooLong": "Usa como máximo 20 caracteres.",
+      "spaces": "No uses espacios.",
+      "characters": "Usa solo letras, números y guion bajo (_).",
+      "start": "Empieza con una letra.",
+      "end": "No termines con guion bajo (_).",
+      "notAvailable": "Ese nombre de usuario no está disponible.",
+      "boxes": "Marca las dos casillas para crear tu nombre de usuario."
+    }
+  },
+  "ProfilePage": {
+    "title": "Tu perfil",
+    "username": {
+      "label": "Nombre de usuario",
+      "hint": "Así te ve la comunidad. No se puede cambiar."
+    },
+    "email": {
+      "label": "Correo",
+      "hint": "Solo tú lo ves. Lo usamos únicamente para enviarte códigos de acceso."
+    },
+    "consented": "Aceptaste el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>.",
+    "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo.",
+    "leave": {
+      "title": "Dejar el sitio",
+      "body": "Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento.",
+      "link": "Dejar el sitio"
+    }
+  },
+  "LeavePage": {
+    "title": "¿Quieres dejar el sitio?",
+    "lead": "Si dejas el sitio, esto pasa en el momento y no se puede deshacer:",
+    "consequences": {
+      "erased": "Borramos tu correo, tu nombre de usuario y la fecha en que aceptaste el Aviso de privacidad.",
+      "sessions": "Cerramos tu sesión en todos tus dispositivos.",
+      "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
+      "posts": "Lo que hayas publicado se queda en el sitio, sin tu nombre.",
+      "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
+    },
+    "confirm": "Sí, dejar el sitio",
+    "stay": "No, quedarme",
+    "declined": "Si no aceptas el nuevo aviso, no puedes seguir siendo Miembro.",
+    "back": "Volver"
+  },
+  "ConsentPage": {
+    "title": "Actualizamos el aviso de privacidad",
+    "greeting": "Hola, {username}. Cambiamos el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>: {change}. Para seguir entrando necesitamos que lo aceptes.",
+    "change": "publicamos su primera versión",
+    "accepts": "Acepto el Aviso de privacidad vigente. Mi nombre de usuario se sigue mostrando públicamente junto a lo que publique.",
+    "submit": "Aceptar y seguir",
+    "decline": "No acepto",
+    "errors": {
+      "box": "Marca la casilla para aceptar el aviso."
+    }
   },
   "PrivacyNotice": {
     "title": "Aviso de privacidad",

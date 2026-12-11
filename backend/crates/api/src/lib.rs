@@ -1,17 +1,29 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
-//! Feature modules (`health`, `problems`) hold only their feature. Shared HTTP plumbing lives in
+//! Feature modules (`health`, `members`, `problems`) hold only their feature. Shared HTTP plumbing lives in
 //! `http`, process wiring in `platform`, and `app` is the single composition root: it defines
 //! `AppState` and builds the router.
 
 mod app;
 mod health;
 mod http;
+mod members;
 mod platform;
 mod problems;
 
 pub use app::{AppState, openapi, openapi_json, router};
-pub use platform::config::{Config, ConfigError};
+pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
+// The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
+// needs to log a Member in or stand up a Pending login without walking through the login flow,
+// and to read the Login code its app sent.
+pub use members::{
+    CONSENT_VERSION, CleanUpError, InvalidSesSettings, LOGIN_COOKIE, LeavesReapplied, LoginToken,
+    NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
+    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, clean_up,
+    insert_member, leave_by_username, list_departures, login_cookie, reapply_leaves,
+    session_cookie,
+};
+pub use platform::config::{Config, ConfigError, LoginCodeSenderConfig, SesConfig};
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,

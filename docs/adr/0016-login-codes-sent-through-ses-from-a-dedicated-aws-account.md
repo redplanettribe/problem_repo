@@ -36,4 +36,6 @@ This amends ADR 0004, which knew only GCP and Sevalla.
   Sevalla has no workload identity, so this static key is the one long-lived AWS credential; its secret sits in state beside the database password.
   It is rotated yearly with `terraform apply -replace=aws_iam_access_key.ses_sender`, and the weekly scheduled check fails once it is older than 365 days.
 - The app reads `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (secret), `LOGIN_EMAIL_FROM` and `SES_CONFIGURATION_SET`; the SDK's standard names let its default credential chain find the key.
+  Amended 2026-12-10: the app does not use the AWS SDK. It makes one request, SES API v2's `SendEmail`, and signs it itself with Signature Version 4, over the HTTP client and TLS stack already under axum; the SDK would add some hundred crates for that one call.
+  It reads the same five variables, under the same names, itself, so nothing changes in Terraform; there is no credential chain, so nothing but those variables can supply the key.
   Terraform sets them before any code reads them ([ADR 0007](0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).

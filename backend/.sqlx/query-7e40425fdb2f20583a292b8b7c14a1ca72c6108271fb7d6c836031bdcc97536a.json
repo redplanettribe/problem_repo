@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sent_at FROM sent_login_codes\n                     WHERE client = $1 AND sent_at > $2\n                     ORDER BY sent_at DESC OFFSET $3 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sent_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "sent_login_codes",
+            "name": "sent_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7e40425fdb2f20583a292b8b7c14a1ca72c6108271fb7d6c836031bdcc97536a"
+}

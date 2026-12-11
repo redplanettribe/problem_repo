@@ -23,11 +23,16 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
     let response = router(AppState {
         pool,
         version: "dev",
+        public_origin: "http://localhost:3000".parse().unwrap(),
+        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(
         Request::builder()
             .method(method)
             .uri(uri)
+            // What a browser sends from the site's own pages; the CSRF check refuses a write
+            // without it (ADR 0011).
+            .header("sec-fetch-site", "same-origin")
             .body(Body::empty())
             .unwrap(),
     )

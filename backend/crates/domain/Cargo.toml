@@ -12,5 +12,10 @@ thiserror.workspace = true
 time.workspace = true
 uuid.workspace = true
 
+# The use cases are `async` and `tokio` is banned here, so their unit tests block on them with
+# an executor that is nothing more than that.
+[dev-dependencies]
+pollster.workspace = true
+
 [lints]
 workspace = true

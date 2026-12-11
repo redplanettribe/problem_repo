@@ -1,0 +1,42 @@
+use serde::Deserialize;
+use utoipa::ToSchema;
+
+/// What the form on `/entrar` posts to ask for a Login code.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LoginCodeForm {
+    /// The email address to send the Login code to, as the person typed it. A form without
+    /// the field is answered like one whose address is not valid.
+    #[serde(default)]
+    pub email: String,
+}
+
+/// What the form on `/entrar/codigo` posts to log in with a Login code.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TypedLoginCodeForm {
+    /// The Login code as the person typed it. A form without the field is answered like one
+    /// whose code is not 6 digits.
+    #[serde(default)]
+    pub code: String,
+}
+
+/// What the form on `/entrar/nombre` posts to turn a Pending login into a Member.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct MembershipForm {
+    /// The Username as the person typed it. A form without the field is answered like one
+    /// whose Username is too short.
+    #[serde(default)]
+    pub username: String,
+    /// The box "Tengo 15 años o más.": present, with any value, when it is ticked, as a
+    /// browser posts a checkbox.
+    pub is_15_or_older: Option<String>,
+    /// The box that accepts the Privacy notice: present, with any value, when it is ticked.
+    pub accepts_privacy_notice: Option<String>,
+}
+
+/// What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ConsentForm {
+    /// The box that accepts the Privacy notice in force: present, with any value, when it is
+    /// ticked, as a browser posts a checkbox.
+    pub accepts_privacy_notice: Option<String>,
+}

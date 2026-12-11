@@ -9,7 +9,7 @@ use api::{AppState, openapi_json, router};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
@@ -37,6 +37,8 @@ async fn the_api_serves_the_committed_document() {
     let response = router(AppState {
         pool,
         version: "dev",
+        public_origin: "http://localhost:3000".parse().unwrap(),
+        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")
@@ -54,15 +56,191 @@ async fn the_api_serves_the_committed_document() {
     assert_eq!(served, committed);
 }
 
+fn document() -> Value {
+    serde_json::from_str(&openapi_json().unwrap()).unwrap()
+}
+
 #[test]
-fn the_document_describes_the_health_and_problems_endpoints() {
-    let document: Value = serde_json::from_str(&openapi_json().unwrap()).unwrap();
+fn the_document_describes_every_endpoint() {
+    let document = document();
     let paths = document["paths"].as_object().unwrap();
     let mut names: Vec<&str> = paths.keys().map(String::as_str).collect();
     names.sort_unstable();
 
     assert_eq!(
         names,
-        ["/api/health/live", "/api/health/ready", "/api/v1/problems"]
+        [
+            "/api/health/live",
+            "/api/health/ready",
+            "/api/v1/login/attempt",
+            "/api/v1/login/attempt/cancel",
+            "/api/v1/login/attempt/code",
+            "/api/v1/login/codes",
+            "/api/v1/me",
+            "/api/v1/me/consent",
+            "/api/v1/me/leave",
+            "/api/v1/members",
+            "/api/v1/problems",
+            "/api/v1/session/logout",
+        ]
+    );
+}
+
+#[test]
+fn the_document_names_the_session_cookie_as_a_security_scheme() {
+    let document = document();
+
+    assert_eq!(
+        document["components"]["securitySchemes"]["sessionCookie"]["type"],
+        "apiKey"
+    );
+    assert_eq!(
+        document["components"]["securitySchemes"]["sessionCookie"]["in"],
+        "cookie"
+    );
+    assert_eq!(
+        document["components"]["securitySchemes"]["sessionCookie"]["name"],
+        api::SESSION_COOKIE
+    );
+}
+
+#[test]
+fn a_route_that_needs_a_member_declares_the_session_cookie_and_its_401() {
+    let document = document();
+    let me = &document["paths"]["/api/v1/me"]["get"];
+
+    assert_eq!(me["security"], json!([{ "sessionCookie": [] }]));
+    assert_eq!(
+        me["responses"]["401"]["content"]["application/problem+json"]["schema"]["$ref"],
+        "#/components/schemas/ProblemDetails"
+    );
+}
+
+#[test]
+fn logging_out_takes_the_session_cookie_without_needing_one() {
+    let document = document();
+    let log_out = &document["paths"]["/api/v1/session/logout"]["post"];
+
+    assert_eq!(log_out["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(log_out["responses"]["303"].is_object());
+    assert!(log_out["responses"]["401"].is_null());
+}
+
+#[test]
+fn asking_for_a_login_code_takes_a_form_and_answers_with_a_redirect() {
+    let document = document();
+    let send = &document["paths"]["/api/v1/login/codes"]["post"];
+
+    assert_eq!(
+        send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/LoginCodeForm"
+    );
+    assert!(send["responses"]["303"].is_object());
+    // A cap is a redirect like every other outcome, never a 429 (ADR 0015, amended).
+    assert!(send["responses"]["429"].is_null());
+    assert!(send["security"].is_null());
+}
+
+#[test]
+fn typing_a_login_code_takes_a_form_and_the_login_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let check = &document["paths"]["/api/v1/login/attempt/code"]["post"];
+
+    assert_eq!(
+        check["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/TypedLoginCodeForm"
+    );
+    // A code typed without the cookie is a redirect too, so the cookie is not required.
+    assert_eq!(check["security"], json!([{}, { "loginCookie": [] }]));
+    assert!(check["responses"]["303"].is_object());
+    assert!(check["responses"]["404"].is_null());
+}
+
+#[test]
+fn becoming_a_member_takes_a_form_and_the_login_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let become_member = &document["paths"]["/api/v1/members"]["post"];
+
+    assert_eq!(
+        become_member["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/MembershipForm"
+    );
+    assert_eq!(
+        become_member["security"],
+        json!([{}, { "loginCookie": [] }])
+    );
+    assert!(become_member["responses"]["303"].is_object());
+}
+
+#[test]
+fn cancelling_a_pending_login_takes_the_login_cookie_without_needing_one() {
+    let document = document();
+    let cancel = &document["paths"]["/api/v1/login/attempt/cancel"]["post"];
+
+    assert_eq!(cancel["security"], json!([{}, { "loginCookie": [] }]));
+    assert!(cancel["responses"]["303"].is_object());
+    assert!(cancel["responses"]["404"].is_null());
+}
+
+#[test]
+fn accepting_the_privacy_notice_takes_a_form_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let accept = &document["paths"]["/api/v1/me/consent"]["post"];
+
+    assert_eq!(
+        accept["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/ConsentForm"
+    );
+    // A logged-out browser is answered with a redirect too, so the cookie is not required.
+    assert_eq!(accept["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(accept["responses"]["303"].is_object());
+    assert!(accept["responses"]["401"].is_null());
+}
+
+#[test]
+fn leaving_the_site_takes_the_session_cookie_without_needing_one_and_answers_with_a_redirect() {
+    let document = document();
+    let leave = &document["paths"]["/api/v1/me/leave"]["post"];
+
+    assert_eq!(leave["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(leave["requestBody"].is_null());
+    assert!(leave["responses"]["303"].is_object());
+    assert!(leave["responses"]["401"].is_null());
+}
+
+#[test]
+fn the_login_attempt_says_whether_it_is_a_pending_login() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(
+        schemas["LoginAttempt"]["properties"]["pendingLogin"]["$ref"],
+        "#/components/schemas/PendingLogin"
+    );
+    assert_eq!(
+        schemas["PendingLogin"]["enum"],
+        json!(["none", "live", "expired"])
+    );
+}
+
+#[test]
+fn reading_the_login_attempt_declares_the_login_cookie_and_its_404() {
+    let document = document();
+    let attempt = &document["paths"]["/api/v1/login/attempt"]["get"];
+
+    assert_eq!(attempt["security"], json!([{ "loginCookie": [] }]));
+    assert_eq!(
+        document["components"]["securitySchemes"]["loginCookie"],
+        json!({
+            "type": "apiKey",
+            "in": "cookie",
+            "name": api::LOGIN_COOKIE,
+            "description": "The login attempt of one browser. The API sets it when it sends a \
+                            Login code; a browser sends it by itself.",
+        })
+    );
+    assert_eq!(
+        attempt["responses"]["404"]["content"]["application/problem+json"]["schema"]["$ref"],
+        "#/components/schemas/ProblemDetails"
     );
 }

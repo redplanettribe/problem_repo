@@ -1,0 +1,220 @@
+//! What the router tests share: the app, a request as a browser on the site makes it, a
+//! **Member** who is already logged in and a person with a **Pending login**, so no test
+//! walks through the login flow, and the **Login codes** the app was asked to send.
+//!
+//! The Member, their Login, their session and the Pending login are stored by the same
+//! functions the API uses, so each token is hashed in one place.
+
+// Each test file compiles this module for itself and uses a part of it.
+#![allow(dead_code)]
+
+use std::net::SocketAddr;
+
+use api::{
+    AppState, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
+    PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
+    insert_member, login_cookie, router, session_cookie,
+};
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::header::{self, HeaderMap};
+use axum::http::{Method, Request, StatusCode};
+use domain::members::application::{LoginAttemptRepository, start_session};
+use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
+use http_body_util::BodyExt;
+use serde_json::Value;
+use sqlx::PgPool;
+use time::OffsetDateTime;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+/// What the API answered.
+pub struct TestResponse {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    /// The body as JSON, or `Null` when there is none.
+    pub body: Value,
+}
+
+impl TestResponse {
+    /// The header `name`, which the test expects exactly once.
+    pub fn header(&self, name: header::HeaderName) -> &str {
+        let mut values = self.headers.get_all(&name).iter();
+        let value = values.next().unwrap_or_else(|| panic!("no {name} header"));
+        assert!(values.next().is_none(), "more than one {name} header");
+        value.to_str().unwrap()
+    }
+}
+
+/// Node's address as Rust sees it in the production container: every request arrives from
+/// loopback, and Cloudflare's header names the visitor (ADR 0015).
+pub const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
+
+/// The site as one test sees it: its database and the **Login codes** it was asked to send.
+pub struct Site {
+    pub pool: PgPool,
+    pub login_codes: RecordingSender,
+}
+
+impl Site {
+    pub fn new(pool: &PgPool) -> Self {
+        Self {
+            pool: pool.clone(),
+            login_codes: RecordingSender::default(),
+        }
+    }
+
+    fn state(&self) -> AppState {
+        AppState {
+            pool: self.pool.clone(),
+            version: "dev",
+            public_origin: "http://localhost:3000".parse().unwrap(),
+            login_code_sender: SenderAdapter::Recording(self.login_codes.clone()),
+        }
+    }
+
+    /// Sends `request` as it is, from the socket peer `peer`.
+    pub async fn send_from(
+        &self,
+        peer: impl Into<SocketAddr>,
+        mut request: Request<Body>,
+    ) -> TestResponse {
+        // What `backend serve` provides through `into_make_service_with_connect_info`.
+        request.extensions_mut().insert(ConnectInfo(peer.into()));
+        let response = router(self.state()).oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        TestResponse {
+            status,
+            headers,
+            body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+        }
+    }
+}
+
+/// A request as a browser on the site's own pages makes it, to be finished with a body.
+pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder {
+    Request::builder()
+        .method(method)
+        .uri(uri)
+        // Without it the CSRF check refuses every write (ADR 0011).
+        .header("sec-fetch-site", "same-origin")
+}
+
+/// Sends a request as a browser on the site's own pages does, with `cookie` as its `Cookie`
+/// header when there is one.
+pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>) -> TestResponse {
+    let mut request = from_the_site(method, uri);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    Site::new(pool)
+        .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
+        .await
+}
+
+/// A **Member** logged in on one device.
+pub struct LoggedIn {
+    pub member: Member,
+    /// The address of the Member's email **Login**.
+    pub email: String,
+    /// The `Cookie` header the Member's browser sends.
+    pub cookie: String,
+}
+
+/// Creates a **Member** called `username` who consented to the current **Privacy notice**
+/// just now, with the email **Login** `<username>@example.test`, and logs them in.
+pub async fn logged_in_member(pool: &PgPool, username: &str) -> LoggedIn {
+    let member = Member::new(
+        MemberId::new(Uuid::now_v7()),
+        Username::new(username).unwrap(),
+        CONSENT_VERSION,
+        // Whole seconds, so the Member reads back from Postgres, which keeps microseconds,
+        // exactly as it was stored.
+        OffsetDateTime::now_utc().replace_nanosecond(0).unwrap(),
+    );
+    let email = format!("{}@example.test", member.username().folded());
+    let mut transaction = pool.begin().await.unwrap();
+    insert_member(&mut transaction, &member, &email)
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+    let cookie = log_in(pool, &member).await;
+    LoggedIn {
+        member,
+        email,
+        cookie,
+    }
+}
+
+/// Logs `member` in on one more device and answers the `Cookie` header that browser sends.
+pub async fn log_in(pool: &PgPool, member: &Member) -> String {
+    let token = SessionToken::generate().unwrap();
+    let sessions = PgSessionRepository::new(pool);
+    start_session(
+        &sessions,
+        token.hash(),
+        member.id(),
+        OffsetDateTime::now_utc(),
+    )
+    .await
+    .unwrap();
+    cookie_header(&session_cookie(&token), SESSION_COOKIE)
+}
+
+/// Stands up a **Pending login**: a browser proved just now that it controls `email`
+/// (lowercase, as it is stored), which is no **Member**'s **Login**, and has yet to pick a
+/// **Username**. Answers the `Cookie` header that browser sends.
+pub async fn pending_login(pool: &PgPool, email: &str) -> String {
+    let token = LoginToken::generate().unwrap();
+    let code_hash = token.code_hash(LoginCode::new(123_456).unwrap());
+    let now = OffsetDateTime::now_utc();
+    let address = EmailAddress::new(email).unwrap();
+    let attempt = LoginAttempt::start(token.hash(), address, code_hash, now);
+    let attempts = PgLoginAttemptRepository::new(pool);
+    attempts.start(&attempt, "203.0.113.7", now).await.unwrap();
+    let held = attempts
+        .hold_as_pending_login(token.hash(), now, LoginAttempt::hold_ends(now))
+        .await
+        .unwrap();
+    assert!(held, "the attempt was not held as a Pending login");
+    cookie_header(&login_cookie(&token), LOGIN_COOKIE)
+}
+
+/// The `Cookie` header a browser sends after being answered `set_cookie`, which sets the
+/// cookie called `name`: its name and value, without the attributes.
+fn cookie_header(set_cookie: &str, name: &str) -> String {
+    let pair = set_cookie.split(';').next().unwrap();
+    assert!(pair.starts_with(name), "{set_cookie}");
+    pair.to_owned()
+}
+
+/// Lets `interval` (Postgres syntax, such as `59 minutes`) pass for every login attempt and
+/// **Pending login**, by moving when its code expires, when it was verified and when its hold
+/// ends that far into the past. Nothing sleeps.
+pub async fn let_login_attempts_age(pool: &PgPool, interval: &str) {
+    sqlx::query(
+        "UPDATE login_attempts
+         SET code_expires_at = code_expires_at - $1::interval,
+             verified_at = verified_at - $1::interval,
+             hold_expires_at = hold_expires_at - $1::interval",
+    )
+    .bind(interval)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Lets `interval` (Postgres syntax, such as `29 days`) pass for every session, by moving when
+/// it started and when it was last seen that far into the past. Nothing sleeps.
+pub async fn let_time_pass(pool: &PgPool, interval: &str) {
+    sqlx::query(
+        "UPDATE sessions
+         SET created_at = created_at - $1::interval, last_seen_at = last_seen_at - $1::interval",
+    )
+    .bind(interval)
+    .execute(pool)
+    .await
+    .unwrap();
+}

@@ -1,12 +1,58 @@
 use std::env;
 use std::net::SocketAddr;
 
+use crate::http::csrf::{InvalidPublicOrigin, PublicOrigin};
+
 /// Configuration read from the environment at startup.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
     /// Where the API listens; `127.0.0.1:8081` behind Next.js in the production container.
     pub bind_addr: SocketAddr,
+    /// The origin the site is served from, which the CSRF check compares `Origin` with
+    /// (ADR 0011). It has no default: a wrong guess would refuse every write, or accept a
+    /// forged one.
+    pub public_origin: PublicOrigin,
+    /// How a **Login code** reaches its address (ADR 0012). It has no default: a production
+    /// that forgot it would log codes, or a contributor's stack would try to reach AWS.
+    pub login_code_sender: LoginCodeSenderConfig,
+}
+
+/// How `LOGIN_CODE_SENDER` says a **Login code** is sent.
+#[derive(Debug, Clone)]
+pub enum LoginCodeSenderConfig {
+    /// `log`: written to the log, for local development.
+    Log,
+    /// `ses`: emailed through Amazon SES, with the settings only it needs.
+    Ses(SesConfig),
+}
+
+/// What sending through Amazon SES needs (ADR 0016). Terraform sets every one in production.
+#[derive(Clone)]
+pub struct SesConfig {
+    /// `AWS_REGION`: the region of the SES endpoint and of the identity mail is sent from.
+    pub region: String,
+    /// `AWS_ACCESS_KEY_ID`: the sending key.
+    pub access_key_id: String,
+    /// `AWS_SECRET_ACCESS_KEY`: the sending key's secret.
+    pub secret_access_key: String,
+    /// `LOGIN_EMAIL_FROM`: the address the email comes from.
+    pub from: String,
+    /// `SES_CONFIGURATION_SET`: the configuration set that suppresses bounces and complaints.
+    pub configuration_set: String,
+}
+
+/// Never prints the secret, so it cannot reach a log through `{:?}`.
+impl std::fmt::Debug for SesConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SesConfig")
+            .field("region", &self.region)
+            .field("access_key_id", &self.access_key_id)
+            .field("from", &self.from)
+            .field("configuration_set", &self.configuration_set)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -15,6 +61,15 @@ pub enum ConfigError {
     Missing(&'static str),
     #[error("{name} is not a valid socket address: {value}")]
     InvalidAddr { name: &'static str, value: String },
+    /// `LOGIN_CODE_SENDER` names a sender that configuration cannot select.
+    #[error("{name} must be `log` or `ses`, not `{value}`")]
+    InvalidSender { name: &'static str, value: String },
+    #[error("{name} is {reason}")]
+    InvalidOrigin {
+        name: &'static str,
+        /// Not the error's `source`, which the log would print a second time after the message.
+        reason: InvalidPublicOrigin,
+    },
 }
 
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8081";
@@ -22,10 +77,42 @@ const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8081";
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
         Ok(Self {
-            database_url: env::var("DATABASE_URL")
-                .map_err(|_| ConfigError::Missing("DATABASE_URL"))?,
+            database_url: required("DATABASE_URL")?,
             bind_addr: parse_addr("API_BIND_ADDR", DEFAULT_BIND_ADDR)?,
+            public_origin: parse_origin("PUBLIC_ORIGIN")?,
+            login_code_sender: parse_sender("LOGIN_CODE_SENDER")?,
         })
+    }
+}
+
+fn required(name: &'static str) -> Result<String, ConfigError> {
+    env::var(name).map_err(|_| ConfigError::Missing(name))
+}
+
+/// A variable that must say something: set to nothing, it is as good as missing.
+fn required_and_not_empty(name: &'static str) -> Result<String, ConfigError> {
+    required(name).and_then(|value| {
+        if value.is_empty() {
+            Err(ConfigError::Missing(name))
+        } else {
+            Ok(value)
+        }
+    })
+}
+
+/// The sender `name` selects. The SES settings are read, and required, only for `ses`.
+fn parse_sender(name: &'static str) -> Result<LoginCodeSenderConfig, ConfigError> {
+    let value = required(name)?;
+    match value.as_str() {
+        "log" => Ok(LoginCodeSenderConfig::Log),
+        "ses" => Ok(LoginCodeSenderConfig::Ses(SesConfig {
+            region: required_and_not_empty("AWS_REGION")?,
+            access_key_id: required_and_not_empty("AWS_ACCESS_KEY_ID")?,
+            secret_access_key: required_and_not_empty("AWS_SECRET_ACCESS_KEY")?,
+            from: required_and_not_empty("LOGIN_EMAIL_FROM")?,
+            configuration_set: required_and_not_empty("SES_CONFIGURATION_SET")?,
+        })),
+        _ => Err(ConfigError::InvalidSender { name, value }),
     }
 }
 
@@ -34,4 +121,10 @@ fn parse_addr(name: &'static str, default: &str) -> Result<SocketAddr, ConfigErr
     value
         .parse()
         .map_err(|_| ConfigError::InvalidAddr { name, value })
+}
+
+fn parse_origin(name: &'static str) -> Result<PublicOrigin, ConfigError> {
+    required(name)?
+        .parse()
+        .map_err(|reason| ConfigError::InvalidOrigin { name, reason })
 }

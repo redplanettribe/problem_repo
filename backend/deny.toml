@@ -120,13 +120,16 @@ wrappers = ["axum", "axum-core", "tower", "tower-http", "utoipa-axum"]
 
 [[bans.deny]]
 crate = "tower-service"
-wrappers = ["axum", "axum-core", "hyper-util", "tower", "tower-http", "utoipa-axum"]
+wrappers = [
+  "axum", "axum-core", "hyper-rustls", "hyper-util", "tower", "tower-http", "utoipa-axum",
+]
 
 [[bans.deny]]
 crate = "tokio"
 wrappers = [
   "api", "server",
-  "axum", "hyper", "hyper-util", "sqlx-core", "sqlx-macros-core", "tokio-stream", "tower",
+  "axum", "hyper", "hyper-rustls", "hyper-util", "sqlx-core", "sqlx-macros-core", "tokio-rustls",
+  "tokio-stream", "tower",
 ]
 
 [sources]

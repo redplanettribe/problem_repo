@@ -62,6 +62,496 @@
         }
       }
     },
+    "/api/v1/login/attempt": {
+      "get": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The login attempt of the browser that asks, named by its login cookie.",
+        "operationId": "getLoginAttempt",
+        "responses": {
+          "200": {
+            "description": "This browser's login attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginAttempt"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "This browser has no login attempt",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/login/attempt/cancel": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Deletes this browser's Pending login, so nothing is kept about a person who did not become\na Member, then sends the browser to the home page.",
+        "description": "A plain HTML form posts here, the \"Cancelar\" of `/entrar/nombre`. It answers the same when\nthe browser has no Pending login.",
+        "operationId": "cancelPendingLogin",
+        "responses": {
+          "303": {
+            "description": "The Pending login is deleted, the login cookie is cleared and `Location` is `/`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Always `/`"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Clears the login cookie"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/login/attempt/code": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Checks the Login code a person typed and, when it is right and its address is a Member's\nLogin, logs that Member in and sends the browser to the home page.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.\nWhen nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:\n`error=formato` (not 6 digits; no try is taken), `error=incorrecto` (not the code that was\nsent; the login attempt says how many tries are left), `error=caducado` (the code no longer\nworks, so a new one must be asked for: its 10 minutes passed, its tries ran out, or the\nbrowser's login cookie names a login attempt that is gone, because it was used or cleaned\nup) or `error=navegador` (the browser carries no login cookie: the code was asked for from\nanother one). A right code for an address that is no Member's Login starts no session: the\nlogin attempt becomes a Pending login, held for an hour, and `Location` is\n`/entrar/nombre`.",
+        "operationId": "checkLoginCode",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/TypedLoginCodeForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Member is logged in and `Location` is `/`; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "When the Member is logged in: the session cookie, and a second header that clears the login cookie. When the attempt becomes a Pending login: the login cookie again, to outlast the hour the Pending login is held."
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/login/codes": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Sends a Login code to an email address, then sends the browser to the page that asks for\nit.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The answer is the same whether or not the address belongs to a Member. When no code\nis sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email\naddress), `error=limite&minutos=N` (too many codes for the address or the client; another\nmay be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right\nnow).",
+        "operationId": "sendLoginCode",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginCodeForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "A Login code was sent and `Location` is `/entrar/codigo`, with `aviso=reenviado` when it replaces the code this browser already had for the address; or none was sent and `Location` is `/entrar` with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when a code was sent: the login cookie, which names this browser's login attempt"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The Member who is logged in.",
+        "operationId": "getCurrentMember",
+        "responses": {
+          "200": {
+            "description": "The current Member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentMember"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/consent": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The Member who is logged in accepts the Privacy notice in force, after a material change\nto it made their consent an older one, then the browser is sent to the home page.",
+        "description": "A plain HTML form posts here, the \"Aceptar y seguir\" of `/privacidad/aceptar`, so every\nanswer but a malformed or cross-site request is a `303`. The version in force and the\nmoment are recorded in place of the consent the Member gave before, and `GET /me` then\nanswers `consentIsCurrent: true`. A Member whose consent already is to the version in force\nkeeps the date they consented. When the box is not ticked nothing is recorded and\n`Location` is `/privacidad/aceptar?error=casilla`. When nobody is logged in nothing changes\nand `Location` is `/entrar`.",
+        "operationId": "acceptPrivacyNotice",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsentForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Member's consent is to the Privacy notice in force and `Location` is `/`; or the box is not ticked, and `Location` is `/privacidad/aceptar?error=casilla`; or nobody is logged in, and `Location` is `/entrar`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/leave": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "The Member who is logged in leaves the site and is erased at once, then the browser is\nsent to the home page, logged out.",
+        "description": "A plain HTML form posts here, the \"Sí, dejar el sitio\" of `/perfil/dejar`; no Login code\nis asked for. In one transaction the Member, their Logins, their consent, every session\non every device, and every login attempt, Pending login and record of a sent Login code\nfor their address are deleted; their Username is retired, so nobody can take it again,\nand the departure is recorded. `Location` is then `/?aviso=despedida`. When nobody is\nlogged in nothing changes and `Location` is `/entrar`.",
+        "operationId": "leaveTheSite",
+        "responses": {
+          "303": {
+            "description": "The Member left the site, both cookies are cleared and `Location` is `/?aviso=despedida`; or nobody is logged in, and `Location` is `/entrar`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when the Member left: clears the session cookie, and a second header clears the login cookie"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/members": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Turns this browser's Pending login into a Member, with the Username the person picked,\nlogs them in and sends the browser to the home page.",
+        "description": "A plain HTML form posts here, so every answer but a malformed or cross-site request is a\n`303`. The Member, their Login, their consent to the Privacy notice in force and their\nsession are stored together, and the Pending login is deleted with them. When nobody\nbecomes a Member, `Location` is `/entrar/nombre` with why in `error` and what was typed in\n`nombre`: `corto`, `largo`, `espacios`, `caracteres`, `inicio` or `final` (the rule the\nUsername breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With\nno live Pending login, `Location` is `/entrar?error=caducado`. When the address became a\nMember's Login meanwhile, from another browser, what was typed is ignored: the browser is\nlogged in as that Member and `Location` is `/?aviso=existente`.",
+        "operationId": "becomeMember",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/MembershipForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Only when the person is logged in: the session cookie, and a second header that clears the login cookie"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "loginCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems": {
       "get": {
         "tags": [
@@ -126,10 +616,107 @@
           }
         }
       }
+    },
+    "/api/v1/session/logout": {
+      "post": {
+        "tags": [
+          "members"
+        ],
+        "summary": "Logs the Member out of this device only, then sends the browser to the home page.",
+        "description": "A plain HTML form posts here. It answers the same when nobody is logged in, so \"Salir\"\npressed on a page rendered before the session ended still lands on the home page.",
+        "operationId": "logOut",
+        "responses": {
+          "303": {
+            "description": "Logged out. The session cookie is cleared and `Location` is `/`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Always `/`"
+              },
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Clears the session cookie"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
     }
   },
   "components": {
     "schemas": {
+      "ConsentForm": {
+        "type": "object",
+        "description": "What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force.",
+        "properties": {
+          "accepts_privacy_notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The box that accepts the Privacy notice in force: present, with any value, when it is\nticked, as a browser posts a checkbox."
+          }
+        }
+      },
+      "CurrentMember": {
+        "type": "object",
+        "description": "The Member who is logged in, as only they may see themselves.",
+        "required": [
+          "username",
+          "email",
+          "consentedAt",
+          "consentIsCurrent"
+        ],
+        "properties": {
+          "consentIsCurrent": {
+            "type": "boolean",
+            "description": "Whether that consent is to the Privacy notice in force today. When it is not, the\nMember is asked to accept the current one."
+          },
+          "consentedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the Member last accepted the Privacy notice. RFC 3339."
+          },
+          "email": {
+            "type": "string",
+            "description": "The email address the Member logs in with. Private to the Member."
+          },
+          "username": {
+            "type": "string",
+            "description": "The Username, exactly as the Member typed it."
+          }
+        }
+      },
       "Live": {
         "type": "object",
         "required": [
@@ -139,6 +726,70 @@
           "version": {
             "type": "string",
             "description": "The build's git SHA, or `dev` for local builds."
+          }
+        }
+      },
+      "LoginAttempt": {
+        "type": "object",
+        "description": "The login attempt of the browser that asks: what its page shows while the person looks for\nthe Login code, and whether they have gone on to pick a Username.",
+        "required": [
+          "email",
+          "triesLeft",
+          "codeCanBeTried",
+          "pendingLogin"
+        ],
+        "properties": {
+          "codeCanBeTried": {
+            "type": "boolean",
+            "description": "Whether the Login code that was sent can still be typed: it has tries left and its\n10 minutes have not passed. When it cannot, only a new code helps."
+          },
+          "email": {
+            "type": "string",
+            "description": "The email address the Login code was sent to, trimmed and lowercased."
+          },
+          "pendingLogin": {
+            "$ref": "#/components/schemas/PendingLogin",
+            "description": "Whether the attempt is a Pending login, and whether it is still held."
+          },
+          "triesLeft": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many more times a Login code may be typed before the one that was sent is void.",
+            "minimum": 0
+          }
+        }
+      },
+      "LoginCodeForm": {
+        "type": "object",
+        "description": "What the form on `/entrar` posts to ask for a Login code.",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "The email address to send the Login code to, as the person typed it. A form without\nthe field is answered like one whose address is not valid."
+          }
+        }
+      },
+      "MembershipForm": {
+        "type": "object",
+        "description": "What the form on `/entrar/nombre` posts to turn a Pending login into a Member.",
+        "properties": {
+          "accepts_privacy_notice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The box that accepts the Privacy notice: present, with any value, when it is ticked."
+          },
+          "is_15_or_older": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The box \"Tengo 15 años o más.\": present, with any value, when it is ticked, as a\nbrowser posts a checkbox."
+          },
+          "username": {
+            "type": "string",
+            "description": "The Username as the person typed it. A form without the field is answered like one\nwhose Username is too short."
           }
         }
       },
@@ -205,6 +856,15 @@
             "description": "The number of items across every page."
           }
         }
+      },
+      "PendingLogin": {
+        "type": "string",
+        "description": "Whether a login attempt is a Pending login: its Login code was verified for an address\nthat is no Member's Login, and the person has yet to pick a Username and consent.",
+        "enum": [
+          "none",
+          "live",
+          "expired"
+        ]
       },
       "Problem": {
         "type": "object",
@@ -287,6 +947,30 @@
           "ready",
           "unavailable"
         ]
+      },
+      "TypedLoginCodeForm": {
+        "type": "object",
+        "description": "What the form on `/entrar/codigo` posts to log in with a Login code.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "loginCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-login",
+        "description": "The login attempt of one browser. The API sets it when it sends a Login code; a browser sends it by itself."
+      },
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-session",
+        "description": "The session of a logged-in Member. The API sets it at login and clears it at logout; a browser sends it by itself."
       }
     }
   }
