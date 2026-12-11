@@ -9,6 +9,10 @@ A concrete need someone in the community has, stated independently of any softwa
 It may have zero or more Solutions.
 _Avoid_: Need, request, necesidad, issue
 
+**Place**:
+Where a Problem occurs, in the words of the Member who posted it; a Problem may have no Place, and a Place is not checked against any list of barrios or parroquias.
+_Avoid_: Location, address, barrio, sector, ubicación
+
 **Solution**:
 An open-source project that addresses at least one Problem when it is posted; it stays on the site even when none of those Problems can be seen any more.
 _Avoid_: Project, repo, app, solución
