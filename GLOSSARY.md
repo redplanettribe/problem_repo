@@ -32,6 +32,11 @@ _Avoid_: Author, owner, creator
 Posting a Problem that has no Solution yet; it is not a separate concept from a Problem.
 _Avoid_: Request (as a noun), ticket
 
+**Vote**:
+A Member's mark that a Problem deserves a Solution; a Member has at most one Vote on a Problem and can withdraw it.
+A Vote does not claim the Member has the Problem themselves, and Solutions have no Votes.
+_Avoid_: Upvote, like, rating, apoyo
+
 **Login**:
 One way a Member proves who they are, such as a particular Google Account or email address; a Member has one or more Logins, and a returning Member is recognised by their Login, never by their Username.
 _Avoid_: Account, credential, provider, identity
