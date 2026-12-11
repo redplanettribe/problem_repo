@@ -19,7 +19,8 @@ Every block carries a review date and lapses on it unless a maintainer renews it
 - While the person is a Member the block sits on their Login row in the clear, since the address is there anyway; the hash is written in the transaction that erases them.
 - The key is a secret environment variable of its own.
   Losing it voids the list of departed Blocked Logins, which is accepted; rotating it means the same.
-- A Blocked Member can log in, read, see their profile and leave the site, and every write (posting, a **Vote**, an edit) is refused with a message that says they are blocked and how to write to the **Operator**.
+- A Blocked Member can log in, read, see their profile, remove what they posted and leave the site; posting, a **Vote** and an edit are refused with a message that says they are blocked and how to write to the **Operator**.
+  Removing stays open because it only takes content off the site, and refusing it would turn every erasure into a request to the **Operator**.
   Someone who returns through a listed Login picks a Username and consents like anyone else, and learns of the block on their first write.
 - A block lasts 1 year unless the maintainer gives another date, and blocking again renews it.
   The hourly cleanup task of [ADR 0011](0011-sessions-live-in-a-postgres-table-we-own.md) lifts a block and deletes a listed hash once its review date has passed.

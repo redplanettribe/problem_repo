@@ -78,5 +78,5 @@ Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 
 **Blocked**:
-Said of a Login whose Member can read the site and leave it but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
+Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
 _Avoid_: Banned, suspended, disabled
