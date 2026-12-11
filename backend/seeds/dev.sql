@@ -1,6 +1,6 @@
 -- Sample Problems and one Member for local development only; production gets no seed data (ADR 0007).
--- Applied by `just dev`, `just db-reset` and `just seed`. Idempotent: every row has a fixed id
--- and fixed timestamps, so running it again leaves the same rows.
+-- Applied by `just dev`, `just db-reset` and `just seed`. Idempotent: every row has a fixed id,
+-- fixed timestamps and, for a Problem, a fixed number, so running it again leaves the same rows.
 
 -- The sample Problems keep the same numbers on every machine, 1 upward in order of creation, so
 -- a local address works for everyone (ADR 0018).

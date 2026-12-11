@@ -344,7 +344,7 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_problem_inserted_after_the_dev_seed_twice_takes_the_next_number(pool: PgPool) {
+async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(pool: PgPool) {
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 

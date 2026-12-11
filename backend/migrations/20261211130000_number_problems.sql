@@ -15,7 +15,8 @@ ALTER TABLE problems ADD COLUMN number bigint;
 -- Counts from 1, for Problems alone; dropped with the column.
 CREATE SEQUENCE problems_number_seq AS bigint OWNED BY problems.number;
 
--- Existing Problems in order of creation, oldest first, the id breaking ties.
+-- Numbers follow the site's history (ADR 0018): oldest first, and the id settles a tie, so the
+-- order is the same on every run.
 UPDATE problems
 SET number = numbered.number
 FROM (
@@ -24,7 +25,7 @@ FROM (
 ) AS numbered
 WHERE problems.id = numbered.id;
 
--- The next insert takes the number after the highest one given above, or 1.
+-- Past every number given above, so the first insert never collides with a numbered row.
 SELECT setval('problems_number_seq', coalesce(max(number), 0) + 1, false) FROM problems;
 
 ALTER TABLE problems ALTER COLUMN number SET DEFAULT nextval('problems_number_seq');
