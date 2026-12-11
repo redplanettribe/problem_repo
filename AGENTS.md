@@ -43,14 +43,14 @@ Run everything from the repository root.
 | Package | Command | What it runs |
 |---|---|---|
 | everything | `just check` | Every check CI runs; it must pass before you finish |
-| `backend/` | `just check-backend` | `cargo fmt --check`, clippy with `-D warnings`, `cargo test`, the `.sqlx/` offline data check, `cargo deny`, squawk on new migrations |
+| `backend/` | `just check-backend` | The database server's locale check, `cargo fmt --check`, clippy with `-D warnings`, `cargo test`, the `.sqlx/` offline data check, `cargo deny`, squawk on new migrations |
 | `frontend/` | `just check-frontend` | The generated API types check, the no Route Handlers / Server Functions check, ESLint, Prettier, `tsc`, `next build` |
 | `infra/` | `just check-infra` | `terraform fmt`, `validate` and `terraform test` on every root against mocked providers, no credentials needed; shellcheck and the tests of `infra/`'s scripts |
 | `.github/` | `just check-workflows` | actionlint, zizmor, the Renovate config, the issue forms, shellcheck and the scripts' tests |
 | docs | `just check-docs` | Relative links and anchors in the Markdown files, and every `just` command quoted in `README.md`, `CONTRIBUTING.md` and this file |
 | generated files | `just gen` | Rewrites `.sqlx/`, `backend/openapi.json` and the TypeScript API types; run it after changing a query, an API route or a migration |
 | local stack | `just dev` | Starts the stack, seeds sample **Problems** and the **Member** `vecina`, and prints the URL and how to log in; `just logs` follows it, `just down` stops it |
-| database | `just db-reset` | Rebuilds the local database from the migrations and the seed |
+| database | `just db-reset` | Erases the local database server, data volume included, and rebuilds it in production's `C` locale from the migrations and the seed; run it when `just check-backend` reports another locale |
 
 `just` on its own lists every recipe.
 Never edit generated files (`.sqlx/`, `backend/openapi.json`, `frontend/lib/api-types.ts`, lockfiles) by hand; regenerate them with the tools above.

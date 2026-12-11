@@ -178,7 +178,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures` and `member reapply-leaves`) and `src/bin/openapi.rs` writes `backend/openapi.json`.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures` and `member reapply-leaves`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
 `server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures` and `api::reapply_leaves` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
@@ -273,6 +273,7 @@ Never silence a check to get past it: move the code to where it belongs.
 | Inside the `domain` crate, entities import nothing from `application` | Review |
 | Functions stay short, with one level of abstraction | Clippy's `too_many_lines` and `cognitive_complexity` at their default thresholds, in the workspace lints |
 | No `unwrap`, `expect`, `todo!`, `unimplemented!`, `dbg!` or printing; no `unsafe` | The workspace lints in `backend/Cargo.toml`, with clippy at `-D warnings`; test code opts out of `unwrap` and `expect` with an `allow` at the top of the file or the test module |
+| The tests run on production's database locale | `crates/server/src/bin/check-database-locale.rs`, which `just check-backend` runs before them, locally and in CI |
 | The API contract is what the code generates | `crates/api/tests/openapi.rs` against `backend/openapi.json`, and `pnpm check:api` against `frontend/lib/api-types.ts` |
 | Only `frontend/lib/api/` imports the raw client | ESLint `no-restricted-imports` in `frontend/eslint.config.mjs` |
 | `frontend/components/` never imports from `app/` | ESLint `no-restricted-imports` |
@@ -313,6 +314,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
+| The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
 
