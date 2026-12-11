@@ -22,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: siteUrl(),
     title: { default: t("siteName"), template: `%s | ${t("siteName")}` },
     applicationName: t("siteName"),
-    // What a page that declares no Open Graph of its own previews with.
+    // Only pages that declare no `openGraph` get this; the others spread siteOpenGraph() themselves.
     openGraph: await siteOpenGraph(),
   };
 }

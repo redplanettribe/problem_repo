@@ -226,7 +226,7 @@ frontend/
                            Open Graph fields every page spreads into its own (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
-  public/og-image.png      the link preview image every page names, 1200 by 630 and under 300 KB
+  public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
   proxy.ts                 gives every request its request id
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
