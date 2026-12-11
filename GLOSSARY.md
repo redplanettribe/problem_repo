@@ -37,6 +37,15 @@ A Member's mark that a Problem deserves a Solution; a Member has at most one Vot
 A Vote does not claim the Member has the Problem themselves, and Solutions have no Votes.
 _Avoid_: Upvote, like, rating, apoyo
 
+**Report**:
+A message from anyone, Member or not, telling the Operator that a Problem or a Solution should not be on the site; the site calls it "reportar".
+_Avoid_: Flag, complaint, denuncia (a criminal complaint in Ecuador)
+
+**Hidden**:
+Said of a Problem or Solution that a maintainer has taken out of public view; only the Member who posted it still sees it, and it can be shown again.
+Distinct from a Member removing their own post and from deleting a post for good.
+_Avoid_: Deleted, removed, suspended, moderated
+
 **Login**:
 One way a Member proves who they are, such as a particular Google Account or email address; a Member has one or more Logins, and a returning Member is recognised by their Login, never by their Username.
 _Avoid_: Account, credential, provider, identity
@@ -62,3 +71,7 @@ _Avoid_: Privacy policy, terms, aviso legal
 A Member ending their membership themselves: their Logins, Username and consent are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
 Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
+
+**Blocked**:
+Said of a Login whose Member can read the site and leave it but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
+_Avoid_: Banned, suspended, disabled
