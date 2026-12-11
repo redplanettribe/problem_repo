@@ -69,3 +69,17 @@ async fn a_newer_unknown_migration_is_tolerated(pool: PgPool) {
 
     check_schema(&pool).await.unwrap();
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_search_extensions(pool: PgPool) {
+    // Keyword search will need them (ADR 0023); nothing uses them yet.
+    let mut installed: Vec<String> = sqlx::query_scalar(
+        "SELECT extname::text FROM pg_extension WHERE extname IN ('unaccent', 'pg_trgm')",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    installed.sort();
+
+    assert_eq!(installed, ["pg_trgm", "unaccent"]);
+}
