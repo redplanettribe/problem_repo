@@ -1,6 +1,6 @@
 import { getFormatter, getTranslations } from "next-intl/server";
 
-// "Publicado el <fecha>", as the list and a Problem's page both show it.
+// One component, so the list and a Problem's page never word or format the date differently.
 export async function PublishedOn({ createdAt }: { createdAt: string }) {
   const [t, format] = await Promise.all([
     getTranslations("Problem"),

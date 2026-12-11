@@ -5,8 +5,8 @@ export type Problem = components["schemas"]["Problem"];
 
 /**
  * The address of a Problem's page (ADR 0018): its number and the slug of its current title, or
- * the bare number when the slug is empty. The one place that builds it, so the page's
- * canonical link, the list and the sitemap always agree.
+ * the bare number when the slug is empty. Every link to a Problem and its canonical address
+ * are built here, so no two of them can disagree.
  */
 export function problemPath({
   number,

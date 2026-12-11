@@ -79,15 +79,24 @@ async fn read(
     State(state): State<AppState>,
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<ProblemResponse>, AppError> {
-    // Anything that cannot be an assigned number (0, a sign, a fraction, too large for the
-    // column) names no Problem, so it is a 404 like a number never assigned, never a 400.
     let number = number
         .ok()
-        .and_then(|Path(number)| number.parse::<i64>().ok())
-        .filter(|number| *number > 0)
+        .and_then(|Path(number)| problem_number(&number))
         .ok_or(AppError::NoProblem)?;
     let problem = infrastructure::by_number(&state.pool, number)
         .await?
         .ok_or(AppError::NoProblem)?;
     Ok(Json(ProblemResponse::from(problem)))
+}
+
+/// A Problem's number as the site writes it (ADR 0018): digits only, no sign, no leading zero,
+/// and small enough for the column. Anything else names no Problem, so it is a 404 like a
+/// number never assigned, never a 400, and one Problem never answers at two numbers' spellings.
+fn problem_number(text: &str) -> Option<i64> {
+    let written_as_the_site_writes_it = text.bytes().all(|byte| byte.is_ascii_digit())
+        && !text.starts_with('0')
+        && !text.is_empty();
+    written_as_the_site_writes_it
+        .then(|| text.parse().ok())
+        .flatten()
 }
