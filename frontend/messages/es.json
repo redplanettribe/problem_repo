@@ -8,7 +8,6 @@
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
     "intro": "Lo que necesitan las personas de Quito, del más reciente al más antiguo.",
-    "publishedOn": "Publicado el {date}",
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
@@ -18,6 +17,12 @@
       "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
       "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo."
     }
+  },
+  "Problem": {
+    "publishedOn": "Publicado el {date}"
+  },
+  "ProblemPage": {
+    "back": "← Problemas"
   },
   "ServerError": {
     "status": "Error 500",

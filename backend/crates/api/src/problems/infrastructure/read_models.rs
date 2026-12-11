@@ -5,6 +5,8 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub struct ProblemReadModel {
     pub id: Uuid,
+    /// The public number its address carries (ADR 0018).
+    pub number: i64,
     pub title: String,
     pub description: String,
     pub created_at: OffsetDateTime,

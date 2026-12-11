@@ -1,12 +1,7 @@
-import { getFormatter, getTranslations } from "next-intl/server";
+import { PublishedOn } from "@/components/published-on";
 import type { Problem } from "@/lib/api/problems";
 
-export async function ProblemList({ problems }: { problems: Problem[] }) {
-  const [t, format] = await Promise.all([
-    getTranslations("HomePage"),
-    getFormatter(),
-  ]);
-
+export function ProblemList({ problems }: { problems: Problem[] }) {
   return (
     <ol className="problem-list">
       {problems.map((problem) => (
@@ -15,13 +10,7 @@ export async function ProblemList({ problems }: { problems: Problem[] }) {
             <h2>{problem.title}</h2>
             <p>{problem.description}</p>
             <p className="problem-date">
-              <time dateTime={problem.createdAt}>
-                {t("publishedOn", {
-                  date: format.dateTime(new Date(problem.createdAt), {
-                    dateStyle: "long",
-                  }),
-                })}
-              </time>
+              <PublishedOn createdAt={problem.createdAt} />
             </p>
           </article>
         </li>

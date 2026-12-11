@@ -250,6 +250,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One Problem in full, by the public number its address carries (ADR 0018). */
+        get: operations["readProblem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session/logout": {
         parameters: {
             query?: never;
@@ -354,12 +371,30 @@ export interface components {
                  * @description RFC 3339.
                  */
                 createdAt: string;
+                /** @description The whole text, line breaks included. */
                 description: string;
+                /**
+                 * @description The start of the description read as one line: at most 280 characters, ending in "…"
+                 *     when anything was cut.
+                 */
+                excerpt: string;
                 /**
                  * Format: uuid
                  * @description A UUIDv7, so ids sort by creation time.
                  */
                 id: string;
+                /**
+                 * Format: int64
+                 * @description The public number its address carries, from 1; never changed and never given to
+                 *     another Problem (ADR 0018).
+                 */
+                number: number;
+                /**
+                 * @description The decorative part of its address, derived from the current title: lowercase `a` to
+                 *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+                 *     nothing usable (ADR 0018).
+                 */
+                slug: string;
                 title: string;
                 /**
                  * Format: date-time
@@ -393,12 +428,30 @@ export interface components {
              * @description RFC 3339.
              */
             createdAt: string;
+            /** @description The whole text, line breaks included. */
             description: string;
+            /**
+             * @description The start of the description read as one line: at most 280 characters, ending in "…"
+             *     when anything was cut.
+             */
+            excerpt: string;
             /**
              * Format: uuid
              * @description A UUIDv7, so ids sort by creation time.
              */
             id: string;
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1; never changed and never given to
+             *     another Problem (ADR 0018).
+             */
+            number: number;
+            /**
+             * @description The decorative part of its address, derived from the current title: lowercase `a` to
+             *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+             *     nothing usable (ADR 0018).
+             */
+            slug: string;
             title: string;
             /**
              * Format: date-time
@@ -882,6 +935,47 @@ export interface operations {
             };
             /** @description Invalid query parameters */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Problem */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No visible Problem has this number, or it is not a number at all */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

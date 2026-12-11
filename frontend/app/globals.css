@@ -336,3 +336,8 @@ a {
 .consequences li + li {
   margin-top: 0.5rem;
 }
+
+.back-link {
+  margin: 0 0 1.5rem;
+  font-size: 0.875rem;
+}

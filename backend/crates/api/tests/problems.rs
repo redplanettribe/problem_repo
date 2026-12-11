@@ -129,8 +129,11 @@ async fn a_problem_is_camel_case_json_with_rfc_3339_timestamps(pool: PgPool) {
         response.body["items"][0],
         json!({
             "id": "019af5a0-6c00-7000-8000-0000000000aa",
+            "number": 1,
             "title": "Title",
+            "slug": "title",
             "description": "Description",
+            "excerpt": "Description",
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })
@@ -357,4 +360,63 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
         numbered(&pool).await.last().unwrap(),
         &(5, "After the seed".to_owned())
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO problems (id, number, title, description, created_at, updated_at)
+         VALUES ('019af5a0-6c00-7000-8000-0000000000bb', 7, 'Niños sin agua, otra vez',
+                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
+                 '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let response = get(pool, "/api/v1/problems/7").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.content_type, "application/json");
+    assert_eq!(
+        response.body,
+        json!({
+            "id": "019af5a0-6c00-7000-8000-0000000000bb",
+            "number": 7,
+            "title": "Niños sin agua, otra vez",
+            "slug": "ninos-sin-agua-otra-vez",
+            "description": "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
+            "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
+            "createdAt": "2026-11-02T13:30:00Z",
+            "updatedAt": "2026-11-03T14:00:00.5Z",
+        })
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
+    for number in [
+        "5",
+        "0",
+        "-1",
+        "abc",
+        "1.5",
+        "99999999999999999999",
+        "9223372036854775807",
+    ] {
+        let response = get(pool.clone(), &format!("/api/v1/problems/{number}")).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
+        assert_eq!(
+            response.content_type, "application/problem+json",
+            "{number}"
+        );
+        assert_eq!(response.body["type"], "about:blank", "{number}");
+        assert_eq!(response.body["title"], "Not Found", "{number}");
+        assert_eq!(response.body["status"], 404, "{number}");
+        assert!(response.body["detail"].is_string(), "{number}");
+    }
 }

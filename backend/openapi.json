@@ -617,6 +617,59 @@
         }
       }
     },
+    "/api/v1/problems/{number}": {
+      "get": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018).",
+        "operationId": "readProblem",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Problem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No visible Problem has this number, or it is not a number at all",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session/logout": {
       "post": {
         "tags": [
@@ -809,8 +862,11 @@
               "description": "A concrete need someone in the community has.",
               "required": [
                 "id",
+                "number",
                 "title",
+                "slug",
                 "description",
+                "excerpt",
                 "createdAt",
                 "updatedAt"
               ],
@@ -821,12 +877,26 @@
                   "description": "RFC 3339."
                 },
                 "description": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "The whole text, line breaks included."
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
                 },
                 "id": {
                   "type": "string",
                   "format": "uuid",
                   "description": "A UUIDv7, so ids sort by creation time."
+                },
+                "number": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The public number its address carries, from 1; never changed and never given to\nanother Problem (ADR 0018)."
+                },
+                "slug": {
+                  "type": "string",
+                  "description": "The decorative part of its address, derived from the current title: lowercase `a` to\n`z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves\nnothing usable (ADR 0018)."
                 },
                 "title": {
                   "type": "string"
@@ -871,8 +941,11 @@
         "description": "A concrete need someone in the community has.",
         "required": [
           "id",
+          "number",
           "title",
+          "slug",
           "description",
+          "excerpt",
           "createdAt",
           "updatedAt"
         ],
@@ -883,12 +956,26 @@
             "description": "RFC 3339."
           },
           "description": {
-            "type": "string"
+            "type": "string",
+            "description": "The whole text, line breaks included."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
           },
           "id": {
             "type": "string",
             "format": "uuid",
             "description": "A UUIDv7, so ids sort by creation time."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The public number its address carries, from 1; never changed and never given to\nanother Problem (ADR 0018)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The decorative part of its address, derived from the current title: lowercase `a` to\n`z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves\nnothing usable (ADR 0018)."
           },
           "title": {
             "type": "string"
