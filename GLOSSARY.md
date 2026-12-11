@@ -19,9 +19,13 @@ A Member is known publicly by their Username.
 _Avoid_: User, account, contributor (a contributor is someone who contributes code to this repository), usuario
 
 **Username**:
-The unique name a Member picks on first login, and in v1 the whole of their profile; the site calls it "nombre de usuario", the one place "usuario" appears.
+The unique name a Member picks on first login; the site calls it "nombre de usuario", the one place "usuario" appears.
 Two Usernames that differ only in capitals or accents are the same Username.
 _Avoid_: Handle, nickname, alias, display name
+
+**Public page**:
+The page that shows, under a Member's Username, the Problems and Solutions they posted; it exists only while the Member does.
+_Avoid_: Profile (the profile page is the private one, seen only by its Member), member page, account page
 
 **Posted by**:
 The Member who put a Problem or Solution on the site; every Problem is posted by exactly one Member, or by nobody once that Member has left the site.
