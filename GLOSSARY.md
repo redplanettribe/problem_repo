@@ -10,8 +10,21 @@ It may have zero or more Solutions.
 _Avoid_: Need, request, necesidad, issue
 
 **Solution**:
-An open-source project that addresses one or more Problems.
+An open-source project that addresses at least one Problem when it is posted; it stays on the site even when none of those Problems can be seen any more.
 _Avoid_: Project, repo, app, solución
+
+**Repository**:
+The public source code of a Solution, on GitHub, GitLab.com or Codeberg; a Solution has exactly one, and no two Solutions share one.
+_Avoid_: Repo, and using it to mean the Solution itself
+
+**Addresses**:
+What a Solution does to a Problem once a Member says so; any Member may say it, not only the one who posted either.
+Always the verb: there is no noun for the pairing.
+_Avoid_: Link (as a noun), match, tag
+
+**Where to use it**:
+The optional address where a person can use a Solution without reading its code; the site calls it "¿Dónde se usa?".
+_Avoid_: Demo, homepage, website
 
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
