@@ -61,7 +61,8 @@ _Avoid_: Request (as a noun), ticket
 **Vote**:
 A Member's mark that a Problem deserves a Solution; a Member has at most one Vote on a Problem and can withdraw it.
 A Vote does not claim the Member has the Problem themselves, and Solutions have no Votes.
-_Avoid_: Upvote, like, rating, apoyo
+There is no Vote against a Problem.
+_Avoid_: Upvote, downvote, like, rating, apoyo
 
 **Report**:
 A message from anyone, Member or not, telling the Operator that a Problem or a Solution should not be on the site; the site calls it "reportar".
@@ -104,7 +105,7 @@ A Member reads them and never consents to them, so they are not part of the Priv
 _Avoid_: Terms, terms of service, community guidelines, code of conduct
 
 **Leaving the site**:
-A Member ending their membership themselves: their Logins, Username and consent are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
+A Member ending their membership themselves: their Logins, Username, consent and Votes are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
 Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 
