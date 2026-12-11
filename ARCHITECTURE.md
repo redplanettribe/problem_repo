@@ -165,7 +165,7 @@ crates/api/src/
                            visible_problems!, the one place that decides which Problems a read
                            shows
       read_models.rs       the structs the read queries fill (ProblemReadModel,
-                           SitemapEntryReadModel)
+                           ProblemSitemapEntryReadModel)
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page

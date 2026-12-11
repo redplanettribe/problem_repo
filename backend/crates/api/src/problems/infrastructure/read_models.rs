@@ -15,7 +15,7 @@ pub struct ProblemReadModel {
 
 /// A Problem as the sitemap needs it: what its address is built from and when it last changed.
 #[derive(Debug)]
-pub struct SitemapEntryReadModel {
+pub struct ProblemSitemapEntryReadModel {
     pub number: i64,
     /// The slug is derived from it; the sitemap shows no title.
     pub title: String,

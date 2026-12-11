@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use domain::text;
 
-use crate::problems::infrastructure::{ProblemReadModel, SitemapEntryReadModel};
+use crate::problems::infrastructure::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
 // Named `Problem` in the API contract; the suffix keeps it apart from the domain entity here.
@@ -115,8 +115,8 @@ pub struct ProblemSitemapEntryResponse {
     pub updated_at: OffsetDateTime,
 }
 
-impl From<SitemapEntryReadModel> for ProblemSitemapEntryResponse {
-    fn from(problem: SitemapEntryReadModel) -> Self {
+impl From<ProblemSitemapEntryReadModel> for ProblemSitemapEntryResponse {
+    fn from(problem: ProblemSitemapEntryReadModel) -> Self {
         Self {
             number: problem.number,
             slug: text::slug(&problem.title),

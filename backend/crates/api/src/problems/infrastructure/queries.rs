@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 
-use super::read_models::{ProblemReadModel, SitemapEntryReadModel};
+use super::read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
 /// Runs a sqlx macro over the Problems anyone may see: the one place that decides which those
 /// are, so every read of a Problem agrees on it. Today that is every row; the posting spec adds
@@ -58,11 +58,10 @@ pub async fn by_number(
     .await
 }
 
-/// Every visible Problem's address and last change, in order of number. Not paged: one sitemap
-/// file holds 50,000 addresses, and the site is far from that.
-pub async fn sitemap(pool: &PgPool) -> Result<Vec<SitemapEntryReadModel>, sqlx::Error> {
+/// Every visible Problem's address and last change, in order of number, all at once.
+pub async fn sitemap(pool: &PgPool) -> Result<Vec<ProblemSitemapEntryReadModel>, sqlx::Error> {
     visible_problems!(query_as!(
-        SitemapEntryReadModel,
+        ProblemSitemapEntryReadModel,
         "SELECT number, title, updated_at",
         "ORDER BY number",
     ))

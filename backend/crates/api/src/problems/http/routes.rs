@@ -115,13 +115,12 @@ async fn read(
 async fn sitemap(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<ProblemSitemapEntryResponse>>, AppError> {
-    let entries = infrastructure::sitemap(&state.pool).await?;
-    Ok(Json(
-        entries
-            .into_iter()
-            .map(ProblemSitemapEntryResponse::from)
-            .collect(),
-    ))
+    let problems = infrastructure::sitemap(&state.pool).await?;
+    let entries = problems
+        .into_iter()
+        .map(ProblemSitemapEntryResponse::from)
+        .collect();
+    Ok(Json(entries))
 }
 
 /// A Problem's number as the site writes it (ADR 0018): digits only, no sign, no leading zero,

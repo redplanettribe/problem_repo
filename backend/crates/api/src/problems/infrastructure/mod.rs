@@ -7,4 +7,4 @@ mod queries;
 mod read_models;
 
 pub use queries::{by_number, count, list, sitemap};
-pub use read_models::{ProblemReadModel, SitemapEntryReadModel};
+pub use read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
