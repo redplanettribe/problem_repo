@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { openGraphLocale } from "@/i18n/locale";
+import { siteOpenGraph } from "@/lib/open-graph";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
 // The day this text took effect. A change that only fixes wording moves this date; a material
@@ -51,7 +51,10 @@ const richText = {
 };
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations();
+  const [t, openGraph] = await Promise.all([
+    getTranslations(),
+    siteOpenGraph(),
+  ]);
   const title = t("PrivacyNotice.title");
   const description = t("PrivacyNotice.description");
   return {
@@ -59,10 +62,9 @@ export async function generateMetadata(): Promise<Metadata> {
     description,
     alternates: { canonical: "/privacidad" },
     openGraph: {
+      ...openGraph,
       type: "article",
       url: "/privacidad",
-      siteName: t("Metadata.siteName"),
-      locale: openGraphLocale,
       title,
       description,
     },

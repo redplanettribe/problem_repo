@@ -222,9 +222,11 @@ frontend/
     *.ts                   helpers with no UI: the logger, the request id and the cookies an API
                            call forwards (request-context.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Member a
-                           page renders for once their consent is current (consent.ts)
+                           page renders for once their consent is current (consent.ts), the
+                           Open Graph fields every page spreads into its own (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
+  public/og-image.png      the link preview image every page names, 1200 by 630 and under 300 KB
   proxy.ts                 gives every request its request id
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
@@ -256,6 +258,7 @@ frontend/
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
 | A frontend helper with no UI | `frontend/lib/` |
 | A page, layout or error boundary | `frontend/app/<route>/` |
+| A page's own Open Graph fields | Its `generateMetadata`, spreading `siteOpenGraph()` of `frontend/lib/open-graph.ts` first: a page's `openGraph` replaces the layout's, so without it the link previews with no image |
 | A page that renders for a logged-in **Member** | It asks who is logged in with `currentMemberWithCurrentConsent()` of `frontend/lib/consent.ts`, not `currentMember()`, so a **Member** whose consent is to an older **Privacy notice** is sent to the re-consent page. Only that page, the Privacy notice and the leave confirmation show to such a Member; the header, and a page that sends every logged-in Member elsewhere, as the login pages do, still ask `currentMember()` |
 | A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
 | A component the files of several routes import | `frontend/components/` |

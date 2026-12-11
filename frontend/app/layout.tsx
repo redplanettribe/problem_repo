@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { locale } from "@/i18n/locale";
+import { siteOpenGraph } from "@/lib/open-graph";
 import { currentRequestId } from "@/lib/request-context";
 import { siteUrl } from "@/lib/site-url";
 import { RequestIdProvider } from "./_components/request-id";
@@ -21,6 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
     metadataBase: siteUrl(),
     title: { default: t("siteName"), template: `%s | ${t("siteName")}` },
     applicationName: t("siteName"),
+    // What a page that declares no Open Graph of its own previews with.
+    openGraph: await siteOpenGraph(),
   };
 }
 
