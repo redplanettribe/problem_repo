@@ -3,10 +3,12 @@
 Un catálogo comunitario donde las personas de Quito publican los problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.
 Este repositorio contiene la plataforma: una API en Rust sobre Postgres y un sitio en Next.js en español.
 Para contribuir, lee [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés) o únete al [grupo de WhatsApp](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69).
+El plan de lo que se construye y en qué orden está en [ROADMAP.md](ROADMAP.md) (en inglés).
 
 A community catalogue where people in Quito post the **Problems** they have and find or request open-source **Solutions** to them.
 This repository holds the platform: a Rust API over Postgres and a server-rendered Next.js site in Spanish.
 `GLOSSARY.md` defines the domain language and `docs/adr/` records the decisions behind the code.
+[`ROADMAP.md`](ROADMAP.md) says what the site does today, what is being built and what comes after.
 
 ## Contributing
 

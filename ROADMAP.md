@@ -1,0 +1,80 @@
+# Roadmap
+
+What Problem Repository does today, what is being built, and what comes after, in the order we intend to build it.
+It has no dates: the project is built by volunteers, so the order is the commitment.
+The words in bold are defined in [`GLOSSARY.md`](GLOSSARY.md).
+
+Each entry is one outcome a person can see on the site.
+An entry becomes work when a maintainer writes its spec and splits it into issues; the entry then links to that spec.
+
+## Shipped
+
+- **The Problems list.**
+  Anyone can read the **Problems** on the site, newest first ([spec #31](https://github.com/redplanettribe/problem_repo/issues/31)).
+- **Member login.**
+  A person logs in with a **Login code** sent to their email, picks a **Username** and becomes a **Member**; they can log out and leave the site ([spec #120](https://github.com/redplanettribe/problem_repo/issues/120)).
+
+## Now: open for posting
+
+Today nobody can post anything: the **Problems** on the site are samples.
+These six entries, built in this order, make the site usable by the community.
+When the last one ships, the site is announced in Quito.
+
+1. **A Member posts a Problem.**
+   The **Problem** shows who it was **posted by**.
+   Because every merge deploys to production, this entry also brings the least moderation the site can open with: anyone can report a post to the **Operator**, and a maintainer can hide it.
+2. **Each Problem has its own page.**
+   A **Problem** gets an address that can be shared and found by search engines.
+3. **A Member votes for a Problem.**
+   A **Vote** says the **Problem** deserves a **Solution**, and the list can be ordered by **Votes**, so people who build know where the need is greatest.
+4. **A Member posts a Solution.**
+   A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
+5. **A Member edits or removes what they posted.**
+6. **Anyone searches Problems and Solutions by keyword.**
+
+## Next
+
+Committed, and built once the site is open for posting, when the catalogue has content for them to organise.
+
+- **Categories and tags** on **Problems** and **Solutions**.
+- **The state of a Solution**: whether it is an idea, in progress or usable today.
+- **Comments** on **Problems** and **Solutions**.
+
+## Later
+
+Wanted, in no order, and not yet specified.
+
+- A **Member** offers to help with a **Problem** or a **Solution**.
+- Rating **Solutions**.
+- Linking a GitHub account to a **Member**.
+- Links to a **Solution's** social networks, and the roles of the people behind it.
+- Search by meaning rather than by keyword, and then a feed that follows a **Member's** preferences.
+- An MCP server, or an agent that guides a person through the catalogue.
+- Fuller moderation: moderators, a review queue, and limits on a **Member** who abuses the site.
+
+## In the drawer
+
+Ideas from the first brainstorming that nobody has refused and nobody has committed to.
+Each waits on a question that has to be answered before it can move up.
+
+- **A forum.**
+  Would it do anything that comments, GitHub Discussions and the WhatsApp group do not?
+- **Gamification**, such as points or badges.
+  What activity is worth rewarding? The site needs activity first.
+- **Donors.**
+  Who receives and accounts for the money? Until that is answered, a **Solution** can link to its own donations page.
+- **Tracking how much a Solution is used.**
+  How can it be measured without collecting more about people than the **Privacy notice** promises?
+- **Login with a social network.**
+  **Members** log in with an emailed **Login code** ([ADR 0012](docs/adr/0012-members-log-in-with-an-emailed-one-time-code.md)); what would a second way add that is worth depending on another company?
+
+## How to get involved
+
+- **Build something on the roadmap.**
+  Only issues labelled `ready-for-human` or `ready-for-agent` are open to take; [`CONTRIBUTING.md`](CONTRIBUTING.md#triage-and-claiming-work) explains how to claim one.
+  An entry with no spec yet is not ready to build: a pull request for it will be redirected to an issue first.
+- **Propose a change to the roadmap**, such as a new entry, a different order, or an answer to a question in the drawer.
+  Use the "Propose an improvement" [issue form](https://github.com/redplanettribe/problem_repo/issues/new/choose).
+- **Talk it over first** in the [WhatsApp group](https://chat.whatsapp.com/JgDXY8S0rKg0S3X5zkBv69) or in [GitHub Discussions](https://github.com/redplanettribe/problem_repo/discussions).
+
+The maintainers update this file in the pull request that opens or closes a spec, and move finished entries to Shipped.
