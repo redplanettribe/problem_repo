@@ -2,7 +2,7 @@
 
 A **Member** can remove a **Problem** or a **Solution** they posted, and a maintainer can remove any post from the command line; either way the post is **Removed**: its text, its images and everything attached to it are really deleted, at once, and nothing brings it back.
 A **Member** removing their own post is asking for erasure, and Ecuador's data protection law treats a row kept out of view as suspension, not elimination, so an unseen copy would need a basis and a line in the **Privacy notice** that nothing in the site's design uses.
-What stays is a record with no content, because the post's number is never reused ([ADR 0018](https://github.com/redplanettribe/problem_repo/pull/169)) and the posting caps are counted from what a Member posted, removed or not.
+What stays is a record with no content, because the post's number is never reused ([ADR 0018](0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) and the posting caps are counted from what a Member posted, removed or not.
 For the same reason an edit overwrites: no earlier version of a post is kept.
 
 ## Considered Options
