@@ -24,8 +24,17 @@ Two Usernames that differ only in capitals or accents are the same Username.
 _Avoid_: Handle, nickname, alias, display name
 
 **Public page**:
-The page that shows, under a Member's Username, the Problems and Solutions they posted; it exists only while the Member does.
+The page that shows, under a Member's Username, their Avatar and the Problems and Solutions they posted; it exists only while the Member does.
 _Avoid_: Profile (the profile page is the private one, seen only by its Member), member page, account page
+
+**Avatar**:
+The one picture a Member may show on their Public page; it is the Member's own and is erased when they leave the site.
+_Avoid_: Profile picture, photo, icon
+
+**Image**:
+A picture attached to a Problem or Solution by the Member who posted it; it belongs to the post, so it stays when that Member leaves the site.
+An Avatar is not an Image.
+_Avoid_: Photo, picture, attachment, screenshot, file
 
 **Posted by**:
 The Member who put a Problem or Solution on the site; every Problem is posted by exactly one Member, or by nobody once that Member has left the site.

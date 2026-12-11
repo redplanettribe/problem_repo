@@ -20,5 +20,7 @@ The design is resolved in [issue #163](https://github.com/redplanettribe/problem
 - `/miembros/<folded Username>` lists the Member's Problems and `/miembros/<folded Username>/soluciones` their Solutions, each newest first with the home list's paging, and each links to the other with its count.
 - `/miembros` on its own answers `404`: there is no directory of Members, and `miembros` joins the reserved Usernames.
 - A Member with nothing visible still has a page, with an empty state; it reveals only that the Username is taken, which picking a Username already reveals.
-- The page shows nothing about the Member beyond the Username: no join date, no **Votes**, no mark that a **Login** is **Blocked**.
+- The page shows nothing about the Member beyond the Username and their **Avatar**: no join date, no **Votes**, no mark that a **Login** is **Blocked**.
+- The Avatar was added by [issue #161](https://github.com/redplanettribe/problem_repo/issues/161) and follows the page: it is erased at once when the Member leaves the site, and it is shown here and on the private `/perfil` only, not beside the Username on a post.
+  The page still carries no report form, so a bad Avatar is reported to the Operator by email, as a bad Username is.
 - A Username shown on a Problem or a Solution links to the Public page everywhere; "alguien que dejó el sitio" is plain text.
