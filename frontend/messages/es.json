@@ -25,6 +25,11 @@
     "reference": "Código de referencia:",
     "home": "Volver al inicio"
   },
+  "NotFound": {
+    "title": "No encontramos esta página",
+    "body": "Puede que la dirección esté mal escrita o que la página ya no exista.",
+    "home": "Ver los Problemas"
+  },
   "Header": {
     "logIn": "Entrar",
     "logOut": "Salir"

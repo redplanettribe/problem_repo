@@ -194,8 +194,8 @@ Next.js renders and nothing else ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-fr
 
 ```text
 frontend/
-  app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, sitemap.ts,
-                           globals.css, icon.svg, ...
+  app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, not-found.tsx,
+                           sitemap.ts, globals.css, icon.svg, ...
     _components/           components only the root route's files use: the home page's
                            (problem-list.tsx, empty-state.tsx), the layout's and the error
                            boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
