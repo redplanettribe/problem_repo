@@ -43,8 +43,13 @@ _Avoid_: Flag, complaint, denuncia (a criminal complaint in Ecuador)
 
 **Hidden**:
 Said of a Problem or Solution that a maintainer has taken out of public view; only the Member who posted it still sees it, and it can be shown again.
-Distinct from a Member removing their own post and from deleting a post for good.
-_Avoid_: Deleted, removed, suspended, moderated
+Distinct from Removed.
+_Avoid_: Deleted, suspended, moderated
+
+**Removed**:
+Said of a Problem or Solution erased from the site for good, by the Member who posted it or by a maintainer; unlike a Hidden one, nothing brings it back.
+The site calls it "eliminar".
+_Avoid_: Deleted, withdrawn, archived, borrado
 
 **Login**:
 One way a Member proves who they are, such as a particular Google Account or email address; a Member has one or more Logins, and a returning Member is recognised by their Login, never by their Username.
