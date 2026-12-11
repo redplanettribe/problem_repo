@@ -2,8 +2,8 @@ import Link from "next/link";
 import { PublishedOn } from "@/components/published-on";
 import { type ProblemListItem, problemPath } from "@/lib/api/problems";
 
-// The home page's Problems, newest first, each a card with its title linking to its page, its
-// excerpt and its date.
+// Only the excerpt, so the list stays something to scan; the title leads to the whole text on
+// the Problem's own page.
 export function ProblemList({ problems }: { problems: ProblemListItem[] }) {
   return (
     <ol className="problem-list">

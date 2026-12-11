@@ -1,3 +1,6 @@
+//! The Problems' response DTOs. The slug and the excerpt are rules of the `domain` crate, applied
+//! in each `From` here because a read skips the domain otherwise.
+
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -36,8 +39,6 @@ pub struct ProblemResponse {
     pub updated_at: OffsetDateTime,
 }
 
-// The slug and the excerpt are rules of the `domain` crate, applied here and in the list item's
-// `From` because a read skips the domain otherwise.
 impl From<ProblemReadModel> for ProblemResponse {
     fn from(problem: ProblemReadModel) -> Self {
         Self {

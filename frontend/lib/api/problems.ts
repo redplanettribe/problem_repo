@@ -13,7 +13,10 @@ export type ProblemListItem = components["schemas"]["ProblemListItem"];
 export function problemPath({
   number,
   slug,
-}: Pick<Problem | ProblemListItem, "number" | "slug">): string {
+}: {
+  number: number;
+  slug: string;
+}): string {
   return slug ? `/problemas/${number}-${slug}` : `/problemas/${number}`;
 }
 
