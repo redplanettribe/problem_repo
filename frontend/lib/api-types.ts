@@ -240,7 +240,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One page of Problems, newest first. */
+        /** One page of Problems, newest first, each with its excerpt rather than its whole description. */
         get: operations["listProblems"];
         put?: never;
         post?: never;
@@ -364,15 +364,13 @@ export interface components {
              */
             username?: string;
         };
-        Page_Problem: {
+        Page_ProblemListItem: {
             items: {
                 /**
                  * Format: date-time
                  * @description RFC 3339.
                  */
                 createdAt: string;
-                /** @description The whole text, line breaks included. */
-                description: string;
                 /**
                  * @description The start of the description read as one line: at most 280 characters, ending in "…"
                  *     when anything was cut.
@@ -421,7 +419,7 @@ export interface components {
          * @enum {string}
          */
         PendingLogin: "none" | "live" | "expired";
-        /** @description A concrete need someone in the community has. */
+        /** @description A concrete need someone in the community has, in full, as its own page shows it. */
         Problem: {
             /**
              * Format: date-time
@@ -469,6 +467,45 @@ export interface components {
             title: string;
             /** @description Always `about:blank`. */
             type: string;
+        };
+        /**
+         * @description A Problem as the list shows it: the excerpt instead of the whole description, which only its
+         *     own page carries.
+         */
+        ProblemListItem: {
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            createdAt: string;
+            /**
+             * @description The start of the description read as one line: at most 280 characters, ending in "…"
+             *     when anything was cut.
+             */
+            excerpt: string;
+            /**
+             * Format: uuid
+             * @description A UUIDv7, so ids sort by creation time.
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1; never changed and never given to
+             *     another Problem (ADR 0018).
+             */
+            number: number;
+            /**
+             * @description The decorative part of its address, derived from the current title: lowercase `a` to
+             *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+             *     nothing usable (ADR 0018).
+             */
+            slug: string;
+            title: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            updatedAt: string;
         };
         Ready: {
             status: components["schemas"]["ReadyStatus"];
@@ -930,7 +967,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_Problem"];
+                    "application/json": components["schemas"]["Page_ProblemListItem"];
                 };
             };
             /** @description Invalid query parameters */

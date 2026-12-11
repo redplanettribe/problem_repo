@@ -557,7 +557,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One page of Problems, newest first.",
+        "summary": "One page of Problems, newest first, each with its excerpt rather than its whole description.",
         "operationId": "listProblems",
         "parameters": [
           {
@@ -589,7 +589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_Problem"
+                  "$ref": "#/components/schemas/Page_ProblemListItem"
                 }
               }
             }
@@ -846,7 +846,7 @@
           }
         }
       },
-      "Page_Problem": {
+      "Page_ProblemListItem": {
         "type": "object",
         "required": [
           "items",
@@ -859,13 +859,12 @@
             "type": "array",
             "items": {
               "type": "object",
-              "description": "A concrete need someone in the community has.",
+              "description": "A Problem as the list shows it: the excerpt instead of the whole description, which only its\nown page carries.",
               "required": [
                 "id",
                 "number",
                 "title",
                 "slug",
-                "description",
                 "excerpt",
                 "createdAt",
                 "updatedAt"
@@ -875,10 +874,6 @@
                   "type": "string",
                   "format": "date-time",
                   "description": "RFC 3339."
-                },
-                "description": {
-                  "type": "string",
-                  "description": "The whole text, line breaks included."
                 },
                 "excerpt": {
                   "type": "string",
@@ -938,7 +933,7 @@
       },
       "Problem": {
         "type": "object",
-        "description": "A concrete need someone in the community has.",
+        "description": "A concrete need someone in the community has, in full, as its own page shows it.",
         "required": [
           "id",
           "number",
@@ -1013,6 +1008,52 @@
           "type": {
             "type": "string",
             "description": "Always `about:blank`."
+          }
+        }
+      },
+      "ProblemListItem": {
+        "type": "object",
+        "description": "A Problem as the list shows it: the excerpt instead of the whole description, which only its\nown page carries.",
+        "required": [
+          "id",
+          "number",
+          "title",
+          "slug",
+          "excerpt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A UUIDv7, so ids sort by creation time."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The public number its address carries, from 1; never changed and never given to\nanother Problem (ADR 0018)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The decorative part of its address, derived from the current title: lowercase `a` to\n`z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves\nnothing usable (ADR 0018)."
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339."
           }
         }
       },

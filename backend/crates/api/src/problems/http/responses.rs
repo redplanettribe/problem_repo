@@ -7,7 +7,7 @@ use domain::text;
 
 use crate::problems::infrastructure::ProblemReadModel;
 
-/// A concrete need someone in the community has.
+/// A concrete need someone in the community has, in full, as its own page shows it.
 // Named `Problem` in the API contract; the suffix keeps it apart from the domain entity here.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -36,8 +36,8 @@ pub struct ProblemResponse {
     pub updated_at: OffsetDateTime,
 }
 
-// The slug and the excerpt are rules of the `domain` crate, applied here because a read skips
-// the domain otherwise.
+// The slug and the excerpt are rules of the `domain` crate, applied here and in the list item's
+// `From` because a read skips the domain otherwise.
 impl From<ProblemReadModel> for ProblemResponse {
     fn from(problem: ProblemReadModel) -> Self {
         Self {
@@ -47,6 +47,48 @@ impl From<ProblemReadModel> for ProblemResponse {
             title: problem.title,
             excerpt: text::excerpt(&problem.description),
             description: problem.description,
+            created_at: problem.created_at,
+            updated_at: problem.updated_at,
+        }
+    }
+}
+
+/// A Problem as the list shows it: the excerpt instead of the whole description, which only its
+/// own page carries.
+// Named `ProblemListItem` in the API contract, as `ProblemResponse` is named `Problem`.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemListItem)]
+pub struct ProblemListItemResponse {
+    /// A UUIDv7, so ids sort by creation time.
+    pub id: Uuid,
+    /// The public number its address carries, from 1; never changed and never given to
+    /// another Problem (ADR 0018).
+    pub number: i64,
+    pub title: String,
+    /// The decorative part of its address, derived from the current title: lowercase `a` to
+    /// `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+    /// nothing usable (ADR 0018).
+    pub slug: String,
+    /// The start of the description read as one line: at most 280 characters, ending in "…"
+    /// when anything was cut.
+    pub excerpt: String,
+    /// RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    /// RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+impl From<ProblemReadModel> for ProblemListItemResponse {
+    fn from(problem: ProblemReadModel) -> Self {
+        Self {
+            id: problem.id,
+            number: problem.number,
+            slug: text::slug(&problem.title),
+            title: problem.title,
+            excerpt: text::excerpt(&problem.description),
             created_at: problem.created_at,
             updated_at: problem.updated_at,
         }

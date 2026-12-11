@@ -2,6 +2,8 @@ import type { components } from "../api-types";
 import { api } from "./client";
 
 export type Problem = components["schemas"]["Problem"];
+/** A Problem as the list shows it: its excerpt, not its whole description. */
+export type ProblemListItem = components["schemas"]["ProblemListItem"];
 
 /**
  * The address of a Problem's page (ADR 0018): its number and the slug of its current title, or
@@ -11,7 +13,7 @@ export type Problem = components["schemas"]["Problem"];
 export function problemPath({
   number,
   slug,
-}: Pick<Problem, "number" | "slug">): string {
+}: Pick<Problem | ProblemListItem, "number" | "slug">): string {
   return slug ? `/problemas/${number}-${slug}` : `/problemas/${number}`;
 }
 
@@ -21,7 +23,7 @@ export function problemPath({
  * A network failure rejects and an error status throws. Either way the error page renders,
  * because an empty list would claim there are no Problems.
  */
-export async function listProblems(): Promise<Problem[]> {
+export async function listProblems(): Promise<ProblemListItem[]> {
   const { data, response } = await api.GET("/api/v1/problems", {
     cache: "no-store",
   });

@@ -4,7 +4,7 @@ use axum::extract::{Path, Query, State};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::responses::ProblemResponse;
+use super::responses::{ProblemListItemResponse, ProblemResponse};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
@@ -17,7 +17,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read))
 }
 
-/// One page of Problems, newest first.
+/// One page of Problems, newest first, each with its excerpt rather than its whole description.
 #[utoipa::path(
     get,
     path = "",
@@ -25,7 +25,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     operation_id = "listProblems",
     params(PageParams),
     responses(
-        (status = OK, description = "A page of Problems", body = Page<ProblemResponse>),
+        (status = OK, description = "A page of Problems", body = Page<ProblemListItemResponse>),
         (
             status = BAD_REQUEST,
             description = "Invalid query parameters",
@@ -43,12 +43,15 @@ pub fn routes() -> OpenApiRouter<AppState> {
 async fn list(
     State(state): State<AppState>,
     params: Result<Query<PageParams>, QueryRejection>,
-) -> Result<Json<Page<ProblemResponse>>, AppError> {
+) -> Result<Json<Page<ProblemListItemResponse>>, AppError> {
     let Query(params) = params?;
     let page = PageRequest::try_from(params)?;
     let problems = infrastructure::list(&state.pool, page.limit(), page.offset()).await?;
     let total = infrastructure::count(&state.pool).await?;
-    let items = problems.into_iter().map(ProblemResponse::from).collect();
+    let items = problems
+        .into_iter()
+        .map(ProblemListItemResponse::from)
+        .collect();
     Ok(Json(Page::new(page, items, total)))
 }
 

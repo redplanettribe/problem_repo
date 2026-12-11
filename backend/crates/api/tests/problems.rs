@@ -113,10 +113,11 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_problem_is_camel_case_json_with_rfc_3339_timestamps(pool: PgPool) {
+async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(pool: PgPool) {
     sqlx::query(
         "INSERT INTO problems (id, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-0000000000aa', 'Title', 'Description',
+         VALUES ('019af5a0-6c00-7000-8000-0000000000aa', 'Niños sin agua, otra vez',
+                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
                  '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
     )
     .execute(&pool)
@@ -130,10 +131,9 @@ async fn a_problem_is_camel_case_json_with_rfc_3339_timestamps(pool: PgPool) {
         json!({
             "id": "019af5a0-6c00-7000-8000-0000000000aa",
             "number": 1,
-            "title": "Title",
-            "slug": "title",
-            "description": "Description",
-            "excerpt": "Description",
+            "title": "Niños sin agua, otra vez",
+            "slug": "ninos-sin-agua-otra-vez",
+            "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })
