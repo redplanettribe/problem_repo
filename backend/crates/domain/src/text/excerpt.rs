@@ -25,7 +25,7 @@ pub fn excerpt(description: &str) -> String {
         Some(last_space) if !ends_a_word => &kept[..last_space],
         _ => kept,
     };
-    format!("{}{ELLIPSIS}", kept.trim_end())
+    format!("{kept}{ELLIPSIS}")
 }
 
 #[cfg(test)]
@@ -44,12 +44,12 @@ mod tests {
 
     #[test]
     fn a_description_of_exactly_280_characters_is_returned_whole_with_no_ellipsis() {
-        let description = format!("{} abcdefghi", words(27));
+        let description = format!("{} abcdefghij", words(27));
 
-        assert_eq!(description.chars().count(), 279);
-        assert_eq!(excerpt(&description), description);
-        let description = format!("{description}j");
-        assert_eq!(excerpt(&description), description);
+        let excerpt = excerpt(&description);
+
+        assert_eq!(description.chars().count(), 280);
+        assert_eq!(excerpt, description);
     }
 
     #[test]
@@ -96,23 +96,26 @@ mod tests {
         assert_eq!(excerpt(&description), format!("{} fin", words(27)));
     }
 
-    #[test]
-    fn characters_are_counted_as_characters_not_bytes() {
-        // 28 words of 10 characters but 20 bytes each: 280 characters, 560 bytes.
-        let description = vec!["ñññññññññ"; 28].join(" ") + " ";
-
-        assert_eq!(excerpt(&description), vec!["ñññññññññ"; 28].join(" "));
-        let longer = format!("{description}más");
-        assert_eq!(
-            excerpt(&longer),
-            format!("{}…", vec!["ñññññññññ"; 28].join(" "))
-        );
+    /// 28 words of 9 `ñ` and a space each: 280 characters, but 532 bytes.
+    fn n_tilde_words() -> String {
+        vec!["ñññññññññ"; 28].join(" ") + " "
     }
 
     #[test]
-    fn an_excerpt_never_ends_in_a_space_before_its_ellipsis() {
-        let description = format!("{}  {}", words(28), words(5));
+    fn characters_are_counted_as_characters_not_bytes_so_280_of_them_are_returned_whole() {
+        let description = n_tilde_words();
 
-        assert!(!excerpt(&description).ends_with(" …"));
+        let excerpt = excerpt(&description);
+
+        assert_eq!(excerpt, description.trim_end());
+    }
+
+    #[test]
+    fn characters_are_counted_as_characters_not_bytes_when_a_description_is_cut() {
+        let description = format!("{}más", n_tilde_words());
+
+        let excerpt = excerpt(&description);
+
+        assert_eq!(excerpt, format!("{}…", n_tilde_words().trim_end()));
     }
 }

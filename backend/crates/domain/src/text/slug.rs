@@ -24,15 +24,15 @@ pub fn slug(title: &str) -> String {
         return String::new();
     };
     // Every kept character is ASCII, so a byte index is a character index from here on.
-    let mut slug = first[..first.len().min(MAX_CHARACTERS)].to_owned();
+    let mut joined = first[..first.len().min(MAX_CHARACTERS)].to_owned();
     for word in words {
-        if slug.len() + 1 + word.len() > MAX_CHARACTERS {
+        if joined.len() + 1 + word.len() > MAX_CHARACTERS {
             break;
         }
-        slug.push('-');
-        slug.push_str(word);
+        joined.push('-');
+        joined.push_str(word);
     }
-    slug
+    joined
 }
 
 /// Whether a folded character stays in a slug: `a` to `z` and `0` to `9`, nothing else.

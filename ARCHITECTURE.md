@@ -234,6 +234,7 @@ frontend/
 | You are adding | It goes in |
 |---|---|
 | An entity, a value object or a rule about one | `crates/domain/src/<feature>/<entity>.rs`, with its `thiserror` enum |
+| A rule about text that several features share, such as the slug | `crates/domain/src/text/<rule>.rs`, re-exported from `text/mod.rs` |
 | A use case, with its error enum | `crates/domain/src/<feature>/application/<use_case>.rs` |
 | A port: a trait a use case needs the outside world to implement | `crates/domain/src/<feature>/application/ports.rs` |
 | The implementation of a port, sqlx or not | `crates/api/src/<feature>/infrastructure/` |
