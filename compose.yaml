@@ -10,6 +10,10 @@ x-postgres: &postgres
     POSTGRES_USER: postgres
     POSTGRES_PASSWORD: postgres
     POSTGRES_DB: problem_repo
+    # Production's locale and encoding (ADR 0023). Both flags: `--locale=C` alone gives the
+    # encoding SQL_ASCII. They apply only when the data directory is created, so a volume older
+    # than this line keeps its locale until `just db-reset`.
+    POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
   healthcheck:
     test: ["CMD", "pg_isready", "-U", "postgres", "-d", "problem_repo"]
     interval: 5s

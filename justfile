@@ -190,11 +190,13 @@ smoke $url $version=`git rev-parse HEAD`:
 # Run every check CI runs
 check: check-backend check-frontend check-workflows check-infra check-docs
 
-# Backend: formatting, clippy with the workspace lints, tests, fresh `.sqlx/` offline data,
-# dependency licenses, bans and sources (`deny.toml`), squawk on the migrations the branch adds.
+# Backend: the database server has production's locale (ADR 0023), formatting, clippy with the
+# workspace lints, tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources
+# (`deny.toml`), squawk on the migrations the branch adds.
 # Clippy and the tests build offline from the committed `.sqlx/`, locally and in CI alike.
 [working-directory('backend')]
 check-backend: _mountpoints && _lint-new-migrations
+    {{ backend }} env SQLX_OFFLINE=true cargo run --locked --quiet --bin check-database-locale
     {{ backend }} cargo fmt --all --check
     {{ backend }} env SQLX_OFFLINE=true cargo clippy --workspace --all-targets --locked -- -D warnings
     {{ backend }} env SQLX_OFFLINE=true cargo test --workspace --locked
@@ -389,12 +391,20 @@ seed:
     {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
     @echo "Seeded the sample Problems and the Member vecina."
 
-# Drop the local database and rebuild it from scratch: migrations, then the dev seed
+# The whole volume and not only the database, so that the server is initialised again with
+# compose.yaml's current POSTGRES_INITDB_ARGS: a database created on an old server takes the old
+# server's locale (ADR 0023). The volume is removed by name: what `down --volumes <service>`
+# removes, this one volume or every one of the project, depends on the Compose version.
+# Erase the local database server and rebuild it from scratch: migrations, then the dev seed
 [working-directory('backend')]
 db-reset: _env _mountpoints
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{ compose }} rm --stop --force db
+    project="$({{ compose }} config | sed -n 's/^name: //p')"
+    [[ -n "${project}" ]] || { echo "db-reset: cannot read the Compose project's name" >&2; exit 1; }
+    docker volume rm --force "${project}_db-data"
     {{ compose }} up -d --wait db
-    {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d postgres \
-        -c 'DROP DATABASE IF EXISTS problem_repo WITH (FORCE)' -c 'CREATE DATABASE problem_repo'
     {{ backend }} cargo run --locked --bin backend -- migrate
     just seed
 

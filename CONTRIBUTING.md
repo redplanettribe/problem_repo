@@ -126,6 +126,12 @@ just dev
 `just dev` starts the stack, loads sample **Problems** and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
+### The local database's locale
+
+The local and CI databases run in the `C` locale with the `UTF8` encoding, because production's does ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)): there `lower('JARDÍN')` is `jardÍn`, and a test of case folding on any other locale proves nothing about production.
+A database server takes its locale when its data volume is created, so a volume older than this rule keeps the old one, and `just check-backend` stops before the tests and says so.
+Run `just db-reset` once: it erases the local database server with all its data, creates it again in the `C` locale, applies the migrations and loads the seed.
+
 ### Logging in locally
 
 The seed also creates one **Member**, `vecina`, whose **Login** is `vecina@example.test`.
