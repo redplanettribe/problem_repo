@@ -25,11 +25,13 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   Nobody is exempt: the site has no roles, and a maintainer who loads many Problems does it from the command line.
 - A post counts once it is stored, and keeps counting if its Member removes it or a maintainer hides it, so removing a post must leave something to count.
   A post refused by validation, by a cap or as a duplicate does not count, and edits are not capped by this decision.
-- A Problem with the same title and description, after trimming, as one the same Member posted and that is still on the site is refused, with a link to the one already there.
+- A Problem with the same title and description, as stored, as one the same Member posted and that is still on the site is refused, with a link to the one already there.
+  The duplicate check runs before the caps, and a repeat within 10 minutes is answered as a success that leads to the Problem already there, so a double click meets neither the refusal nor the cap of one a minute.
   Whether a repository address may be posted twice is a rule about what a Solution is, decided with it.
 - The count and the insert run in one transaction serialised per Member, so a Member never exceeds their own cap; the site-wide cap may overshoot by the few posts that different Members land in the same instant.
 - The post that fills a site-wide cap logs a warning and emails the **Operator**, by the route a report takes, so the email needs no record of having been sent; if it fails the post still stands.
 - The form page checks the caps when it is requested and shows the message in place of the form, so nobody writes a Problem they cannot post; the check on the `POST` stays as the backstop and answers `303` like every other form ([ADR 0001](0001-nextjs-as-thin-ssr-frontend.md)).
+  A cap can then only be met with a text in hand when it filled while the Member was writing, which is rare enough that the browser's Back is the way to recover the text, and no draft is stored.
   When a site-wide cap and a Member's cap are both reached, the site-wide one is answered, since waiting the other out would not help.
 - The site shows, in Spanish, with the wait rounded up, in minutes under an hour and in hours otherwise, and with "soluciones" in place of "problemas" for a Solution:
   - "Ya publicaste varios problemas hoy. Podrás publicar otro en N horas." for the daily cap;
