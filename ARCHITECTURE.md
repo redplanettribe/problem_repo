@@ -51,6 +51,11 @@ Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its
 ```text
 crates/domain/src/
   lib.rs
+  text/                    rules about text that belong to no feature in particular
+    mod.rs                 re-exports slug and excerpt; the folding stays inside the crate
+    folding.rs             the folding of ADR 0013 a Username and a slug share
+    slug.rs                the slug of a post's address (ADR 0018) and its unit tests
+    excerpt.rs             the excerpt of a description and its unit tests
   problems/                the Problems feature
     mod.rs                 re-exports Problem and ProblemError
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
