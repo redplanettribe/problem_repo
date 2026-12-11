@@ -69,8 +69,13 @@ Distinct from a maintainer, who works on the code.
 _Avoid_: Owner, admin, controller, responsable
 
 **Privacy notice**:
-The page that tells a person, in Spanish, what the Operator does with their personal data, and that they consent to before becoming a Member.
+The page that tells a person, Member or not, in Spanish, what the Operator does with their personal data; a person consents to it before becoming a Member.
 _Avoid_: Privacy policy, terms, aviso legal
+
+**Posting rules**:
+The page that says, in Spanish, what may not be posted on the site, such as another person's personal data or a photograph of someone recognisable; the site calls it "Normas para publicar".
+A Member reads them and never consents to them, so they are not part of the Privacy notice.
+_Avoid_: Terms, terms of service, community guidelines, code of conduct
 
 **Leaving the site**:
 A Member ending their membership themselves: their Logins, Username and consent are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
