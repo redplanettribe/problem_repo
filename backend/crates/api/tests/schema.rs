@@ -1,6 +1,7 @@
 //! The schema check `backend serve` runs at startup (ADR 0007): every migration embedded in the
 //! binary must be applied, while migrations the binary does not know (applied by a newer
-//! release before a rollback) are tolerated.
+//! release before a rollback) are tolerated. Also what the migrations leave behind that no
+//! query reads yet.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -72,14 +73,14 @@ async fn a_newer_unknown_migration_is_tolerated(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_fully_migrated_database_has_the_search_extensions(pool: PgPool) {
-    // Keyword search will need them (ADR 0023); nothing uses them yet.
-    let mut installed: Vec<String> = sqlx::query_scalar(
-        "SELECT extname::text FROM pg_extension WHERE extname IN ('unaccent', 'pg_trgm')",
+    // Keyword search needs them (ADR 0023).
+    let installed: Vec<String> = sqlx::query_scalar(
+        "SELECT extname::text FROM pg_extension
+         WHERE extname IN ('unaccent', 'pg_trgm') ORDER BY extname",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
-    installed.sort();
 
     assert_eq!(installed, ["pg_trgm", "unaccent"]);
 }
