@@ -22,9 +22,12 @@ Art. 15 LOPDP accepts either deleting data or making it permanently unrecognisab
 - This refines ADR 0014, which says leaving erases the username: the folded form stays, with no id, no date and no link, and the Privacy notice says so ("conservamos tu nombre de usuario, sin ningún vínculo contigo, para que nadie más lo use").
   Retired usernames are checked like the curated reserved list, so a Member who comes back cannot pick their old one.
 - The posting specs inherit an amended rule: a **Problem** (and a **Solution**) is posted by exactly one Member, or by nobody once that Member has left, shown as "alguien que dejó el sitio"; a Member who wants a post gone deletes it before leaving.
+- A departing Member's **Votes** are deleted in the same transaction, so the counts drop: a Vote kept without its Member could never be withdrawn, and someone who came back as a new Member could vote a second time.
+  Re-applying a leave after a backup restore deletes them again.
 - A `departures` table records each leave in the same transaction, with `member_id` and `departed_at`.
   The hourly cleanup task clears `member_id` once it is older than the longest database backup retention plus a day (8 days, against Sevalla's daily dump kept 7 days), and deletes the row after 5 years.
   Restoring a backup is followed by re-applying the leave to every `member_id` still listed, so lengthening backup retention means lengthening that window.
 - The `departures` row is the record of a self-service leave that art. 15 RGLOPDP requires.
   The Operator's log of emailed requests keeps the date received, the right asked for, the date answered, the outcome and the Member's id, never the email address or the username.
 - A Member who cannot log in asks by email, and the Operator runs `backend member leave --username <name>`, which calls the same use case as the button.
+- Amended 2026-12-11: when the Member who leaves was **Blocked**, a keyed hash of each of their Logins also outlives them, so that the block does ([ADR 0020](0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).

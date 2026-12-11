@@ -1,0 +1,42 @@
+# Posting limits are counted from the posts and have no per-client cap
+
+The site opens for posting with no CAPTCHA and no moderators, so a script could fill the list faster than a maintainer can hide posts from the command line.
+So posting a **Problem** or a **Solution** is capped per **Member** and across the whole site, and the caps are counted in Postgres from the rows of the posts themselves, as [ADR 0015](0015-login-limits-are-counted-in-postgres-and-bound-to-the-browser.md) counts sent **Login codes**.
+The caps bound a flood to what a maintainer can clean by hand; they do not keep spam out, which is the work of reports and blocking.
+The design is resolved in [issue #156](https://github.com/redplanettribe/problem_repo/issues/156).
+
+## Considered Options
+
+- **A cap per client, as login has**: posting needs a session, so the Member is the natural unit, and many people share one address behind a mobile carrier or a community centre, so a client cap would stop the people the site is for.
+  Someone holding many Members is bounded by the site-wide cap and by the login caps of ADR 0015.
+- **A site-wide cap that only alerts**: keeps posting open through a busy day, but a site with no moderators has nobody to act on the alert in time, so it closes posting instead.
+- **A separate table of posting events**: survives any delete, but duplicates what the posts' rows already record.
+- **Remembering who a departed Member was, so that leaving does not reset their count**: closes the leave-and-return loop, but keeps a link [ADR 0017](0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md) erases at once.
+  The loop is bounded by the first-day cap, the 10 codes a day per address and the site-wide cap, and deliberate abuse is answered by blocking the **Login**.
+- **A reputation that loosens the caps over time**: more to build and explain than one tighter cap for a Member's first day.
+- **Fuzzy matching of duplicates**: two Members posting the same Problem is legitimate, and showing similar Problems belongs with keyword search.
+
+## Consequences
+
+- A Member may post 1 Problem a minute and 5 a day, or 2 a day during the 24 hours after they consented; Solutions have the same caps, counted apart from Problems.
+- The whole site accepts 60 Problems an hour and 200 a day, and the same again for Solutions.
+  Reaching a site-wide cap closes that kind of posting for everyone until the window rolls over, while reading and **Votes** stay open.
+- The windows are rolling and the limits are constants in code, not environment variables, as in ADR 0015.
+  Nobody is exempt: the site has no roles, and a maintainer who loads many Problems does it from the command line.
+- A post counts once it is stored, and keeps counting if its Member removes it or a maintainer hides it, so removing a post must leave something to count.
+  A post refused by validation, by a cap or as a duplicate does not count, and edits are not capped by this decision.
+- A Problem with the same title and description, as stored, as one the same Member posted and that is still on the site is refused, with a link to the one already there.
+  The duplicate check runs before the caps, and a repeat within 10 minutes is answered as a success that leads to the Problem already there, so a double click meets neither the refusal nor the cap of one a minute.
+  Whether a repository address may be posted twice is a rule about what a Solution is, decided with it.
+- The count and the insert run in one transaction serialised per Member, so a Member never exceeds their own cap; the site-wide cap may overshoot by the few posts that different Members land in the same instant.
+- The post that fills a site-wide cap logs a warning and emails the **Operator**, by the route a report takes, so the email needs no record of having been sent; if it fails the post still stands.
+- The form page checks the caps when it is requested and shows the message in place of the form, so nobody writes a Problem they cannot post; the check on the `POST` stays as the backstop and answers `303` like every other form ([ADR 0001](0001-nextjs-as-thin-ssr-frontend.md)).
+  A cap can then only be met with a text in hand when it filled while the Member was writing, which is rare enough that the browser's Back is the way to recover the text, and no draft is stored.
+  When a site-wide cap and a Member's cap are both reached, the site-wide one is answered, since waiting the other out would not help.
+- The site shows, in Spanish, with the wait rounded up, in minutes under an hour and in hours otherwise, and with "soluciones" in place of "problemas" for a Solution:
+  - "Ya publicaste varios problemas hoy. Podrás publicar otro en N horas." for the daily cap;
+  - "En tu primer día puedes publicar 2 problemas. Podrás publicar otro en N horas." for the first-day cap;
+  - "Acabas de publicar. Espera un minuto antes de publicar otro." for the cap of one a minute;
+  - "En este momento no se pueden publicar problemas. Inténtalo más tarde." for a site-wide cap;
+  - "Ya publicaste este problema." for a duplicate.
+- **Votes**, reports and images take the same mechanism with their own numbers, each decided with its feature.

@@ -16,6 +16,10 @@ The login screen itself only informs, with a short notice and a link to `/privac
 ## Consequences
 
 - Age is declared, not verified; the law prescribes no method.
+- Amended when the site opened for posting ([issue #165](https://github.com/redplanettribe/problem_repo/issues/165)): consent is still the basis for everything a Member does, and the second box now also says that what they post and their **Public page** are public.
+  Two things rest on something else, because the person is not, or is no longer, a Member.
+  Someone who sends a **Report** consents by sending the form, under a short notice on it and with no box.
+  The list that keeps a **Login** **Blocked** after its Member has left ([ADR 0020](0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)) rests on the Operator's legitimate interest in protecting the site and the people who use it from repeated abuse, since consent ends with leaving; contract stays rejected, so the **Posting rules** are never something a Member accepts.
 - Each Member records when they consented and to which consent version.
   A material change to the Privacy notice (a new purpose, kind of data or recipient) bumps the version, and a Member on an older one sees the consent screen again on their next visit; declining leads to leaving.
 - Withdrawing consent must be as easy as giving it, so leaving the site is self-service in the same spec, and it erases the Member's identifier, username and consent record; [ADR 0017](0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md) decides how, and keeps the username's folded form.

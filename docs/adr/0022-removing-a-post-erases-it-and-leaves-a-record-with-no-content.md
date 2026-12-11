@@ -1,0 +1,29 @@
+# Removing a post erases it and leaves a record with no content
+
+A **Member** can remove a **Problem** or a **Solution** they posted, and a maintainer can remove any post from the command line; either way the post is **Removed**: its text, its images and everything attached to it are really deleted, at once, and nothing brings it back.
+A **Member** removing their own post is asking for erasure, and Ecuador's data protection law treats a row kept out of view as suspension, not elimination, so an unseen copy would need a basis and a line in the **Privacy notice** that nothing in the site's design uses.
+What stays is a record with no content, because the post's number is never reused ([ADR 0018](0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) and the posting caps are counted from what a Member posted, removed or not.
+For the same reason an edit overwrites: no earlier version of a post is kept.
+
+## Considered Options
+
+- **Withdrawing from view and keeping the row**: allows an undo and leaves maintainers the text of a removed post, but it is what **Hidden** already is, and it keeps personal data the Member meant to erase.
+- **Erasing after a grace period**: gives second thoughts a window, but every read must skip half-removed posts and the Privacy notice must explain the delay; a confirmation page is the guard instead.
+- **Refusing removal once a Problem has Votes or Solutions**, or keeping it as posted by nobody: spares the community the loss, but the text is the poster's, and the refusal only moves the same removal to an email to the **Operator**.
+- **Leaving no record at all**: the cleanest erasure, but a Member could post, remove and post again without ever meeting a cap.
+- **Keeping earlier versions of an edited post**: shows what voters saw before an edit, but keeps exactly what a Member edited out, and no part of moderation reads it.
+
+## Consequences
+
+- The record holds the post's number, its kind, when it was posted, when it was removed and who posted it.
+  The hourly cleanup task of [ADR 0011](0011-sessions-live-in-a-postgres-table-we-own.md) clears who posted it after 24 hours, the longest window a posting cap looks back; leaving the site clears it at once, as for any post ([ADR 0017](0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)).
+- A removed Problem's **Votes** are deleted, and so is every statement that a Solution addresses it; the Solutions themselves stay, even one left addressing no Problem.
+  A removed Solution takes with it every statement that it addresses a Problem, whoever made them, and the record does not hold its **Repository**, which anyone can post again as a new Solution.
+- Images are deleted from the object store, whose public cache may outlive the deletion; the images spec bounds that.
+- Only the Member a post is posted by can remove it, whatever Votes or Solutions it has gathered, on a confirmation page that counts what goes with it and says it cannot be undone.
+  A post that is posted by nobody can be removed only by a maintainer, so a Member is told to remove what they want gone before leaving the site.
+- A maintainer's removal, for a data request or plainly illegal content, leaves the same record plus the reason category, and counts toward the poster's caps the same way.
+  Removing a Hidden post keeps the date and reason category of the hide and nothing else.
+- An edit is marked with the date of the last one and nothing more.
+  A report about what a post used to say cannot be checked against the site.
+- A removed post answers the plain 404 of ADR 0018, like a number never assigned.

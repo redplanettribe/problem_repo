@@ -9,9 +9,26 @@ A concrete need someone in the community has, stated independently of any softwa
 It may have zero or more Solutions.
 _Avoid_: Need, request, necesidad, issue
 
+**Place**:
+Where a Problem occurs, in the words of the Member who posted it; a Problem may have no Place, and a Place is not checked against any list of barrios or parroquias.
+_Avoid_: Location, address, barrio, sector, ubicación
+
 **Solution**:
-An open-source project that addresses one or more Problems.
+An open-source project that addresses at least one Problem when it is posted; it stays on the site even when none of those Problems can be seen any more.
 _Avoid_: Project, repo, app, solución
+
+**Repository**:
+The public source code of a Solution, on GitHub, GitLab.com or Codeberg; a Solution has exactly one, and no two Solutions share one.
+_Avoid_: Repo, and using it to mean the Solution itself
+
+**Addresses**:
+What a Solution does to a Problem once a Member says so; any Member may say it, not only the one who posted either.
+Always the verb: there is no noun for the pairing.
+_Avoid_: Link (as a noun), match, tag
+
+**Where to use it**:
+The optional address where a person can use a Solution without reading its code; the site calls it "¿Dónde se usa?".
+_Avoid_: Demo, homepage, website
 
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
@@ -19,9 +36,22 @@ A Member is known publicly by their Username.
 _Avoid_: User, account, contributor (a contributor is someone who contributes code to this repository), usuario
 
 **Username**:
-The unique name a Member picks on first login, and in v1 the whole of their profile; the site calls it "nombre de usuario", the one place "usuario" appears.
+The unique name a Member picks on first login; the site calls it "nombre de usuario", the one place "usuario" appears.
 Two Usernames that differ only in capitals or accents are the same Username.
 _Avoid_: Handle, nickname, alias, display name
+
+**Public page**:
+The page that shows, under a Member's Username, their Avatar and the Problems and Solutions they posted; it exists only while the Member does.
+_Avoid_: Profile (the profile page is the private one, seen only by its Member), member page, account page
+
+**Avatar**:
+The one picture a Member may show on their Public page; it is the Member's own and is erased when they leave the site.
+_Avoid_: Profile picture, photo, icon
+
+**Image**:
+A picture attached to a Problem or Solution by the Member who posted it; it belongs to the post, so it stays when that Member leaves the site.
+An Avatar is not an Image.
+_Avoid_: Photo, picture, attachment, screenshot, file
 
 **Posted by**:
 The Member who put a Problem or Solution on the site; every Problem is posted by exactly one Member, or by nobody once that Member has left the site.
@@ -35,7 +65,22 @@ _Avoid_: Request (as a noun), ticket
 **Vote**:
 A Member's mark that a Problem deserves a Solution; a Member has at most one Vote on a Problem and can withdraw it.
 A Vote does not claim the Member has the Problem themselves, and Solutions have no Votes.
-_Avoid_: Upvote, like, rating, apoyo
+There is no Vote against a Problem.
+_Avoid_: Upvote, downvote, like, rating, apoyo
+
+**Report**:
+A message from anyone, Member or not, telling the Operator that a Problem or a Solution should not be on the site; the site calls it "reportar".
+_Avoid_: Flag, complaint, denuncia (a criminal complaint in Ecuador)
+
+**Hidden**:
+Said of a Problem or Solution that a maintainer has taken out of public view; only the Member who posted it still sees it, and it can be shown again.
+Distinct from Removed.
+_Avoid_: Deleted, suspended, moderated
+
+**Removed**:
+Said of a Problem or Solution erased from the site for good, by the Member who posted it or by a maintainer; unlike a Hidden one, nothing brings it back.
+The site calls it "eliminar".
+_Avoid_: Deleted, withdrawn, archived, borrado
 
 **Login**:
 One way a Member proves who they are, such as a particular Google Account or email address; a Member has one or more Logins, and a returning Member is recognised by their Login, never by their Username.
@@ -55,10 +100,19 @@ Distinct from a maintainer, who works on the code.
 _Avoid_: Owner, admin, controller, responsable
 
 **Privacy notice**:
-The page that tells a person, in Spanish, what the Operator does with their personal data, and that they consent to before becoming a Member.
+The page that tells a person, Member or not, in Spanish, what the Operator does with their personal data; a person consents to it before becoming a Member.
 _Avoid_: Privacy policy, terms, aviso legal
 
+**Posting rules**:
+The page that says, in Spanish, what may not be posted on the site, such as another person's personal data or a photograph of someone recognisable; the site calls it "Normas para publicar".
+A Member reads them and never consents to them, so they are not part of the Privacy notice.
+_Avoid_: Terms, terms of service, community guidelines, code of conduct
+
 **Leaving the site**:
-A Member ending their membership themselves: their Logins, Username and consent are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
+A Member ending their membership themselves: their Logins, Username, consent and Votes are erased at once, their Username is never given to anyone else, and what they posted stays without their name.
 Someone who comes back with the same email address is a new Member.
 _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
+
+**Blocked**:
+Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
+_Avoid_: Banned, suspended, disabled
