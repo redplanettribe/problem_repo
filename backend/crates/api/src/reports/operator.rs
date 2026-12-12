@@ -1,13 +1,9 @@
 use std::fmt::Write as _;
 
-use time::{Date, Month, OffsetDateTime, UtcOffset};
+use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::infrastructure::{ReportReadModel, received_since};
-
-/// What `backend report list --since` was given is not a date written as `YYYY-MM-DD`.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{0}` is not a date; write it as YYYY-MM-DD, such as 2026-12-01")]
-pub struct NotADate(String);
+use crate::operator_date::{NotADate, date_given};
 
 /// The day `backend report list --since <date>` lists **Reports** from, read from `since`,
 /// a date written as `YYYY-MM-DD`. The command reads it before it connects to anything.
@@ -16,20 +12,7 @@ pub struct NotADate(String);
 ///
 /// [`NotADate`] when `since` is not a date written that way, a time included.
 pub fn report_list_since(since: &str) -> Result<Date, NotADate> {
-    read_date(since).ok_or_else(|| NotADate(since.to_owned()))
-}
-
-fn read_date(text: &str) -> Option<Date> {
-    let mut parts = text.split('-');
-    let (year, month, day) = (parts.next()?, parts.next()?, parts.next()?);
-    let digits = |part: &str, length: usize| {
-        part.len() == length && part.bytes().all(|byte| byte.is_ascii_digit())
-    };
-    if parts.next().is_some() || !digits(year, 4) || !digits(month, 2) || !digits(day, 2) {
-        return None;
-    }
-    let month = Month::try_from(month.parse::<u8>().ok()?).ok()?;
-    Date::from_calendar_date(year.parse().ok()?, month, day.parse().ok()?).ok()
+    date_given(since)
 }
 
 /// `backend report list` could not read the **Reports**. Why is already in the log.

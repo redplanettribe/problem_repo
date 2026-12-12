@@ -19,6 +19,7 @@ pub use infrastructure::{
     PgSessionRepository, RecordingSender, SenderAdapter, SessionToken, insert_member,
 };
 pub use operator::{
-    LeavesReapplied, OperatorCommandError, ReapplyLeavesError, leave_by_username, list_departures,
-    reapply_leaves, send_operator_email_test,
+    LeavesReapplied, MemberBlocked, MemberCommandError, MemberToBlock, OperatorCommandError,
+    ReapplyLeavesError, UnreadableMemberCommand, block_by_username, leave_by_username,
+    list_departures, reapply_leaves, send_operator_email_test, unblock_by_username,
 };

@@ -1,6 +1,7 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
-//! `operator email-test` does without SES, the `report` command a date it cannot read, and the
-//! `problem` commands a number or a reason they cannot read.
+//! `operator email-test` does without SES, the `report` command a date it cannot read, the
+//! `problem` commands a number or a reason they cannot read, and the `member block` command a
+//! reason or a date it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -265,4 +266,55 @@ fn a_problem_command_it_does_not_know_is_refused() {
     assert!(!output.status.success());
     let log = log_of(&output);
     assert!(log.contains("unknown `problem` command"), "{log}");
+}
+
+#[test]
+fn member_block_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["member", "block", "--username", "ana", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to block a Member; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn member_block_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(
+        &[
+            "member",
+            "block",
+            "--username",
+            "ana",
+            "--reason",
+            "spam",
+            "--until",
+            "01/03/2027",
+        ],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/03/2027` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_member_block_without_a_reason_is_refused() {
+    let output = backend(&["member", "block", "--username", "ana"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `member` command"), "{log}");
 }

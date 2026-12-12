@@ -10,4 +10,4 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::routes;
-pub use operator::{ListReportsError, NotADate, list_reports, report_list_since};
+pub use operator::{ListReportsError, list_reports, report_list_since};

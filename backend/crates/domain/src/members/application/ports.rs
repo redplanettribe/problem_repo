@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
 use crate::members::{
-    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
+    Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
 use crate::reports::{Report, ReportCap};
@@ -230,6 +230,22 @@ pub trait MemberRepository {
         &self,
         departed_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
+
+    /// Records `block` on every **Login** of the **Member** `member_id`, in place of any
+    /// block recorded before, and answers whether the Member has a Login; when they have
+    /// none, as when they left the site a moment ago, nothing changes (ADR 0020).
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
+
+    /// Clears the block of every **Login** of the **Member** `member_id`, and answers
+    /// whether one of them was **Blocked**, lapsed or not.
+    async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError>;
+
+    /// The block recorded on each **Login** of the **Member** `member_id` that has one,
+    /// lapsed or not: the repository applies no rule.
+    async fn blocks(&self, member_id: MemberId) -> Result<Vec<Block>, RepositoryError>;
+
+    /// Clears every block that lapses at or before `until_at_or_before`.
+    async fn lift_blocks(&self, until_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
 }
 
 /// An email, a **Login code** or one to the **Operator**, could not be handed over for

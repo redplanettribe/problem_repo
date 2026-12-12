@@ -7,7 +7,8 @@
 //! proves that the site's email reaches the Operator's mailbox, and
 //! `backend report list --since <date>` prints the **Reports** received since a date, and
 //! `backend problem hide` and `backend problem unhide` take a **Problem** out of view and show
-//! it again (spec #202).
+//! it again, and `backend member block` and `backend member unblock` stop a **Member** from
+//! writing and let them write again (spec #202).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -16,17 +17,20 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, ProblemToHide, SenderAdapter,
-    check_schema, clean_up, hide_problem_by_number, init_logging, leave_by_username,
-    list_departures, list_reports, problem_number_given, reapply_leaves, report_list_since, router,
-    send_operator_email_test, unhide_problem_by_number,
+    AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, MemberToBlock, ProblemToHide,
+    SenderAdapter, block_by_username, check_schema, clean_up, hide_problem_by_number, init_logging,
+    leave_by_username, list_departures, list_reports, problem_number_given, reapply_leaves,
+    report_list_since, router, send_operator_email_test, unblock_by_username,
+    unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
-    |member departures|member reapply-leaves|operator email-test|report list --since <date>\
+    |member departures|member reapply-leaves\
+    |member block --username <name> --reason <category> [--until <date>]\
+    |member unblock --username <name>|operator email-test|report list --since <date>\
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
@@ -48,6 +52,25 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["member", "leave", "--username", username] => member_leave(username).await,
         ["member", "departures"] => member_departures().await,
         ["member", "reapply-leaves"] => member_reapply_leaves().await,
+        [
+            "member",
+            "block",
+            "--username",
+            username,
+            "--reason",
+            reason,
+        ] => member_block(username, reason, None).await,
+        [
+            "member",
+            "block",
+            "--username",
+            username,
+            "--reason",
+            reason,
+            "--until",
+            until,
+        ] => member_block(username, reason, Some(until)).await,
+        ["member", "unblock", "--username", username] => member_unblock(username).await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         ["operator", "email-test"] => operator_email_test().await,
         ["operator", ..] => Err(anyhow!("unknown `operator` command; {USAGE}")),
@@ -145,6 +168,38 @@ async fn member_reapply_leaves() -> anyhow::Result<()> {
         erased_again = reapplied.erased_again,
         "the leaves are applied again"
     );
+    Ok(())
+}
+
+/// Blocks every **Login** of the **Member** known by `username`, then exits: what a
+/// maintainer runs on someone who abuses the site. What it was given is read before it
+/// connects, so an unknown reason or a date it cannot read changes nothing.
+///
+/// The log line carries the id, the reason and when the block lapses, and never the name, as
+/// `member leave` does.
+async fn member_block(username: &str, reason: &str, until: Option<&str>) -> anyhow::Result<()> {
+    let member = MemberToBlock::read(username, reason, until)?;
+    let pool = operator_pool().await?;
+    let blocked = block_by_username(&pool, &member).await;
+    pool.close().await;
+    let blocked = blocked?;
+    tracing::info!(
+        member_id = %blocked.member_id,
+        reason = member.reason(),
+        until = %blocked.until,
+        "the Member is Blocked"
+    );
+    Ok(())
+}
+
+/// Lifts the block of the **Member** known by `username`, then exits: what a maintainer runs
+/// when a block was a mistake.
+async fn member_unblock(username: &str) -> anyhow::Result<()> {
+    let pool = operator_pool().await?;
+    let unblocked = unblock_by_username(&pool, username).await;
+    pool.close().await;
+    let member_id = unblocked?;
+    tracing::info!(%member_id, "the Member is no longer Blocked");
     Ok(())
 }
 

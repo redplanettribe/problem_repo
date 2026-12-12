@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE logins SET blocked_until = NULL, blocked_reason = NULL\n             WHERE blocked_until <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db57899ce37f06a9ae03f0ae3d5d93a5e0a8aecfa6613515996925c30b1054ab"
+}

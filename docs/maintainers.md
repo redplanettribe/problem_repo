@@ -89,6 +89,34 @@ It clears all three, logs the reason the **Problem** had been hidden for, and th
 Each command exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already in that state, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
 A database backup restored later loses the hides made after it was taken: hide those **Problems** again.
 
+## Blocking a Member
+
+A **Member** who abuses the site, such as by posting spam again after a hide, is stopped from writing by blocking them ([ADR 0020](adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
+Run this in the production container:
+
+```sh
+backend member block --username <name> --reason <category> [--until <date>]
+```
+
+The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
+A block carries no note, so that nothing written about a person is kept.
+It is recorded on every **Login** the **Member** has, and lasts a year, or until 00:00 UTC of the date given as `YYYY-MM-DD`, which must be a later day than today in UTC.
+Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
+The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
+
+The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**.
+A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report** and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
+
+To lift a block that was a mistake:
+
+```sh
+backend member unblock --username <name>
+```
+
+The name is matched as the site matches one, so its capitals and accents do not matter.
+Each command exits with a failure that says so when no **Member** has that **Username**, and `unblock` when the **Member** is not **Blocked**, and then changes nothing; a category or a date it cannot read is refused before it connects to the database.
+A database backup restored later loses the blocks made after it was taken: block those **Members** again.
+
 ## A Member who asks by email to leave the site
 
 A **Member** who can log in leaves the site themselves, from their profile page.

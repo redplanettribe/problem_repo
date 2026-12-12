@@ -3,13 +3,14 @@
 //! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
 //! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
 //! composition root: it defines `AppState` and builds the router. `cleanup` runs each
-//! feature's hourly cleanup.
+//! feature's hourly cleanup, and `operator_date` reads the date an Operator's command is given.
 
 mod app;
 mod cleanup;
 mod health;
 mod http;
 mod members;
+mod operator_date;
 mod platform;
 mod problems;
 mod reports;
@@ -22,11 +23,13 @@ pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // and to read the Login code and the email to the Operator its app sent.
 pub use members::{
     CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE, LeavesReapplied,
-    LoginToken, NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
-    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
-    insert_member, leave_by_username, list_departures, login_cookie, reapply_leaves,
-    send_operator_email_test, session_cookie,
+    LoginToken, MemberBlocked, MemberCommandError, MemberToBlock, NoRandomness,
+    OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, ReapplyLeavesError,
+    RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, UnreadableMemberCommand,
+    block_by_username, insert_member, leave_by_username, list_departures, login_cookie,
+    reapply_leaves, send_operator_email_test, session_cookie, unblock_by_username,
 };
+pub use operator_date::NotADate;
 pub use platform::config::{
     Config, ConfigError, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
 };
@@ -38,4 +41,4 @@ pub use problems::{
     ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
     problem_number_given, unhide_problem_by_number,
 };
-pub use reports::{ListReportsError, NotADate, list_reports, report_list_since};
+pub use reports::{ListReportsError, list_reports, report_list_since};

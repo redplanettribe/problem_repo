@@ -1,15 +1,18 @@
 use domain::members::application::{
-    OperatorEmail, OperatorEmailSender as _, SenderError, leave_the_site, reapply_leave,
+    BlockMemberError, OperatorEmail, OperatorEmailSender as _, SenderError, UnblockMemberError,
+    block_member, leave_the_site, reapply_leave, unblock_member,
 };
 use domain::members::{MemberId, Username};
+use domain::reports::ReportReason;
 use sqlx::PgPool;
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::infrastructure::{
     PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id, member_with_username,
 };
+use crate::operator_date::{NotADate, date_given};
 
 /// The Operator's command could not finish. What failed is already in the log. The one thing
 /// the command was doing did not happen: a **Member** who was leaving is as they were, and a
@@ -44,16 +47,7 @@ pub async fn leave_by_username(
     pool: &PgPool,
     username: &str,
 ) -> Result<Option<MemberId>, OperatorCommandError> {
-    // Not `Username::new`: a Member's name must still be found if a rule tightened or a list
-    // grew after they picked it.
-    let username = Username::from_storage(username.to_owned());
-    let member_id = member_with_username(pool, &username)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "cannot read the Member with that Username");
-            OperatorCommandError
-        })?;
-    let Some(member_id) = member_id else {
+    let Some(member_id) = member_known_as(pool, username).await? else {
         return Ok(None);
     };
     let members = PgMemberRepository::new(pool);
@@ -61,6 +55,172 @@ pub async fn leave_by_username(
         .await
         .map_err(|_| OperatorCommandError)?;
     Ok(left.then_some(member_id))
+}
+
+/// The **Member** known by `username`, read as the site reads one, on its folded form, so
+/// the maintainer need not match its capitals or accents; `None` when it is no Member's.
+async fn member_known_as(
+    pool: &PgPool,
+    username: &str,
+) -> Result<Option<MemberId>, OperatorCommandError> {
+    // Not `Username::new`: a Member's name must still be found if a rule tightened or a list
+    // grew after they picked it.
+    let username = Username::from_storage(username.to_owned());
+    member_with_username(pool, &username)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "cannot read the Member with that Username");
+            OperatorCommandError
+        })
+}
+
+/// What `backend member block` was given cannot be read. The command reads it before it
+/// connects to anything, so nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UnreadableMemberCommand {
+    /// `--reason` was not one of the four reasons.
+    #[error("`{0}` is not a reason to block a Member; give one of {reasons}", reasons = reason_names())]
+    UnknownReason(String),
+    /// `--until` was not a date written as `YYYY-MM-DD`.
+    #[error(transparent)]
+    NotADate(#[from] NotADate),
+}
+
+/// The names of the four reasons, as the command takes them.
+fn reason_names() -> String {
+    let names = ReportReason::ALL.map(ReportReason::name);
+    let (last, others) = names.split_last().unwrap_or((&"", &[]));
+    format!("{} or {last}", others.join(", "))
+}
+
+/// What `backend member block --username <name> --reason <category> [--until <date>]` asks
+/// for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberToBlock {
+    username: String,
+    reason: ReportReason,
+    until: Option<Date>,
+}
+
+impl MemberToBlock {
+    /// Reads what the command was given: the **Username**, one of the four reasons by the
+    /// name a **Report** gives it, and the date the block lasts until, if any, written as
+    /// `YYYY-MM-DD`.
+    ///
+    /// # Errors
+    ///
+    /// [`UnreadableMemberCommand`] names the first of the reason and the date it cannot read.
+    pub fn read(
+        username: &str,
+        reason: &str,
+        until: Option<&str>,
+    ) -> Result<Self, UnreadableMemberCommand> {
+        let reason = ReportReason::from_name(reason)
+            .ok_or_else(|| UnreadableMemberCommand::UnknownReason(reason.to_owned()))?;
+        let until = until.map(date_given).transpose()?;
+        Ok(Self {
+            username: username.to_owned(),
+            reason,
+            until,
+        })
+    }
+
+    /// The name of the reason the **Member** is blocked for.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        self.reason.name()
+    }
+}
+
+/// Why `backend member block` or `backend member unblock` changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MemberCommandError {
+    /// No **Member** has the **Username**, in any capitals or accents.
+    #[error("no Member has that Username; nothing changed")]
+    NoMember,
+    /// The block was to last until a day that has already begun, in UTC.
+    #[error("{0} has already begun in UTC; give a later date; nothing changed")]
+    UntilHasPassed(Date),
+    /// The **Member** was not **Blocked**.
+    #[error("that Member is not Blocked; nothing changed")]
+    NotBlocked,
+    /// The database refused; why is already in the log, and the **Member** is as they were.
+    #[error("the database refused; the Member is as they were")]
+    Failed,
+}
+
+impl From<OperatorCommandError> for MemberCommandError {
+    fn from(_: OperatorCommandError) -> Self {
+        Self::Failed
+    }
+}
+
+/// What [`block_by_username`] recorded, for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberBlocked {
+    /// The id of the **Member** who is now **Blocked**.
+    pub member_id: MemberId,
+    /// When the block lapses.
+    pub until: OffsetDateTime,
+}
+
+/// Blocks every **Login** of the **Member** `member.username` names, now, so they may no
+/// longer write (ADR 0020): until the start of the day given, in UTC, or for a year. Blocking
+/// a **Blocked** Member again renews the block with the new reason and date.
+///
+/// It ends no session, and the Member still logs in, reads, sends a **Report** and leaves the
+/// site.
+///
+/// # Errors
+///
+/// [`MemberCommandError`] when no **Member** has the **Username**, the date has already
+/// begun, or the database refused.
+pub async fn block_by_username(
+    pool: &PgPool,
+    member: &MemberToBlock,
+) -> Result<MemberBlocked, MemberCommandError> {
+    let member_id = member_known_as(pool, &member.username)
+        .await?
+        .ok_or(MemberCommandError::NoMember)?;
+    let until = member.until.map(|day| day.midnight().assume_utc());
+    let members = PgMemberRepository::new(pool);
+    let now = OffsetDateTime::now_utc();
+    let block = block_member(&members, member_id, member.reason, until, now)
+        .await
+        .map_err(|error| match error {
+            BlockMemberError::UntilHasPassed => {
+                MemberCommandError::UntilHasPassed(member.until.unwrap_or(now.date()))
+            }
+            BlockMemberError::NoMember => MemberCommandError::NoMember,
+            BlockMemberError::Repository(_) => MemberCommandError::Failed,
+        })?;
+    Ok(MemberBlocked {
+        member_id,
+        until: block.until(),
+    })
+}
+
+/// Lifts the block of the **Member** known by `username`, in any capitals or accents, so a
+/// mistake costs nothing (spec #202). Answers the id the Member has, for the log.
+///
+/// # Errors
+///
+/// [`MemberCommandError`] when no **Member** has the **Username**, they are not **Blocked**,
+/// or the database refused.
+pub async fn unblock_by_username(
+    pool: &PgPool,
+    username: &str,
+) -> Result<MemberId, MemberCommandError> {
+    let member_id = member_known_as(pool, username)
+        .await?
+        .ok_or(MemberCommandError::NoMember)?;
+    unblock_member(&PgMemberRepository::new(pool), member_id)
+        .await
+        .map_err(|error| match error {
+            UnblockMemberError::NotBlocked => MemberCommandError::NotBlocked,
+            UnblockMemberError::Repository(_) => MemberCommandError::Failed,
+        })?;
+    Ok(member_id)
 }
 
 /// The departures list: every departure that still holds the id the **Member** had, one per

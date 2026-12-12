@@ -86,6 +86,9 @@ crates/domain/src/
                            site-wide
     departure.rs           the Departure entity: the record that a Member left the site, the 8
                            days it keeps their id and the 5 years it is kept
+    block.rs               the Block a maintainer records on a Login: one of the four reasons of
+                           a Report, and when it lapses, a year on unless a date is given
+                           (BlockError); whether it is in force at a moment; and its unit tests
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
       ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
@@ -96,7 +99,11 @@ crates/domain/src/
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
-                           forget_old_departures, reapply_leave), each with its unit tests
+                           forget_old_departures, reapply_leave, block_member, unblock_member,
+                           lift_lapsed_blocks), each with its unit tests
+      may_write.rs         may_write: the one place that answers whether a Member may write,
+                           which every write asks: not while a block on one of their Logins is
+                           in force; and its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
   reports/                 the Reports feature
     mod.rs                 re-exports Report, its reason (ReportReason), what was typed
@@ -128,6 +135,8 @@ crates/api/src/
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
   cleanup.rs               clean_up(), which `backend serve` runs every hour: it runs each
                            feature's own
+  operator_date.rs         date_given() and NotADate: how an Operator's command reads a date,
+                           strictly YYYY-MM-DD, for `--since` and `--until` alike
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
@@ -139,8 +148,11 @@ crates/api/src/
     operator.rs            what the `backend member` commands run for the Operator:
                            leave_by_username(), the use case of the "Sí, dejar el sitio"
                            button; list_departures() and reapply_leaves(), which write and read
-                           the departures list around the restore of a database backup; and
-                           send_operator_email_test(), what `backend operator email-test` runs
+                           the departures list around the restore of a database backup;
+                           MemberToBlock, block_by_username() and unblock_by_username(), what
+                           `backend member block` and `backend member unblock` read and run;
+                           and send_operator_email_test(), what `backend operator email-test`
+                           runs
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
                            check_login_code, become_member, cancel_pending_login,
@@ -179,8 +191,9 @@ crates/api/src/
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed
                            Privacy notice, the transaction that erases a Member, the one that
-                           erases a Member a restored backup brought back, and how the records
-                           of departures age
+                           erases a Member a restored backup brought back, how the records
+                           of departures age, and the block on each Login: recorded, cleared,
+                           read and lifted once it lapses
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
@@ -254,8 +267,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number` and `api::unhide_problem_by_number` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>]`, `member unblock --username <name>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::MemberToBlock::read`, `api::block_by_username` and `api::unblock_by_username` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 

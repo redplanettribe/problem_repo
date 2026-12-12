@@ -10,8 +10,8 @@ use super::ports::{
     SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
-    Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, Member,
-    MemberId, Session, SessionTokenHash, Username,
+    Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash,
+    Member, MemberId, Session, SessionTokenHash, Username,
 };
 
 /// The moment the tests call "now".
@@ -400,6 +400,7 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
 pub struct InMemoryMembers {
     members: RefCell<Vec<Member>>,
     logins: RefCell<Vec<(EmailAddress, MemberId)>>,
+    blocks: RefCell<Vec<(EmailAddress, Block)>>,
     retired_usernames: RefCell<Vec<String>>,
     sessions: RefCell<Vec<Session>>,
     departures: RefCell<Vec<Departure>>,
@@ -418,6 +419,36 @@ impl InMemoryMembers {
             .borrow_mut()
             .push((address.clone(), member.id()));
         self
+    }
+
+    /// Records `block` on the **Login** `address`, which [`Self::with_login`] kept.
+    pub fn with_block(self, address: &EmailAddress, block: Block) -> Self {
+        self.blocks.borrow_mut().push((address.clone(), block));
+        self
+    }
+
+    /// The block recorded on each **Login** that has one, by its address, in the order the
+    /// Logins were kept.
+    pub fn blocks_by_login(&self) -> Vec<(EmailAddress, Block)> {
+        let blocks = self.blocks.borrow();
+        self.logins
+            .borrow()
+            .iter()
+            .filter_map(|(address, _)| {
+                let (_, block) = blocks.iter().find(|(blocked, _)| blocked == address)?;
+                Some((address.clone(), *block))
+            })
+            .collect()
+    }
+
+    /// The addresses of the **Logins** of the **Member** `member_id`.
+    fn logins_of(&self, member_id: MemberId) -> Vec<EmailAddress> {
+        self.logins
+            .borrow()
+            .iter()
+            .filter(|(_, login_of)| *login_of == member_id)
+            .map(|(address, _)| address.clone())
+            .collect()
     }
 
     /// Keeps `folded` as the **Username** of a Member who left the site.
@@ -502,6 +533,10 @@ impl InMemoryMembers {
             return false;
         };
         let member = members.remove(index);
+        let logins = self.logins_of(member_id);
+        self.blocks
+            .borrow_mut()
+            .retain(|(address, _)| !logins.contains(address));
         self.logins
             .borrow_mut()
             .retain(|(_, login_of)| *login_of != member_id);
@@ -650,6 +685,43 @@ impl MemberRepository for InMemoryMembers {
         self.departures
             .borrow_mut()
             .retain(|departure| departure.departed_at() > departed_at_or_before);
+        Ok(())
+    }
+
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let logins = self.logins_of(member_id);
+        let mut blocks = self.blocks.borrow_mut();
+        blocks.retain(|(address, _)| !logins.contains(address));
+        blocks.extend(logins.iter().map(|address| (address.clone(), *block)));
+        Ok(!logins.is_empty())
+    }
+
+    async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let logins = self.logins_of(member_id);
+        let mut blocks = self.blocks.borrow_mut();
+        let before = blocks.len();
+        blocks.retain(|(address, _)| !logins.contains(address));
+        Ok(blocks.len() < before)
+    }
+
+    async fn blocks(&self, member_id: MemberId) -> Result<Vec<Block>, RepositoryError> {
+        self.working()?;
+        let logins = self.logins_of(member_id);
+        let blocks = self.blocks.borrow();
+        Ok(blocks
+            .iter()
+            .filter(|(address, _)| logins.contains(address))
+            .map(|(_, block)| *block)
+            .collect())
+    }
+
+    async fn lift_blocks(&self, until_at_or_before: OffsetDateTime) -> Result<(), RepositoryError> {
+        self.working()?;
+        self.blocks
+            .borrow_mut()
+            .retain(|(_, block)| block.until() > until_at_or_before);
         Ok(())
     }
 }
