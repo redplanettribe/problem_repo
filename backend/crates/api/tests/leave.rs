@@ -628,7 +628,7 @@ async fn a_member_whose_rows_come_back_beside_their_departure_is_erased_with_no_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn reapplying_the_leave_of_a_blocked_member_lists_their_login_as_the_leave_did(pool: PgPool) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
-    let blocked = api::MemberToBlock::read("José", "personal-data", None, false).unwrap();
+    let blocked = api::MemberToBlock::read("José", "personal-data", None).unwrap();
     api::block_by_username(&pool, &common::block_list_key(), &blocked)
         .await
         .unwrap();

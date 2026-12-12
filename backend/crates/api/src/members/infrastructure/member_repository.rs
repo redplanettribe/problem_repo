@@ -4,7 +4,7 @@ use domain::members::{
 };
 use domain::problems::Hiding;
 use domain::reports::ReportReason;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
 
 use super::block_list::{BlockListKey, delete_lapsed_entries, take_listed_block};
@@ -174,27 +174,30 @@ impl MemberRepository for PgMemberRepository<'_> {
         Ok(())
     }
 
-    async fn block(
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError> {
+        block_logins(self.pool, member_id, block)
+            .await
+            .map_err(failed("block the Member's Logins"))
+    }
+
+    async fn block_hiding_posts(
         &self,
         member_id: MemberId,
         block: &Block,
-        hide_posts: Option<&Hiding>,
+        hiding: &Hiding,
     ) -> Result<Option<u64>, RepositoryError> {
         let block_and_hide = async {
             let mut transaction = self.pool.begin().await?;
-            if !block_logins(&mut transaction, member_id, block).await? {
+            if !block_logins(&mut *transaction, member_id, block).await? {
                 return Ok(None);
             }
-            let hidden = match hide_posts {
-                Some(hiding) => hide_posts_of(&mut transaction, member_id, hiding).await?,
-                None => 0,
-            };
+            let hidden = hide_posts_of(&mut transaction, member_id, hiding).await?;
             transaction.commit().await?;
             Ok(Some(hidden))
         };
         block_and_hide
             .await
-            .map_err(failed("block the Member's Logins"))
+            .map_err(failed("block the Member and hide what they posted"))
     }
 
     async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError> {
@@ -262,7 +265,7 @@ impl MemberRepository for PgMemberRepository<'_> {
 /// Records `block` on every **Login** of the **Member** `member_id`, and answers whether they
 /// have one.
 async fn block_logins(
-    connection: &mut PgConnection,
+    executor: impl PgExecutor<'_>,
     member_id: MemberId,
     block: &Block,
 ) -> Result<bool, sqlx::Error> {
@@ -272,7 +275,7 @@ async fn block_logins(
         block.until(),
         block.reason().name(),
     )
-    .execute(connection)
+    .execute(executor)
     .await?;
     Ok(blocked.rows_affected() > 0)
 }

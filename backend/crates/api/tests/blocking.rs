@@ -33,7 +33,7 @@ async fn block(
     reason: &str,
     until: Option<&str>,
 ) -> Result<(), MemberCommandError> {
-    let member = MemberToBlock::read(username, reason, until, false).unwrap();
+    let member = MemberToBlock::read(username, reason, until).unwrap();
     block_by_username(pool, &common::block_list_key(), &member)
         .await
         .map(|_| ())
@@ -47,7 +47,9 @@ async fn block_hiding_posts(
     reason: &str,
     until: Option<&str>,
 ) -> Result<Option<u64>, MemberCommandError> {
-    let member = MemberToBlock::read(username, reason, until, true).unwrap();
+    let member = MemberToBlock::read(username, reason, until)
+        .unwrap()
+        .hiding_posts();
     block_by_username(pool, &common::block_list_key(), &member)
         .await
         .map(|blocked| blocked.problems_hidden)
@@ -245,7 +247,7 @@ async fn unblocking_a_member_who_is_not_blocked_says_so(pool: PgPool) {
 #[test]
 fn blocking_for_a_reason_that_is_not_one_of_the_four_is_refused() {
     for reason in ["", "abuse", "Spam", "personal_data", " spam"] {
-        let read = MemberToBlock::read("ana", reason, None, false);
+        let read = MemberToBlock::read("ana", reason, None);
 
         assert_eq!(
             read,
@@ -269,7 +271,7 @@ fn blocking_until_what_is_not_a_date_is_refused() {
         "2027-02-30",
         "2027-03-01T00:00",
     ] {
-        let read = MemberToBlock::read("ana", "spam", Some(until), false);
+        let read = MemberToBlock::read("ana", "spam", Some(until));
 
         let error = read.unwrap_err();
         assert!(
@@ -604,7 +606,7 @@ async fn a_member_who_posted_nothing_is_blocked_and_no_problem_is_hidden(pool: P
 async fn without_hide_posts_the_member_is_blocked_and_no_problem_is_hidden(pool: PgPool) {
     jose_and_ana_posted(&pool).await;
 
-    let member = MemberToBlock::read("jose", "spam", None, false).unwrap();
+    let member = MemberToBlock::read("jose", "spam", None).unwrap();
     let blocked = block_by_username(&pool, &common::block_list_key(), &member)
         .await
         .unwrap();

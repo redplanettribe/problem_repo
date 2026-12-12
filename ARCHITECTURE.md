@@ -124,8 +124,9 @@ crates/domain/src/
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
-                           forget_old_departures, reapply_leave, block_member, unblock_member,
-                           unblock_login, lift_lapsed_blocks), each with its unit tests
+                           forget_old_departures, reapply_leave, block_member,
+                           block_member_hiding_posts, unblock_member, unblock_login,
+                           lift_lapsed_blocks), each with its unit tests
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests
@@ -508,6 +509,7 @@ Today that is every **Problem** that is not **Hidden**; **Removed** is added the
 Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, shows its poster a **Hidden** **Problem**, marked `hidden`, and never why.
 The list, its count and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
 Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again.
+Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
@@ -607,7 +609,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 ```
 
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
-The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member`, `unblock_member` and `unblock_login`.
+The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member` (or `block_member_hiding_posts` with `--hide-posts`), `unblock_member` and `unblock_login`.
 A use case may need the ports of two features: `post_problem` takes a `MemberRepository` beside its `ProblemRepository`, to ask `may_write`, and its handler builds `members::PgMemberRepository` from the Members feature's surface.
 A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
 
@@ -624,7 +626,7 @@ A use case's refusal is not always an error status: a plain HTML form is answere
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
-So is `MemberRepository::block`, which, when `--hide-posts` asks, hides every **Problem** the **Member** posted in the transaction that blocks them, writing `problems` as the erasure does.
+So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem** they posted in one transaction.
 So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name.
 
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before: an `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.

@@ -745,31 +745,33 @@ impl MemberRepository for InMemoryMembers {
         Ok(())
     }
 
-    async fn block(
-        &self,
-        member_id: MemberId,
-        block: &Block,
-        hide_posts: Option<&Hiding>,
-    ) -> Result<Option<u64>, RepositoryError> {
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError> {
         self.working()?;
         let logins = self.logins_of(member_id);
-        if logins.is_empty() {
-            return Ok(None);
-        }
         let mut blocks = self.blocks.borrow_mut();
         blocks.retain(|(address, _)| !logins.contains(address));
         blocks.extend(logins.iter().map(|address| (address.clone(), *block)));
+        Ok(!logins.is_empty())
+    }
+
+    async fn block_hiding_posts(
+        &self,
+        member_id: MemberId,
+        block: &Block,
+        hiding: &Hiding,
+    ) -> Result<Option<u64>, RepositoryError> {
+        if !self.block(member_id, block).await? {
+            return Ok(None);
+        }
         let mut hidden = 0;
-        if let Some(hiding) = hide_posts {
-            for (_, kept) in self
-                .posts
-                .borrow_mut()
-                .iter_mut()
-                .filter(|(posted_by, kept)| *posted_by == member_id && kept.is_none())
-            {
-                *kept = Some(hiding.clone());
-                hidden += 1;
-            }
+        for (_, kept) in self
+            .posts
+            .borrow_mut()
+            .iter_mut()
+            .filter(|(posted_by, kept)| *posted_by == member_id && kept.is_none())
+        {
+            *kept = Some(hiding.clone());
+            hidden += 1;
         }
         Ok(Some(hidden))
     }

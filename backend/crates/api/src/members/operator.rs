@@ -1,6 +1,7 @@
 use domain::members::application::{
     BlockMemberError, OperatorEmail, OperatorEmailSender as _, SenderError, UnblockLoginError,
-    UnblockMemberError, block_member, leave_the_site, reapply_leave, unblock_login, unblock_member,
+    UnblockMemberError, block_member, block_member_hiding_posts, leave_the_site, reapply_leave,
+    unblock_login, unblock_member,
 };
 use domain::members::{EmailAddress, MemberId, Username};
 use domain::reports::ReportReason;
@@ -106,8 +107,8 @@ pub struct MemberToBlock {
 impl MemberToBlock {
     /// Reads what the command was given: the **Username**, one of the four reasons by the
     /// name a **Report** gives it, and the date the block lasts until, if any, written as
-    /// `YYYY-MM-DD`, and whether every **Problem** the **Member** posted is hidden with the
-    /// block (`--hide-posts`).
+    /// `YYYY-MM-DD`. The **Problems** the **Member** posted are left as they are, unless
+    /// [`Self::hiding_posts`] says otherwise.
     ///
     /// # Errors
     ///
@@ -116,7 +117,6 @@ impl MemberToBlock {
         username: &str,
         reason: &str,
         until: Option<&str>,
-        hide_posts: bool,
     ) -> Result<Self, UnreadableMemberCommand> {
         let reason = ReportReason::from_name(reason)
             .ok_or_else(|| UnreadableMemberCommand::UnknownReason(reason.to_owned()))?;
@@ -125,8 +125,16 @@ impl MemberToBlock {
             username: username.to_owned(),
             reason,
             until,
-            hide_posts,
+            hide_posts: false,
         })
+    }
+
+    /// The same block, which also hides every **Problem** the **Member** posted
+    /// (`--hide-posts`).
+    #[must_use]
+    pub fn hiding_posts(mut self) -> Self {
+        self.hide_posts = true;
+        self
     }
 
     /// The name of the reason the **Member** is blocked for.
@@ -205,16 +213,16 @@ pub async fn block_by_username(
     let until = member.until.map(|day| day.midnight().assume_utc());
     let members = PgMemberRepository::new(pool, block_list_key);
     let now = OffsetDateTime::now_utc();
-    let recorded = block_member(
-        &members,
-        member_id,
-        member.reason,
-        until,
-        member.hide_posts,
-        now,
-    )
-    .await
-    .map_err(|error| match error {
+    let blocked = if member.hide_posts {
+        block_member_hiding_posts(&members, member_id, member.reason, until, now)
+            .await
+            .map(|recorded| (recorded.block, Some(recorded.problems_hidden)))
+    } else {
+        block_member(&members, member_id, member.reason, until, now)
+            .await
+            .map(|block| (block, None))
+    };
+    let (block, problems_hidden) = blocked.map_err(|error| match error {
         BlockMemberError::UntilHasPassed => {
             MemberCommandError::UntilHasPassed(member.until.unwrap_or(now.date()))
         }
@@ -223,8 +231,8 @@ pub async fn block_by_username(
     })?;
     Ok(MemberBlocked {
         member_id,
-        until: recorded.block.until(),
-        problems_hidden: recorded.problems_hidden,
+        until: block.until(),
+        problems_hidden,
     })
 }
 

@@ -243,18 +243,20 @@ pub trait MemberRepository {
     ) -> Result<(), RepositoryError>;
 
     /// Records `block` on every **Login** of the **Member** `member_id`, in place of any
-    /// block recorded before, and answers `None` when the Member has no Login: as when they
-    /// left the site a moment ago, nothing changes (ADR 0020).
-    ///
-    /// Given `hide_posts`, the same step records it on every **Problem** the Member posted
-    /// that is not **Hidden** yet, and answers how many it hid; one already Hidden keeps what
-    /// was recorded then. Without it, no Problem changes and the answer is `Some(0)`. Either
-    /// all of it happens or none of it.
-    async fn block(
+    /// block recorded before, and answers whether the Member has a Login; when they have
+    /// none, as when they left the site a moment ago, nothing changes (ADR 0020).
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
+
+    /// Records `block` as [`Self::block`] does and, in the same step, `hiding` on every
+    /// **Problem** the **Member** `member_id` posted that is not **Hidden** yet; one already
+    /// Hidden keeps what was recorded then. Answers how many Problems it hid, or `None` when
+    /// the Member has no Login, and then nothing changes. Either all of it happens or none
+    /// of it.
+    async fn block_hiding_posts(
         &self,
         member_id: MemberId,
         block: &Block,
-        hide_posts: Option<&Hiding>,
+        hiding: &Hiding,
     ) -> Result<Option<u64>, RepositoryError>;
 
     /// Clears the block of every **Login** of the **Member** `member_id`, and answers

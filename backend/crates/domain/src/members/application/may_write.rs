@@ -55,11 +55,9 @@ mod tests {
             ana(),
             ReportReason::Other,
             until,
-            false,
             NOW,
         ))
-        .unwrap()
-        .block;
+        .unwrap();
         (members, block)
     }
 
@@ -104,7 +102,6 @@ mod tests {
             ana(),
             ReportReason::Other,
             None,
-            false,
             renewed_at,
         ))
         .unwrap();
