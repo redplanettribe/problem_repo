@@ -98,8 +98,10 @@ crates/domain/src/
     application/
       ports.rs             ReportRepository, which answers RepositoryError of members/
       send_report.rs       send_report: stores a Report unless its client reported the same
-                           Problem within 24 hours; and its unit tests
-      fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
+                           Problem within 24 hours, and emails a stored one to the Operator
+                           (ReportedProblem names the Problem); and its unit tests
+      fakes.rs             the handwritten in-memory fakes of the port and of
+                           OperatorEmailSender, compiled for tests only
 ```
 
 ### `backend/crates/api`: the adapters
@@ -148,12 +150,13 @@ crates/api/src/
       login_token.rs       LoginToken, and issue_login_code(), which draws a Login code
       sender.rs            SenderAdapter, the enum that implements LoginCodeSender and
                            OperatorEmailSender: Ses, Log and Recording, which keeps the codes and
-                           the emails to the Operator in memory for the tests
+                           the emails to the Operator in memory for the tests, and can be told
+                           to refuse the latter
       ses.rs               SesSender: the one request to the SES HTTP API
       sigv4.rs             AWS Signature Version 4, which signs that request
       login_email.rs       the subject and the body of the Login code email, in Spanish
       operator_email.rs    the subject, the body and the Reply-To of each email to the
-                           Operator, in Spanish
+                           Operator (the test email and a Report), in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed
@@ -222,7 +225,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 ### `backend/crates/server`: the binaries
 
 `src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves` and `operator email-test`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves` and `api::send_operator_email_test` for the Operator.
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves` and `api::send_operator_email_test` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -372,7 +375,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs` and sending a **Report** in `tests/reports.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs` and sending a **Report** in `tests/reports.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |

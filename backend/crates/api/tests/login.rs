@@ -185,13 +185,10 @@ async fn a_6_digit_code_is_sent_to_the_address_and_the_browser_goes_on_to_the_co
     let response = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_code_was_sent(&response);
-    let code = site
-        .login_codes
-        .last_code_sent_to("ana@example.test")
-        .unwrap();
+    let code = site.emails.last_code_sent_to("ana@example.test").unwrap();
     assert_eq!(code.len(), 6, "{code}");
     assert!(code.bytes().all(|digit| digit.is_ascii_digit()), "{code}");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -217,7 +214,7 @@ async fn the_code_is_sent_to_the_address_trimmed_and_lowercased(pool: PgPool) {
     let response = Ask::for_code("  Ana@Example.TEST ").send(&site).await;
 
     assert_code_was_sent(&response);
-    assert_eq!(site.login_codes.sent()[0].0, "ana@example.test");
+    assert_eq!(site.emails.sent()[0].0, "ana@example.test");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -234,7 +231,7 @@ async fn a_send_answers_the_same_for_a_members_address_and_an_unknown_one(pool: 
         assert!(set_cookie.starts_with("__Host-login="), "{set_cookie}");
         assert!(set_cookie.ends_with("; Max-Age=3600"), "{set_cookie}");
     }
-    let sent = &site.login_codes;
+    let sent = &site.emails;
     assert!(sent.last_code_sent_to(&member.email).is_some());
     assert!(sent.last_code_sent_to("nadie@example.test").is_some());
 }
@@ -250,7 +247,7 @@ async fn a_cap_answers_the_same_for_a_members_address_and_an_unknown_one(pool: P
 
         assert_sent_back(&again, "error=limite&minutos=1");
     }
-    assert_eq!(site.login_codes.sent().len(), 2);
+    assert_eq!(site.emails.sent().len(), 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -262,7 +259,7 @@ async fn what_is_not_an_email_address_sends_the_browser_back_to_the_form(pool: P
 
         assert_sent_back(&response, "error=correo");
     }
-    assert!(site.login_codes.sent().is_empty());
+    assert!(site.emails.sent().is_empty());
     assert_eq!(
         count(&pool, "SELECT count(*) FROM sent_login_codes").await,
         0
@@ -297,7 +294,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
         response.header(header::CONTENT_TYPE),
         "application/problem+json"
     );
-    assert!(site.login_codes.sent().is_empty());
+    assert!(site.emails.sent().is_empty());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -310,7 +307,7 @@ async fn asking_for_a_code_refuses_get(pool: PgPool) {
     let response = site.send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
-    assert!(site.login_codes.sent().is_empty());
+    assert!(site.emails.sent().is_empty());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -325,7 +322,7 @@ async fn a_code_asked_for_from_another_site_is_not_sent(pool: PgPool) {
     let response = site.send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert!(site.login_codes.sent().is_empty());
+    assert!(site.emails.sent().is_empty());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -335,10 +332,7 @@ async fn the_code_is_stored_only_as_a_hash_and_lasts_10_minutes_with_5_tries(poo
     Ask::for_code("ana@example.test").send(&site).await;
 
     // Asserted on the row: what is stored is the rule, and no response shows it.
-    let code = site
-        .login_codes
-        .last_code_sent_to("ana@example.test")
-        .unwrap();
+    let code = site.emails.last_code_sent_to("ana@example.test").unwrap();
     let (hash_length, is_plain_hash, tries_left, lasts_10_minutes): (i32, bool, i64, bool) =
         sqlx::query_as(
             "SELECT octet_length(code_hash), code_hash = sha256($1::bytea), tries_left,
@@ -470,7 +464,7 @@ async fn an_address_is_sent_one_code_a_minute(pool: PgPool) {
 
     assert_sent_back(&too_soon, "error=limite&minutos=1");
     assert_code_was_sent(&after_a_minute);
-    assert_eq!(site.login_codes.sent().len(), 2);
+    assert_eq!(site.emails.sent().len(), 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -485,7 +479,7 @@ async fn a_send_over_a_cap_sends_nothing_and_leaves_the_browsers_code_working(po
         .await;
 
     assert_sent_back(&capped, "error=limite&minutos=1");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
     assert_eq!(attempt(&site, Some(&cookie)).await.status, StatusCode::OK);
     assert_eq!(
         count(&pool, "SELECT count(*) FROM sent_login_codes").await,
@@ -505,7 +499,7 @@ async fn an_address_is_sent_5_codes_an_hour(pool: PgPool) {
     assert_code_was_sent(&fifth);
     // The oldest of the five was sent a little over 11 minutes ago.
     assert_sent_back(&sixth, "error=limite&minutos=49");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -520,7 +514,7 @@ async fn an_address_is_sent_10_codes_a_day(pool: PgPool) {
     assert_code_was_sent(&tenth);
     // The oldest of the ten was sent a little over 3 hours ago.
     assert_sent_back(&eleventh, "error=limite&minutos=1260");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -534,7 +528,7 @@ async fn a_client_is_sent_20_codes_an_hour(pool: PgPool) {
     assert_code_was_sent(&twentieth);
     // The oldest of the twenty was sent a little over 30 minutes ago.
     assert_sent_back(&twenty_first, "error=limite&minutos=30");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -548,7 +542,7 @@ async fn a_client_is_sent_50_codes_a_day(pool: PgPool) {
     assert_code_was_sent(&fiftieth);
     // The oldest of the fifty was sent a little over 2 hours ago.
     assert_sent_back(&fifty_first, "error=limite&minutos=1320");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -588,7 +582,7 @@ async fn a_forged_client_header_from_a_peer_that_is_not_loopback_is_ignored(pool
 
         assert_sent_back(&response, "error=limite&minutos=30");
     }
-    assert!(site.login_codes.sent().is_empty());
+    assert!(site.emails.sent().is_empty());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -654,7 +648,7 @@ async fn the_site_sends_300_codes_an_hour(pool: PgPool) {
 
     assert_code_was_sent(&three_hundredth);
     assert_sent_back(&next, "error=cerrado");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -677,7 +671,7 @@ async fn the_site_sends_1000_codes_a_day(pool: PgPool) {
 
     assert_code_was_sent(&thousandth);
     assert_sent_back(&next, "error=cerrado");
-    assert_eq!(site.login_codes.sent().len(), 1);
+    assert_eq!(site.emails.sent().len(), 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

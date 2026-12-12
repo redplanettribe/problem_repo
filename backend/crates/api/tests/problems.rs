@@ -24,7 +24,7 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
         pool,
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
-        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(
         Request::builder()

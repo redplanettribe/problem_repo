@@ -38,7 +38,7 @@ async fn the_api_serves_the_committed_document() {
         pool,
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
-        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")

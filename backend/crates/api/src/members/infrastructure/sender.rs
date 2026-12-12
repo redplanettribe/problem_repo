@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use domain::members::application::{
@@ -74,10 +75,7 @@ impl OperatorEmailSender for SenderAdapter {
                 );
                 Ok(())
             }
-            Self::Recording(recording) => {
-                recording.record_to_operator(email);
-                Ok(())
-            }
+            Self::Recording(recording) => recording.record_to_operator(email),
         }
     }
 }
@@ -91,6 +89,7 @@ pub struct RecordingSender {
     sent: Arc<Mutex<Vec<(String, String)>>>,
     operator: OperatorAddresses,
     sent_to_operator: Arc<Mutex<Vec<EmailToOperator>>>,
+    refusing_the_operator: Arc<AtomicBool>,
 }
 
 /// An email to the **Operator**, as the recording sender keeps it.
@@ -122,10 +121,21 @@ impl RecordingSender {
             sent: Arc::default(),
             operator,
             sent_to_operator: Arc::default(),
+            refusing_the_operator: Arc::default(),
         }
     }
 
-    fn record_to_operator(&self, email: &OperatorEmail) {
+    /// Makes every later email to the Operator fail, as SES does when it refuses one, and
+    /// records none of them.
+    pub fn refuse_emails_to_operator(&self) {
+        self.refusing_the_operator.store(true, Ordering::Relaxed);
+    }
+
+    fn record_to_operator(&self, email: &OperatorEmail) -> Result<(), SenderError> {
+        if self.refusing_the_operator.load(Ordering::Relaxed) {
+            tracing::warn!("the recording sender refused an email to the Operator");
+            return Err(SenderError);
+        }
         let written = operator_email::write(email);
         self.sent_to_operator
             .lock()
@@ -137,6 +147,7 @@ impl RecordingSender {
                 body: written.body,
                 reply_to: written.reply_to,
             });
+        Ok(())
     }
 
     /// Every email sent to the Operator.

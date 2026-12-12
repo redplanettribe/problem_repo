@@ -297,12 +297,13 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Tells the Operator that a Problem should not be on the site, then sends the browser back to
-         *     the Problem's page.
+         * Tells the Operator that a Problem should not be on the site, by storing a Report and
+         *     emailing it to them, then sends the browser back to the Problem's page.
          * @description A plain HTML form posts here, logged in or not, so every answer but a malformed or
          *     cross-site request, or a number that is not one, is a `303`. Nothing stored identifies who
-         *     sent it: only what was typed, the client it came from and when it arrived. A Report the
-         *     site received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
+         *     sent it: only what was typed, the client it came from and when it arrived. A stored Report
+         *     is emailed to the Operator, answered at the reply address when one was given; an email that
+         *     fails is logged and changes nothing in the answer. A Report the site received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
          *     that fills the honeypot, which is discarded, and a second one of the same Problem from the
          *     same client within 24 hours, which is not stored twice. A refusal is answered `303` to the
          *     form, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`

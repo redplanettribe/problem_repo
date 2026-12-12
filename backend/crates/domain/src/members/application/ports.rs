@@ -4,6 +4,7 @@ use crate::members::{
     EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
+use crate::reports::Report;
 
 /// Storage failed. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -258,6 +259,15 @@ pub enum OperatorEmail {
     /// The fixed message `backend operator email-test` sends, which proves the route to the
     /// Operator's mailbox before anything else uses it.
     Test,
+    /// A **Report** was stored about the **Problem** numbered `problem_number`, whose page is
+    /// at `problem_address`. The Operator's answer goes to the reporter's address, when they
+    /// gave one.
+    Report {
+        report: Report,
+        problem_number: i64,
+        /// The page's absolute address, so the Operator opens it from their mail program.
+        problem_address: String,
+    },
 }
 
 /// What carries an email to the **Operator's** mailbox: the one route a **Report** and the

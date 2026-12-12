@@ -34,7 +34,7 @@ async fn send(method: Method, uri: &str, headers: &[(&str, &str)]) -> axum::resp
         pool,
         version: "dev",
         public_origin: PUBLIC_ORIGIN.parse().unwrap(),
-        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
     })
     .oneshot(request.body(Body::empty()).unwrap())
     .await

@@ -201,8 +201,7 @@ async fn send_login_code(
     };
     let attempts = PgLoginAttemptRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let sent =
-        application::send_login_code(&attempts, &state.login_code_sender, request, now).await;
+    let sent = application::send_login_code(&attempts, &state.email_sender, request, now).await;
     match sent {
         Ok(LoginCodeSent::First) => Ok(login_outcome::code_sent(&token)),
         Ok(LoginCodeSent::Replacement) => Ok(login_outcome::code_sent_again(&token)),

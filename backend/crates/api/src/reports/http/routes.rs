@@ -16,7 +16,7 @@ use super::requests::ReportForm;
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
-use crate::problems::{self, problem_number};
+use crate::problems::{self, problem_number, problem_path};
 use crate::reports::infrastructure::PgReportRepository;
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
@@ -25,13 +25,14 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(send_report))
 }
 
-/// Tells the Operator that a Problem should not be on the site, then sends the browser back to
-/// the Problem's page.
+/// Tells the Operator that a Problem should not be on the site, by storing a Report and
+/// emailing it to them, then sends the browser back to the Problem's page.
 ///
 /// A plain HTML form posts here, logged in or not, so every answer but a malformed or
 /// cross-site request, or a number that is not one, is a `303`. Nothing stored identifies who
-/// sent it: only what was typed, the client it came from and when it arrived. A Report the
-/// site received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
+/// sent it: only what was typed, the client it came from and when it arrived. A stored Report
+/// is emailed to the Operator, answered at the reply address when one was given; an email that
+/// fails is logged and changes nothing in the answer. A Report the site received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
 /// that fills the honeypot, which is discarded, and a second one of the same Problem from the
 /// same client within 24 hours, which is not stored twice. A refusal is answered `303` to the
 /// form, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`
@@ -110,8 +111,18 @@ async fn send_report(
     };
     let client = Client::resolve(peer.ip(), &headers).to_string();
     let reports = PgReportRepository::new(&state.pool);
+    let about = application::ReportedProblem {
+        id: problem.id,
+        number: problem.number,
+        address: format!(
+            "{}{}",
+            state.public_origin,
+            problem_path(problem.number, &problem.title)
+        ),
+    };
     let now = OffsetDateTime::now_utc();
-    match application::send_report(&reports, problem.id, typed, &client, now).await {
+    match application::send_report(&reports, &state.email_sender, &about, typed, &client, now).await
+    {
         Ok(ReportReceived::Stored) => {
             tracing::info!(number, "a Report was stored");
             Ok(report_outcome::received(&reported))

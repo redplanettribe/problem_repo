@@ -1,7 +1,8 @@
 //! Sending a **Report** about a **Problem**, on a freshly migrated Postgres per test: the form
 //! route, logged in or not, where it sends the browser, and what the `reports` table keeps.
 //!
-//! Time moves by rewriting when a stored **Report** was received; nothing sleeps.
+//! Time moves by rewriting when a stored **Report** was received; nothing sleeps. The email to
+//! the **Operator** is read from the recording sender.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -12,6 +13,7 @@ use axum::http::{Method, Request, StatusCode, header};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
+use api::EmailToOperator;
 use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
 
 /// The visitor's address, as Cloudflare names it to Node.
@@ -86,8 +88,13 @@ impl<'a> Post<'a> {
     }
 
     async fn send(self, pool: &PgPool) -> TestResponse {
+        self.send_to(&Site::new(pool)).await
+    }
+
+    /// Sends it to `site`, whose emails the test reads.
+    async fn send_to(self, site: &Site) -> TestResponse {
         let request = self.request().body(Body::from(self.body)).unwrap();
-        Site::new(pool).send_from(NODE_PEER, request).await
+        site.send_from(NODE_PEER, request).await
     }
 }
 
@@ -150,6 +157,84 @@ async fn a_report_is_stored_with_what_was_typed_its_client_and_time_and_answered
     .unwrap();
     assert_eq!(problem_number, 1);
     assert!(before <= received_at && received_at <= OffsetDateTime::now_utc());
+}
+
+/// When the only stored Report was received, to the minute, as the email to the Operator
+/// writes it.
+async fn received_as_the_email_writes_it(pool: &PgPool) -> String {
+    sqlx::query_scalar(
+        "SELECT to_char(received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') FROM reports",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_stored_report_is_emailed_to_the_operator_who_answers_the_reporter(pool: PgPool) {
+    a_problem(&pool).await;
+    let site = Site::new(&pool);
+
+    let response = Post::form(SPAM).send_to(&site).await;
+
+    assert_received(&response);
+    let received = received_as_the_email_writes_it(&pool).await;
+    assert_eq!(
+        site.emails.sent_to_operator(),
+        [EmailToOperator {
+            from: "avisos@login.example.test".to_owned(),
+            to: "operador@example.test".to_owned(),
+            subject: "Reporte del Problema 1".to_owned(),
+            body: format!(
+                "Alguien reportó el Problema 1 de Problem Repository.\n\
+                 \n\
+                 Motivo: Es spam o publicidad\n\
+                 Recibido: {received} UTC\n\
+                 Problema: http://localhost:3000{PAGE}\n\
+                 Correo de quien reporta: ana@correo.com. Si respondes a este correo, tu \
+                 respuesta le llega a esa dirección.\n\
+                 \n\
+                 Lo que escribió:\n\
+                 Es publicidad de una tienda.\n"
+            ),
+            reply_to: Some("ana@correo.com".to_owned()),
+        }]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_of_personal_data_is_marked_in_the_subject_and_without_an_address_has_no_reply_to(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    let site = Site::new(&pool);
+
+    Post::form("reason=personal-data").send_to(&site).await;
+
+    let sent = site.emails.sent_to_operator();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].subject, "[Datos personales] Reporte del Problema 1");
+    assert_eq!(sent[0].reply_to, None);
+    assert!(
+        sent[0]
+            .body
+            .contains("Correo de quien reporta: no dejó correo"),
+        "{}",
+        sent[0].body
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_the_operator_cannot_be_emailed_is_answered_as_received_and_kept(pool: PgPool) {
+    a_problem(&pool).await;
+    let site = Site::new(&pool);
+    site.emails.refuse_emails_to_operator();
+
+    let response = Post::form(SPAM).send_to(&site).await;
+
+    assert_received(&response);
+    assert_eq!(report_count(&pool).await, 1);
+    assert_eq!(site.emails.sent_to_operator(), []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -227,6 +312,7 @@ async fn nothing_stored_identifies_a_logged_in_reporter(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_refusal_is_answered_with_the_form_and_its_outcome_and_stores_nothing(pool: PgPool) {
     a_problem(&pool).await;
+    let site = Site::new(&pool);
     let too_long = "a".repeat(1_001);
     for (body, outcome) in [
         (
@@ -241,23 +327,26 @@ async fn each_refusal_is_answered_with_the_form_and_its_outcome_and_stores_nothi
             "correo",
         ),
     ] {
-        let response = Post::form(&body).send(&pool).await;
+        let response = Post::form(&body).send_to(&site).await;
 
         assert_sent_to(&response, &format!("{FORM}?error={outcome}"));
     }
     assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(site.emails.sent_to_operator(), []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_report_that_fills_the_honeypot_is_answered_as_received_and_discarded(pool: PgPool) {
     a_problem(&pool).await;
+    let site = Site::new(&pool);
 
     let response = Post::form(&format!("{SPAM}&website=https%3A%2F%2Fexample.test"))
-        .send(&pool)
+        .send_to(&site)
         .await;
 
     assert_received(&response);
     assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(site.emails.sent_to_operator(), []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -265,16 +354,28 @@ async fn a_second_report_of_a_problem_from_a_client_within_24_hours_is_answered_
     pool: PgPool,
 ) {
     a_problem(&pool).await;
-    Post::form(SPAM).send(&pool).await;
+    let site = Site::new(&pool);
+    Post::form(SPAM).send_to(&site).await;
     sqlx::query("UPDATE reports SET received_at = received_at - interval '23 hours 59 minutes'")
         .execute(&pool)
         .await
         .unwrap();
 
-    let response = Post::form("reason=other").send(&pool).await;
+    let response = Post::form("reason=other").send_to(&site).await;
 
     assert_received(&response);
     assert_eq!(report_count(&pool).await, 1);
+    let bodies: Vec<String> = site
+        .emails
+        .sent_to_operator()
+        .into_iter()
+        .map(|email| email.body)
+        .collect();
+    assert_eq!(bodies.len(), 1, "only the first is emailed");
+    assert!(
+        bodies[0].contains("Motivo: Es spam o publicidad"),
+        "{bodies:?}"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

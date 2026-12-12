@@ -53,7 +53,7 @@ async fn ask_for_code(site: &Site, email: &str) -> Asked {
     assert!(pair.starts_with("__Host-login="), "{set_cookie}");
     Asked {
         cookie: pair.to_owned(),
-        code: site.login_codes.last_code_sent_to(email).unwrap(),
+        code: site.emails.last_code_sent_to(email).unwrap(),
     }
 }
 

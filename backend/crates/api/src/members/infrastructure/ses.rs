@@ -350,6 +350,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use domain::reports::{Report, TypedReport};
+    use uuid::Uuid;
+
     use crate::members::{SenderAdapter, send_operator_email_test};
     use crate::platform::config::OperatorAddresses;
     use crate::platform::telemetry::{LogFormat, subscriber};
@@ -507,6 +510,42 @@ mod tests {
             "plain text only"
         );
         assert!(email.get("ReplyToAddresses").is_none(), "{email}");
+    }
+
+    #[tokio::test]
+    async fn a_report_to_the_operator_carries_the_reporters_address_as_reply_to() {
+        let (sender, received) = sender_reaching_a_stand_in(StatusCode::OK).await;
+        let typed = TypedReport {
+            reason: "personal-data",
+            text: "Sale mi teléfono.",
+            reply_address: "Ana@Correo.com",
+        };
+        let now = datetime!(2026-12-12 14:03 UTC);
+        let report = Report::new(Uuid::nil(), typed, "203.0.113.7".to_owned(), now).unwrap();
+        let email = OperatorEmail::Report {
+            report,
+            problem_number: 12,
+            problem_address: "https://problemas.example.test/problemas/12".to_owned(),
+        };
+
+        sender.tell_operator(&email).await.unwrap();
+
+        let received = received.lock().unwrap();
+        let email = &received[0].1;
+        assert_eq!(received.len(), 1);
+        assert_eq!(email["FromEmailAddress"], "avisos@login.example.test");
+        assert_eq!(
+            email["Destination"],
+            json!({ "ToAddresses": ["operador@example.test"] })
+        );
+        assert_eq!(email["ReplyToAddresses"], json!(["ana@correo.com"]));
+        let content = &email["Content"]["Simple"];
+        assert_eq!(
+            content["Subject"]["Data"],
+            "[Datos personales] Reporte del Problema 12"
+        );
+        let body = content["Body"]["Text"]["Data"].as_str().unwrap();
+        assert!(body.contains("Sale mi teléfono."), "{body}");
     }
 
     #[test]

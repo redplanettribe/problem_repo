@@ -19,8 +19,9 @@ pub struct AppState {
     pub version: &'static str,
     /// The origin the site is served from, which the CSRF check compares `Origin` with.
     pub public_origin: PublicOrigin,
-    /// What carries a **Login code** to its address (ADR 0012).
-    pub login_code_sender: members::SenderAdapter,
+    /// What carries a **Login code** to its address (ADR 0012), and an email to the
+    /// **Operator** (spec #202).
+    pub email_sender: members::SenderAdapter,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
