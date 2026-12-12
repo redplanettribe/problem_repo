@@ -37,6 +37,19 @@ Redo it if the application or its domain is ever recreated.
 
 Only if the product gets its own brand name: add the new host as a second Sevalla domain, point `SITE_URL` at it in `infra/production/`, and redirect the old host with a 301.
 
+## Proving that the site's email reaches the Operator
+
+**Reports** and the cap warnings reach the **Operator** by email, from `OPERATOR_EMAIL_FROM` to `OPERATOR_EMAIL_TO`, the way `LOGIN_CODE_SENDER` says the site sends email.
+To prove the sending policy, both addresses and the mailbox without waiting for a **Report**, run this in the production container:
+
+```sh
+backend operator email-test
+```
+
+It sends one fixed message, "Prueba del correo al Operador", and exits with a failure when SES refuses it; the log says why, without what SES wrote.
+It needs no database.
+With `LOGIN_CODE_SENDER=log`, as in the local stack, the message is written to the log instead.
+
 ## A Member who asks by email to leave the site
 
 A **Member** who can log in leaves the site themselves, from their profile page.

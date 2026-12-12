@@ -231,10 +231,10 @@ pub trait MemberRepository {
     ) -> Result<(), RepositoryError>;
 }
 
-/// The **Login code** could not be handed over for delivery. The adapter has already logged
-/// why.
+/// An email, a **Login code** or one to the **Operator**, could not be handed over for
+/// delivery. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the Login code could not be sent")]
+#[error("the email could not be sent")]
 pub struct SenderError;
 
 /// What carries a **Login code** to an address (ADR 0012).
@@ -248,4 +248,30 @@ pub struct SenderError;
 pub trait LoginCodeSender {
     /// Sends `code` to `address`.
     async fn send(&self, address: &EmailAddress, code: LoginCode) -> Result<(), SenderError>;
+}
+
+/// What the site tells the **Operator** by email (spec #202). It names the message and carries
+/// its facts; the adapter writes the Spanish subject, body and `Reply-To` from them, as it
+/// writes the **Login code** email.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OperatorEmail {
+    /// The fixed message `backend operator email-test` sends, which proves the route to the
+    /// Operator's mailbox before anything else uses it.
+    Test,
+}
+
+/// What carries an email to the **Operator's** mailbox: the one route a **Report** and the
+/// cap warnings take (spec #202). It is implemented by the adapters of [`LoginCodeSender`],
+/// which also know the address it comes from and the Operator's.
+///
+/// A caller logs nothing more and fails nothing when it gets [`SenderError`]: what caused the
+/// email has happened whether or not the Operator hears of it. Only the command that tests
+/// the route reports the failure.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait OperatorEmailSender {
+    /// Sends `email` to the Operator.
+    async fn tell_operator(&self, email: &OperatorEmail) -> Result<(), SenderError>;
 }

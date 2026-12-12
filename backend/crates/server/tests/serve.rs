@@ -1,4 +1,5 @@
-//! Tests of the `backend` binary itself: what `serve` refuses to start with.
+//! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
+//! `operator email-test` does without SES.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -7,8 +8,13 @@ use std::process::{Command, Output};
 /// Runs `backend serve` with only the variables in `env`. The configuration is read before the
 /// database is reached or the port bound, so a refused start needs neither.
 fn serve(env: &[(&str, &str)]) -> Output {
+    backend(&["serve"], env)
+}
+
+/// Runs `backend` with `arguments` and only the variables in `env`.
+fn backend(arguments: &[&str], env: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_backend"))
-        .arg("serve")
+        .args(arguments)
         .env_clear()
         .envs(env.iter().copied())
         .output()
@@ -49,12 +55,14 @@ fn serve_refuses_to_start_when_public_origin_is_not_an_origin() {
 const PUBLIC_ORIGIN: (&str, &str) = ("PUBLIC_ORIGIN", "http://localhost:3000");
 
 /// Every variable the SES sender needs, with values no AWS account knows.
-const SES_VARIABLES: [(&str, &str); 5] = [
+const SES_VARIABLES: [(&str, &str); 7] = [
     ("AWS_REGION", "us-east-1"),
     ("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE"),
     ("AWS_SECRET_ACCESS_KEY", "not-a-real-secret"),
     ("LOGIN_EMAIL_FROM", "codigo@login.example.test"),
     ("SES_CONFIGURATION_SET", "login"),
+    ("OPERATOR_EMAIL_FROM", "avisos@login.example.test"),
+    ("OPERATOR_EMAIL_TO", "privacidad@example.test"),
 ];
 
 fn log_of(output: &Output) -> String {
@@ -157,4 +165,38 @@ fn the_ses_sender_starts_with_every_one_of_its_variables() {
     assert_only_the_database_stopped_it(&output);
     let log = log_of(&output);
     assert!(!log.contains("not-a-real-secret"), "{log}");
+}
+
+#[test]
+fn the_email_test_with_the_log_sender_writes_the_email_to_the_log() {
+    let output = backend(&["operator", "email-test"], &[("LOGIN_CODE_SENDER", "log")]);
+
+    let log = log_of(&output);
+    assert!(output.status.success(), "{log}");
+    assert!(log.contains("an email to the Operator"), "{log}");
+    assert!(log.contains("Prueba del correo al Operador"), "{log}");
+    assert!(log.contains("Este es un correo de prueba"), "{log}");
+}
+
+#[test]
+fn the_email_test_with_the_ses_sender_refuses_to_run_without_an_operator_address() {
+    for missing in ["OPERATOR_EMAIL_FROM", "OPERATOR_EMAIL_TO"] {
+        let mut env = vec![("LOGIN_CODE_SENDER", "ses")];
+        env.extend(SES_VARIABLES.iter().filter(|(name, _)| *name != missing));
+
+        let output = backend(&["operator", "email-test"], &env);
+
+        assert!(!output.status.success(), "{missing}");
+        let log = log_of(&output);
+        assert!(log.contains(&format!("{missing} must be set")), "{log}");
+    }
+}
+
+#[test]
+fn an_operator_command_it_does_not_know_is_refused() {
+    let output = backend(&["operator", "email"], &[("LOGIN_CODE_SENDER", "log")]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `operator` command"), "{log}");
 }

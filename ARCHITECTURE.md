@@ -80,7 +80,9 @@ crates/domain/src/
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
       ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
-                           MemberCreation) and RepositoryError; LoginCodeSender and SenderError
+                           MemberCreation) and RepositoryError; LoginCodeSender and SenderError;
+                           OperatorEmailSender and OperatorEmail, what the site tells the
+                           Operator by email
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
@@ -106,7 +108,8 @@ crates/api/src/
     operator.rs            what the `backend member` commands run for the Operator:
                            leave_by_username(), the use case of the "Sí, dejar el sitio"
                            button; list_departures() and reapply_leaves(), which write and read
-                           the departures list around the restore of a database backup
+                           the departures list around the restore of a database backup; and
+                           send_operator_email_test(), what `backend operator email-test` runs
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
                            check_login_code, become_member, cancel_pending_login,
@@ -132,11 +135,14 @@ crates/api/src/
       secret_token.rs      the random token a cookie carries; session_token.rs and login_token.rs
                            wrap it, and are the one place each that hashes it
       login_token.rs       LoginToken, and issue_login_code(), which draws a Login code
-      sender.rs            SenderAdapter, the enum that implements LoginCodeSender: Ses, Log and
-                           Recording, which keeps the codes in memory for the tests
+      sender.rs            SenderAdapter, the enum that implements LoginCodeSender and
+                           OperatorEmailSender: Ses, Log and Recording, which keeps the codes and
+                           the emails to the Operator in memory for the tests
       ses.rs               SesSender: the one request to the SES HTTP API
       sigv4.rs             AWS Signature Version 4, which signs that request
-      login_email.rs       the subject and the body of the email, in Spanish
+      login_email.rs       the subject and the body of the Login code email, in Spanish
+      operator_email.rs    the subject, the body and the Reply-To of each email to the
+                           Operator, in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed
@@ -190,8 +196,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures` and `member reapply-leaves`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures` and `api::reapply_leaves` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves` and `operator email-test`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves` and `api::send_operator_email_test` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 

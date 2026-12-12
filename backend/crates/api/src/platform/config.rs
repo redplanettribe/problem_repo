@@ -27,6 +27,18 @@ pub enum LoginCodeSenderConfig {
     Ses(SesConfig),
 }
 
+impl LoginCodeSenderConfig {
+    /// The sender `LOGIN_CODE_SENDER` selects, for a command that sends email and needs
+    /// nothing else of [`Config`].
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] when the selector or a variable `ses` needs is missing or wrong.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        parse_sender("LOGIN_CODE_SENDER")
+    }
+}
+
 /// What sending through Amazon SES needs (ADR 0016). Terraform sets every one in production.
 #[derive(Clone)]
 pub struct SesConfig {
@@ -40,6 +52,17 @@ pub struct SesConfig {
     pub from: String,
     /// `SES_CONFIGURATION_SET`: the configuration set that suppresses bounces and complaints.
     pub configuration_set: String,
+    /// Where the email to the **Operator** goes and comes from (spec #202).
+    pub operator: OperatorAddresses,
+}
+
+/// The two addresses of the email to the **Operator**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorAddresses {
+    /// `OPERATOR_EMAIL_FROM`: the address it comes from, on the SES mail domain.
+    pub from: String,
+    /// `OPERATOR_EMAIL_TO`: the Operator's mailbox.
+    pub to: String,
 }
 
 /// Never prints the secret, so it cannot reach a log through `{:?}`.
@@ -51,6 +74,7 @@ impl std::fmt::Debug for SesConfig {
             .field("access_key_id", &self.access_key_id)
             .field("from", &self.from)
             .field("configuration_set", &self.configuration_set)
+            .field("operator", &self.operator)
             .finish_non_exhaustive()
     }
 }
@@ -111,6 +135,10 @@ fn parse_sender(name: &'static str) -> Result<LoginCodeSenderConfig, ConfigError
             secret_access_key: required_and_not_empty("AWS_SECRET_ACCESS_KEY")?,
             from: required_and_not_empty("LOGIN_EMAIL_FROM")?,
             configuration_set: required_and_not_empty("SES_CONFIGURATION_SET")?,
+            operator: OperatorAddresses {
+                from: required_and_not_empty("OPERATOR_EMAIL_FROM")?,
+                to: required_and_not_empty("OPERATOR_EMAIL_TO")?,
+            },
         })),
         _ => Err(ConfigError::InvalidSender { name, value }),
     }

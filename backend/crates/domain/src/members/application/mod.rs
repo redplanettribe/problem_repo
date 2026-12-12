@@ -35,8 +35,8 @@ pub use leave_the_site::leave_the_site;
 pub use log_in_with_code::{CodeCheck, CodeChecked, log_in_with_code};
 pub use log_out::log_out;
 pub use ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, RepositoryError,
-    SenderError, SendsCounted, SessionRepository,
+    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, OperatorEmail,
+    OperatorEmailSender, RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 pub use reapply_leave::reapply_leave;
 pub use send_login_code::{LoginCodeRequest, LoginCodeSent, SendLoginCodeError, send_login_code};

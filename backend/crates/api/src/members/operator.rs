@@ -1,4 +1,6 @@
-use domain::members::application::{leave_the_site, reapply_leave};
+use domain::members::application::{
+    OperatorEmail, OperatorEmailSender as _, SenderError, leave_the_site, reapply_leave,
+};
 use domain::members::{MemberId, Username};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -6,7 +8,7 @@ use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
 use super::infrastructure::{
-    PgMemberRepository, departures_that_hold_a_member_id, member_with_username,
+    PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id, member_with_username,
 };
 
 /// The Operator's command could not finish. What failed is already in the log. The one thing
@@ -15,6 +17,17 @@ use super::infrastructure::{
 #[derive(Debug, thiserror::Error)]
 #[error("the Operator's command could not finish")]
 pub struct OperatorCommandError;
+
+/// Sends the fixed test email to the **Operator** by the route a **Report** and the cap
+/// warnings take, so a maintainer can prove the sending policy, the addresses and the mailbox
+/// before anything else uses it (spec #202).
+///
+/// # Errors
+///
+/// [`SenderError`] when the sender refused the email; why is already in the log.
+pub async fn send_operator_email_test(sender: &SenderAdapter) -> Result<(), SenderError> {
+    sender.tell_operator(&OperatorEmail::Test).await
+}
 
 /// The **Member** known by `username` leaves the site now, for the Operator, who was asked
 /// by email by a Member who can no longer log in (ADR 0017). It runs the use case the

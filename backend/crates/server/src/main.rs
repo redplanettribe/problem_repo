@@ -3,7 +3,8 @@
 //! every hour, the cleanup (ADR 0011). `backend member leave --username <name>` is the
 //! Operator's command for a **Member** who asks by email to leave the site, and
 //! `backend member departures` and `backend member reapply-leaves` are the two the Operator
-//! runs around the restore of a database backup (ADR 0017).
+//! runs around the restore of a database backup (ADR 0017). `backend operator email-test`
+//! proves that the site's email reaches the Operator's mailbox (spec #202).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -12,15 +13,16 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, Config, LogFormat, MIGRATOR, SenderAdapter, check_schema, clean_up, init_logging,
-    leave_by_username, list_departures, reapply_leaves, router,
+    AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, SenderAdapter, check_schema,
+    clean_up, init_logging, leave_by_username, list_departures, reapply_leaves, router,
+    send_operator_email_test,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
-    |member departures|member reapply-leaves>";
+    |member departures|member reapply-leaves|operator email-test>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -42,6 +44,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["member", "departures"] => member_departures().await,
         ["member", "reapply-leaves"] => member_reapply_leaves().await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
+        ["operator", "email-test"] => operator_email_test().await,
+        ["operator", ..] => Err(anyhow!("unknown `operator` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
     };
@@ -119,6 +123,16 @@ async fn member_reapply_leaves() -> anyhow::Result<()> {
         erased_again = reapplied.erased_again,
         "the leaves are applied again"
     );
+    Ok(())
+}
+
+/// Sends the fixed test email to the Operator by the route the site's own emails to them take,
+/// then exits; it fails when the sender refuses the email. It reads only how the site sends
+/// email, so it needs no database.
+async fn operator_email_test() -> anyhow::Result<()> {
+    let sender = SenderAdapter::from_config(&LoginCodeSenderConfig::from_env()?)?;
+    send_operator_email_test(&sender).await?;
+    tracing::info!("the test email to the Operator was handed over for delivery");
     Ok(())
 }
 
