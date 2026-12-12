@@ -304,8 +304,8 @@ crates/api/src/
     client.rs              Client: who a request comes from, the way the login caps count it and
                            a Report records it
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
-    redirect.rs            see_other: the 303 every form is answered with, which each feature's
-                           *_outcome.rs points at its own pages
+    redirect.rs            see_other: the 303 every form is answered with; each feature picks
+                           the page, mostly in its *_outcome.rs
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check

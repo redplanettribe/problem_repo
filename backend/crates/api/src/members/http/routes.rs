@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use axum::extract::rejection::FormRejection;
 use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
 use domain::members::application::{
@@ -24,6 +24,7 @@ use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
+use crate::http::redirect::see_other;
 use crate::members::infrastructure::{
     self, LoginToken, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
     SessionToken, issue_login_code,
@@ -117,14 +118,8 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
             tracing::info!(%member_id, "a Member logged out");
         }
     }
-    let logged_out = (
-        StatusCode::SEE_OTHER,
-        [
-            (header::LOCATION, "/".to_owned()),
-            (header::SET_COOKIE, cleared_session_cookie()),
-        ],
-    );
-    Ok(logged_out.into_response())
+    let cookie = [(header::SET_COOKIE, cleared_session_cookie())];
+    Ok((cookie, see_other("/".to_owned())).into_response())
 }
 
 /// Sends a Login code to an email address, then sends the browser to the page that asks for
