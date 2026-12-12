@@ -1,5 +1,7 @@
 //! The excerpt of a post's description, shown in a list and as a page's description.
 
+use super::one_line;
+
 /// The most characters of the description an excerpt keeps, before its "…".
 const MAX_CHARACTERS: usize = 280;
 
@@ -15,7 +17,7 @@ const ELLIPSIS: char = '…';
 /// bytes.
 #[must_use]
 pub fn excerpt(description: &str) -> String {
-    let one_line = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    let one_line = one_line(description);
     let Some((cut, _)) = one_line.char_indices().nth(MAX_CHARACTERS) else {
         return one_line;
     };

@@ -1,6 +1,8 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::text::one_line;
+
 /// The most characters a title may have, counted after it is cleaned.
 const MAX_TITLE_CHARACTERS: usize = 120;
 
@@ -23,7 +25,7 @@ pub enum ProblemError {
     #[error("a Problem's description must not be blank")]
     BlankDescription,
     /// The cleaned description had more than 5,000 characters.
-    #[error("a Problem's description must not be longer than 5000 characters")]
+    #[error("a Problem's description must not be longer than 5,000 characters")]
     DescriptionTooLong,
     /// The cleaned **Place** had more than 80 characters.
     #[error("a Problem's Place must not be longer than 80 characters")]
@@ -165,25 +167,20 @@ impl Problem {
     }
 }
 
-/// `text` on one line: trimmed, every inner run of whitespace, line breaks included, made one
-/// space.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// `text` as paragraphs: line endings made `\n`, a line of only whitespace made empty, two or
-/// more empty lines in a row made one, and the whole trimmed.
+/// `text` as paragraphs: line endings made `\n`, every line trimmed at its end, two or more
+/// empty lines in a row made one, and the whole trimmed.
 ///
-/// A line that holds text is kept as typed, so its indentation inside the text survives.
+/// A line keeps its leading whitespace, so indentation inside the text survives, but loses its
+/// trailing whitespace, which nobody sees and would count against the limit.
 fn paragraphs(text: &str) -> String {
     let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut lines: Vec<&str> = Vec::new();
     for line in normalised.split('\n') {
-        let blank = line.trim().is_empty();
-        if blank && lines.last().is_some_and(|last| last.is_empty()) {
+        let line = line.trim_end();
+        if line.is_empty() && lines.last().is_some_and(|last| last.is_empty()) {
             continue;
         }
-        lines.push(if blank { "" } else { line });
+        lines.push(line);
     }
     lines.join("\n").trim().to_owned()
 }
@@ -358,6 +355,16 @@ mod tests {
     }
 
     #[test]
+    fn a_description_loses_the_whitespace_at_the_end_of_each_line() {
+        let problem = problem_described("One.  \t\nTwo.\u{a0}\n \n\nThree.");
+
+        assert_eq!(
+            problem.as_ref().map(Problem::description),
+            Ok("One.\nTwo.\n\nThree.")
+        );
+    }
+
+    #[test]
     fn a_description_has_its_line_endings_normalised() {
         let problem = problem_described("One.\r\nTwo.\rThree.\r\n\r\n\r\n\r\nFour.");
 
@@ -482,7 +489,7 @@ mod tests {
         );
         assert_eq!(
             ProblemError::DescriptionTooLong.to_string(),
-            "a Problem's description must not be longer than 5000 characters"
+            "a Problem's description must not be longer than 5,000 characters"
         );
         assert_eq!(
             ProblemError::PlaceTooLong.to_string(),
