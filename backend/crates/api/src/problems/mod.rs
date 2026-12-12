@@ -1,5 +1,5 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them;
-//! the only writes are the Operator's commands that hide one and show it again, which copy
+//! the only writes are the commands a maintainer runs to hide one and show it again, which copy
 //! the shape of `members/`: a use case of the `domain` crate with an adapter from
 //! `infrastructure`.
 //!

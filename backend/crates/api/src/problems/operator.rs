@@ -17,11 +17,15 @@ pub enum UnreadableProblemCommand {
     #[error("`{0}` is not a Problem's number; write it as its address does, such as 12")]
     NotANumber(String),
     /// `--reason` was not one of the four reasons.
-    #[error(
-        "`{0}` is not a reason to hide a Problem; give one of personal-data, spam, \
-         offensive-or-illegal or other"
-    )]
+    #[error("`{0}` is not a reason to hide a Problem; give one of {reasons}", reasons = reason_names())]
     UnknownReason(String),
+}
+
+/// The names of the four reasons, as the command takes them.
+fn reason_names() -> String {
+    let names = ReportReason::ALL.map(ReportReason::name);
+    let (last, others) = names.split_last().unwrap_or((&"", &[]));
+    format!("{} or {last}", others.join(", "))
 }
 
 /// The **Problem** number a command was given, written as its address writes it (ADR 0018).
@@ -96,7 +100,8 @@ pub enum ProblemCommandError {
 
 /// Takes `problem` out of view now, for a maintainer acting on a **Report** (spec #202): it
 /// records when, why and the note, and from then on the **Problem** answers like one that
-/// never existed (ADR 0018).
+/// never existed (ADR 0018). Answers whether a note was recorded, for the log: a blank one is
+/// not.
 ///
 /// # Errors
 ///
@@ -105,7 +110,7 @@ pub enum ProblemCommandError {
 pub async fn hide_problem_by_number(
     pool: &PgPool,
     problem: &ProblemToHide,
-) -> Result<(), ProblemCommandError> {
+) -> Result<bool, ProblemCommandError> {
     let hiding = Hiding::new(problem.reason, &problem.note, OffsetDateTime::now_utc());
     let number = problem.number;
     hide_problem(&PgProblemRepository::new(pool), number, &hiding)
@@ -114,7 +119,8 @@ pub async fn hide_problem_by_number(
             HideProblemError::NoProblem => ProblemCommandError::NoProblem(number),
             HideProblemError::AlreadyHidden => ProblemCommandError::AlreadyHidden(number),
             HideProblemError::Repository(_) => ProblemCommandError::Failed,
-        })
+        })?;
+    Ok(hiding.note().is_some())
 }
 
 /// Shows the **Hidden** **Problem** numbered `number` again, so a mistaken **Report** costs

@@ -50,10 +50,10 @@ impl ProblemRepository for PgProblemRepository<'_> {
         ))))
     }
 
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<(), RepositoryError> {
-        sqlx::query!(
+    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
+        let hidden = sqlx::query!(
             "UPDATE problems SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
-             WHERE number = $1",
+             WHERE number = $1 AND hidden_at IS NULL",
             number,
             hiding.hidden_at(),
             hiding.reason().name(),
@@ -62,19 +62,19 @@ impl ProblemRepository for PgProblemRepository<'_> {
         .execute(self.pool)
         .await
         .map_err(failed("hide the Problem"))?;
-        Ok(())
+        Ok(hidden.rows_affected() == 1)
     }
 
-    async fn unhide(&self, number: i64) -> Result<(), RepositoryError> {
-        sqlx::query!(
+    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
+        let shown = sqlx::query!(
             "UPDATE problems SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL
-             WHERE number = $1",
+             WHERE number = $1 AND hidden_at IS NOT NULL",
             number,
         )
         .execute(self.pool)
         .await
         .map_err(failed("show the Problem again"))?;
-        Ok(())
+        Ok(shown.rows_affected() == 1)
     }
 }
 

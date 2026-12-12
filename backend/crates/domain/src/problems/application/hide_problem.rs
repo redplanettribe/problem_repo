@@ -32,7 +32,9 @@ pub async fn hide_problem<P: ProblemRepository>(
     match problems.state(number).await? {
         None => Err(HideProblemError::NoProblem),
         Some(ProblemState::Hidden(_)) => Err(HideProblemError::AlreadyHidden),
-        Some(ProblemState::Shown) => Ok(problems.hide(number, hiding).await?),
+        // Another hide may land between the read and the write; the write then refuses.
+        Some(ProblemState::Shown) if problems.hide(number, hiding).await? => Ok(()),
+        Some(ProblemState::Shown) => Err(HideProblemError::AlreadyHidden),
     }
 }
 

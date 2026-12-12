@@ -20,9 +20,12 @@ pub trait ProblemRepository {
     /// The state of the **Problem** numbered `number`, or `None` when no **Problem** has it.
     async fn state(&self, number: i64) -> Result<Option<ProblemState>, RepositoryError>;
 
-    /// Records `hiding` on the **Problem** numbered `number`.
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<(), RepositoryError>;
+    /// Records `hiding` on the **Problem** numbered `number` unless it is already **Hidden**,
+    /// and answers whether it did. The check and the write are one step, so two hides at once
+    /// cannot both record.
+    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError>;
 
-    /// Clears what was recorded when the **Problem** numbered `number` was hidden.
-    async fn unhide(&self, number: i64) -> Result<(), RepositoryError>;
+    /// Clears what was recorded when the **Problem** numbered `number` was hidden, if it is
+    /// **Hidden**, and answers whether it did.
+    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 }

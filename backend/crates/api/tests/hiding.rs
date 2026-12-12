@@ -38,7 +38,7 @@ async fn hide(
     note: Option<&str>,
 ) -> Result<(), ProblemCommandError> {
     let problem = ProblemToHide::read(number, reason, note).unwrap();
-    hide_problem_by_number(pool, &problem).await
+    hide_problem_by_number(pool, &problem).await.map(|_| ())
 }
 
 /// What `backend problem unhide --number <number>` runs.
@@ -357,4 +357,16 @@ async fn a_problem_is_hidden_with_a_reason_and_noted_only_when_hidden(pool: PgPo
         .as_deref(),
         Some("problems_hidden_note_only_when_hidden")
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn hiding_says_whether_a_note_was_recorded_for_the_log(pool: PgPool) {
+    three_problems(&pool).await;
+    let noted = |number, note| ProblemToHide::read(number, "spam", note).unwrap();
+
+    let blank = hide_problem_by_number(&pool, &noted("1", Some("  "))).await;
+    let written = hide_problem_by_number(&pool, &noted("2", Some("An ad"))).await;
+    let none = hide_problem_by_number(&pool, &noted("3", None)).await;
+
+    assert_eq!((blank, written, none), (Ok(false), Ok(true), Ok(false)));
 }

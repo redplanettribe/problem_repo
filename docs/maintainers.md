@@ -66,7 +66,7 @@ The hourly cleanup clears a **Report's** client 24 hours after it was received a
 ## Hiding a Problem
 
 A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
-A **Report** of personal data is the one with a legal clock: hide within 3 working days.
+A **Report** of personal data is the one with a legal clock: hide within 3 working days, and answer the person within 10 when they left a reply address.
 Run this in the production container:
 
 ```sh

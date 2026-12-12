@@ -43,9 +43,15 @@ impl InMemoryProblems {
         }
     }
 
-    fn set(&self, number: i64, state: ProblemState) {
-        if let Some(stored) = self.states.borrow_mut().get_mut(&number) {
-            *stored = state;
+    /// Moves the **Problem** numbered `number` from a state `from` accepts to `to`, and
+    /// answers whether it did.
+    fn change(&self, number: i64, from: impl Fn(&ProblemState) -> bool, to: ProblemState) -> bool {
+        match self.states.borrow_mut().get_mut(&number) {
+            Some(stored) if from(stored) => {
+                *stored = to;
+                true
+            }
+            _ => false,
         }
     }
 }
@@ -56,15 +62,15 @@ impl ProblemRepository for InMemoryProblems {
         Ok(self.states.borrow().get(&number).cloned())
     }
 
-    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<(), RepositoryError> {
+    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
         self.check()?;
-        self.set(number, ProblemState::Hidden(hiding.clone()));
-        Ok(())
+        let shown = |state: &ProblemState| *state == ProblemState::Shown;
+        Ok(self.change(number, shown, ProblemState::Hidden(hiding.clone())))
     }
 
-    async fn unhide(&self, number: i64) -> Result<(), RepositoryError> {
+    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
         self.check()?;
-        self.set(number, ProblemState::Shown);
-        Ok(())
+        let hidden = |state: &ProblemState| matches!(state, ProblemState::Hidden(_));
+        Ok(self.change(number, hidden, ProblemState::Shown))
     }
 }

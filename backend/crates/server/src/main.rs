@@ -181,13 +181,13 @@ async fn report_list(since: &str) -> anyhow::Result<()> {
 async fn problem_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow::Result<()> {
     let problem = ProblemToHide::read(number, reason, note)?;
     let pool = operator_pool().await?;
-    let hidden = hide_problem_by_number(&pool, &problem).await;
+    let noted = hide_problem_by_number(&pool, &problem).await;
     pool.close().await;
-    hidden?;
+    let noted = noted?;
     tracing::info!(
         number = problem.number(),
         reason = problem.reason(),
-        noted = note.is_some(),
+        noted,
         "the Problem is Hidden"
     );
     Ok(())

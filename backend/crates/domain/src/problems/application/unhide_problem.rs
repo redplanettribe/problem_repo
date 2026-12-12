@@ -33,10 +33,9 @@ pub async fn unhide_problem<P: ProblemRepository>(
     match problems.state(number).await? {
         None => Err(UnhideProblemError::NoProblem),
         Some(ProblemState::Shown) => Err(UnhideProblemError::NotHidden),
-        Some(ProblemState::Hidden(hiding)) => {
-            problems.unhide(number).await?;
-            Ok(hiding)
-        }
+        // Another unhide may land between the read and the write; the write then refuses.
+        Some(ProblemState::Hidden(hiding)) if problems.unhide(number).await? => Ok(hiding),
+        Some(ProblemState::Hidden(_)) => Err(UnhideProblemError::NotHidden),
     }
 }
 
