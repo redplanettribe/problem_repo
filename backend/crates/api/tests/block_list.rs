@@ -27,7 +27,7 @@ use common::{
 
 /// What `backend member block --username <username> --reason <reason>` runs.
 async fn block(pool: &PgPool, username: &str, reason: &str) {
-    let member = MemberToBlock::read(username, reason, None).unwrap();
+    let member = MemberToBlock::read(username, reason, None, false).unwrap();
     block_by_username(pool, &block_list_key(), &member)
         .await
         .unwrap();

@@ -32,7 +32,7 @@ pub use accept_privacy_notice::{
 };
 pub use authenticate::authenticate;
 pub use become_member::{BecameMember, BecomeMemberError, MembershipRequest, become_member};
-pub use block_member::{BlockMemberError, block_member};
+pub use block_member::{BlockMemberError, BlockRecorded, block_member};
 pub use cancel_pending_login::cancel_pending_login;
 pub use delete_ended_sessions::delete_ended_sessions;
 pub use delete_expired_login_attempts::delete_expired_login_attempts;

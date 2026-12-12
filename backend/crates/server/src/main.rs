@@ -8,7 +8,7 @@
 //! `backend report list --since <date>` prints the **Reports** received since a date, and
 //! `backend problem hide` and `backend problem unhide` take a **Problem** out of view and show
 //! it again, and `backend member block` and `backend member unblock` stop a **Member** from
-//! writing and let them write again, and `backend login unblock` lifts the block of someone
+//! writing, hiding what they posted when asked, and let them write again, and `backend login unblock` lifts the block of someone
 //! who left the site while **Blocked** (spec #202).
 
 use std::io::Write;
@@ -30,7 +30,7 @@ use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
     |member departures|member reapply-leaves\
-    |member block --username <name> --reason <category> [--until <date>]\
+    |member block --username <name> --reason <category> [--until <date>] [--hide-posts]\
     |member unblock --username <name>|login unblock --email <address>\
     |operator email-test|report list --since <date>\
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
@@ -61,17 +61,16 @@ async fn main() -> anyhow::Result<ExitCode> {
             username,
             "--reason",
             reason,
-        ] => member_block(username, reason, None).await,
-        [
-            "member",
-            "block",
-            "--username",
-            username,
-            "--reason",
-            reason,
-            "--until",
-            until,
-        ] => member_block(username, reason, Some(until)).await,
+            options @ ..,
+        ] => match options {
+            [] => member_block(username, reason, None, false).await,
+            ["--until", until] => member_block(username, reason, Some(until), false).await,
+            ["--hide-posts"] => member_block(username, reason, None, true).await,
+            ["--until", until, "--hide-posts"] | ["--hide-posts", "--until", until] => {
+                member_block(username, reason, Some(until), true).await
+            }
+            _ => Err(anyhow!("unknown `member block` option; {USAGE}")),
+        },
         ["member", "unblock", "--username", username] => member_unblock(username).await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         ["login", "unblock", "--email", email] => login_unblock(email).await,
@@ -179,10 +178,18 @@ async fn member_reapply_leaves() -> anyhow::Result<()> {
 /// maintainer runs on someone who abuses the site. What it was given is read before it
 /// connects, so an unknown reason or a date it cannot read changes nothing.
 ///
+/// With `--hide-posts` it also hides every **Problem** the Member posted, in the same
+/// transaction.
+///
 /// The log line carries the id, the reason and when the block lapses, and never the name, as
-/// `member leave` does.
-async fn member_block(username: &str, reason: &str, until: Option<&str>) -> anyhow::Result<()> {
-    let member = MemberToBlock::read(username, reason, until)?;
+/// `member leave` does; with `--hide-posts`, also how many **Problems** it hid.
+async fn member_block(
+    username: &str,
+    reason: &str,
+    until: Option<&str>,
+    hide_posts: bool,
+) -> anyhow::Result<()> {
+    let member = MemberToBlock::read(username, reason, until, hide_posts)?;
     let (pool, block_list_key) = operator_pool().await?;
     let blocked = block_by_username(&pool, &block_list_key, &member).await;
     pool.close().await;
@@ -191,6 +198,7 @@ async fn member_block(username: &str, reason: &str, until: Option<&str>) -> anyh
         member_id = %blocked.member_id,
         reason = member.reason(),
         until = %blocked.until,
+        problems_hidden = blocked.problems_hidden,
         "the Member is Blocked"
     );
     Ok(())

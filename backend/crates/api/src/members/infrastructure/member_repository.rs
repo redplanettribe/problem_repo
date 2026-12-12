@@ -2,6 +2,7 @@ use domain::members::application::{MemberCreation, MemberRepository, RepositoryE
 use domain::members::{
     Block, EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username,
 };
+use domain::problems::Hiding;
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -173,17 +174,27 @@ impl MemberRepository for PgMemberRepository<'_> {
         Ok(())
     }
 
-    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError> {
-        let blocked = sqlx::query!(
-            "UPDATE logins SET blocked_until = $2, blocked_reason = $3 WHERE member_id = $1",
-            member_id.as_uuid(),
-            block.until(),
-            block.reason().name(),
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("block the Member's Logins"))?;
-        Ok(blocked.rows_affected() > 0)
+    async fn block(
+        &self,
+        member_id: MemberId,
+        block: &Block,
+        hide_posts: Option<&Hiding>,
+    ) -> Result<Option<u64>, RepositoryError> {
+        let block_and_hide = async {
+            let mut transaction = self.pool.begin().await?;
+            if !block_logins(&mut transaction, member_id, block).await? {
+                return Ok(None);
+            }
+            let hidden = match hide_posts {
+                Some(hiding) => hide_posts_of(&mut transaction, member_id, hiding).await?,
+                None => 0,
+            };
+            transaction.commit().await?;
+            Ok(Some(hidden))
+        };
+        block_and_hide
+            .await
+            .map_err(failed("block the Member's Logins"))
     }
 
     async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError> {
@@ -246,6 +257,45 @@ impl MemberRepository for PgMemberRepository<'_> {
             .await
             .map_err(failed("delete the lapsed entries of the block list"))
     }
+}
+
+/// Records `block` on every **Login** of the **Member** `member_id`, and answers whether they
+/// have one.
+async fn block_logins(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    block: &Block,
+) -> Result<bool, sqlx::Error> {
+    let blocked = sqlx::query!(
+        "UPDATE logins SET blocked_until = $2, blocked_reason = $3 WHERE member_id = $1",
+        member_id.as_uuid(),
+        block.until(),
+        block.reason().name(),
+    )
+    .execute(connection)
+    .await?;
+    Ok(blocked.rows_affected() > 0)
+}
+
+/// Records `hiding` on every **Problem** the **Member** `member_id` posted that is not
+/// **Hidden** yet, and answers how many. It writes `problems` directly, as erasing a Member
+/// does, so that the block and the hide are one transaction (spec #202).
+async fn hide_posts_of(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    hiding: &Hiding,
+) -> Result<u64, sqlx::Error> {
+    let hidden = sqlx::query!(
+        "UPDATE problems SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
+         WHERE posted_by = $1 AND hidden_at IS NULL",
+        member_id.as_uuid(),
+        hiding.hidden_at(),
+        hiding.reason().name(),
+        hiding.note(),
+    )
+    .execute(connection)
+    .await?;
+    Ok(hidden.rows_affected())
 }
 
 /// Takes the email **Login** `address` of the new **Member** off the block list, and when its

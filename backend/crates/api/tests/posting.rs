@@ -202,7 +202,7 @@ async fn each_broken_rule_is_answered_with_the_form_and_its_outcome_code_and_sto
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_problem_is_refused_and_stores_nothing(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
+    let block = MemberToBlock::read("jose", "spam", None, false).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
         .unwrap();
@@ -216,7 +216,7 @@ async fn a_blocked_members_problem_is_refused_and_stores_nothing(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_is_refused_before_what_they_typed_is_checked(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "other", None).unwrap();
+    let block = MemberToBlock::read("jose", "other", None, false).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
         .unwrap();
@@ -596,7 +596,7 @@ async fn the_forms_read_answers_that_a_member_with_nothing_posted_may_post(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_that_a_blocked_member_is_blocked(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
+    let block = MemberToBlock::read("jose", "spam", None, false).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
         .unwrap();
@@ -666,7 +666,7 @@ async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
 async fn the_forms_read_answers_the_block_over_the_sites_cap(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     posted_across_the_site(&pool, 200, "3 hours").await;
-    let block = MemberToBlock::read("jose", "other", None).unwrap();
+    let block = MemberToBlock::read("jose", "other", None, false).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
         .unwrap();

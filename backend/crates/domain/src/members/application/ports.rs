@@ -4,7 +4,7 @@ use crate::members::{
     Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
-use crate::problems::PostingCap;
+use crate::problems::{Hiding, PostingCap};
 use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
@@ -243,9 +243,19 @@ pub trait MemberRepository {
     ) -> Result<(), RepositoryError>;
 
     /// Records `block` on every **Login** of the **Member** `member_id`, in place of any
-    /// block recorded before, and answers whether the Member has a Login; when they have
-    /// none, as when they left the site a moment ago, nothing changes (ADR 0020).
-    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
+    /// block recorded before, and answers `None` when the Member has no Login: as when they
+    /// left the site a moment ago, nothing changes (ADR 0020).
+    ///
+    /// Given `hide_posts`, the same step records it on every **Problem** the Member posted
+    /// that is not **Hidden** yet, and answers how many it hid; one already Hidden keeps what
+    /// was recorded then. Without it, no Problem changes and the answer is `Some(0)`. Either
+    /// all of it happens or none of it.
+    async fn block(
+        &self,
+        member_id: MemberId,
+        block: &Block,
+        hide_posts: Option<&Hiding>,
+    ) -> Result<Option<u64>, RepositoryError>;
 
     /// Clears the block of every **Login** of the **Member** `member_id`, and answers
     /// whether one of them was **Blocked**, lapsed or not.

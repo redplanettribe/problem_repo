@@ -47,7 +47,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend report list --since <date>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
-| `backend member block --username <name> --reason <category> [--until <date>]` | [Blocks a **Member**](#blocking-a-member) |
+| `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
 
@@ -146,7 +146,7 @@ A **Member** who abuses the site, such as by posting spam again after a hide, is
 Run this in the production container:
 
 ```sh
-backend member block --username <name> --reason <category> [--until <date>]
+backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]
 ```
 
 The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
@@ -155,7 +155,12 @@ It is recorded on every **Login** the **Member** has, and lasts a year, or until
 Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
 The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
 
-The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**.
+To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's category and no note.
+A **Problem** already **Hidden** keeps its own reason, note and time.
+Either the block and every hide are recorded, or nothing is.
+Unblocking shows none of them again: [unhide](#hiding-a-problem) each one that deserves it, by its number.
+
+The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** it hid, as `problems_hidden`.
 A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report** and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
 
 To lift a block that was a mistake:

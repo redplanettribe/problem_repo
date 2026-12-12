@@ -350,6 +350,48 @@ fn member_block_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
 }
 
 #[test]
+fn member_block_reads_hide_posts_before_or_after_the_date_before_it_connects_to_anything() {
+    let given = ["--username", "ana", "--reason", "spam"];
+    for options in [
+        ["--hide-posts", "--until", "01/03/2027"],
+        ["--until", "01/03/2027", "--hide-posts"],
+    ] {
+        let arguments = [&["member", "block"][..], &given, &options].concat();
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success());
+        let log = log_of(&output);
+        assert!(
+            log.contains("`01/03/2027` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+            "{options:?}: {log}"
+        );
+    }
+}
+
+#[test]
+fn member_block_with_an_option_it_does_not_know_is_refused() {
+    for options in [
+        &["--hide"][..],
+        &["--hide-posts", "--hide-posts"],
+        &["--until"],
+    ] {
+        let arguments = [
+            &["member", "block", "--username", "ana", "--reason", "abuse"][..],
+            options,
+        ]
+        .concat();
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success());
+        let log = log_of(&output);
+        assert!(
+            log.contains("unknown `member block` option"),
+            "{options:?}: {log}"
+        );
+    }
+}
+
+#[test]
 fn a_member_block_without_a_reason_is_refused() {
     let output = backend(&["member", "block", "--username", "ana"], &[]);
 
