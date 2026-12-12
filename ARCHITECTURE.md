@@ -73,9 +73,9 @@ crates/domain/src/
                            EarlierProblem) or NoMember
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
                            is current, may_write lets them and the entity's rules hold, and
-                           answered with the first one when they posted the same Problem before,
-                           as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate after; and
-                           its unit tests
+                           answered with the latest one when they posted the same Problem
+                           before, as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate
+                           after; and its unit tests
       hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
       unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
                            recorded; and its unit tests

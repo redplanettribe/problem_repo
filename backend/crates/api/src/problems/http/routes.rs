@@ -191,10 +191,11 @@ async fn post_problem(
     member: Option<CurrentMember>,
     form: Result<Form<ProblemForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    let Form(form) = form?;
+    // Nobody logged in is the first check, so it answers before the body is read.
     let Some(CurrentMember(member)) = member else {
         return Ok(posting_outcome::log_in_first());
     };
+    let Form(form) = form?;
     let request = PostingRequest {
         member: &member,
         consent_version: CONSENT_VERSION,

@@ -1,8 +1,8 @@
 //! In-process tests of the CSRF check (ADR 0011), calling the axum `Router` directly.
 //!
-//! A request the check lets through reaches the router: posting a **Problem** with an empty body
-//! is answered `400` before anything reads the database, and an unknown path `404`. A refused
-//! one is answered `403` before the router sees it.
+//! A request the check lets through reaches the router: posting a **Problem** with no session
+//! cookie is sent to the login page with a `303` before anything reads the database, and an
+//! unknown path is answered `404`. A refused one is answered `403` before the router sees it.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -50,7 +50,7 @@ async fn post(headers: &[(&str, &str)]) -> StatusCode {
 async fn a_same_origin_write_reaches_the_router() {
     let status = post(&[("sec-fetch-site", "same-origin")]).await;
 
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::SEE_OTHER);
 }
 
 #[tokio::test]
@@ -105,7 +105,7 @@ async fn a_write_with_sec_fetch_site_sent_twice_is_refused() {
 async fn without_sec_fetch_site_a_write_from_the_public_origin_reaches_the_router() {
     let status = post(&[("origin", PUBLIC_ORIGIN)]).await;
 
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(status, StatusCode::SEE_OTHER);
 }
 
 #[tokio::test]
