@@ -22,7 +22,30 @@
     "publishedOn": "Publicado el {date}"
   },
   "ProblemPage": {
-    "back": "← Problemas"
+    "back": "← Problemas",
+    "reported": "Gracias. Recibimos tu reporte.",
+    "report": "Reportar este Problema"
+  },
+  "ReportPage": {
+    "title": "Reportar «{title}»",
+    "reasonLegend": "¿Por qué lo reportas?",
+    "reasons": {
+      "personalData": "Contiene datos personales míos o de otra persona",
+      "spam": "Es spam o publicidad",
+      "offensiveOrIllegal": "Es ofensivo o ilegal",
+      "other": "Otro"
+    },
+    "textLabel": "Cuéntanos más (opcional)",
+    "replyAddressLabel": "Tu correo (opcional)",
+    "replyAddressHint": "Solo lo usamos para responderte.",
+    "notice": "Tu reporte lo recibe el equipo de Problem Repository. El correo es opcional y solo lo usamos para responderte. Borramos el reporte al año y la dirección de tu conexión a las 24 horas. Más detalles en el <privacy>Aviso de privacidad</privacy>.",
+    "submit": "Enviar reporte",
+    "cancel": "Cancelar",
+    "errors": {
+      "noReason": "Elige un motivo.",
+      "textTooLong": "Usa como máximo 1000 caracteres.",
+      "invalidReplyAddress": "Escribe un correo válido o deja el campo vacío."
+    }
   },
   "ServerError": {
     "status": "Error 500",

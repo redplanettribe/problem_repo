@@ -240,7 +240,10 @@ frontend/
                            site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
-                           anything else with the 404 page, all before it renders
+                           anything else with the 404 page, all before it renders; it thanks
+                           the person who reported it and links to its Report form
+    problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
+                           noindex; its address answers 308 and 404 as the Problem's page does
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
@@ -262,14 +265,18 @@ frontend/
       problems.ts          the Problems API module: listProblems(), readProblem(),
                            listProblemSitemapEntries(), their types, and problemPath(), the one
                            function that builds a Problem's address
+      reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
+                           and reportFormPath(), the form's address below the Problem's
       members.ts           the Members API module: currentMember(), cached for the request being
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id and the cookies an API
                            call forwards (request-context.ts), the site and API URLs,
-                           the address the Operator is written to (operator.ts), the Member a
-                           page renders for once their consent is current (consent.ts), the
-                           Open Graph fields every page spreads into its own (open-graph.ts)
+                           the address the Operator is written to (operator.ts), the Problem
+                           an address segment names, or its 308 or 404 (problem-address.ts),
+                           the Member a page renders for once their consent is current
+                           (consent.ts), the Open Graph fields every page spreads into its own
+                           (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
@@ -394,7 +401,7 @@ The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::N
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
 A failed call throws, so the error page renders rather than an empty list.
-`readProblem()` answers null for the API's `404` only, so `app/problemas/[address]/page.tsx` renders the `404` page for that and the error page for any other failure.
+`readProblem()` answers null for the API's `404` only, so `problemAt()` of `lib/problem-address.ts`, which both `app/problemas/[address]/page.tsx` and its Report form call, renders the `404` page for that and the error page for any other failure.
 `app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
