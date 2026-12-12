@@ -66,17 +66,23 @@ async fn list(
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018).
+///
+/// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
+/// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
+/// hidden is never sent.
 #[utoipa::path(
     get,
     path = "/{number}",
     tag = "problems",
     operation_id = "readProblem",
+    security((), ("sessionCookie" = [])),
     params(("number" = i64, Path, description = "The Problem's public number, from 1")),
     responses(
         (status = OK, description = "The Problem", body = ProblemResponse),
         (
             status = NOT_FOUND,
-            description = "No visible Problem has this number, or it is not a number at all",
+            description = "No Problem the person asking may see has this number, or it is not a \
+                           number at all",
             body = ProblemDetails,
             content_type = "application/problem+json",
         ),
@@ -90,13 +96,15 @@ async fn list(
 )]
 async fn read(
     State(state): State<AppState>,
+    member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<ProblemResponse>, AppError> {
     let number = number
         .ok()
         .and_then(|Path(number)| problem_number(&number))
         .ok_or(AppError::NoProblem)?;
-    let problem = infrastructure::by_number(&state.pool, number)
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
     Ok(Json(ProblemResponse::from(problem)))

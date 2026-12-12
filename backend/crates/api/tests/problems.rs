@@ -457,6 +457,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
             "place": null,
             "postedBy": null,
+            "hidden": false,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })

@@ -14,6 +14,9 @@ pub struct ProblemReadModel {
     /// The **Username** of the **Member** it was posted by; `None` once they left the site
     /// (ADR 0017).
     pub posted_by: Option<String>,
+    /// Whether a maintainer hid it, which only its poster's read of it can show; never true in
+    /// the list. Why it was hidden is never read.
+    pub hidden: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }

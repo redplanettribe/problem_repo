@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { PostedBy } from "@/components/posted-by";
 import { problemPath } from "@/lib/api/problems";
 import { reportFormPath } from "@/lib/api/reports";
+import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemDescription } from "./_components/problem-description";
@@ -28,11 +30,14 @@ export async function generateMetadata({
       title: problem.title,
       description: problem.excerpt,
     },
+    // Only its poster reads a Hidden Problem, and their view is not one to find.
+    ...(problem.hidden && { robots: { index: false, follow: false } }),
   };
 }
 
 // One Problem's page: what it has today, a title, its Place, who it was posted by and when, a
-// description and the way to report it. What later specs add (Images, the Vote box,
+// description and the way to report it. A Hidden one, which only its poster reads, says so
+// instead of offering the Report. What later specs add (Images, the Vote box,
 // Solutions) has no placeholder here.
 export default async function ProblemPage({
   params,
@@ -54,6 +59,16 @@ export default async function ProblemPage({
           {t("reported")}
         </p>
       )}
+      {problem.hidden && (
+        <p className="form-status">
+          {t.rich("hidden", {
+            email: OPERATOR_EMAIL,
+            contact: (chunks: ReactNode) => (
+              <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+            ),
+          })}
+        </p>
+      )}
       <p className="back-link">
         <Link href="/">{t("back")}</Link>
       </p>
@@ -70,9 +85,11 @@ export default async function ProblemPage({
         </p>
       </header>
       <ProblemDescription text={problem.description} />
-      <p className="report-link">
-        <Link href={reportFormPath(problem)}>{t("report")}</Link>
-      </p>
+      {!problem.hidden && (
+        <p className="report-link">
+          <Link href={reportFormPath(problem)}>{t("report")}</Link>
+        </p>
+      )}
     </main>
   );
 }

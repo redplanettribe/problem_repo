@@ -724,6 +724,7 @@
           "problems"
         ],
         "summary": "One Problem in full, by the public number its address carries (ADR 0018).",
+        "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
           {
@@ -749,7 +750,7 @@
             }
           },
           "404": {
-            "description": "No visible Problem has this number, or it is not a number at all",
+            "description": "No Problem the person asking may see has this number, or it is not a number at all",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -768,7 +769,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/api/v1/problems/{number}/reports": {
@@ -1145,6 +1152,7 @@
           "excerpt",
           "place",
           "postedBy",
+          "hidden",
           "createdAt",
           "updatedAt"
         ],
@@ -1161,6 +1169,10 @@
           "excerpt": {
             "type": "string",
             "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**\nProblem, so only they are ever sent `true`; why it was hidden is never sent."
           },
           "id": {
             "type": "string",

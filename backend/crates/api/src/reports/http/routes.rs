@@ -98,7 +98,8 @@ async fn send_report(
         .and_then(|Path(number)| problem_number(&number))
         .ok_or(AppError::NoProblem)?;
     let Form(form) = form?;
-    let Some(problem) = problems::by_number(&state.pool, number).await? else {
+    // As nobody, so a Hidden Problem is no Problem here, even to the Member who posted it.
+    let Some(problem) = problems::by_number(&state.pool, number, None).await? else {
         return Ok(report_outcome::no_problem(number));
     };
     let reported = ReportedProblem {

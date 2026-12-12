@@ -118,6 +118,8 @@ The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `othe
 The note is for maintainers; the person who posted the **Problem** sees neither it nor the reason.
 The command records when, why and the note on the **Problem**, and logs the number, the reason and whether a note was given, never the note itself.
 From then on the **Problem** is out of the list, its count and the sitemap, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)); a **Report** sent from a form left open is not stored.
+The one exception is the **Member** it is **posted by**: logged in, they still see it at its address, with a notice that the site's team hid it and the **Operator's** address to write to if they think it a mistake, and no way to report it; nothing is emailed to them.
+If they leave the site, nobody sees it any more.
 Its **Reports** stay in `backend report list`.
 
 To show a **Problem** again when a hide was a mistake:

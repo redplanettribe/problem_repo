@@ -252,7 +252,8 @@ crates/api/src/
       mod.rs
       queries.rs           the read queries (list, count, by_number, sitemap) and
                            visible_problems!, the one place that decides which Problems a read
-                           shows: every one not Hidden
+                           shows: every one not Hidden, and to the Member a Hidden one is
+                           posted by, that one too
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
                            which reads problems directly, since it must find a Hidden one; a
                            post is one transaction that locks the Member's row, looks for the
@@ -320,9 +321,12 @@ frontend/
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
                            anything else with the 404 page, all before it renders; it thanks
-                           the person who reported it and links to its Report form
+                           the person who reported it and links to its Report form; a Hidden
+                           one, which only its poster reads, is noindex and says it was hidden
+                           instead of linking to the form
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
-                           noindex; its address answers 308 and 404 as the Problem's page does
+                           noindex; its address answers 308 and 404 as the Problem's page does,
+                           and 404 for a Hidden one
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
@@ -477,6 +481,8 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
 Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
+Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, shows its poster a **Hidden** **Problem**, marked `hidden`, and never why.
+The list, its count and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
 Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again.
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 

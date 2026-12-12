@@ -296,7 +296,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One Problem in full, by the public number its address carries (ADR 0018). */
+        /**
+         * One Problem in full, by the public number its address carries (ADR 0018).
+         * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
+         *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
+         *     hidden is never sent.
+         */
         get: operations["readProblem"];
         put?: never;
         post?: never;
@@ -515,6 +520,11 @@ export interface components {
              *     when anything was cut.
              */
             excerpt: string;
+            /**
+             * @description Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**
+             *     Problem, so only they are ever sent `true`; why it was hidden is never sent.
+             */
+            hidden: boolean;
             /**
              * Format: uuid
              * @description A UUIDv7, so ids sort by creation time.
@@ -1244,7 +1254,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No visible Problem has this number, or it is not a number at all */
+            /** @description No Problem the person asking may see has this number, or it is not a number at all */
             404: {
                 headers: {
                     [name: string]: unknown;

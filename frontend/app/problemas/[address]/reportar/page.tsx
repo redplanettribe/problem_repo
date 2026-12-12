@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { problemPath } from "@/lib/api/problems";
@@ -7,12 +8,20 @@ import { reportFormPath, sendReportPath } from "@/lib/api/reports";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { problemAt } from "@/lib/problem-address";
 
+// The Problem a Report form is for: one anyone may see. A Hidden one, which only its poster
+// reads, has no Report form, as the API takes no Report of it, so it is the 404 page.
+async function reportableAt(segment: string) {
+  const problem = await problemAt(segment, reportFormPath);
+  if (problem.hidden) notFound();
+  return problem;
+}
+
 export async function generateMetadata({
   params,
 }: PageProps<"/problemas/[address]/reportar">): Promise<Metadata> {
   const { address } = await params;
   const [problem, t] = await Promise.all([
-    problemAt(address, reportFormPath),
+    reportableAt(address),
     getTranslations("ReportPage"),
   ]);
   return {
@@ -44,7 +53,8 @@ function isKnownError(value: unknown): value is keyof typeof ERRORS {
 }
 
 // The Report form of one Problem, at its address followed by /reportar, which answers 308 and
-// 404 by the same rules as the Problem's page. Anyone may send it, logged in or not, and
+// 404 by the same rules as the Problem's page, but for a Hidden one, which is 404 here even to
+// its poster. Anyone may send it, logged in or not, and
 // nothing here asks who they are.
 export default async function ReportPage({
   params,
@@ -52,7 +62,7 @@ export default async function ReportPage({
 }: PageProps<"/problemas/[address]/reportar">) {
   const { address } = await params;
   const [problem, query, t] = await Promise.all([
-    problemAt(address, reportFormPath),
+    reportableAt(address),
     searchParams,
     getTranslations("ReportPage"),
   ]);

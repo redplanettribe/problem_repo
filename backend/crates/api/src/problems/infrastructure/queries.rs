@@ -1,11 +1,18 @@
+use domain::members::MemberId;
 use sqlx::PgPool;
 
 use super::read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
-/// Runs a sqlx macro over the Problems anyone may see: the one place that decides which those
-/// are, so every read of a Problem agrees on it. Today that is every Problem not **Hidden**,
-/// for everyone: until a read knows who asks, it cannot tell the poster, the one person the
-/// glossary lets still see it. The edit spec leaves out **Removed** ones here too.
+/// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
+/// are, so every read of a Problem agrees on it. Anyone sees every Problem not **Hidden**; the
+/// **Member** a **Hidden** one is **posted by** sees it too, and nobody else does, so once they
+/// leave the site and `posted_by` is cleared nobody sees it at all. The edit spec leaves out
+/// **Removed** ones here too.
+///
+/// Written `visible_problems!(query_as!(...))`, it is what anyone sees. Written
+/// `visible_problems!(to reader, query_as!(...))`, with `reader` the `Option<Uuid>` of the
+/// Member asking, it is what that reader sees, and `reader` is bound to `$1`, so the query's own
+/// arguments start at `$2`.
 ///
 /// It splices `FROM problems WHERE <visible>` between the query's two literals, so the second
 /// one opens with `AND` or with what follows a `WHERE`. A macro, not a function or a constant,
@@ -16,6 +23,16 @@ macro_rules! visible_problems {
     };
     (query_scalar!($select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::query_scalar!($select + " FROM problems WHERE hidden_at IS NULL " + $rest $(, $arg)*)
+    };
+    // `posted_by = NULL` is never true, so a Hidden Problem posted by nobody, or a reader who is
+    // nobody, matches no row.
+    (to $reader:expr, query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
+        sqlx::query_as!(
+            $out,
+            $select + " FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) " + $rest,
+            $reader
+            $(, $arg)*
+        )
     };
 }
 
@@ -30,7 +47,7 @@ pub async fn list(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            created_at, updated_at"#,
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at"#,
         "ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
         limit,
         offset,
@@ -46,17 +63,21 @@ pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
         .await
 }
 
-/// The visible Problem with the public `number`, or `None` when no visible Problem has it.
+/// The Problem with the public `number` as `reader` sees it, or `None` when they see no Problem
+/// with it. `reader` is the Member asking, or `None` for someone logged out or a write that
+/// must only reach what anyone sees.
 pub async fn by_number(
     pool: &PgPool,
     number: i64,
+    reader: Option<MemberId>,
 ) -> Result<Option<ProblemReadModel>, sqlx::Error> {
-    visible_problems!(query_as!(
+    let reader = reader.map(|member| member.as_uuid());
+    visible_problems!(to reader, query_as!(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            created_at, updated_at"#,
-        "AND number = $1",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at"#,
+        "AND number = $2",
         number,
     ))
     .fetch_optional(pool)

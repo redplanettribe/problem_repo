@@ -39,6 +39,9 @@ pub struct ProblemResponse {
     /// left the site (ADR 0017).
     #[schema(required = true)]
     pub posted_by: Option<String>,
+    /// Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**
+    /// Problem, so only they are ever sent `true`; why it was hidden is never sent.
+    pub hidden: bool,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -58,6 +61,7 @@ impl From<ProblemReadModel> for ProblemResponse {
             description: problem.description,
             place: problem.place,
             posted_by: problem.posted_by,
+            hidden: problem.hidden,
             created_at: problem.created_at,
             updated_at: problem.updated_at,
         }

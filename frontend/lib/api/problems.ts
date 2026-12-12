@@ -39,7 +39,9 @@ export async function listProblems(): Promise<ProblemListItem[]> {
 }
 
 /**
- * The Problem with the public `number`, or null when no Problem anyone may see has it.
+ * The Problem with the public `number`, or null when the person whose request is being rendered
+ * may see no Problem with it. A Hidden one is read only by the Member it was posted by, the
+ * API knowing who asks from the cookies the client forwards, and comes marked `hidden`.
  *
  * Only the API's 404 is null; any other failure throws, so the error page renders rather than
  * a 404 that would claim the Problem does not exist.

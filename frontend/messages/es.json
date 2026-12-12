@@ -25,6 +25,7 @@
   "ProblemPage": {
     "back": "← Problemas",
     "reported": "Gracias. Recibimos tu reporte.",
+    "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema"
   },
   "ReportPage": {
