@@ -443,7 +443,7 @@ export interface components {
                  *     another Problem (ADR 0018).
                  */
                 number: number;
-                /** @description Where it is, in the poster's words; null when they gave none. */
+                /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
                 place: string | null;
                 /**
                  * @description The **Username** of the **Member** it was posted by, as they write it; null once they
@@ -507,7 +507,7 @@ export interface components {
              *     another Problem (ADR 0018).
              */
             number: number;
-            /** @description Where it is, in the poster's words; null when they gave none. */
+            /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
             place: string | null;
             /**
              * @description The **Username** of the **Member** it was posted by, as they write it; null once they
@@ -564,7 +564,7 @@ export interface components {
              *     another Problem (ADR 0018).
              */
             number: number;
-            /** @description Where it is, in the poster's words; null when they gave none. */
+            /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
             place: string | null;
             /**
              * @description The **Username** of the **Member** it was posted by, as they write it; null once they

@@ -17,7 +17,7 @@ export function ProblemList({ problems }: { problems: ProblemListItem[] }) {
               <p className="problem-place">{problem.place}</p>
             )}
             <p>{problem.excerpt}</p>
-            <p className="problem-date">
+            <p className="problem-posted-by">
               <PostedBy
                 postedBy={problem.postedBy}
                 createdAt={problem.createdAt}

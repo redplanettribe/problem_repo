@@ -100,7 +100,7 @@ a {
   color: var(--muted);
 }
 
-.problem .problem-date {
+.problem .problem-posted-by {
   margin-top: 0.75rem;
   font-size: 0.875rem;
   color: var(--muted);

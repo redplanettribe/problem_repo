@@ -1015,7 +1015,7 @@
                     "string",
                     "null"
                   ],
-                  "description": "Where it is, in the poster's words; null when they gave none."
+                  "description": "Where it occurs, in the words of the Member who posted it; null when they gave none."
                 },
                 "postedBy": {
                   "type": [
@@ -1110,7 +1110,7 @@
               "string",
               "null"
             ],
-            "description": "Where it is, in the poster's words; null when they gave none."
+            "description": "Where it occurs, in the words of the Member who posted it; null when they gave none."
           },
           "postedBy": {
             "type": [
@@ -1201,7 +1201,7 @@
               "string",
               "null"
             ],
-            "description": "Where it is, in the poster's words; null when they gave none."
+            "description": "Where it occurs, in the words of the Member who posted it; null when they gave none."
           },
           "postedBy": {
             "type": [

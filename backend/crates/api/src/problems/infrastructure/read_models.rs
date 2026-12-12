@@ -9,7 +9,7 @@ pub struct ProblemReadModel {
     pub number: i64,
     pub title: String,
     pub description: String,
-    /// Where it is, in the poster's words; `None` when they gave none.
+    /// Where it occurs, in the words of the Member who posted it; `None` when they gave none.
     pub place: Option<String>,
     /// The **Username** of the **Member** it was posted by; `None` once they left the site
     /// (ADR 0017).
