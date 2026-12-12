@@ -246,8 +246,8 @@ To see the re-consent page on the local stack, log in as `vecina` and set her `c
 ### Changing the Posting rules
 
 The **Posting rules** are `frontend/app/normas/page.tsx`, with their text in `frontend/messages/es.json` under `PostingRules`.
-A **Member** never consents to them and the API holds no version of them, so any change, wording or material, moves `EFFECTIVE_FROM` in that page, the date behind "Vigentes desde", and nothing else: no consent version, no re-consent page.
-If the change touches what the **Privacy notice** says about posting, change the **Privacy notice** as above in the same pull request.
+A **Member** never consents to them and the API holds no version of them, so any change, wording or material, moves `EFFECTIVE_FROM` in that page, the date behind "Vigentes desde", and never touches the consent version or the re-consent page.
+A change that also alters what the **Privacy notice** says about posting changes the **Privacy notice** too, as above, in the same pull request.
 
 ## AI-assisted contributions
 

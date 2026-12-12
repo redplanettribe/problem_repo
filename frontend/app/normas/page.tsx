@@ -5,12 +5,13 @@ import type { ReactNode } from "react";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
-// The day these rules took effect. Any change to them moves this date and nothing else: a
-// Member never consents to the Posting rules, so the API holds no version of them
+// The day these rules took effect. Any change to them moves this date and never the consent
+// version: a Member never consents to the Posting rules, so the API holds no version of them
 // (CONTRIBUTING.md, "Changing the Posting rules").
 const EFFECTIVE_FROM = "2026-12-11";
 
-// In the order the page reads; each has a title and a body in the message catalogue.
+// One section per heading of the annex that wrote this text (spec #202), in its order, so each
+// rule can be linked to and read by a screen reader as its own region.
 const SECTIONS = [
   "goodProblem",
   "notAllowed",

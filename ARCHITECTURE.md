@@ -211,10 +211,10 @@ frontend/
                            answers the current address, redirects any other slug with a 308 and
                            anything else with the 404 page, all before it renders
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
-    normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
-                           consents to them
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
+    normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
+                           consents to them
     entrar/page.tsx        the login page: the form that asks for a Login code
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
