@@ -37,7 +37,47 @@ Redo it if the application or its domain is ever recreated.
 
 Only if the product gets its own brand name: add the new host as a second Sevalla domain, point `SITE_URL` at it in `infra/production/`, and redirect the old host with a 301.
 
-## Proving that the site's email reaches the Operator
+## Moderation
+
+The site has no moderators: what a **Report** tells the **Operator** is acted on by a maintainer, from the command line of the production container, whose environment already has what each command needs.
+
+| Command | What it does |
+|---|---|
+| `backend operator email-test` | Sends one test email to the **Operator**, [to prove the route](#proving-that-the-sites-email-reaches-the-operator) |
+| `backend report list --since <YYYY-MM-DD>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
+| `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
+| `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
+| `backend member block --username <name> --reason <category> [--until <date>]` | [Blocks a **Member**](#blocking-a-member) |
+| `backend member unblock --username <name>` | Lifts a **Member's** block |
+| `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
+
+A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10 when they left a reply address.
+The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
+
+A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves are applied again as [the restore](#restoring-a-database-backup) describes.
+
+### A request to remove a Problem
+
+Until the edit and remove spec brings `problem remove` ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), nobody can remove a **Problem** through the site, and a maintainer has no command for it.
+A request to remove one, such as from a person whose data it holds, is answered in two steps:
+
+1. Hide it at once, with `backend problem hide` and the reason the request gives, so it is out of view within the legal clock whatever the second step takes.
+2. Erase its row by hand in the production database's SQL studio in Sevalla.
+   Its **Reports** reference it, so they go first, in the same transaction:
+
+   ```sql
+   BEGIN;
+   DELETE FROM reports WHERE problem_id = (SELECT id FROM problems WHERE number = <n>);
+   DELETE FROM problems WHERE number = <n>;
+   COMMIT;
+   ```
+
+   Read its **Reports** with `backend report list` first when they are still needed: they go with it.
+   Its number is never given again, since it comes from a sequence, and its address answers the same `404` it answered while **Hidden**.
+
+A database backup restored later brings the erased row back, **Hidden** or not, as the backup holds it: hide it and erase it again.
+
+### Proving that the site's email reaches the Operator
 
 **Reports** and the cap warnings reach the **Operator** by email, from `OPERATOR_EMAIL_FROM` to `OPERATOR_EMAIL_TO`, the way `LOGIN_CODE_SENDER` says the site sends email.
 To prove the sending policy, both addresses and the mailbox without waiting for a **Report**, run this in the production container:
@@ -50,7 +90,7 @@ It sends one fixed message, "Prueba del correo al Operador", and exits with a fa
 It needs no database.
 With `LOGIN_CODE_SENDER=log`, as in the local stack, the message is written to the log instead.
 
-## Reading the stored Reports
+### Reading the stored Reports
 
 Every **Report** is stored before it is emailed, so none is lost when the emails stop at the site-wide cap or fail.
 To read the ones received since a date, run this in the production container:
@@ -63,7 +103,7 @@ It prints each **Report** received since the start of that day in UTC, oldest fi
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
 
-## Hiding a Problem
+### Hiding a Problem
 
 A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
 A **Report** of personal data is the one with a legal clock: hide within 3 working days, and answer the person within 10 when they left a reply address.
@@ -88,8 +128,9 @@ backend problem unhide --number <n>
 It clears all three, logs the reason the **Problem** had been hidden for, and the **Problem** gets its address back.
 Each command exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already in that state, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
 A database backup restored later loses the hides made after it was taken: hide those **Problems** again.
+It also hides again the **Problems** shown again after it: unhide those again.
 
-## Blocking a Member
+### Blocking a Member
 
 A **Member** who abuses the site, such as by posting spam again after a hide, is stopped from writing by blocking them ([ADR 0020](adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
 Run this in the production container:
@@ -118,7 +159,7 @@ Each command exits with a failure that says so when no **Member** has that **Use
 A database backup restored later loses the blocks made after it was taken: block those **Members** again.
 It also undoes the unblocks made after it, by **Username** or by address, since the backup still holds those blocks and re-applying a leave lists a **Blocked** **Login** again: run those unblocks again.
 
-### When a Blocked Member leaves the site
+#### When a Blocked Member leaves the site
 
 Leaving the site is no way around a block.
 When a **Blocked** **Member** leaves, each of their **Logins** joins the block list with the block's reason and date: an HMAC-SHA-256 of the Login under `BLOCK_LIST_KEY`, so the list holds no email address, no **Username** and no date of leaving.

@@ -61,7 +61,8 @@ crates/domain/src/
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
     hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
                            one of the four reasons of a Report and a note for maintainers
-    application/
+    application/           the use cases a maintainer's commands run, and the port they need
+      mod.rs               re-exports each use case and the port
       ports.rs             ProblemRepository, which names a Problem by its number and answers
                            RepositoryError of members/, and ProblemState, Shown or Hidden
       hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
@@ -555,6 +556,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 ```
 
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
+The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member`, `unblock_member` and `unblock_login`.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
