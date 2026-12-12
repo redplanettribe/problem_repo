@@ -1,0 +1,273 @@
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::members::EmailAddress;
+
+/// Why a person tells the **Operator** a **Problem** should not be on the site: one of four
+/// fixed reasons, the same four a hide is given (spec #202).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReportReason {
+    /// "Contiene datos personales míos o de otra persona": the one reason with a legal clock.
+    PersonalData,
+    /// "Es spam o publicidad".
+    SpamOrAdvertising,
+    /// "Es ofensivo o ilegal".
+    OffensiveOrIllegal,
+    /// "Otro".
+    Other,
+}
+
+impl ReportReason {
+    /// Every reason, in the order the form lists them.
+    pub const ALL: [Self; 4] = [
+        Self::PersonalData,
+        Self::SpamOrAdvertising,
+        Self::OffensiveOrIllegal,
+        Self::Other,
+    ];
+
+    /// The reason's name, as the form posts it, as it is stored and as the Operator's
+    /// commands take it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::PersonalData => "personal-data",
+            Self::SpamOrAdvertising => "spam",
+            Self::OffensiveOrIllegal => "offensive-or-illegal",
+            Self::Other => "other",
+        }
+    }
+
+    /// The reason called `name`, or `None` when no reason is.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|reason| reason.name() == name)
+    }
+}
+
+/// A rule of the **Report** entity that was broken. Nothing was stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReportError {
+    /// None of the four reasons was picked.
+    #[error("a Report must give one of the four reasons")]
+    NoReason,
+    /// The text is longer than [`Report::MAX_TEXT_CHARACTERS`].
+    #[error("a Report's text must be at most 1,000 characters")]
+    TextTooLong,
+    /// Something was typed as the reply address that is not an email address.
+    #[error("a Report's reply address must be an email address or nothing")]
+    InvalidReplyAddress,
+}
+
+/// What a person filled in on the **Report** form, as they typed it.
+#[derive(Debug, Clone, Copy)]
+pub struct TypedReport<'a> {
+    /// The name of the reason picked; empty when none was.
+    pub reason: &'a str,
+    /// The explanation, which may be empty.
+    pub text: &'a str,
+    /// The address to reply to, which may be empty.
+    pub reply_address: &'a str,
+}
+
+/// A message from anyone, **Member** or not, telling the **Operator** that a **Problem**
+/// should not be on the site (GLOSSARY.md).
+///
+/// It holds nothing that identifies a logged-in reporter: only what they typed and the client
+/// it came from, which the hourly cleanup clears after 24 hours (spec #202).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    problem_id: Uuid,
+    reason: ReportReason,
+    text: String,
+    reply_address: Option<EmailAddress>,
+    client: String,
+    received_at: OffsetDateTime,
+}
+
+impl Report {
+    /// The most characters a **Report's** text may have, counted after trimming.
+    pub const MAX_TEXT_CHARACTERS: usize = 1_000;
+
+    /// The **Report** `typed` about the **Problem** `problem_id`, received at `received_at`
+    /// from `client`, named as the API groups clients (ADR 0015).
+    ///
+    /// The text is kept trimmed, and an address left blank is no address.
+    ///
+    /// # Errors
+    ///
+    /// [`ReportError`] names the first rule `typed` breaks, in the order of the form's fields:
+    /// the reason, the text, then the reply address.
+    pub fn new(
+        problem_id: Uuid,
+        typed: TypedReport<'_>,
+        client: String,
+        received_at: OffsetDateTime,
+    ) -> Result<Self, ReportError> {
+        let reason = ReportReason::from_name(typed.reason).ok_or(ReportError::NoReason)?;
+        let text = typed.text.trim();
+        if text.chars().count() > Self::MAX_TEXT_CHARACTERS {
+            return Err(ReportError::TextTooLong);
+        }
+        let reply_address = reply_address(typed.reply_address)?;
+        Ok(Self {
+            problem_id,
+            reason,
+            text: text.to_owned(),
+            reply_address,
+            client,
+            received_at,
+        })
+    }
+
+    /// The id of the **Problem** the **Report** is about.
+    #[must_use]
+    pub const fn problem_id(&self) -> Uuid {
+        self.problem_id
+    }
+
+    /// Why the **Problem** should not be on the site.
+    #[must_use]
+    pub const fn reason(&self) -> ReportReason {
+        self.reason
+    }
+
+    /// What the person explained; it may be empty.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Where the **Operator** may reply, when the person gave an address.
+    #[must_use]
+    pub const fn reply_address(&self) -> Option<&EmailAddress> {
+        self.reply_address.as_ref()
+    }
+
+    /// The client the **Report** came from: an IPv4 address or the /64 of an IPv6 address.
+    #[must_use]
+    pub fn client(&self) -> &str {
+        &self.client
+    }
+
+    /// When the site received the **Report**.
+    #[must_use]
+    pub const fn received_at(&self) -> OffsetDateTime {
+        self.received_at
+    }
+}
+
+fn reply_address(typed: &str) -> Result<Option<EmailAddress>, ReportError> {
+    if typed.trim().is_empty() {
+        return Ok(None);
+    }
+    EmailAddress::new(typed)
+        .map(Some)
+        .map_err(|_| ReportError::InvalidReplyAddress)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    const PROBLEM: Uuid = Uuid::from_u128(0x0193_a5c0_0000_7000_8000_0000_0000_0001);
+    const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
+
+    fn report(reason: &str, text: &str, reply_address: &str) -> Result<Report, ReportError> {
+        let typed = TypedReport {
+            reason,
+            text,
+            reply_address,
+        };
+        Report::new(PROBLEM, typed, "203.0.113.7".to_owned(), NOW)
+    }
+
+    #[test]
+    fn each_of_the_four_reasons_is_one_a_report_can_give() {
+        for (name, reason) in [
+            ("personal-data", ReportReason::PersonalData),
+            ("spam", ReportReason::SpamOrAdvertising),
+            ("offensive-or-illegal", ReportReason::OffensiveOrIllegal),
+            ("other", ReportReason::Other),
+        ] {
+            assert_eq!(report(name, "", "").unwrap().reason(), reason, "{name}");
+            assert_eq!(reason.name(), name);
+        }
+    }
+
+    #[test]
+    fn a_report_with_no_reason_or_another_one_is_refused() {
+        for name in ["", " ", "Spam", "spam ", "personal_data", "abuse"] {
+            assert_eq!(report(name, "", ""), Err(ReportError::NoReason), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_of_1000_characters_is_kept() {
+        let text = "ñ".repeat(1_000);
+
+        assert_eq!(report("spam", &text, "").unwrap().text(), text);
+    }
+
+    #[test]
+    fn a_text_of_1001_characters_is_refused() {
+        assert_eq!(
+            report("spam", &"ñ".repeat(1_001), ""),
+            Err(ReportError::TextTooLong)
+        );
+    }
+
+    #[test]
+    fn the_text_is_kept_trimmed_and_counted_after_trimming() {
+        let text = format!("  {}\n", "a".repeat(1_000));
+
+        assert_eq!(report("spam", &text, "").unwrap().text(), "a".repeat(1_000));
+    }
+
+    #[test]
+    fn a_reply_address_that_is_one_is_kept_as_an_email_address() {
+        let report = report("other", "", " Ana@Correo.com ").unwrap();
+
+        assert_eq!(
+            report.reply_address(),
+            Some(&EmailAddress::new("ana@correo.com").unwrap())
+        );
+    }
+
+    #[test]
+    fn a_report_with_no_reply_address_has_none() {
+        for typed in ["", "   "] {
+            assert_eq!(report("other", "", typed).unwrap().reply_address(), None);
+        }
+    }
+
+    #[test]
+    fn a_reply_address_that_is_not_one_is_refused() {
+        assert_eq!(
+            report("other", "", "ana@correo"),
+            Err(ReportError::InvalidReplyAddress)
+        );
+    }
+
+    #[test]
+    fn the_first_rule_broken_in_the_order_of_the_form_is_named() {
+        let too_long = "a".repeat(1_001);
+
+        assert_eq!(report("", &too_long, "ana"), Err(ReportError::NoReason));
+        assert_eq!(
+            report("spam", &too_long, "ana"),
+            Err(ReportError::TextTooLong)
+        );
+    }
+
+    #[test]
+    fn a_report_keeps_its_problem_client_and_time() {
+        let report = report("spam", "", "").unwrap();
+
+        assert_eq!(report.problem_id(), PROBLEM);
+        assert_eq!(report.client(), "203.0.113.7");
+        assert_eq!(report.received_at(), NOW);
+    }
+}

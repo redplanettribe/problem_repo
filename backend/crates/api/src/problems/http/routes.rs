@@ -4,6 +4,7 @@ use axum::extract::{Path, Query, State};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use super::address::problem_number;
 use super::responses::{ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
@@ -121,16 +122,4 @@ async fn sitemap(
         .map(ProblemSitemapEntryResponse::from)
         .collect();
     Ok(Json(entries))
-}
-
-/// A Problem's number as the site writes it (ADR 0018): digits only, no sign, no leading zero,
-/// and small enough for the column. Anything else names no Problem, so it is a 404 like a
-/// number never assigned, never a 400, and one Problem never answers at two numbers' spellings.
-fn problem_number(text: &str) -> Option<i64> {
-    let written_as_the_site_writes_it = text.bytes().all(|byte| byte.is_ascii_digit())
-        && !text.starts_with('0')
-        && !text.is_empty();
-    written_as_the_site_writes_it
-        .then(|| text.parse().ok())
-        .flatten()
 }

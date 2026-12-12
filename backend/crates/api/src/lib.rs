@@ -1,8 +1,8 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
-//! Feature modules (`health`, `members`, `problems`) hold only their feature. Shared HTTP plumbing lives in
-//! `http`, process wiring in `platform`, and `app` is the single composition root: it defines
-//! `AppState` and builds the router.
+//! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
+//! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
+//! composition root: it defines `AppState` and builds the router.
 
 mod app;
 mod health;
@@ -10,6 +10,7 @@ mod http;
 mod members;
 mod platform;
 mod problems;
+mod reports;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};

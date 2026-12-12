@@ -1,0 +1,381 @@
+//! Sending a **Report** about a **Problem**, on a freshly migrated Postgres per test: the form
+//! route, logged in or not, where it sends the browser, and what the `reports` table keeps.
+//!
+//! Time moves by rewriting when a stored **Report** was received; nothing sleeps.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod common;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use sqlx::PgPool;
+use time::OffsetDateTime;
+
+use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+
+/// The visitor's address, as Cloudflare names it to Node.
+const VISITOR: &str = "203.0.113.7";
+
+/// The title of the **Problem** the tests report, and the page its slug gives.
+const TITLE: &str = "Falta alumbrado en el parque";
+const PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
+const FORM: &str = "/problemas/1-falta-alumbrado-en-el-parque/reportar";
+
+/// Stores the **Problem** the tests report, which takes the number 1.
+async fn a_problem(pool: &PgPool) {
+    let number: i64 = sqlx::query_scalar(
+        "INSERT INTO problems (title, description) VALUES ($1, '') RETURNING number",
+    )
+    .bind(TITLE)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(number, 1);
+}
+
+/// A browser on the site posting the Report form of the Problem numbered `number`.
+struct Post<'a> {
+    number: &'a str,
+    body: String,
+    cookie: Option<&'a str>,
+    connecting_ip: &'a str,
+}
+
+impl<'a> Post<'a> {
+    /// The form of Problem 1, through Cloudflare and Node from [`VISITOR`], with `body` as
+    /// the browser writes it.
+    fn form(body: &str) -> Self {
+        Self {
+            number: "1",
+            body: body.to_owned(),
+            cookie: None,
+            connecting_ip: VISITOR,
+        }
+    }
+
+    fn of_number(self, number: &'a str) -> Self {
+        Self { number, ..self }
+    }
+
+    fn with_cookie(self, cookie: &'a str) -> Self {
+        Self {
+            cookie: Some(cookie),
+            ..self
+        }
+    }
+
+    fn through_cloudflare_from(self, connecting_ip: &'a str) -> Self {
+        Self {
+            connecting_ip,
+            ..self
+        }
+    }
+
+    fn request(&self) -> axum::http::request::Builder {
+        let mut request = from_the_site(
+            Method::POST,
+            &format!("/api/v1/problems/{}/reports", self.number),
+        )
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header("cf-connecting-ip", self.connecting_ip);
+        if let Some(cookie) = self.cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        request
+    }
+
+    async fn send(self, pool: &PgPool) -> TestResponse {
+        let request = self.request().body(Body::from(self.body)).unwrap();
+        Site::new(pool).send_from(NODE_PEER, request).await
+    }
+}
+
+/// A Report of spam with a text and a reply address, as a browser writes the form's body.
+const SPAM: &str = "reason=spam&text=Es+publicidad+de+una+tienda.&reply_address=Ana%40Correo.com";
+
+/// A stored Report: its reason, text, reply address and client.
+type StoredReport = (String, String, Option<String>, Option<String>);
+
+async fn stored_reports(pool: &PgPool) -> Vec<StoredReport> {
+    sqlx::query_as(
+        "SELECT reason, text, reply_address, client FROM reports ORDER BY received_at, id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn report_count(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM reports")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+fn assert_sent_to(response: &TestResponse, location: &str) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.header(header::LOCATION), location);
+}
+
+/// The browser is sent to the Problem's page, which thanks the person.
+fn assert_received(response: &TestResponse) {
+    assert_sent_to(response, &format!("{PAGE}?aviso=reporte"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_is_stored_with_what_was_typed_its_client_and_time_and_answered_with_the_problems_page(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    let before = OffsetDateTime::now_utc();
+
+    let response = Post::form(SPAM).send(&pool).await;
+
+    assert_received(&response);
+    assert_eq!(
+        stored_reports(&pool).await,
+        [(
+            "spam".to_owned(),
+            "Es publicidad de una tienda.".to_owned(),
+            Some("ana@correo.com".to_owned()),
+            Some(VISITOR.to_owned()),
+        )]
+    );
+    let (problem_number, received_at): (i64, OffsetDateTime) = sqlx::query_as(
+        "SELECT p.number, r.received_at FROM reports AS r JOIN problems AS p ON p.id = r.problem_id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(problem_number, 1);
+    assert!(before <= received_at && received_at <= OffsetDateTime::now_utc());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_with_only_a_reason_is_stored_with_no_text_and_no_reply_address(pool: PgPool) {
+    a_problem(&pool).await;
+
+    let response = Post::form("reason=personal-data").send(&pool).await;
+
+    assert_received(&response);
+    assert_eq!(
+        stored_reports(&pool).await,
+        [(
+            "personal-data".to_owned(),
+            String::new(),
+            None,
+            Some(VISITOR.to_owned()),
+        )]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_from_an_ipv6_client_is_stored_with_its_64(pool: PgPool) {
+    a_problem(&pool).await;
+
+    Post::form(SPAM)
+        .through_cloudflare_from("2001:db8:1:2:aaaa:bbbb:cccc:dddd")
+        .send(&pool)
+        .await;
+
+    let (_, _, _, client) = stored_reports(&pool).await.remove(0);
+    assert_eq!(client.as_deref(), Some("2001:db8:1:2::/64"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn nothing_stored_identifies_a_logged_in_reporter(pool: PgPool) {
+    a_problem(&pool).await;
+    let ana = logged_in_member(&pool, "ana").await;
+
+    let response = Post::form("reason=other&text=Lo+reporto+yo.")
+        .with_cookie(&ana.cookie)
+        .send(&pool)
+        .await;
+
+    assert_received(&response);
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT column_name::text FROM information_schema.columns
+         WHERE table_name = 'reports' ORDER BY ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        columns,
+        [
+            "id",
+            "problem_id",
+            "reason",
+            "text",
+            "reply_address",
+            "client",
+            "received_at"
+        ]
+    );
+    assert_eq!(
+        stored_reports(&pool).await,
+        [(
+            "other".to_owned(),
+            "Lo reporto yo.".to_owned(),
+            None,
+            Some(VISITOR.to_owned()),
+        )]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn each_refusal_is_answered_with_the_form_and_its_outcome_and_stores_nothing(pool: PgPool) {
+    a_problem(&pool).await;
+    let too_long = "a".repeat(1_001);
+    for (body, outcome) in [
+        (
+            "text=Es+spam.&reply_address=ana%40correo.com".to_owned(),
+            "motivo",
+        ),
+        ("reason=&text=Es+spam.".to_owned(), "motivo"),
+        ("reason=abuse&text=Es+spam.".to_owned(), "motivo"),
+        (format!("reason=spam&text={too_long}"), "largo"),
+        (
+            "reason=spam&text=Es+spam.&reply_address=ana%40correo".to_owned(),
+            "correo",
+        ),
+    ] {
+        let response = Post::form(&body).send(&pool).await;
+
+        assert_sent_to(&response, &format!("{FORM}?error={outcome}"));
+    }
+    assert_eq!(report_count(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_that_fills_the_honeypot_is_answered_as_received_and_discarded(pool: PgPool) {
+    a_problem(&pool).await;
+
+    let response = Post::form(&format!("{SPAM}&website=https%3A%2F%2Fexample.test"))
+        .send(&pool)
+        .await;
+
+    assert_received(&response);
+    assert_eq!(report_count(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_report_of_a_problem_from_a_client_within_24_hours_is_answered_as_received_and_not_stored_twice(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    Post::form(SPAM).send(&pool).await;
+    sqlx::query("UPDATE reports SET received_at = received_at - interval '23 hours 59 minutes'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let response = Post::form("reason=other").send(&pool).await;
+
+    assert_received(&response);
+    assert_eq!(report_count(&pool).await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_of_a_problem_24_hours_after_the_clients_last_one_is_stored(pool: PgPool) {
+    a_problem(&pool).await;
+    Post::form(SPAM).send(&pool).await;
+    sqlx::query("UPDATE reports SET received_at = received_at - interval '24 hours'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let response = Post::form("reason=other").send(&pool).await;
+
+    assert_received(&response);
+    assert_eq!(report_count(&pool).await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn another_client_reporting_the_same_problem_is_stored(pool: PgPool) {
+    a_problem(&pool).await;
+    Post::form(SPAM).send(&pool).await;
+
+    let response = Post::form(SPAM)
+        .through_cloudflare_from("198.51.100.1")
+        .send(&pool)
+        .await;
+
+    assert_received(&response);
+    assert_eq!(report_count(&pool).await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_of_a_number_no_problem_has_is_answered_with_that_numbers_address(pool: PgPool) {
+    a_problem(&pool).await;
+
+    let response = Post::form(SPAM).of_number("99").send(&pool).await;
+
+    assert_sent_to(&response, "/problemas/99");
+    assert_eq!(report_count(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_of_what_cannot_be_a_number_is_a_not_found_problem(pool: PgPool) {
+    a_problem(&pool).await;
+
+    for number in ["01", "uno", "-1", "99999999999999999999"] {
+        let response = Post::form(SPAM).of_number(number).send(&pool).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
+        assert_eq!(response.body["status"], 404);
+    }
+    assert_eq!(report_count(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_from_another_origin_is_refused_and_stores_nothing(pool: PgPool) {
+    a_problem(&pool).await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/problems/1/reports")
+        .header("sec-fetch-site", "cross-site")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(SPAM))
+        .unwrap();
+
+    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    assert_eq!(report_count(&pool).await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
+    a_problem(&pool).await;
+    let request = from_the_site(Method::POST, "/api/v1/problems/1/reports")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+
+    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+
+    assert_eq!(response.status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reports_reason_cannot_take_another_value_in_the_schema(pool: PgPool) {
+    a_problem(&pool).await;
+    let insert = |reason: &'static str| {
+        sqlx::query(
+            "INSERT INTO reports (problem_id, reason, text, received_at)
+             SELECT id, $1, '', now() FROM problems",
+        )
+        .bind(reason)
+        .execute(&pool)
+    };
+
+    for reason in ["personal-data", "spam", "offensive-or-illegal", "other"] {
+        insert(reason).await.unwrap();
+    }
+    let error = insert("abuse").await.unwrap_err();
+
+    let constraint = error.as_database_error().unwrap().constraint();
+    assert_eq!(constraint, Some("reports_reason_is_known"));
+}

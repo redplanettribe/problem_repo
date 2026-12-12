@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, and Problems is still read-only.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems is still read-only.
 
 Two paths cross these layers:
 
@@ -89,6 +89,17 @@ crates/domain/src/
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
                            forget_old_departures, reapply_leave), each with its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
+  reports/                 the Reports feature
+    mod.rs                 re-exports Report, its reason (ReportReason), what was typed
+                           (TypedReport) and its rules (ReportError)
+    report.rs              the Report entity: one of four reasons, a text of at most 1,000
+                           characters, a reply address that is an EmailAddress or none, the client
+                           and when it was received; and its unit tests
+    application/
+      ports.rs             ReportRepository, which answers RepositoryError of members/
+      send_report.rs       send_report: stores a Report unless its client reported the same
+                           Problem within 24 hours; and its unit tests
+      fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
 ```
 
 ### `backend/crates/api`: the adapters
@@ -156,10 +167,13 @@ crates/api/src/
       queries.rs           the read queries (login_email, member_with_username,
                            departures_that_hold_a_member_id)
   problems/                the Problems feature, the shape a read-only feature copies
-    mod.rs                 re-exports routes()
+    mod.rs                 re-exports routes(), and for a feature that hangs from a Problem, the
+                           read of one by number and its address
     http/
       mod.rs
       routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
+      address.rs           a Problem's address: problem_number(), how a request names one, and
+                           problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
                            description, ProblemSitemapEntryResponse for the sitemap), built
@@ -172,10 +186,21 @@ crates/api/src/
                            shows
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemSitemapEntryReadModel)
+  reports/                 the Reports feature, a write that copies members/; its route is
+                           merged into the Problems' in app.rs, since a Report hangs from one
+    mod.rs                 re-exports routes()
+    http/
+      routes.rs            the handler (send_report) and its #[utoipa::path] annotation
+      requests.rs          the request DTO (ReportForm), with the honeypot; private to http
+      report_outcome.rs    where the browser is sent after sending a Report: the 303s and the
+                           outcome codes their query strings carry
+    infrastructure/
+      report_repository.rs PgReportRepository, the sqlx implementation of ReportRepository
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
-    client.rs              Client: who a request comes from, the way the login caps count it
+    client.rs              Client: who a request comes from, the way the login caps count it and
+                           a Report records it
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
   platform/                process wiring
     config.rs              environment configuration
@@ -340,7 +365,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs` and leaving the site in `tests/leave.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs` and sending a **Report** in `tests/reports.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |

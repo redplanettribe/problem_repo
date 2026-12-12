@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, members, problems};
+use crate::{health, members, problems, reports};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -69,7 +69,11 @@ fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
         .nest("/api/v1", members::routes())
-        .nest("/api/v1/problems", problems::routes())
+        // A Report hangs from the Problem it is about, so its route sits under the Problem's.
+        .nest(
+            "/api/v1/problems",
+            problems::routes().merge(reports::routes()),
+        )
 }
 
 pub fn router(state: AppState) -> Router {

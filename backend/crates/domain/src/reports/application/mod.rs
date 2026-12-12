@@ -1,0 +1,12 @@
+//! The use cases of the Reports feature and the ports they need.
+//!
+//! A use case is a function generic over its ports that is handed the current time, so it
+//! knows nothing of cookies, HTTP or the clock.
+
+#[cfg(test)]
+mod fakes;
+mod ports;
+mod send_report;
+
+pub use ports::ReportRepository;
+pub use send_report::{REPEAT_WINDOW, ReportReceived, SendReportError, send_report};
