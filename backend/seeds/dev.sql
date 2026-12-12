@@ -56,7 +56,7 @@ VALUES (
     'vecina',
     'vecina',
     '2026-12-01 09:00:00-05',
-    1
+    2
 )
 ON CONFLICT (id) DO NOTHING;
 

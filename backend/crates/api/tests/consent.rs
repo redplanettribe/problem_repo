@@ -2,8 +2,8 @@
 //! a **Member** whose consent is to an older version is reported as such, and "Aceptar y
 //! seguir" records the version in force.
 //!
-//! No older version exists while `CONSENT_VERSION` is 1, so a test makes a consent an older
-//! one by rewriting the row, as the other files move time.
+//! A test makes a consent an older one by rewriting the row, as the other files move time,
+//! so the tests hold for whichever version is in force.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
