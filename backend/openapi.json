@@ -615,6 +615,73 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "A logged-in Member posts a Problem, which appears on the site at once, then the browser is\nsent to its page.",
+        "description": "The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed\nor cross-site request is a `303`. The title and the Place are stored trimmed, with each run\nof whitespace made one space; the description trimmed, with its line endings made `\\n` and\nruns of blank lines made one; a blank Place is no Place. The checks run in this order, and\nthe first that fails answers. Nobody is logged in: `Location` is\n`/entrar?destino=publicar`. The Member's consent is to an older Privacy notice: it is\n`/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed\nbreaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120\ncharacters), `descripcion` (blank description), `descripcion-larga` (over 5,000\ncharacters) or `lugar-largo` (Place over 80 characters). The Member already posted a\nProblem with the same title and description, as stored, that is still on the site, a\nHidden one included, and whatever its Place: within the last 10 minutes, the post is\nanswered as a success that leads to that Problem; before that, `Location` is\n`/publicar?error=duplicado&numero=<number>`. Nothing is stored on any refusal. A Problem\nposted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`.",
+        "operationId": "postProblem",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ProblemForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Problem was posted, or the same one was moments before, and `Location` is its page with `aviso=publicado`; or the post was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/api/v1/problems/sitemap": {
@@ -1159,6 +1226,24 @@
           "type": {
             "type": "string",
             "description": "Always `about:blank`."
+          }
+        }
+      },
+      "ProblemForm": {
+        "type": "object",
+        "description": "What the form at `/publicar` posts. A field the form leaves out is read as empty, so it is\nanswered by the rule it then breaks.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "\"Cuéntalo con detalle\": required, at most 5,000 characters once cleaned."
+          },
+          "place": {
+            "type": "string",
+            "description": "\"¿Dónde ocurre?\": the Place, in the Member's own words, at most 80 characters once\ncleaned; it may be empty or absent, and is then no Place."
+          },
+          "title": {
+            "type": "string",
+            "description": "\"¿Cuál es el Problema?\": required, at most 120 characters once cleaned."
           }
         }
       },

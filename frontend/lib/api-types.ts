@@ -243,7 +243,26 @@ export interface paths {
         /** One page of Problems, newest first, each with its excerpt rather than its whole description. */
         get: operations["listProblems"];
         put?: never;
-        post?: never;
+        /**
+         * A logged-in Member posts a Problem, which appears on the site at once, then the browser is
+         *     sent to its page.
+         * @description The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed
+         *     or cross-site request is a `303`. The title and the Place are stored trimmed, with each run
+         *     of whitespace made one space; the description trimmed, with its line endings made `\n` and
+         *     runs of blank lines made one; a blank Place is no Place. The checks run in this order, and
+         *     the first that fails answers. Nobody is logged in: `Location` is
+         *     `/entrar?destino=publicar`. The Member's consent is to an older Privacy notice: it is
+         *     `/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed
+         *     breaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120
+         *     characters), `descripcion` (blank description), `descripcion-larga` (over 5,000
+         *     characters) or `lugar-largo` (Place over 80 characters). The Member already posted a
+         *     Problem with the same title and description, as stored, that is still on the site, a
+         *     Hidden one included, and whatever its Place: within the last 10 minutes, the post is
+         *     answered as a success that leads to that Problem; before that, `Location` is
+         *     `/publicar?error=duplicado&numero=<number>`. Nothing is stored on any refusal. A Problem
+         *     posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`.
+         */
+        post: operations["postProblem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -537,6 +556,21 @@ export interface components {
             title: string;
             /** @description Always `about:blank`. */
             type: string;
+        };
+        /**
+         * @description What the form at `/publicar` posts. A field the form leaves out is read as empty, so it is
+         *     answered by the rule it then breaks.
+         */
+        ProblemForm: {
+            /** @description "Cuéntalo con detalle": required, at most 5,000 characters once cleaned. */
+            description?: string;
+            /**
+             * @description "¿Dónde ocurre?": the Place, in the Member's own words, at most 80 characters once
+             *     cleaned; it may be empty or absent, and is then no Place.
+             */
+            place?: string;
+            /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
+            title?: string;
         };
         /**
          * @description A Problem as the list shows it: the excerpt instead of the whole description, which only its
@@ -1091,6 +1125,57 @@ export interface operations {
             };
             /** @description Invalid query parameters */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    postProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ProblemForm"];
+            };
+        };
+        responses: {
+            /** @description The Problem was posted, or the same one was moments before, and `Location` is its page with `aviso=publicado`; or the post was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

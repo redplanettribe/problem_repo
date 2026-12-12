@@ -1,12 +1,13 @@
+use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::Hiding;
-use domain::problems::application::{ProblemRepository, ProblemState};
+use domain::problems::application::{EarlierProblem, Posting, ProblemRepository, ProblemState};
+use domain::problems::{Hiding, Problem};
 use domain::reports::ReportReason;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
-/// find.
+/// find, and one that counts when a **Member** posts the same Problem again.
 pub struct PgProblemRepository<'a> {
     pool: &'a PgPool,
 }
@@ -76,6 +77,92 @@ impl ProblemRepository for PgProblemRepository<'_> {
         .map_err(failed("show the Problem again"))?;
         Ok(shown.rows_affected() == 1)
     }
+
+    async fn post(
+        &self,
+        problem: &Problem,
+        posted_by: MemberId,
+    ) -> Result<Posting, RepositoryError> {
+        let post = async {
+            let mut transaction = self.pool.begin().await?;
+            // Locking the Member's row serialises their posts, so a second one waits here and
+            // then sees the first; a Member leaving the site waits too, then clears
+            // `posted_by` on what this stored.
+            if !lock_member(&mut transaction, posted_by).await? {
+                return Ok(Posting::NoMember);
+            }
+            if let Some(earlier) = earlier_post(&mut transaction, problem, posted_by).await? {
+                return Ok(Posting::AlreadyPosted(earlier));
+            }
+            let number = insert_problem(&mut transaction, problem, posted_by).await?;
+            transaction.commit().await?;
+            Ok(Posting::Posted(number))
+        };
+        post.await.map_err(failed("post the Problem"))
+    }
+}
+
+/// Locks the row of the **Member** `member_id` until the transaction ends, and answers whether
+/// there is one.
+async fn lock_member(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<bool, sqlx::Error> {
+    let locked = sqlx::query_scalar!(
+        r#"SELECT 1 AS "locked!" FROM members WHERE id = $1 FOR UPDATE"#,
+        member_id.as_uuid(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(locked.is_some())
+}
+
+/// The latest **Problem** `posted_by` posted with the same title and description as
+/// `problem`, as stored, a **Hidden** one included: every stored Problem is still on the site,
+/// until a **Removed** one is not (ADR 0022).
+async fn earlier_post(
+    connection: &mut PgConnection,
+    problem: &Problem,
+    posted_by: MemberId,
+) -> Result<Option<EarlierProblem>, sqlx::Error> {
+    let earlier = sqlx::query!(
+        "SELECT number, created_at FROM problems
+         WHERE posted_by = $1 AND title = $2 AND description = $3
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1",
+        posted_by.as_uuid(),
+        problem.title(),
+        problem.description(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(earlier.map(|row| EarlierProblem {
+        number: row.number,
+        posted_at: row.created_at,
+    }))
+}
+
+/// Stores `problem` as posted by `posted_by` and answers the number its column's default drew
+/// (ADR 0018).
+async fn insert_problem(
+    connection: &mut PgConnection,
+    problem: &Problem,
+    posted_by: MemberId,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO problems (id, title, description, place, posted_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING number",
+        problem.id(),
+        problem.title(),
+        problem.description(),
+        problem.place(),
+        posted_by.as_uuid(),
+        problem.created_at(),
+        problem.updated_at(),
+    )
+    .fetch_one(connection)
+    .await
 }
 
 /// Logs why storage failed, since the use case is told only that it did.

@@ -1,0 +1,479 @@
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use super::ports::{Posting, ProblemRepository};
+use crate::members::Member;
+use crate::members::application::{MemberRepository, RepositoryError, may_write};
+use crate::problems::{Problem, ProblemError};
+
+/// How long after a **Member** posts a **Problem** the same one posted again is taken for the
+/// same form sent twice, as by a second click on a slow connection, and answered as a success
+/// that leads to the first (ADR 0019). Later, it is refused as a duplicate.
+pub const REPEAT_WINDOW: Duration = Duration::minutes(10);
+
+/// A **Member** posting the form of a **Problem**.
+#[derive(Debug, Clone, Copy)]
+pub struct PostingRequest<'a> {
+    /// The **Member** who posts it, logged in.
+    pub member: &'a Member,
+    /// The version of the **Privacy notice** in force.
+    pub consent_version: u32,
+    /// The id the new **Problem** takes, issued by the caller.
+    pub id: Uuid,
+    /// The title, as typed.
+    pub title: &'a str,
+    /// The description, as typed.
+    pub description: &'a str,
+    /// The **Place**, as typed, if the form had one.
+    pub place: Option<&'a str>,
+}
+
+/// A **Problem** on the site that a post leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostedProblem {
+    /// Its public number (ADR 0018).
+    pub number: i64,
+    /// Its title, as stored, which the slug of its address is derived from.
+    pub title: String,
+}
+
+/// What became of a post that was not refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProblemPosted {
+    /// The **Problem** was stored.
+    Stored(PostedProblem),
+    /// The **Member** posted the same **Problem** within the [`REPEAT_WINDOW`]; nothing was
+    /// stored, and this is the first one.
+    Repeat(PostedProblem),
+}
+
+/// Why a **Problem** was not posted. Nothing was stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum PostProblemError {
+    /// The **Member**'s consent is to an older **Privacy notice**, which they must accept
+    /// again first (ADR 0014).
+    #[error("the Member's consent is to an older Privacy notice")]
+    ConsentNotCurrent,
+    /// The **Member** is **Blocked** (ADR 0020).
+    #[error("the Member is Blocked")]
+    Blocked,
+    /// What was typed breaks a rule of the **Problem** entity.
+    #[error(transparent)]
+    Refused(#[from] ProblemError),
+    /// The **Member** already posted the same **Problem** before the [`REPEAT_WINDOW`]; this
+    /// is its number.
+    #[error("the Member already posted this Problem")]
+    Duplicate(i64),
+    /// The **Member** left the site while posting.
+    #[error("the Member left the site")]
+    NoMember,
+    /// Storage failed.
+    #[error(transparent)]
+    Repository(#[from] RepositoryError),
+}
+
+/// A **Member** posts a **Problem** at `now` (spec #202), which appears on the site at once.
+///
+/// The checks run in this order, and the first that fails answers: the Member's consent is to
+/// the Privacy notice in force; they may write, as [`may_write`] answers; what they typed
+/// keeps the entity's rules, once cleaned; and they have not already posted a **Problem** with
+/// the same title and description, as stored, that is still on the site, a **Hidden** one
+/// included. Such a Problem posted within the [`REPEAT_WINDOW`] is answered as
+/// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The
+/// **Place** is not compared.
+///
+/// # Errors
+///
+/// [`PostProblemError`], naming the first check that failed, or that the Member left the site
+/// meanwhile, or that storage failed.
+pub async fn post_problem<M: MemberRepository, P: ProblemRepository>(
+    members: &M,
+    problems: &P,
+    request: PostingRequest<'_>,
+    now: OffsetDateTime,
+) -> Result<ProblemPosted, PostProblemError> {
+    let member = request.member;
+    if !member.consent_is_current(request.consent_version) {
+        return Err(PostProblemError::ConsentNotCurrent);
+    }
+    if !may_write(members, member.id(), now).await? {
+        return Err(PostProblemError::Blocked);
+    }
+    let problem = Problem::new(
+        request.id,
+        request.title,
+        request.description,
+        request.place,
+        now,
+    )?;
+    let posted = |number| PostedProblem {
+        number,
+        title: problem.title().to_owned(),
+    };
+    match problems.post(&problem, member.id()).await? {
+        Posting::Posted(number) => Ok(ProblemPosted::Stored(posted(number))),
+        Posting::AlreadyPosted(earlier) if now - earlier.posted_at < REPEAT_WINDOW => {
+            Ok(ProblemPosted::Repeat(posted(earlier.number)))
+        }
+        Posting::AlreadyPosted(earlier) => Err(PostProblemError::Duplicate(earlier.number)),
+        Posting::NoMember => Err(PostProblemError::NoMember),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use pollster::block_on;
+
+    use super::super::fakes::{InMemoryProblems, Post};
+    use super::super::hide_problem::hide_problem;
+    use super::*;
+    use crate::members::Block;
+    use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
+    use crate::problems::Hiding;
+    use crate::reports::ReportReason;
+
+    /// The version of the **Privacy notice** the fake Members consented to.
+    const IN_FORCE: u32 = 1;
+    const TITLE: &str = "No pharmacy opens at night in Guamani";
+    const DESCRIPTION: &str = "The nearest one is an hour away.";
+
+    fn ana() -> Member {
+        member(1, "ana")
+    }
+
+    fn beto() -> Member {
+        member(2, "beto")
+    }
+
+    fn site() -> InMemoryMembers {
+        InMemoryMembers::default()
+            .with_login(&address("ana"), &ana())
+            .with_login(&address("beto"), &beto())
+    }
+
+    fn blocked_ana() -> InMemoryMembers {
+        let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
+        site().with_block(&address("ana"), block)
+    }
+
+    fn id(seed: u128) -> Uuid {
+        Uuid::from_u128(seed)
+    }
+
+    /// `member` posting [`TITLE`] and [`DESCRIPTION`] with no **Place**, under the id `seed`.
+    fn request(member: &Member, seed: u128) -> PostingRequest<'_> {
+        PostingRequest {
+            member,
+            consent_version: IN_FORCE,
+            id: id(seed),
+            title: TITLE,
+            description: DESCRIPTION,
+            place: None,
+        }
+    }
+
+    fn post(
+        members: &InMemoryMembers,
+        problems: &InMemoryProblems,
+        request: PostingRequest<'_>,
+        now: OffsetDateTime,
+    ) -> Result<ProblemPosted, PostProblemError> {
+        block_on(post_problem(members, problems, request, now))
+    }
+
+    fn stored(number: i64, title: &str) -> ProblemPosted {
+        ProblemPosted::Stored(PostedProblem {
+            number,
+            title: title.to_owned(),
+        })
+    }
+
+    fn repeat_of(number: i64) -> ProblemPosted {
+        ProblemPosted::Repeat(PostedProblem {
+            number,
+            title: TITLE.to_owned(),
+        })
+    }
+
+    /// Ana's first post, at `posted_at`, which takes the number 1.
+    fn ana_posted_at(posted_at: OffsetDateTime) -> InMemoryProblems {
+        let problems = InMemoryProblems::default();
+        post(&site(), &problems, request(&ana(), 1), posted_at).unwrap();
+        problems
+    }
+
+    #[test]
+    fn a_member_posts_a_problem_stored_cleaned_with_its_place_and_who_posted_it() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let typed = PostingRequest {
+            title: "  No pharmacy opens\tat night  ",
+            description: "The nearest one\r\n\r\n\r\nis an hour away.  ",
+            place: Some("  Guamaní,   Quito "),
+            ..request(&ana, 7)
+        };
+
+        let posted = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(posted, Ok(stored(1, "No pharmacy opens at night")));
+        let expected = Problem::new(
+            id(7),
+            "No pharmacy opens at night",
+            "The nearest one\n\nis an hour away.",
+            Some("Guamaní, Quito"),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(
+            problems.posts(),
+            [Post {
+                number: 1,
+                problem: expected,
+                posted_by: ana.id(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_member_whose_consent_is_to_an_older_privacy_notice_is_refused_before_anything_else() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let typed = PostingRequest {
+            consent_version: IN_FORCE + 1,
+            title: "",
+            ..request(&ana, 1)
+        };
+
+        let posted = post(&blocked_ana(), &problems, typed, NOW);
+
+        assert_eq!(posted, Err(PostProblemError::ConsentNotCurrent));
+        assert_eq!(problems.posts(), []);
+    }
+
+    #[test]
+    fn a_blocked_member_is_refused_before_what_they_typed_is_checked() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let typed = PostingRequest {
+            title: "",
+            ..request(&ana, 1)
+        };
+
+        let posted = post(&blocked_ana(), &problems, typed, NOW);
+
+        assert_eq!(posted, Err(PostProblemError::Blocked));
+        assert_eq!(problems.posts(), []);
+    }
+
+    #[test]
+    fn a_blocked_member_is_refused_even_the_repeat_of_a_problem_they_posted() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+
+        let again = post(&blocked_ana(), &problems, request(&ana, 2), NOW);
+
+        assert_eq!(again, Err(PostProblemError::Blocked));
+        assert_eq!(problems.posts().len(), 1);
+    }
+
+    #[test]
+    fn a_member_whose_block_lapsed_may_post() {
+        let ana = ana();
+        let block = Block::new(ReportReason::Other, None, NOW).unwrap();
+        let members = site().with_block(&address("ana"), block);
+        let problems = InMemoryProblems::default();
+
+        let posted = post(&members, &problems, request(&ana, 1), block.until());
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+    }
+
+    #[test]
+    fn each_broken_rule_of_the_entity_is_refused_with_its_error() {
+        let ana = ana();
+        let long = "a".repeat(121);
+        let cases = [
+            (" ", DESCRIPTION, None, ProblemError::BlankTitle),
+            (long.as_str(), DESCRIPTION, None, ProblemError::TitleTooLong),
+            (TITLE, "\n \n", None, ProblemError::BlankDescription),
+            (
+                TITLE,
+                &"a".repeat(5_001),
+                None,
+                ProblemError::DescriptionTooLong,
+            ),
+            (
+                TITLE,
+                DESCRIPTION,
+                Some(&long[..81]),
+                ProblemError::PlaceTooLong,
+            ),
+        ];
+        for (title, description, place, error) in cases {
+            let problems = InMemoryProblems::default();
+            let typed = PostingRequest {
+                title,
+                description,
+                place,
+                ..request(&ana, 1)
+            };
+
+            let posted = post(&site(), &problems, typed, NOW);
+
+            assert_eq!(posted, Err(PostProblemError::Refused(error)));
+            assert_eq!(problems.posts(), []);
+        }
+    }
+
+    #[test]
+    fn a_broken_rule_is_refused_before_a_duplicate_is_looked_for() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW - Duration::days(1));
+        let typed = PostingRequest {
+            place: Some(&"a".repeat(81)),
+            ..request(&ana, 2)
+        };
+
+        let posted = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(
+            posted,
+            Err(PostProblemError::Refused(ProblemError::PlaceTooLong))
+        );
+    }
+
+    #[test]
+    fn the_same_problem_posted_again_within_ten_minutes_leads_to_the_first_and_stores_nothing() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let last_moment = NOW + REPEAT_WINDOW - Duration::SECOND;
+
+        let again = post(&site(), &problems, request(&ana, 2), last_moment);
+
+        assert_eq!(again, Ok(repeat_of(1)));
+        assert_eq!(problems.posts().len(), 1);
+    }
+
+    #[test]
+    fn the_same_problem_posted_again_ten_minutes_later_is_refused_as_a_duplicate_with_its_number() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+
+        let again = post(&site(), &problems, request(&ana, 2), NOW + REPEAT_WINDOW);
+
+        assert_eq!(again, Err(PostProblemError::Duplicate(1)));
+        assert_eq!(problems.posts().len(), 1);
+    }
+
+    #[test]
+    fn a_duplicate_is_compared_as_stored_so_text_that_cleans_to_the_same_is_the_same() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let typed = PostingRequest {
+            title: &format!("  {TITLE}  "),
+            description: &format!("{DESCRIPTION}\r\n\r\n"),
+            ..request(&ana, 2)
+        };
+
+        let again = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(again, Ok(repeat_of(1)));
+    }
+
+    #[test]
+    fn the_place_is_not_compared_for_a_duplicate() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW - Duration::days(1));
+        let typed = PostingRequest {
+            place: Some("Quito"),
+            ..request(&ana, 2)
+        };
+
+        let again = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(again, Err(PostProblemError::Duplicate(1)));
+    }
+
+    #[test]
+    fn a_hidden_problem_still_counts_as_a_duplicate() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW - Duration::days(1));
+        let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "", NOW);
+        block_on(hide_problem(&problems, 1, &hiding)).unwrap();
+
+        let again = post(&site(), &problems, request(&ana, 2), NOW);
+
+        assert_eq!(again, Err(PostProblemError::Duplicate(1)));
+    }
+
+    #[test]
+    fn a_problem_with_another_title_or_description_is_no_duplicate() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let retitled = PostingRequest {
+            title: "No pharmacy opens on Sundays",
+            ..request(&ana, 2)
+        };
+        let redescribed = PostingRequest {
+            description: "The nearest one is two hours away.",
+            ..request(&ana, 3)
+        };
+
+        assert_eq!(
+            post(&site(), &problems, retitled, NOW),
+            Ok(stored(2, "No pharmacy opens on Sundays"))
+        );
+        assert_eq!(
+            post(&site(), &problems, redescribed, NOW),
+            Ok(stored(3, TITLE))
+        );
+    }
+
+    #[test]
+    fn the_same_problem_posted_by_another_member_is_no_duplicate() {
+        let beto = beto();
+        let problems = ana_posted_at(NOW);
+
+        let posted = post(&site(), &problems, request(&beto, 2), NOW);
+
+        assert_eq!(posted, Ok(stored(2, TITLE)));
+        assert_eq!(problems.posts()[1].posted_by, beto.id());
+    }
+
+    #[test]
+    fn a_member_who_left_the_site_meanwhile_posts_nothing() {
+        let ana = ana();
+        let problems = InMemoryProblems::default().without_member(ana.id());
+
+        let posted = post(&site(), &problems, request(&ana, 1), NOW);
+
+        assert_eq!(posted, Err(PostProblemError::NoMember));
+        assert_eq!(problems.posts(), []);
+    }
+
+    #[test]
+    fn a_repository_that_fails_is_an_error() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        problems.fail();
+
+        let posted = post(&site(), &problems, request(&ana, 1), NOW);
+
+        assert_eq!(posted, Err(PostProblemError::Repository(RepositoryError)));
+    }
+
+    #[test]
+    fn a_member_repository_that_fails_is_an_error_and_stores_nothing() {
+        let ana = ana();
+        let members = site();
+        members.fail();
+        let problems = InMemoryProblems::default();
+
+        let posted = post(&members, &problems, request(&ana, 1), NOW);
+
+        assert_eq!(posted, Err(PostProblemError::Repository(RepositoryError)));
+        assert_eq!(problems.posts(), []);
+    }
+}

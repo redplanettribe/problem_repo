@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show one.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show one and for a **Member** posting one.
 
 Two paths cross these layers:
 
@@ -64,10 +64,18 @@ crates/domain/src/
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
     hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
                            one of the four reasons of a Report and a note for maintainers
-    application/           the use cases a maintainer's commands run, and the port they need
+    application/           the use cases a Member posting and a maintainer's commands run, and
+                           the port they need
       mod.rs               re-exports each use case and the port
       ports.rs             ProblemRepository, which names a Problem by its number and answers
-                           RepositoryError of members/, and ProblemState, Shown or Hidden
+                           RepositoryError of members/; ProblemState, Shown or Hidden; and
+                           Posting, what became of a post: Posted, AlreadyPosted (with the
+                           EarlierProblem) or NoMember
+      post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
+                           is current, may_write lets them and the entity's rules hold, and
+                           answered with the first one when they posted the same Problem before,
+                           as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate after; and
+                           its unit tests
       hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
       unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
                            recorded; and its unit tests
@@ -109,7 +117,8 @@ crates/domain/src/
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests
-      fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
+      fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only;
+                           crate-visible, since another feature's use case asks may_write
   reports/                 the Reports feature
     mod.rs                 re-exports Report, its reason (ReportReason), what was typed
                            (TypedReport), its rules (ReportError) and ReportCap
@@ -145,9 +154,10 @@ crates/api/src/
                            `--until`; and reason_names(), the four reasons a refusal lists
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
-    mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
-                           the Operator's commands and what the tests need to log a Member in
-                           or stand up a Pending login
+    mod.rs                 re-exports the feature's surface: routes(), CurrentMember,
+                           PgMemberRepository, which a feature that writes asks may_write of,
+                           clean_up, the Operator's commands and what the tests need to log a
+                           Member in or stand up a Pending login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today;
                            CONTRIBUTING.md says when to bump it
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup
@@ -225,7 +235,12 @@ crates/api/src/
                            which run the use cases
     http/
       mod.rs
-      routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
+      routes.rs            the handlers (list, post_problem, read, sitemap) and their
+                           #[utoipa::path] annotations
+      requests.rs          the request DTO (ProblemForm), what the form at /publicar posts;
+                           private to http
+      posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
+                           outcome codes their query strings carry
       address.rs           a Problem's address: problem_number(), how a request names one, and
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
@@ -239,7 +254,9 @@ crates/api/src/
                            visible_problems!, the one place that decides which Problems a read
                            shows: every one not Hidden
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
-                           which reads problems directly, since it must find a Hidden one
+                           which reads problems directly, since it must find a Hidden one; a
+                           post is one transaction that locks the Member's row, looks for the
+                           same Problem posted before and inserts
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemSitemapEntryReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
@@ -435,7 +452,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
@@ -460,7 +477,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
 Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
-Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one.
+Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again.
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
@@ -561,6 +578,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
 The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member`, `unblock_member` and `unblock_login`.
+A use case may need the ports of two features: `post_problem` takes a `MemberRepository` beside its `ProblemRepository`, to ask `may_write`, and its handler builds `members::PgMemberRepository` from the Members feature's surface.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
@@ -569,17 +587,17 @@ The moderation commands a maintainer runs do the same: `problems::hide_problem_b
 | Nobody is logged in and the route needs a **Member** (`AppError::Unauthorized`, answered by the `CurrentMember` extractor) | **401** | Yes |
 | The repository failed (`RepositoryError`, into `AppError::Repository`) | **500**, generic; the adapter logged the detail | Yes |
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
-| The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | With the first use case that can break one |
+| The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | No: every rule broken so far comes from a plain HTML form, answered with a `303` (below) |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`), and as posting a **Problem** does for each rule of the entity it breaks (`problems/http/posting_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
+So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before and inserts, and answers `Posting::AlreadyPosted` or `Posting::NoMember` by name; the posting caps (ADR 0019) belong in the same transaction.
 
-What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before:
+What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before: an `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
 
-- An `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
-- Who issues a **Problem**'s id.
-  Today the `problems` column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature that posts a **Problem** decides who issues them and rewords that comment.
-  A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
-  The tables of Member login have no such defaults: the handler that creates a **Member** issues the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and reads the clock, and hands both to the use case, so the `domain` crate draws nothing at random.
+Who issues an id: the handler that writes, never the database.
+The handler that creates a **Member**, and the one that posts a **Problem**, issue the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and read the clock, and hand both to the use case, so the `domain` crate draws nothing at random.
+The `problems` column defaults (`DEFAULT uuidv7()`, `DEFAULT now()`) stay as a backstop no insert relies on.
+A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.

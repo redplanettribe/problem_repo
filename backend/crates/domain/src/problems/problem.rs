@@ -128,7 +128,9 @@ impl Problem {
         }
     }
 
-    /// The identity of the **Problem**; storage issues `UUIDv7`s, so ids sort by creation time.
+    /// The identity of the **Problem**: a `UUIDv7` the caller of [`Problem::new`] issues, as the
+    /// handler that posts one does, so ids sort by creation time. The column's default issues
+    /// one too, a backstop no insert relies on.
     #[must_use]
     pub const fn id(&self) -> Uuid {
         self.id

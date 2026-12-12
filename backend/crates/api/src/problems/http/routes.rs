@@ -1,20 +1,28 @@
-use axum::Json;
-use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
+use axum::response::Response;
+use axum::{Form, Json};
+use domain::members::MemberId;
+use domain::problems::application::{self, PostProblemError, PostingRequest, ProblemPosted};
+use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::address::problem_number;
+use super::posting_outcome;
+use super::requests::ProblemForm;
 use super::responses::{ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
-use crate::problems::infrastructure;
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
+use crate::problems::infrastructure::{self, PgProblemRepository};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
-        .routes(routes!(list))
+        .routes(routes!(list, post_problem))
         .routes(routes!(read))
         .routes(routes!(sitemap))
 }
@@ -122,4 +130,107 @@ async fn sitemap(
         .map(ProblemSitemapEntryResponse::from)
         .collect();
     Ok(Json(entries))
+}
+
+/// A logged-in Member posts a Problem, which appears on the site at once, then the browser is
+/// sent to its page.
+///
+/// The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed
+/// or cross-site request is a `303`. The title and the Place are stored trimmed, with each run
+/// of whitespace made one space; the description trimmed, with its line endings made `\n` and
+/// runs of blank lines made one; a blank Place is no Place. The checks run in this order, and
+/// the first that fails answers. Nobody is logged in: `Location` is
+/// `/entrar?destino=publicar`. The Member's consent is to an older Privacy notice: it is
+/// `/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed
+/// breaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120
+/// characters), `descripcion` (blank description), `descripcion-larga` (over 5,000
+/// characters) or `lugar-largo` (Place over 80 characters). The Member already posted a
+/// Problem with the same title and description, as stored, that is still on the site, a
+/// Hidden one included, and whatever its Place: within the last 10 minutes, the post is
+/// answered as a success that leads to that Problem; before that, `Location` is
+/// `/publicar?error=duplicado&numero=<number>`. Nothing is stored on any refusal. A Problem
+/// posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`.
+#[utoipa::path(
+    post,
+    path = "",
+    tag = "problems",
+    operation_id = "postProblem",
+    security((), ("sessionCookie" = [])),
+    request_body(content = ProblemForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Problem was posted, or the same one was moments before, and \
+                           `Location` is its page with `aviso=publicado`; or the post was \
+                           refused and `Location` is the login page, the page that asks to \
+                           accept the Privacy notice, or the form with an `error`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn post_problem(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    form: Result<Form<ProblemForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let Form(form) = form?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(posting_outcome::log_in_first());
+    };
+    let request = PostingRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        id: Uuid::now_v7(),
+        title: &form.title,
+        description: &form.description,
+        place: Some(&form.place),
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let problems = PgProblemRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let posted = application::post_problem(&members, &problems, request, now).await;
+    answer(posted, member.id())
+}
+
+/// Logs what became of the post and where the browser goes next.
+fn answer(
+    posted: Result<ProblemPosted, PostProblemError>,
+    member_id: MemberId,
+) -> Result<Response, AppError> {
+    match posted {
+        Ok(ProblemPosted::Stored(problem)) => {
+            tracing::info!(%member_id, number = problem.number, "a Member posted a Problem");
+            Ok(posting_outcome::posted(&problem))
+        }
+        Ok(ProblemPosted::Repeat(problem)) => Ok(posting_outcome::posted(&problem)),
+        Err(PostProblemError::ConsentNotCurrent) => {
+            Ok(posting_outcome::accept_privacy_notice_first())
+        }
+        Err(PostProblemError::Blocked) => {
+            tracing::info!(%member_id, "a Blocked Member's Problem was refused");
+            Ok(posting_outcome::blocked())
+        }
+        Err(PostProblemError::Refused(error)) => Ok(posting_outcome::refused(error)),
+        Err(PostProblemError::Duplicate(number)) => Ok(posting_outcome::duplicate(number)),
+        Err(PostProblemError::NoMember) => Ok(posting_outcome::log_in_first()),
+        Err(PostProblemError::Repository(error)) => Err(error.into()),
+    }
 }
