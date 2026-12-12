@@ -1,4 +1,4 @@
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::members::EmailAddress;
@@ -75,18 +75,28 @@ pub struct TypedReport<'a> {
 /// should not be on the site (GLOSSARY.md).
 ///
 /// It holds nothing that identifies a logged-in reporter: only what they typed and the client
-/// it came from, which the spec has the hourly cleanup clear after 24 hours (spec #202).
+/// it came from, which is cleared after [`Report::CLIENT_LIFETIME`]; the **Report** itself is
+/// deleted after [`Report::LIFETIME`] (spec #202).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     problem_id: Uuid,
     reason: ReportReason,
     text: String,
     reply_address: Option<EmailAddress>,
-    client: String,
+    client: Option<String>,
     received_at: OffsetDateTime,
 }
 
 impl Report {
+    /// How long a **Report** keeps its client: 24 hours, the longest window anything counts it
+    /// in (the 24-hour repeat and the client's daily cap). Once it has passed, the client is of
+    /// no use to the site, so the Privacy notice promises it is cleared.
+    pub const CLIENT_LIFETIME: Duration = Duration::hours(24);
+
+    /// How long a **Report** is kept: a year, so what a person wrote is not kept for ever.
+    /// A calendar year holds at most one leap day, so counting it never deletes one early.
+    pub const LIFETIME: Duration = Duration::days(366);
+
     /// The most characters a **Report's** text may have, counted after trimming.
     pub const MAX_TEXT_CHARACTERS: usize = 1_000;
 
@@ -116,9 +126,18 @@ impl Report {
             reason,
             text: text.to_owned(),
             reply_address,
-            client,
+            client: Some(client),
             received_at,
         })
+    }
+
+    /// The same **Report** once its client has been cleared.
+    #[must_use]
+    pub fn without_client(self) -> Self {
+        Self {
+            client: None,
+            ..self
+        }
     }
 
     /// The id of the **Problem** the **Report** is about.
@@ -145,10 +164,11 @@ impl Report {
         self.reply_address.as_ref()
     }
 
-    /// The client the **Report** came from: an IPv4 address or the /64 of an IPv6 address.
+    /// The client the **Report** came from: an IPv4 address or the /64 of an IPv6 address, or
+    /// `None` once it has been cleared.
     #[must_use]
-    pub fn client(&self) -> &str {
-        &self.client
+    pub fn client(&self) -> Option<&str> {
+        self.client.as_deref()
     }
 
     /// When the site received the **Report**.
@@ -268,7 +288,25 @@ mod tests {
         let report = report("spam", "", "").unwrap();
 
         assert_eq!(report.problem_id(), PROBLEM);
-        assert_eq!(report.client(), "203.0.113.7");
+        assert_eq!(report.client(), Some("203.0.113.7"));
         assert_eq!(report.received_at(), NOW);
+    }
+
+    #[test]
+    fn a_report_whose_client_is_cleared_keeps_everything_else() {
+        let report = report("spam", "Es publicidad.", "ana@correo.com").unwrap();
+
+        let cleared = report.clone().without_client();
+
+        assert_eq!(cleared.client(), None);
+        assert_eq!(cleared.reason(), report.reason());
+        assert_eq!(cleared.text(), report.text());
+        assert_eq!(cleared.reply_address(), report.reply_address());
+        assert_eq!(cleared.received_at(), report.received_at());
+    }
+
+    #[test]
+    fn a_report_is_kept_a_year_even_one_with_a_leap_day() {
+        assert_eq!(Report::LIFETIME, Duration::days(366));
     }
 }

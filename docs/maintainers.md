@@ -50,6 +50,19 @@ It sends one fixed message, "Prueba del correo al Operador", and exits with a fa
 It needs no database.
 With `LOGIN_CODE_SENDER=log`, as in the local stack, the message is written to the log instead.
 
+## Reading the stored Reports
+
+Every **Report** is stored before it is emailed, so none is lost when the emails stop at the site-wide cap or fail.
+To read the ones received since a date, run this in the production container:
+
+```sh
+backend report list --since <YYYY-MM-DD>
+```
+
+It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, the **Problem's** number, the reason, the reply address and the text.
+A date written any other way is refused before the command connects to the database.
+The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
+
 ## A Member who asks by email to leave the site
 
 A **Member** who can log in leaves the site themselves, from their profile page.

@@ -2,9 +2,11 @@
 //!
 //! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
 //! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
-//! composition root: it defines `AppState` and builds the router.
+//! composition root: it defines `AppState` and builds the router. `cleanup` runs each
+//! feature's hourly cleanup.
 
 mod app;
+mod cleanup;
 mod health;
 mod http;
 mod members;
@@ -13,16 +15,17 @@ mod problems;
 mod reports;
 
 pub use app::{AppState, openapi, openapi_json, router};
+pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code and the email to the Operator its app sent.
 pub use members::{
-    CONSENT_VERSION, CleanUpError, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
-    LeavesReapplied, LoginToken, NoRandomness, OperatorCommandError, PgLoginAttemptRepository,
-    PgSessionRepository, ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter,
-    SessionToken, clean_up, insert_member, leave_by_username, list_departures, login_cookie,
-    reapply_leaves, send_operator_email_test, session_cookie,
+    CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE, LeavesReapplied,
+    LoginToken, NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
+    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
+    insert_member, leave_by_username, list_departures, login_cookie, reapply_leaves,
+    send_operator_email_test, session_cookie,
 };
 pub use platform::config::{
     Config, ConfigError, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
@@ -31,3 +34,4 @@ pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
+pub use reports::{ListReportsError, NotADate, list_reports, report_list_since};

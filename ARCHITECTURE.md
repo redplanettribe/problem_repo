@@ -94,7 +94,8 @@ crates/domain/src/
                            (TypedReport), its rules (ReportError) and ReportCap
     report.rs              the Report entity: one of four reasons, a text of at most 1,000
                            characters, a reply address that is an EmailAddress or none, the client
-                           and when it was received; and its unit tests
+                           and when it was received, the 24 hours it keeps its client and the year
+                           it is kept; and its unit tests
     report_cap.rs          ReportCap: the caps on Reports, per client and across the site, as
                            constants with their rolling windows; and its unit tests
     application/
@@ -104,6 +105,8 @@ crates/domain/src/
                            client reported the same Problem within 24 hours, and emails a stored
                            one to the Operator until the site is over its cap, warning once
                            (ReportedProblem names the Problem); and its unit tests
+      forget_old_reports.rs  forget_old_reports: clears the client of a Report after 24 hours
+                           and deletes the Report after a year; and its unit tests
       fakes.rs             the handwritten in-memory fakes of the port and of
                            OperatorEmailSender, compiled for tests only
 ```
@@ -114,6 +117,7 @@ crates/domain/src/
 crates/api/src/
   lib.rs                   the crate's public surface, re-exported for `server` and the tests
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
+  cleanup.rs               clean_up(), which `backend serve` runs every hour: each feature's own
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
@@ -121,7 +125,7 @@ crates/api/src/
                            or stand up a Pending login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today;
                            CONTRIBUTING.md says when to bump it
-    cleanup.rs             clean_up(), which `backend serve` runs every hour
+    cleanup.rs             clean_up(), the feature's part of the hourly cleanup
     operator.rs            what the `backend member` commands run for the Operator:
                            leave_by_username(), the use case of the "Sí, dejar el sitio"
                            button; list_departures() and reapply_leaves(), which write and read
@@ -195,7 +199,10 @@ crates/api/src/
                            ProblemSitemapEntryReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
                            merged into the Problems' in app.rs, since a Report hangs from one
-    mod.rs                 re-exports routes()
+    mod.rs                 re-exports routes(), clean_up and the Operator's command
+    cleanup.rs             clean_up(), the feature's part of the hourly cleanup
+    operator.rs            what `backend report list --since <date>` runs: report_list_since(),
+                           which reads the date, and list_reports(), which writes the list
     http/
       routes.rs            the handler (send_report) and its #[utoipa::path] annotation
       requests.rs          the request DTO (ReportForm), with the honeypot; private to http
@@ -203,6 +210,9 @@ crates/api/src/
                            outcome codes their query strings carry
     infrastructure/
       report_repository.rs PgReportRepository, the sqlx implementation of ReportRepository
+      queries.rs           the read query of the Operator's list (received_since), which reads
+                           problems without visible_problems!, so a Hidden one's Reports are listed
+      read_models.rs       the struct it fills (ReportReadModel)
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
@@ -228,8 +238,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves` and `operator email-test`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves` and `api::send_operator_email_test` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `operator email-test` and `report list --since <date>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since` and `api::list_reports` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -379,11 +389,11 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs` and sending a **Report** in `tests/reports.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs` and sending, listing and cleaning up **Reports** in `tests/reports.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address | `crates/server/tests/serve.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, and that `report list` refuses a date it cannot read | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
@@ -502,7 +512,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 ```
 
-A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
+A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 

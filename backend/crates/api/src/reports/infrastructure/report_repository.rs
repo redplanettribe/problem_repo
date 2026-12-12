@@ -86,6 +86,35 @@ impl ReportRepository for PgReportRepository<'_> {
         .map_err(failed("store the Report"))?;
         Ok(())
     }
+
+    async fn clear_clients(
+        &self,
+        received_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "UPDATE reports SET client = NULL
+             WHERE client IS NOT NULL AND received_at <= $1",
+            received_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("clear the clients of the old Reports"))?;
+        Ok(())
+    }
+
+    async fn delete_reports(
+        &self,
+        received_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "DELETE FROM reports WHERE received_at <= $1",
+            received_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("delete the old Reports"))?;
+        Ok(())
+    }
 }
 
 /// Logs why storage failed, since the use case is told only that it did.

@@ -60,7 +60,7 @@ impl ReportRepository for InMemoryReports {
         self.check()?;
         Ok(self.reports.borrow().iter().any(|report| {
             report.problem_id() == problem_id
-                && report.client() == client
+                && report.client() == Some(client)
                 && report.received_at() > after
         }))
     }
@@ -77,7 +77,7 @@ impl ReportRepository for InMemoryReports {
             .iter()
             .filter(|report| report.received_at() > after)
             .filter(|report| match counted {
-                ReportsCounted::FromClient(client) => report.client() == client,
+                ReportsCounted::FromClient(client) => report.client() == Some(client),
                 ReportsCounted::AcrossTheSite => true,
             })
             .count();
@@ -87,6 +87,31 @@ impl ReportRepository for InMemoryReports {
     async fn insert(&self, report: &Report) -> Result<(), RepositoryError> {
         self.check()?;
         self.reports.borrow_mut().push(report.clone());
+        Ok(())
+    }
+
+    async fn clear_clients(
+        &self,
+        received_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.check()?;
+        let mut reports = self.reports.borrow_mut();
+        for report in reports.iter_mut() {
+            if report.received_at() <= received_at_or_before {
+                *report = report.clone().without_client();
+            }
+        }
+        Ok(())
+    }
+
+    async fn delete_reports(
+        &self,
+        received_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.check()?;
+        self.reports
+            .borrow_mut()
+            .retain(|report| report.received_at() > received_at_or_before);
         Ok(())
     }
 }

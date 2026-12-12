@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE reports SET client = NULL\n             WHERE client IS NOT NULL AND received_at <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b818ed6cb10b17a753035f467019b4c297653025c728944c93f4f2b32628c83"
+}

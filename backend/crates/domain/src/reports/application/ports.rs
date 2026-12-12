@@ -38,4 +38,17 @@ pub trait ReportRepository {
 
     /// Stores `report`.
     async fn insert(&self, report: &Report) -> Result<(), RepositoryError>;
+
+    /// Clears the client of every **Report** received at or before
+    /// `received_at_or_before`.
+    async fn clear_clients(
+        &self,
+        received_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
+    /// Deletes every **Report** received at or before `received_at_or_before`.
+    async fn delete_reports(
+        &self,
+        received_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 }

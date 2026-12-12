@@ -6,12 +6,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use super::infrastructure::{PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository};
-
-/// The cleanup could not finish. What failed is already in the log, and nothing is lost:
-/// lookups ignore what it would have deleted, and the next run tries again.
-#[derive(Debug, thiserror::Error)]
-#[error("the cleanup could not finish")]
-pub struct CleanUpError;
+use crate::cleanup::CleanUpError;
 
 /// Deletes what Member login no longer uses, as of now: the sessions that have ended, the
 /// login attempts whose **Login code** ran out unverified, the **Pending logins** older than
@@ -19,8 +14,7 @@ pub struct CleanUpError;
 /// counts any more. It also lets the records of departures age: the **Member** id is cleared
 /// from one older than 8 days, and one older than 5 years is deleted (ADR 0017).
 ///
-/// `backend serve` runs it every hour (ADR 0011). One deletion that fails does not stop the
-/// next.
+/// The hourly cleanup runs it (ADR 0011). One deletion that fails does not stop the next.
 ///
 /// # Errors
 ///

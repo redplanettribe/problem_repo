@@ -11,7 +11,7 @@ mod http;
 mod infrastructure;
 mod operator;
 
-pub use cleanup::{CleanUpError, clean_up};
+pub use cleanup::clean_up;
 pub use consent::CONSENT_VERSION;
 pub use http::{CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, login_cookie, routes, session_cookie};
 pub use infrastructure::{

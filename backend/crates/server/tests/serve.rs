@@ -1,5 +1,5 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
-//! `operator email-test` does without SES.
+//! `operator email-test` does without SES, and the `report` command a date it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -199,4 +199,25 @@ fn an_operator_command_it_does_not_know_is_refused() {
     assert!(!output.status.success());
     let log = log_of(&output);
     assert!(log.contains("unknown `operator` command"), "{log}");
+}
+
+#[test]
+fn report_list_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(&["report", "list", "--since", "01/12/2026"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/12/2026` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_report_command_it_does_not_know_is_refused() {
+    let output = backend(&["report", "lists"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `report` command"), "{log}");
 }

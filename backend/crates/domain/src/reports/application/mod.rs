@@ -5,9 +5,11 @@
 
 #[cfg(test)]
 mod fakes;
+mod forget_old_reports;
 mod ports;
 mod send_report;
 
+pub use forget_old_reports::forget_old_reports;
 pub use ports::{ReportRepository, ReportsCounted};
 pub use send_report::{
     REPEAT_WINDOW, ReportReceived, ReportedProblem, SendReportError, send_report,

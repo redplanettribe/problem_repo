@@ -4,7 +4,9 @@
 //! Operator's command for a **Member** who asks by email to leave the site, and
 //! `backend member departures` and `backend member reapply-leaves` are the two the Operator
 //! runs around the restore of a database backup (ADR 0017). `backend operator email-test`
-//! proves that the site's email reaches the Operator's mailbox (spec #202).
+//! proves that the site's email reaches the Operator's mailbox, and
+//! `backend report list --since <date>` prints the **Reports** received since a date
+//! (spec #202).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -14,15 +16,15 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, SenderAdapter, check_schema,
-    clean_up, init_logging, leave_by_username, list_departures, reapply_leaves, router,
-    send_operator_email_test,
+    clean_up, init_logging, leave_by_username, list_departures, list_reports, reapply_leaves,
+    report_list_since, router, send_operator_email_test,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
-    |member departures|member reapply-leaves|operator email-test>";
+    |member departures|member reapply-leaves|operator email-test|report list --since <date>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -46,6 +48,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         ["operator", "email-test"] => operator_email_test().await,
         ["operator", ..] => Err(anyhow!("unknown `operator` command; {USAGE}")),
+        ["report", "list", "--since", since] => report_list(since).await,
+        ["report", ..] => Err(anyhow!("unknown `report` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
     };
@@ -134,6 +138,21 @@ async fn operator_email_test() -> anyhow::Result<()> {
     send_operator_email_test(&sender).await?;
     tracing::info!("the test email to the Operator was handed over for delivery");
     Ok(())
+}
+
+/// Writes every **Report** received since the start of the day `since`, in UTC, to standard
+/// output, oldest first, then exits: what a maintainer reads when the emails stopped at the
+/// site-wide cap or failed (spec #202). A date it cannot read is refused before it connects.
+///
+/// On success it logs nothing, so the output is the list and nothing else.
+async fn report_list(since: &str) -> anyhow::Result<()> {
+    let since = report_list_since(since)?;
+    let pool = operator_pool().await?;
+    let reports = list_reports(&pool, since).await;
+    pool.close().await;
+    std::io::stdout()
+        .write_all(reports?.as_bytes())
+        .context("cannot write the list of Reports")
 }
 
 /// The one connection an Operator's command works over.

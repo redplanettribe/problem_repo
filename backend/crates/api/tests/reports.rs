@@ -740,3 +740,174 @@ async fn at_the_sites_daily_cap_the_report_that_fills_it_warns_and_emails_resume
     );
     assert!(bodies[1].starts_with("Alguien reportó"), "{}", bodies[1]);
 }
+
+/// Stores a **Report** of the **Problem** numbered `number`, received at `received_at`, an
+/// RFC 3339 time, as if a browser had sent it.
+async fn report_received_at(
+    pool: &PgPool,
+    number: i64,
+    received_at: &str,
+    (reason, text, reply_address): (&str, &str, Option<&str>),
+) {
+    sqlx::query(
+        "INSERT INTO reports (problem_id, reason, text, reply_address, client, received_at)
+         VALUES ((SELECT id FROM problems WHERE number = $1), $2, $3, $4, $5, $6::timestamptz)",
+    )
+    .bind(number)
+    .bind(reason)
+    .bind(text)
+    .bind(reply_address)
+    .bind(VISITOR)
+    .bind(received_at)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// What `backend report list --since <since>` prints, called as the binary calls it.
+async fn report_list(pool: &PgPool, since: &str) -> String {
+    let since = api::report_list_since(since).unwrap();
+    api::list_reports(pool, since).await.unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn report_list_prints_every_report_since_the_date_oldest_first_and_leaves_out_older_ones(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    more_problems(&pool, 1).await;
+    report_received_at(&pool, 2, "2026-12-03T10:15:42.5Z", ("other", "", None)).await;
+    report_received_at(
+        &pool,
+        1,
+        "2026-11-30T23:59:59Z",
+        ("spam", "Antes de la fecha.", None),
+    )
+    .await;
+    report_received_at(
+        &pool,
+        2,
+        "2026-12-01T00:00:00Z",
+        (
+            "personal-data",
+            "Sale mi nombre.\r\nY mi teléfono.",
+            Some("ana@correo.com"),
+        ),
+    )
+    .await;
+
+    let list = report_list(&pool, "2026-12-01").await;
+
+    assert_eq!(
+        list,
+        "Received 2026-12-01 00:00:00 UTC about Problem 2\n\
+         Reason: personal-data\n\
+         Reply address: ana@correo.com\n\
+         Text:\n  Sale mi nombre.\n  Y mi teléfono.\n\
+         \n\
+         Received 2026-12-03 10:15:42 UTC about Problem 2\n\
+         Reason: other\n\
+         Reply address: none\n\
+         Text: none\n"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn report_list_says_so_when_no_report_was_received_since_the_date(pool: PgPool) {
+    a_problem(&pool).await;
+    report_received_at(&pool, 1, "2026-11-30T23:59:59Z", ("spam", "", None)).await;
+
+    let list = report_list(&pool, "2026-12-01").await;
+
+    assert_eq!(list, "No Report was received since 2026-12-01.\n");
+}
+
+#[test]
+fn report_list_refuses_a_date_it_cannot_read_with_a_plain_message() {
+    for since in [
+        "",
+        "01/12/2026",
+        "2026-13-01",
+        "2026-12-01T10:00:00Z",
+        "ayer",
+    ] {
+        let error = api::report_list_since(since).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("`{since}` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        );
+    }
+}
+
+/// Stores a **Report** of the **Problem** 1 from its own client, received `ago`, a Postgres
+/// interval, before now.
+async fn report_received_ago(pool: &PgPool, client: &str, ago: &str) {
+    sqlx::query(
+        "INSERT INTO reports (problem_id, reason, text, client, received_at)
+         VALUES ((SELECT id FROM problems WHERE number = 1), 'spam', '', $1,
+                 now() - $2::interval)",
+    )
+    .bind(client)
+    .bind(ago)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The client each stored **Report** still holds, from the latest received to the earliest.
+async fn stored_clients(pool: &PgPool) -> Vec<Option<String>> {
+    sqlx::query_scalar("SELECT client FROM reports ORDER BY received_at DESC")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_clears_the_client_of_a_report_after_24_hours_and_not_sooner(pool: PgPool) {
+    a_problem(&pool).await;
+    report_received_ago(&pool, "192.0.2.1", "0 hours").await;
+    report_received_ago(&pool, "192.0.2.2", "24 hours -1 minute").await;
+    report_received_ago(&pool, "192.0.2.3", "24 hours 1 minute").await;
+    report_received_ago(&pool, "192.0.2.4", "200 days").await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    assert_eq!(
+        stored_clients(&pool).await,
+        [
+            Some("192.0.2.1".to_owned()),
+            Some("192.0.2.2".to_owned()),
+            None,
+            None
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_deletes_a_report_after_a_year_and_not_sooner(pool: PgPool) {
+    a_problem(&pool).await;
+    report_received_ago(&pool, "192.0.2.1", "24 hours 1 minute").await;
+    report_received_ago(&pool, "192.0.2.2", "365 days").await;
+    report_received_ago(&pool, "192.0.2.3", "366 days 1 minute").await;
+    report_received_ago(&pool, "192.0.2.4", "3 years").await;
+
+    api::clean_up(&pool).await.unwrap();
+
+    assert_eq!(stored_clients(&pool).await, [None, None]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn after_the_cleanup_a_report_within_24_hours_of_the_clients_last_is_still_not_stored_twice(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    Post::form(SPAM).send(&pool).await;
+    received_earlier(&pool, "23 hours").await;
+
+    api::clean_up(&pool).await.unwrap();
+    let response = Post::form(SPAM).send(&pool).await;
+
+    assert_received(&response);
+    assert_eq!(report_count(&pool).await, 1);
+}
