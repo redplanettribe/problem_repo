@@ -641,7 +641,7 @@ fn warning(limit: &str, window: &str) -> String {
     format!(
         "AVISO: con este reporte el sitio llegó a su límite de {limit} reportes {window}. Los \
          reportes que lleguen después se guardan, pero no se envían por correo hasta que pase \
-         ese plazo. Para leerlos, usa `backend report list`.\n\nAlguien reportó"
+         ese plazo. Para leerlos, usa `backend report list --since AAAA-MM-DD`.\n\nAlguien reportó"
     )
 }
 
@@ -888,8 +888,8 @@ async fn the_cleanup_clears_the_client_of_a_report_after_24_hours_and_not_sooner
 async fn the_cleanup_deletes_a_report_after_a_year_and_not_sooner(pool: PgPool) {
     a_problem(&pool).await;
     report_received_ago(&pool, "192.0.2.1", "24 hours 1 minute").await;
-    report_received_ago(&pool, "192.0.2.2", "365 days").await;
-    report_received_ago(&pool, "192.0.2.3", "366 days 1 minute").await;
+    report_received_ago(&pool, "192.0.2.2", "1 year -1 minute").await;
+    report_received_ago(&pool, "192.0.2.3", "1 year 1 minute").await;
     report_received_ago(&pool, "192.0.2.4", "3 years").await;
 
     api::clean_up(&pool).await.unwrap();

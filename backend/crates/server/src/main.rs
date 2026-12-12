@@ -141,7 +141,7 @@ async fn operator_email_test() -> anyhow::Result<()> {
 }
 
 /// Writes every **Report** received since the start of the day `since`, in UTC, to standard
-/// output, oldest first, then exits: what a maintainer reads when the emails stopped at the
+/// output, oldest first, then exits: what the Operator reads when the emails stopped at the
 /// site-wide cap or failed (spec #202). A date it cannot read is refused before it connects.
 ///
 /// On success it logs nothing, so the output is the list and nothing else.

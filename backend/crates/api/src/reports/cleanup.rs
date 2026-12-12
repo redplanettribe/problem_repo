@@ -6,7 +6,7 @@ use super::infrastructure::PgReportRepository;
 use crate::cleanup::CleanUpError;
 
 /// Lets the stored **Reports** age, as of now (spec #202): the client of one received 24
-/// hours ago or more is cleared, and one received a year ago or more is deleted.
+/// hours ago or more is cleared, and one received a calendar year ago or more is deleted.
 ///
 /// The hourly cleanup runs it (ADR 0011).
 ///

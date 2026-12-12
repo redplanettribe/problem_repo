@@ -76,7 +76,7 @@ pub struct TypedReport<'a> {
 ///
 /// It holds nothing that identifies a logged-in reporter: only what they typed and the client
 /// it came from, which is cleared after [`Report::CLIENT_LIFETIME`]; the **Report** itself is
-/// deleted after [`Report::LIFETIME`] (spec #202).
+/// deleted after a year (spec #202).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     problem_id: Uuid,
@@ -93,9 +93,18 @@ impl Report {
     /// no use to the site, so the Privacy notice promises it is cleared.
     pub const CLIENT_LIFETIME: Duration = Duration::hours(24);
 
-    /// How long a **Report** is kept: a year, so what a person wrote is not kept for ever.
-    /// A calendar year holds at most one leap day, so counting it never deletes one early.
-    pub const LIFETIME: Duration = Duration::days(366);
+    /// The moment a calendar year before `now`. A **Report** received at or before it has been
+    /// kept a year, which is as long as one is kept, so what a person wrote is not kept for
+    /// ever. On the 29th of February it is the 28th of the year before.
+    #[must_use]
+    pub fn a_year_before(now: OffsetDateTime) -> OffsetDateTime {
+        let a_year_before = now.replace_year(now.year() - 1);
+        a_year_before.unwrap_or_else(|_| {
+            (now - Duration::DAY)
+                .replace_year(now.year() - 1)
+                .unwrap_or(now - Duration::days(365))
+        })
+    }
 
     /// The most characters a **Report's** text may have, counted after trimming.
     pub const MAX_TEXT_CHARACTERS: usize = 1_000;
@@ -190,6 +199,8 @@ fn reply_address(typed: &str) -> Result<Option<EmailAddress>, ReportError> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use time::{Date, Month, Time};
 
     use super::*;
 
@@ -306,7 +317,31 @@ mod tests {
     }
 
     #[test]
-    fn a_report_is_kept_a_year_even_one_with_a_leap_day() {
-        assert_eq!(Report::LIFETIME, Duration::days(366));
+    fn a_year_before_is_the_same_day_and_time_of_the_year_before() {
+        let now = OffsetDateTime::new_utc(
+            Date::from_calendar_date(2026, Month::December, 12).unwrap(),
+            Time::from_hms(10, 15, 0).unwrap(),
+        );
+        let leap_year = now.replace_year(2028).unwrap();
+
+        assert_eq!(Report::a_year_before(now), now.replace_year(2025).unwrap());
+        assert_eq!(
+            Report::a_year_before(leap_year),
+            leap_year.replace_year(2027).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_year_before_the_29th_of_february_is_the_28th() {
+        let leap_day = Date::from_calendar_date(2028, Month::February, 29).unwrap();
+        let now = OffsetDateTime::new_utc(leap_day, Time::MIDNIGHT);
+
+        let a_year_before = Report::a_year_before(now);
+
+        assert_eq!(
+            a_year_before.date(),
+            Date::from_calendar_date(2027, Month::February, 28).unwrap()
+        );
+        assert_eq!(a_year_before.time(), Time::MIDNIGHT);
     }
 }

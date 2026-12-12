@@ -5,8 +5,8 @@ use crate::members::application::RepositoryError;
 use crate::reports::Report;
 
 /// Lets the stored **Reports** age, as of `now` (spec #202): clears the client of each one
-/// received [`Report::CLIENT_LIFETIME`] ago or more, and deletes each one received
-/// [`Report::LIFETIME`] ago or more. Nothing younger is touched, so the 24-hour repeat and the
+/// received [`Report::CLIENT_LIFETIME`] ago or more, and deletes each one received a calendar
+/// year ago or more ([`Report::a_year_before`]). Nothing younger is touched, so the 24-hour repeat and the
 /// client's caps still see every client they count.
 ///
 /// # Errors
@@ -17,7 +17,7 @@ pub async fn forget_old_reports<R: ReportRepository>(
     now: OffsetDateTime,
 ) -> Result<(), RepositoryError> {
     reports.clear_clients(now - Report::CLIENT_LIFETIME).await?;
-    reports.delete_reports(now - Report::LIFETIME).await
+    reports.delete_reports(Report::a_year_before(now)).await
 }
 
 #[cfg(test)]
@@ -73,10 +73,11 @@ mod tests {
 
     #[test]
     fn exactly_the_reports_received_a_year_ago_or_more_are_deleted() {
-        let just_kept = received(1, Report::LIFETIME - Duration::SECOND);
+        let a_year = NOW - Report::a_year_before(NOW);
+        let just_kept = received(1, a_year - Duration::SECOND);
         let reports = InMemoryReports::default()
             .with_report(just_kept.clone())
-            .with_report(received(2, Report::LIFETIME))
+            .with_report(received(2, a_year))
             .with_report(received(3, Duration::days(800)));
 
         block_on(forget_old_reports(&reports, NOW)).unwrap();

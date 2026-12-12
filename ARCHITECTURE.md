@@ -94,8 +94,8 @@ crates/domain/src/
                            (TypedReport), its rules (ReportError) and ReportCap
     report.rs              the Report entity: one of four reasons, a text of at most 1,000
                            characters, a reply address that is an EmailAddress or none, the client
-                           and when it was received, the 24 hours it keeps its client and the year
-                           it is kept; and its unit tests
+                           and when it was received, the 24 hours it keeps its client and the
+                           calendar year it is kept; and its unit tests
     report_cap.rs          ReportCap: the caps on Reports, per client and across the site, as
                            constants with their rolling windows; and its unit tests
     application/
@@ -117,7 +117,8 @@ crates/domain/src/
 crates/api/src/
   lib.rs                   the crate's public surface, re-exported for `server` and the tests
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
-  cleanup.rs               clean_up(), which `backend serve` runs every hour: each feature's own
+  cleanup.rs               clean_up(), which `backend serve` runs every hour: it runs each
+                           feature's own
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
@@ -414,6 +415,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
 Today that is every row; **Hidden** and **Removed** are added there.
+The one exception is the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), which reads `problems` directly: a **Problem** nobody may see any more still has **Reports** the Operator must read.
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.

@@ -90,7 +90,7 @@ fn site_cap_warning(cap: ReportCap) -> String {
     format!(
         "AVISO: con este reporte el sitio llegó a su límite de {limit} reportes {window}. \
          Los reportes que lleguen después se guardan, pero no se envían por correo hasta que \
-         pase ese plazo. Para leerlos, usa `backend report list`.\n\
+         pase ese plazo. Para leerlos, usa `backend report list --since AAAA-MM-DD`.\n\
          \n",
         limit = cap.limit()
     )
@@ -256,7 +256,7 @@ mod tests {
             written.body.starts_with(
                 "AVISO: con este reporte el sitio llegó a su límite de 30 reportes en una hora. \
                  Los reportes que lleguen después se guardan, pero no se envían por correo hasta \
-                 que pase ese plazo. Para leerlos, usa `backend report list`.\n\
+                 que pase ese plazo. Para leerlos, usa `backend report list --since AAAA-MM-DD`.\n\
                  \n\
                  Alguien reportó el Problema 12 de Problem Repository.\n"
             ),
