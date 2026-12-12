@@ -47,6 +47,10 @@ services:
       # the log too; `ses` requires both addresses (spec #202).
       OPERATOR_EMAIL_FROM: avisos@login.example.test
       OPERATOR_EMAIL_TO: privacidad@example.test
+      # The key a departed Blocked Login is hashed under on the block list (ADR 0020). Required
+      # in every mode, with no default; this one is plainly not a secret, and Terraform
+      # generates production's.
+      BLOCK_LIST_KEY: not-a-secret-local-block-list-key
       RUST_LOG: ${RUST_LOG:-info}
       LOG_FORMAT: ${LOG_FORMAT:-pretty}
       # Query macros read the committed `.sqlx/` data, so the backend builds before the database
@@ -138,6 +142,8 @@ services:
       LOGIN_CODE_SENDER: log
       OPERATOR_EMAIL_FROM: avisos@login.example.test
       OPERATOR_EMAIL_TO: privacidad@example.test
+      # As in the dev stack, plainly not a secret.
+      BLOCK_LIST_KEY: not-a-secret-local-block-list-key
     ports:
       - "127.0.0.1:${PROD_WEB_PORT:-8080}:8080"
     depends_on:

@@ -25,6 +25,7 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
         email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
     })
     .oneshot(
         Request::builder()

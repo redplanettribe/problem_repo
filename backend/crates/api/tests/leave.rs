@@ -301,7 +301,9 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
     assert_eq!(kept_of(&pool, &pena).await, kept_of(&pool, &jose).await);
 
     leave(&pool, &jose.cookie).await;
-    let left = api::leave_by_username(&pool, "Peña").await.unwrap();
+    let left = api::leave_by_username(&pool, &common::block_list_key(), "Peña")
+        .await
+        .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
     assert_eq!(kept_of(&pool, &pena).await, (0, 0, true, 1));
@@ -314,7 +316,9 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
 async fn the_operators_command_finds_the_member_whatever_the_capitals_and_accents(pool: PgPool) {
     let pena = logged_in_member(&pool, "Peña").await;
 
-    let left = api::leave_by_username(&pool, "PENA").await.unwrap();
+    let left = api::leave_by_username(&pool, &common::block_list_key(), "PENA")
+        .await
+        .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
@@ -325,7 +329,9 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
     member_with_a_row_in_every_table(&pool, "José").await;
     let before = rows(&pool).await;
 
-    let left = api::leave_by_username(&pool, "josefa").await.unwrap();
+    let left = api::leave_by_username(&pool, &common::block_list_key(), "josefa")
+        .await
+        .unwrap();
 
     assert_eq!(left, None);
     assert_eq!(rows(&pool).await, before);
@@ -335,8 +341,12 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
 async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
     logged_in_member(&pool, "José").await;
 
-    api::leave_by_username(&pool, "José").await.unwrap();
-    let again = api::leave_by_username(&pool, "José").await.unwrap();
+    api::leave_by_username(&pool, &common::block_list_key(), "José")
+        .await
+        .unwrap();
+    let again = api::leave_by_username(&pool, &common::block_list_key(), "José")
+        .await
+        .unwrap();
 
     assert_eq!(again, None);
     assert_eq!(count(&pool, "SELECT count(*) FROM departures").await, 1);
@@ -372,7 +382,9 @@ async fn the_cleanup_clears_the_member_id_of_a_departure_after_8_days_and_not_so
     departed(&pool, "8 days 1 minute").await;
     departed(&pool, "400 days").await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     assert_eq!(
         departed_member_ids(&pool).await,
@@ -387,7 +399,9 @@ async fn the_cleanup_deletes_a_departure_after_5_years_and_not_sooner(pool: PgPo
     departed(&pool, "5 years 3 days").await;
     departed(&pool, "9 years").await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     assert_eq!(departed_member_ids(&pool).await, [None, None]);
 }
@@ -397,7 +411,9 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
     let jose = logged_in_member(&pool, "José").await;
     leave(&pool, &jose.cookie).await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     assert_eq!(
         departed_member_ids(&pool).await,
@@ -409,14 +425,16 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
     );
 }
 
-/// The tables of Member login, in an order in which a restore can fill them.
-const TABLES: [&str; 7] = [
+/// The tables of Member login, in an order in which a restore can fill them, with the block
+/// list; the departures come last.
+const TABLES: [&str; 8] = [
     "members",
     "logins",
     "sessions",
     "login_attempts",
     "sent_login_codes",
     "retired_usernames",
+    "block_list",
     "departures",
 ];
 
@@ -489,7 +507,9 @@ async fn reapplying_the_saved_departures_to_a_restored_backup_leaves_the_databas
     restore(&pool, &backup).await;
     assert_eq!(kept_of(&pool, &jose).await, (4, 5, false, 0));
 
-    let reapplied = api::reapply_leaves(&pool, &saved).await.unwrap();
+    let reapplied = api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
 
     assert_eq!(reapplied.listed, 1);
     assert_eq!(reapplied.erased_again, 1);
@@ -511,9 +531,33 @@ async fn a_member_whose_rows_come_back_beside_their_departure_is_erased_with_no_
     }
     assert_eq!(kept_of(&pool, &jose).await, (4, 5, true, 1));
 
-    api::reapply_leaves(&pool, &saved).await.unwrap();
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
 
     assert_eq!(back_up(&pool).await, after_the_leave);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_the_leave_of_a_blocked_member_lists_their_login_as_the_leave_did(pool: PgPool) {
+    let jose = member_with_a_row_in_every_table(&pool, "José").await;
+    let blocked = api::MemberToBlock::read("José", "personal-data", None).unwrap();
+    api::block_by_username(&pool, &common::block_list_key(), &blocked)
+        .await
+        .unwrap();
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let after_the_leave = state(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    assert_eq!(count(&pool, "SELECT count(*) FROM block_list").await, 0);
+
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
+
+    assert_eq!(count(&pool, "SELECT count(*) FROM block_list").await, 1);
+    assert_eq!(state(&pool).await, after_the_leave);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -524,10 +568,14 @@ async fn reapplying_the_leaves_twice_changes_nothing_more(pool: PgPool) {
     leave(&pool, &jose.cookie).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
-    api::reapply_leaves(&pool, &saved).await.unwrap();
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
     let after_the_first_run = back_up(&pool).await;
 
-    let again = api::reapply_leaves(&pool, &saved).await.unwrap();
+    let again = api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
 
     assert_eq!(again.listed, 1);
     assert_eq!(again.erased_again, 0);
@@ -542,7 +590,9 @@ async fn reapplying_the_leaves_touches_no_leave_the_backup_already_holds(pool: P
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
 
-    let reapplied = api::reapply_leaves(&pool, &saved).await.unwrap();
+    let reapplied = api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
 
     assert_eq!(reapplied.erased_again, 0);
     assert_eq!(back_up(&pool).await, backup);
@@ -558,7 +608,9 @@ async fn the_departure_of_a_member_who_joined_after_the_backup_is_recorded_again
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
 
-    let reapplied = api::reapply_leaves(&pool, &saved).await.unwrap();
+    let reapplied = api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
 
     assert_eq!(reapplied.listed, 1);
     assert_eq!(reapplied.erased_again, 0);
@@ -578,7 +630,7 @@ async fn a_departures_list_with_a_line_that_cannot_be_read_changes_nothing(pool:
     restore(&pool, &backup).await;
     let no_time = format!("{saved}\n{}\n", jose.member.id());
 
-    let refused = api::reapply_leaves(&pool, &no_time).await;
+    let refused = api::reapply_leaves(&pool, &common::block_list_key(), &no_time).await;
 
     assert!(matches!(
         refused,
@@ -592,7 +644,9 @@ async fn an_empty_departures_list_changes_nothing(pool: PgPool) {
     member_with_a_row_in_every_table(&pool, "José").await;
     let before = back_up(&pool).await;
 
-    let reapplied = api::reapply_leaves(&pool, "\n").await.unwrap();
+    let reapplied = api::reapply_leaves(&pool, &common::block_list_key(), "\n")
+        .await
+        .unwrap();
 
     assert_eq!(reapplied.listed, 0);
     assert_eq!(back_up(&pool).await, before);
@@ -603,7 +657,9 @@ async fn the_departures_list_holds_each_departure_that_still_has_its_member_id(p
     departed(&pool, "9 days").await;
     let earlier = departed(&pool, "2 days").await;
     let later = departed(&pool, "1 day").await;
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     let list = api::list_departures(&pool).await.unwrap();
 

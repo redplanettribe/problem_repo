@@ -2,6 +2,7 @@ use std::env;
 use std::net::SocketAddr;
 
 use crate::http::csrf::{InvalidPublicOrigin, PublicOrigin};
+use crate::members::BlockListKey;
 
 /// Configuration read from the environment at startup.
 #[derive(Debug, Clone)]
@@ -16,6 +17,10 @@ pub struct Config {
     /// How a **Login code** reaches its address (ADR 0012). It has no default: a production
     /// that forgot it would log codes, or a contributor's stack would try to reach AWS.
     pub login_code_sender: LoginCodeSenderConfig,
+    /// `BLOCK_LIST_KEY`, the secret a departed **Blocked** **Login** is hashed under on the
+    /// block list (ADR 0020). It has no default, in any mode: a guessed key would hash every
+    /// departed Login under a key anyone can read, and one that changed would void the list.
+    pub block_list_key: BlockListKey,
 }
 
 /// How `LOGIN_CODE_SENDER` says a **Login code** is sent.
@@ -105,6 +110,7 @@ impl Config {
             bind_addr: parse_addr("API_BIND_ADDR", DEFAULT_BIND_ADDR)?,
             public_origin: parse_origin("PUBLIC_ORIGIN")?,
             login_code_sender: parse_sender("LOGIN_CODE_SENDER")?,
+            block_list_key: parse_block_list_key("BLOCK_LIST_KEY")?,
         })
     }
 }
@@ -149,6 +155,11 @@ fn parse_addr(name: &'static str, default: &str) -> Result<SocketAddr, ConfigErr
     value
         .parse()
         .map_err(|_| ConfigError::InvalidAddr { name, value })
+}
+
+/// The key `name` holds; set to nothing, it is as good as missing.
+fn parse_block_list_key(name: &'static str) -> Result<BlockListKey, ConfigError> {
+    BlockListKey::new(&required(name)?).ok_or(ConfigError::Missing(name))
 }
 
 fn parse_origin(name: &'static str) -> Result<PublicOrigin, ConfigError> {

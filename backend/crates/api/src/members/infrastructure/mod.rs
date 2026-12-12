@@ -1,10 +1,11 @@
 //! The adapters: the Postgres repositories, the tokens the cookies carry, the senders of a
 //! **Login code** and of the email to the **Operator**, the writes that store and erase a
-//! **Member**, and the read queries.
+//! **Member**, the keyed hash of the block list, and the read queries.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits.
 
+mod block_list;
 mod login_attempt_repository;
 mod login_email;
 mod login_token;
@@ -22,6 +23,7 @@ mod sigv4;
 
 use domain::members::application::RepositoryError;
 
+pub use block_list::BlockListKey;
 pub use login_attempt_repository::PgLoginAttemptRepository;
 pub use login_token::{LoginToken, issue_login_code};
 pub use member_repository::PgMemberRepository;

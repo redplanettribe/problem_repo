@@ -23,12 +23,13 @@ pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code and the email to the Operator its app sent.
 pub use members::{
-    CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE, LeavesReapplied,
-    LoginToken, MemberBlocked, MemberCommandError, MemberToBlock, NoRandomness,
-    OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, ReapplyLeavesError,
-    RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, UnreadableMemberCommand,
-    block_by_username, insert_member, leave_by_username, list_departures, login_cookie,
-    reapply_leaves, send_operator_email_test, session_cookie, unblock_by_username,
+    BlockListKey, CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
+    LeavesReapplied, LoginToUnblock, LoginToken, MemberBlocked, MemberCommandError, MemberToBlock,
+    NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
+    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
+    UnreadableMemberCommand, block_by_username, insert_member, leave_by_username, list_departures,
+    login_cookie, reapply_leaves, send_operator_email_test, session_cookie, unblock_by_username,
+    unblock_login_by_email,
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{

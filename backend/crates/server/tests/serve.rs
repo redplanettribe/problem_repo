@@ -1,7 +1,7 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
 //! `operator email-test` does without SES, the `report` command a date it cannot read, the
-//! `problem` commands a number or a reason they cannot read, and the `member block` command a
-//! reason or a date it cannot read.
+//! `problem` commands a number or a reason they cannot read, the `member block` command a
+//! reason or a date it cannot read, and the `login unblock` command an address it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -67,6 +67,9 @@ const SES_VARIABLES: [(&str, &str); 7] = [
     ("OPERATOR_EMAIL_TO", "privacidad@example.test"),
 ];
 
+/// The key of the block list, plainly not a secret.
+const BLOCK_LIST_KEY: (&str, &str) = ("BLOCK_LIST_KEY", "not-a-secret-block-list-key");
+
 fn log_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
@@ -131,6 +134,7 @@ fn serve_refuses_to_start_with_the_ses_sender_in_a_region_that_names_no_endpoint
     let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "ses")];
     env.extend(SES_VARIABLES.iter().skip(1));
     env.push(("AWS_REGION", "us-east-1.example.org/"));
+    env.push(BLOCK_LIST_KEY);
 
     let output = serve(&env);
 
@@ -140,6 +144,34 @@ fn serve_refuses_to_start_with_the_ses_sender_in_a_region_that_names_no_endpoint
         log.contains("AWS_REGION is not the name of an AWS region"),
         "{log}"
     );
+}
+
+#[test]
+fn serve_refuses_to_start_without_the_block_list_key_whichever_the_sender() {
+    for sender in ["log", "ses"] {
+        let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", sender)];
+        env.extend(SES_VARIABLES);
+
+        let output = serve(&env);
+
+        assert!(!output.status.success(), "{sender}");
+        let log = log_of(&output);
+        assert!(log.contains("BLOCK_LIST_KEY must be set"), "{log}");
+    }
+}
+
+#[test]
+fn serve_refuses_to_start_with_an_empty_block_list_key() {
+    let output = serve(&[
+        DATABASE_URL,
+        PUBLIC_ORIGIN,
+        ("LOGIN_CODE_SENDER", "log"),
+        ("BLOCK_LIST_KEY", ""),
+    ]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("BLOCK_LIST_KEY must be set"), "{log}");
 }
 
 /// Past the configuration, `serve` reaches for the database, which these tests do not have.
@@ -152,7 +184,12 @@ fn assert_only_the_database_stopped_it(output: &Output) {
 
 #[test]
 fn the_log_sender_needs_none_of_the_ses_variables() {
-    let output = serve(&[DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "log")]);
+    let output = serve(&[
+        DATABASE_URL,
+        PUBLIC_ORIGIN,
+        ("LOGIN_CODE_SENDER", "log"),
+        BLOCK_LIST_KEY,
+    ]);
 
     assert_only_the_database_stopped_it(&output);
 }
@@ -161,12 +198,14 @@ fn the_log_sender_needs_none_of_the_ses_variables() {
 fn the_ses_sender_starts_with_every_one_of_its_variables() {
     let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "ses")];
     env.extend(SES_VARIABLES);
+    env.push(BLOCK_LIST_KEY);
 
     let output = serve(&env);
 
     assert_only_the_database_stopped_it(&output);
     let log = log_of(&output);
     assert!(!log.contains("not-a-real-secret"), "{log}");
+    assert!(!log.contains(BLOCK_LIST_KEY.1), "{log}");
 }
 
 #[test]
@@ -317,4 +356,30 @@ fn a_member_block_without_a_reason_is_refused() {
     assert!(!output.status.success());
     let log = log_of(&output);
     assert!(log.contains("unknown `member` command"), "{log}");
+}
+
+#[test]
+fn login_unblock_refuses_what_is_not_an_email_address_before_it_connects_to_anything() {
+    let output = backend(&["login", "unblock", "--email", "ana"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`ana` is not an email address; give the address the person logged in with"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_login_command_it_does_not_know_is_refused() {
+    for arguments in [
+        ["login", "unblock", "--username", "ana"],
+        ["login", "block", "--email", "ana@correo.com"],
+    ] {
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success());
+        let log = log_of(&output);
+        assert!(log.contains("unknown `login` command"), "{log}");
+    }
 }

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM block_list WHERE login_hash = $1 RETURNING blocked_reason, blocked_until",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "block_list",
+            "name": "blocked_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "blocked_until",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "block_list",
+            "name": "blocked_until"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a9080ff0c371b7a9d4924e74e29ea0e37c546e6a04d628aa21754b204c1e7d6a"
+}

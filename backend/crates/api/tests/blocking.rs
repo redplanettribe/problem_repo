@@ -34,12 +34,14 @@ async fn block(
     until: Option<&str>,
 ) -> Result<(), MemberCommandError> {
     let member = MemberToBlock::read(username, reason, until).unwrap();
-    block_by_username(pool, &member).await.map(|_| ())
+    block_by_username(pool, &common::block_list_key(), &member)
+        .await
+        .map(|_| ())
 }
 
 /// What `backend member unblock --username <username>` runs.
 async fn unblock(pool: &PgPool, username: &str) -> Result<MemberId, MemberCommandError> {
-    unblock_by_username(pool, username).await
+    unblock_by_username(pool, &common::block_list_key(), username).await
 }
 
 /// Gives the **Member** one more email **Login**, `address`, which v1 never does but the
@@ -427,7 +429,9 @@ async fn the_cleanup_lifts_a_block_once_its_date_has_passed_and_not_before(pool:
     let_block_lapse_in(&pool, "Ana", "-1 minute").await;
     let_block_lapse_in(&pool, "Beto", "1 minute").await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     let blocks = blocks(&pool).await;
     assert_eq!(blocks[0], ("ana@example.test".to_owned(), None, None));

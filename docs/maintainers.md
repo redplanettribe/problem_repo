@@ -117,6 +117,26 @@ The name is matched as the site matches one, so its capitals and accents do not 
 Each command exits with a failure that says so when no **Member** has that **Username**, and `unblock` when the **Member** is not **Blocked**, and then changes nothing; a category or a date it cannot read is refused before it connects to the database.
 A database backup restored later loses the blocks made after it was taken: block those **Members** again.
 
+### When a Blocked Member leaves the site
+
+Leaving the site is no way around a block.
+When a **Blocked** **Member** leaves, each of their **Logins** joins the block list with the block's reason and date: an HMAC-SHA-256 of the Login under `BLOCK_LIST_KEY`, so the list holds no email address, no **Username** and no date of leaving.
+Someone who becomes a **Member** again through a listed Login picks a **Username** and consents like anyone else and starts **Blocked**, with the same reason and date, and their entry leaves the list; through another email address they are not **Blocked**.
+The hourly cleanup deletes an entry once its date has passed.
+
+There is no **Username** to name them by any more, so to lift such a block that was a mistake, give the address they logged in with:
+
+```sh
+backend login unblock --email <address>
+```
+
+The address is read as the site reads one, so its capitals and the spaces around it do not matter, and its hash is looked up on the list.
+The command exits with a failure that says so when the list holds no entry for it, and then changes nothing; an entry is gone once its date has passed or the person has come back, and someone who has not left is unblocked by **Username**.
+Its log line names nobody.
+
+`BLOCK_LIST_KEY` is a secret Terraform generates, which no human sees.
+Losing or replacing it voids the list: every departed **Blocked** **Login** on it then comes back unblocked ([ADR 0020](adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md) accepts this).
+
 ## A Member who asks by email to leave the site
 
 A **Member** who can log in leaves the site themselves, from their profile page.
@@ -163,7 +183,7 @@ Every command below runs in the production container, like the one above.
    ```
 
    Where no file can be brought into the container, run it without the redirection, paste the list and end the input with Ctrl-D.
-   Each Member in the list whom the backup brought back is erased as leaving erased them, and each departure the backup did not hold is recorded again with the time the Member left.
+   Each Member in the list whom the backup brought back is erased as leaving erased them, a **Login** the backup holds as **Blocked** joining the block list again, and each departure the backup did not hold is recorded again with the time the Member left.
    The log line says how many departures were listed and how many Members were erased again.
    A line that is not an id and a time stops the command before it changes anything, and the error names the line.
    Until it has run, a Member the backup brought back can use the site again with the sessions it also brought back.

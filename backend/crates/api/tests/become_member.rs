@@ -515,7 +515,9 @@ async fn the_cleanup_deletes_exactly_the_login_attempts_and_pending_logins_that_
     )
     .await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     let left: Vec<String> = sqlx::query_scalar("SELECT address FROM login_attempts ORDER BY 1")
         .fetch_all(&pool)

@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT issuer, subject, blocked_until AS \"blocked_until!\",\n                  blocked_reason AS \"blocked_reason!\"\n           FROM logins WHERE member_id = $1 AND blocked_until > $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "issuer",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "logins",
+            "name": "issuer"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "logins",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "blocked_until!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "logins",
+            "name": "blocked_until"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "blocked_reason!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "logins",
+            "name": "blocked_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "14284e84f1578d1e740c8b899357d577c65e4f8795794560d919840141fa9bed"
+}

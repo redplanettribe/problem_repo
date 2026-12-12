@@ -715,7 +715,9 @@ async fn the_cleanup_deletes_exactly_the_records_of_codes_sent_more_than_24_hour
         .unwrap();
     }
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     let left: Vec<String> =
         sqlx::query_scalar("SELECT address FROM sent_login_codes ORDER BY sent_at")
@@ -730,7 +732,9 @@ async fn the_cleanup_leaves_the_login_attempt_whose_code_was_sent(pool: PgPool) 
     let site = Site::new(&pool);
     let sent = Ask::for_code("ana@example.test").send(&site).await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     let read = attempt(&site, Some(&login_cookie(&sent))).await;
     assert_eq!(read.status, StatusCode::OK);

@@ -173,6 +173,11 @@ pub trait MemberRepository {
     /// The **Username** is unique on its folded form among **Members** and the retired ones
     /// (ADR 0013), and an address is the **Login** of one **Member**; storage holds both, so
     /// two people who ask at once cannot both be answered [`MemberCreation::Created`].
+    ///
+    /// When the block list holds `address`, because someone left the site while it was
+    /// **Blocked**, the entry is deleted in the same step, and the new **Login** starts
+    /// Blocked with its reason and date unless the block lapsed by the moment the Member
+    /// consented (ADR 0020).
     async fn create(
         &self,
         member: &Member,
@@ -200,6 +205,10 @@ pub trait MemberRepository {
     /// **Pending login** and record of a sent **Login code** for the address of their email
     /// Login. The folded form of their **Username** joins the retired ones, which nobody may
     /// take again, and the departure is recorded with the id and the time.
+    ///
+    /// Each of their **Logins** that is **Blocked** at `departed_at` joins the block list with
+    /// the block's reason and date, kept so that it names no address and no **Member**
+    /// (ADR 0020): someone who comes back through it is Blocked again.
     async fn erase(
         &self,
         member_id: MemberId,
@@ -209,8 +218,9 @@ pub trait MemberRepository {
     /// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
     /// restored database backup brought back, and answers whether they were back (ADR 0017).
     ///
-    /// All of it or nothing. What is erased and retired is what [`Self::erase`] erases and
-    /// retires. The departure is recorded with the id and the time unless one is already
+    /// All of it or nothing. What is erased, retired and listed is what [`Self::erase`]
+    /// erases, retires and lists, and a Login already on the block list is listed again with
+    /// the block the backup held. The departure is recorded with the id and the time unless one is already
     /// kept for that id, and it is recorded whether or not the Member was back, so doing
     /// this twice changes nothing more.
     async fn erase_again(
@@ -246,6 +256,17 @@ pub trait MemberRepository {
 
     /// Clears every block that lapses at or before `until_at_or_before`.
     async fn lift_blocks(&self, until_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
+
+    /// Deletes the block list's entry for the email **Login** `address`, of someone who left
+    /// the site while **Blocked**, and answers whether there was one, lapsed or not.
+    async fn unlist_block(&self, address: &EmailAddress) -> Result<bool, RepositoryError>;
+
+    /// Deletes every entry of the block list whose block lapses at or before
+    /// `until_at_or_before`.
+    async fn delete_listed_blocks(
+        &self,
+        until_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 }
 
 /// An email, a **Login code** or one to the **Operator**, could not be handed over for

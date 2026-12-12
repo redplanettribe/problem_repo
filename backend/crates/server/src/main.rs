@@ -8,7 +8,8 @@
 //! `backend report list --since <date>` prints the **Reports** received since a date, and
 //! `backend problem hide` and `backend problem unhide` take a **Problem** out of view and show
 //! it again, and `backend member block` and `backend member unblock` stop a **Member** from
-//! writing and let them write again (spec #202).
+//! writing and let them write again, and `backend login unblock` lifts the block of someone
+//! who left the site while **Blocked** (spec #202).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -17,11 +18,11 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, MemberToBlock, ProblemToHide,
-    SenderAdapter, block_by_username, check_schema, clean_up, hide_problem_by_number, init_logging,
-    leave_by_username, list_departures, list_reports, problem_number_given, reapply_leaves,
-    report_list_since, router, send_operator_email_test, unblock_by_username,
-    unhide_problem_by_number,
+    AppState, BlockListKey, Config, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR,
+    MemberToBlock, ProblemToHide, SenderAdapter, block_by_username, check_schema, clean_up,
+    hide_problem_by_number, init_logging, leave_by_username, list_departures, list_reports,
+    problem_number_given, reapply_leaves, report_list_since, router, send_operator_email_test,
+    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -30,7 +31,8 @@ use tokio::net::TcpListener;
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
     |member departures|member reapply-leaves\
     |member block --username <name> --reason <category> [--until <date>]\
-    |member unblock --username <name>|operator email-test|report list --since <date>\
+    |member unblock --username <name>|login unblock --email <address>\
+    |operator email-test|report list --since <date>\
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
@@ -72,6 +74,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         ] => member_block(username, reason, Some(until)).await,
         ["member", "unblock", "--username", username] => member_unblock(username).await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
+        ["login", "unblock", "--email", email] => login_unblock(email).await,
+        ["login", ..] => Err(anyhow!("unknown `login` command; {USAGE}")),
         ["operator", "email-test"] => operator_email_test().await,
         ["operator", ..] => Err(anyhow!("unknown `operator` command; {USAGE}")),
         ["report", "list", "--since", since] => report_list(since).await,
@@ -130,8 +134,8 @@ async fn migrate() -> anyhow::Result<()> {
 /// The log line carries the id the Member had and never the name: the id is what the
 /// Operator's log of the request keeps (ADR 0017).
 async fn member_leave(username: &str) -> anyhow::Result<()> {
-    let pool = operator_pool().await?;
-    let left = leave_by_username(&pool, username).await?;
+    let (pool, block_list_key) = operator_pool().await?;
+    let left = leave_by_username(&pool, &block_list_key, username).await?;
     pool.close().await;
     let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
     tracing::info!(%member_id, "the Member left the site");
@@ -143,7 +147,7 @@ async fn member_leave(username: &str) -> anyhow::Result<()> {
 ///
 /// On success it logs nothing, so the output is the list and nothing else.
 async fn member_departures() -> anyhow::Result<()> {
-    let pool = operator_pool().await?;
+    let (pool, _) = operator_pool().await?;
     let departures = list_departures(&pool).await?;
     pool.close().await;
     std::io::stdout()
@@ -159,8 +163,8 @@ async fn member_departures() -> anyhow::Result<()> {
 async fn member_reapply_leaves() -> anyhow::Result<()> {
     let departures = std::io::read_to_string(std::io::stdin())
         .context("cannot read the departures list from standard input")?;
-    let pool = operator_pool().await?;
-    let reapplied = reapply_leaves(&pool, &departures).await;
+    let (pool, block_list_key) = operator_pool().await?;
+    let reapplied = reapply_leaves(&pool, &block_list_key, &departures).await;
     pool.close().await;
     let reapplied = reapplied?;
     tracing::info!(
@@ -179,8 +183,8 @@ async fn member_reapply_leaves() -> anyhow::Result<()> {
 /// `member leave` does.
 async fn member_block(username: &str, reason: &str, until: Option<&str>) -> anyhow::Result<()> {
     let member = MemberToBlock::read(username, reason, until)?;
-    let pool = operator_pool().await?;
-    let blocked = block_by_username(&pool, &member).await;
+    let (pool, block_list_key) = operator_pool().await?;
+    let blocked = block_by_username(&pool, &block_list_key, &member).await;
     pool.close().await;
     let blocked = blocked?;
     tracing::info!(
@@ -195,11 +199,26 @@ async fn member_block(username: &str, reason: &str, until: Option<&str>) -> anyh
 /// Lifts the block of the **Member** known by `username`, then exits: what a maintainer runs
 /// when a block was a mistake.
 async fn member_unblock(username: &str) -> anyhow::Result<()> {
-    let pool = operator_pool().await?;
-    let unblocked = unblock_by_username(&pool, username).await;
+    let (pool, block_list_key) = operator_pool().await?;
+    let unblocked = unblock_by_username(&pool, &block_list_key, username).await;
     pool.close().await;
     let member_id = unblocked?;
     tracing::info!(%member_id, "the Member is no longer Blocked");
+    Ok(())
+}
+
+/// Takes the **Login** of someone who left the site while **Blocked** off the block list, by
+/// its address, then exits: what a maintainer runs when such a block was a mistake. An address
+/// it cannot read is refused before it connects.
+///
+/// The log line names nobody: the list holds no address, and the log keeps none either.
+async fn login_unblock(email: &str) -> anyhow::Result<()> {
+    let login = LoginToUnblock::read(email)?;
+    let (pool, block_list_key) = operator_pool().await?;
+    let unblocked = unblock_login_by_email(&pool, &block_list_key, &login).await;
+    pool.close().await;
+    unblocked?;
+    tracing::info!("the Login is no longer on the block list");
     Ok(())
 }
 
@@ -220,7 +239,7 @@ async fn operator_email_test() -> anyhow::Result<()> {
 /// On success it logs nothing, so the output is the list and nothing else.
 async fn report_list(since: &str) -> anyhow::Result<()> {
     let since = report_list_since(since)?;
-    let pool = operator_pool().await?;
+    let (pool, _) = operator_pool().await?;
     let reports = list_reports(&pool, since).await;
     pool.close().await;
     std::io::stdout()
@@ -235,7 +254,7 @@ async fn report_list(since: &str) -> anyhow::Result<()> {
 /// is for maintainers, and may quote what the **Problem** said.
 async fn problem_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow::Result<()> {
     let problem = ProblemToHide::read(number, reason, note)?;
-    let pool = operator_pool().await?;
+    let (pool, _) = operator_pool().await?;
     let noted = hide_problem_by_number(&pool, &problem).await;
     pool.close().await;
     let noted = noted?;
@@ -252,15 +271,16 @@ async fn problem_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow:
 /// mistake.
 async fn problem_unhide(number: &str) -> anyhow::Result<()> {
     let number = problem_number_given(number)?;
-    let pool = operator_pool().await?;
+    let (pool, _) = operator_pool().await?;
     let shown = unhide_problem_by_number(&pool, number).await;
     pool.close().await;
     tracing::info!(number, hidden_for = shown?, "the Problem is shown again");
     Ok(())
 }
 
-/// The one connection an Operator's command works over.
-async fn operator_pool() -> anyhow::Result<PgPool> {
+/// The one connection an Operator's command works over, and the key of the block list, which
+/// a command that erases, blocks or unblocks a **Login** hashes with.
+async fn operator_pool() -> anyhow::Result<(PgPool, BlockListKey)> {
     let config = Config::from_env()?;
     let pool = PgPoolOptions::new()
         .max_connections(1)
@@ -273,7 +293,7 @@ async fn operator_pool() -> anyhow::Result<PgPool> {
     check_schema(&pool)
         .await
         .context("the database schema check failed")?;
-    Ok(pool)
+    Ok((pool, config.block_list_key))
 }
 
 async fn serve() -> anyhow::Result<()> {
@@ -298,7 +318,10 @@ async fn serve() -> anyhow::Result<()> {
     tracing::info!(addr = %config.bind_addr, version = VERSION, "listening");
 
     // Not awaited: it runs for as long as the API serves, and ends with the process.
-    tokio::spawn(clean_up_every_hour(pool.clone()));
+    tokio::spawn(clean_up_every_hour(
+        pool.clone(),
+        config.block_list_key.clone(),
+    ));
 
     axum::serve(
         listener,
@@ -307,6 +330,7 @@ async fn serve() -> anyhow::Result<()> {
             version: VERSION,
             public_origin: config.public_origin,
             email_sender,
+            block_list_key: config.block_list_key,
         })
         // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),
@@ -323,13 +347,13 @@ const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 ///
 /// A run that fails is logged and the next one tries again: nothing depends on it, because
 /// lookups ignore what it would have deleted.
-async fn clean_up_every_hour(pool: PgPool) {
+async fn clean_up_every_hour(pool: PgPool, block_list_key: BlockListKey) {
     let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
     // After a stall, run once and wait the full hour, rather than catching up in a burst.
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         interval.tick().await;
-        if let Err(error) = clean_up(&pool).await {
+        if let Err(error) = clean_up(&pool, &block_list_key).await {
             tracing::warn!(%error, "the hourly cleanup failed; it runs again in an hour");
         }
     }

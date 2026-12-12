@@ -23,6 +23,7 @@ mod ports;
 mod reapply_leave;
 mod send_login_code;
 mod start_session;
+mod unblock_login;
 mod unblock_member;
 
 pub use accept_privacy_notice::{
@@ -48,4 +49,5 @@ pub use ports::{
 pub use reapply_leave::reapply_leave;
 pub use send_login_code::{LoginCodeRequest, LoginCodeSent, SendLoginCodeError, send_login_code};
 pub use start_session::start_session;
+pub use unblock_login::{UnblockLoginError, unblock_login};
 pub use unblock_member::{UnblockMemberError, unblock_member};

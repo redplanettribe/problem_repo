@@ -6,6 +6,7 @@ use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
+use super::block_list::{BlockListKey, take_listed_block};
 use super::member_erasure::{erase_member, erase_member_again};
 use super::member_store::insert_member;
 use super::session_repository::insert_session;
@@ -16,16 +17,23 @@ use super::{EMAIL_ISSUER, failed};
 const REFUSALS: [&str; 2] = ["members_username_folded_key", "logins_pkey"];
 
 /// The **Members** and their **Logins** in Postgres (ADR 0012), with the block a Login may
-/// carry (ADR 0020), and the record of the Members who left (ADR 0017).
+/// carry and the block list of those who left while **Blocked** (ADR 0020), and the record of
+/// the Members who left (ADR 0017).
 pub struct PgMemberRepository<'a> {
     pool: &'a PgPool,
+    /// What a Login is hashed under on the block list.
+    block_list_key: &'a BlockListKey,
 }
 
 impl<'a> PgMemberRepository<'a> {
-    /// The repository over `pool`.
+    /// The repository over `pool`, which lists a departed **Blocked** **Login** under
+    /// `block_list_key`.
     #[must_use]
-    pub const fn new(pool: &'a PgPool) -> Self {
-        Self { pool }
+    pub const fn new(pool: &'a PgPool, block_list_key: &'a BlockListKey) -> Self {
+        Self {
+            pool,
+            block_list_key,
+        }
     }
 }
 
@@ -65,6 +73,7 @@ impl MemberRepository for PgMemberRepository<'_> {
             if is_retired(&mut transaction, member.username()).await? {
                 return Ok(MemberCreation::Refused);
             }
+            carry_over_listed_block(&mut transaction, self.block_list_key, member, address).await?;
             insert_session(&mut *transaction, session).await?;
             if !delete_attempt(&mut transaction, pending_login).await? {
                 // "Cancelar" or the cleanup got there first; dropping the transaction keeps
@@ -102,7 +111,13 @@ impl MemberRepository for PgMemberRepository<'_> {
     ) -> Result<bool, RepositoryError> {
         let erase = async {
             let mut transaction = self.pool.begin().await?;
-            let erased = erase_member(&mut transaction, member_id, departed_at).await?;
+            let erased = erase_member(
+                &mut transaction,
+                self.block_list_key,
+                member_id,
+                departed_at,
+            )
+            .await?;
             transaction.commit().await?;
             Ok(erased)
         };
@@ -116,7 +131,13 @@ impl MemberRepository for PgMemberRepository<'_> {
     ) -> Result<bool, RepositoryError> {
         let erase = async {
             let mut transaction = self.pool.begin().await?;
-            let erased = erase_member_again(&mut transaction, member_id, departed_at).await?;
+            let erased = erase_member_again(
+                &mut transaction,
+                self.block_list_key,
+                member_id,
+                departed_at,
+            )
+            .await?;
             transaction.commit().await?;
             Ok(erased)
         };
@@ -209,6 +230,61 @@ impl MemberRepository for PgMemberRepository<'_> {
         .map_err(failed("lift the lapsed blocks"))?;
         Ok(())
     }
+
+    async fn unlist_block(&self, address: &EmailAddress) -> Result<bool, RepositoryError> {
+        let login_hash = self.block_list_key.email_login_hash(address);
+        let unlisted = sqlx::query!(
+            "DELETE FROM block_list WHERE login_hash = $1",
+            login_hash.as_slice(),
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("take the Login off the block list"))?;
+        Ok(unlisted.rows_affected() > 0)
+    }
+
+    async fn delete_listed_blocks(
+        &self,
+        until_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "DELETE FROM block_list WHERE blocked_until <= $1",
+            until_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("delete the lapsed entries of the block list"))?;
+        Ok(())
+    }
+}
+
+/// Takes the email **Login** `address` of the new **Member** off the block list, and when its
+/// block has not lapsed by the moment they consented, records it on their Login, so that
+/// leaving was no way around it (ADR 0020). A block lives in one place at a time: on the list
+/// or on the Login.
+async fn carry_over_listed_block(
+    connection: &mut PgConnection,
+    key: &BlockListKey,
+    member: &Member,
+    address: &EmailAddress,
+) -> Result<(), sqlx::Error> {
+    let Some(block) = take_listed_block(connection, key, address).await? else {
+        return Ok(());
+    };
+    if !block.is_in_force_at(member.consented_at()) {
+        return Ok(());
+    }
+    sqlx::query!(
+        "UPDATE logins SET blocked_until = $3, blocked_reason = $4
+         WHERE issuer = $1 AND subject = $2",
+        EMAIL_ISSUER,
+        address.as_str(),
+        block.until(),
+        block.reason().name(),
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// Whether `username` was that of a **Member** who left the site, which nobody may take

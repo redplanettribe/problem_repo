@@ -92,7 +92,8 @@ crates/domain/src/
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
       ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
-                           MemberCreation) and RepositoryError; LoginCodeSender and SenderError;
+                           MemberCreation, and the block list, which it keys as the adapter
+                           sees fit) and RepositoryError; LoginCodeSender and SenderError;
                            OperatorEmailSender and OperatorEmail, what the site tells the
                            Operator by email
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
@@ -100,7 +101,7 @@ crates/domain/src/
                            become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
                            forget_old_departures, reapply_leave, block_member, unblock_member,
-                           lift_lapsed_blocks), each with its unit tests
+                           unblock_login, lift_lapsed_blocks), each with its unit tests
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests
@@ -152,6 +153,8 @@ crates/api/src/
                            the departures list around the restore of a database backup;
                            MemberToBlock, block_by_username() and unblock_by_username(), what
                            `backend member block` and `backend member unblock` read and run;
+                           LoginToUnblock and unblock_login_by_email(), what `backend login
+                           unblock` reads and runs;
                            and send_operator_email_test(), what `backend operator email-test`
                            runs
     http/
@@ -193,12 +196,18 @@ crates/api/src/
                            creates a Member, the consent a Member gives again to a changed
                            Privacy notice, the transaction that erases a Member, the one that
                            erases a Member a restored backup brought back, how the records
-                           of departures age, and the block on each Login: recorded, cleared,
-                           read and lifted once it lapses
+                           of departures age, the block on each Login: recorded, cleared,
+                           read and lifted once it lapses, and the block list: carried over
+                           onto a Login that becomes a Member, taken off and cleaned
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
-                           and erase_member_again(), the same after a backup restore
+                           and erase_member_again(), the same after a backup restore; both
+                           list each Blocked Login first
+      block_list.rs        BlockListKey, BLOCK_LIST_KEY: the one place a Login is hashed for the
+                           block list (ADR 0020), an HMAC-SHA-256 of its issuer and subject,
+                           each after its length; and the writes that list a departing
+                           Member's blocks and take a Login's entry off
       queries.rs           the read queries (login_email, member_with_username,
                            departures_that_hold_a_member_id)
   problems/                the Problems feature, the shape a feature's reads copy
@@ -268,8 +277,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>]`, `member unblock --username <name>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::MemberToBlock::read`, `api::block_by_username` and `api::unblock_by_username` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>]`, `member unblock --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 

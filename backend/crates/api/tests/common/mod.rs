@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 
 use api::{
-    AppState, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
+    AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
     PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
     insert_member, login_cookie, router, session_cookie,
 };
@@ -50,6 +50,15 @@ impl TestResponse {
 /// loopback, and Cloudflare's header names the visitor (ADR 0015).
 pub const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
 
+/// The key the tests' app hashes a departed **Blocked** **Login** under, as Compose's is,
+/// plainly not a secret.
+pub const BLOCK_LIST_KEY: &str = "not-a-secret-block-list-key-for-the-tests";
+
+/// [`BLOCK_LIST_KEY`] as the app holds it.
+pub fn block_list_key() -> BlockListKey {
+    BlockListKey::new(BLOCK_LIST_KEY).unwrap()
+}
+
 /// The site as one test sees it: its database and the emails it was asked to send, **Login
 /// codes** and those to the **Operator**.
 pub struct Site {
@@ -71,6 +80,7 @@ impl Site {
             version: "dev",
             public_origin: "http://localhost:3000".parse().unwrap(),
             email_sender: SenderAdapter::Recording(self.emails.clone()),
+            block_list_key: block_list_key(),
         }
     }
 
