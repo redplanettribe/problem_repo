@@ -44,6 +44,9 @@ const RESERVED: &[&str] = &[
     "salir",
     "perfil",
     "privacidad",
+    "normas",
+    "publicar",
+    "miembros",
     "api",
     "problemrepository",
     "problem_repository",
@@ -406,6 +409,27 @@ mod tests {
     fn a_reserved_name_is_matched_on_its_folded_form() {
         assert_eq!(refusal("Admín"), Some(UsernameError::NotAvailable));
         assert_eq!(refusal("ENTRAR"), Some(UsernameError::NotAvailable));
+    }
+
+    #[test]
+    fn the_routes_posting_adds_are_reserved_in_any_capitals_or_accents() {
+        for typed in [
+            "miembros",
+            "normas",
+            "publicar",
+            "Miembros",
+            "NORMAS",
+            "Publicar",
+            "Míembros",
+            "Nórmas",
+            "Públicar",
+        ] {
+            assert_eq!(
+                refusal(typed),
+                Some(UsernameError::NotAvailable),
+                "name {typed:?}"
+            );
+        }
     }
 
     #[test]
