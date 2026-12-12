@@ -1,5 +1,6 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
-//! `operator email-test` does without SES, and the `report` command a date it cannot read.
+//! `operator email-test` does without SES, the `report` command a date it cannot read, and the
+//! `problem` commands a number or a reason they cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -220,4 +221,48 @@ fn a_report_command_it_does_not_know_is_refused() {
     assert!(!output.status.success());
     let log = log_of(&output);
     assert!(log.contains("unknown `report` command"), "{log}");
+}
+
+#[test]
+fn problem_hide_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["problem", "hide", "--number", "3", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to hide a Problem; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn problem_commands_refuse_a_number_they_cannot_read_before_they_connect_to_anything() {
+    for arguments in [
+        &["problem", "hide", "--number", "03", "--reason", "spam"][..],
+        &["problem", "unhide", "--number", "03"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains("`03` is not a Problem's number; write it as its address does"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn a_problem_command_it_does_not_know_is_refused() {
+    let output = backend(&["problem", "hide", "--number", "3"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `problem` command"), "{log}");
 }

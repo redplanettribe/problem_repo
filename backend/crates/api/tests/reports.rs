@@ -418,6 +418,23 @@ async fn a_report_of_a_number_no_problem_has_is_answered_with_that_numbers_addre
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_of_a_hidden_problem_is_answered_with_its_numbers_address_and_stores_nothing(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    // What `backend problem hide` runs, as a maintainer would while the form is open.
+    let hide = api::ProblemToHide::read("1", "spam", None).unwrap();
+    api::hide_problem_by_number(&pool, &hide).await.unwrap();
+    let site = Site::new(&pool);
+
+    let response = Post::form(SPAM).send_to(&site).await;
+
+    assert_sent_to(&response, "/problemas/1");
+    assert_eq!(report_count(&pool).await, 0);
+    assert!(site.emails.sent_to_operator().is_empty());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_report_of_what_cannot_be_a_number_is_a_not_found_problem(pool: PgPool) {
     a_problem(&pool).await;
 

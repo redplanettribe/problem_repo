@@ -34,4 +34,8 @@ pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
+pub use problems::{
+    ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
+    problem_number_given, unhide_problem_by_number,
+};
 pub use reports::{ListReportsError, NotADate, list_reports, report_list_since};

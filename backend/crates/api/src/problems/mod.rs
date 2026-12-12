@@ -1,6 +1,9 @@
-//! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Read-only for now.
+//! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them;
+//! the only writes are the Operator's commands that hide one and show it again, which copy
+//! the shape of `members/`: a use case of the `domain` crate with an adapter from
+//! `infrastructure`.
 //!
-//! The reference shape for a feature: `infrastructure` talks to Postgres and `http` talks HTTP.
+//! The reference shape for a feature's reads: `infrastructure` talks to Postgres and `http` talks HTTP.
 //! Each owns its representation, and the only place they meet is a `From` in `http`. Reads skip
 //! the domain on purpose: listing protects no invariant, so no use case or entity sits here.
 //!
@@ -10,6 +13,11 @@
 
 mod http;
 mod infrastructure;
+mod operator;
 
 pub use http::{problem_number, problem_number_path, problem_path, routes};
 pub use infrastructure::by_number;
+pub use operator::{
+    ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
+    problem_number_given, unhide_problem_by_number,
+};

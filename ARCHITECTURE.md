@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems is still read-only.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the Operator's commands that hide and show one.
 
 Two paths cross these layers:
 
@@ -57,8 +57,17 @@ crates/domain/src/
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
   problems/                the Problems feature
-    mod.rs                 re-exports Problem and ProblemError
+    mod.rs                 re-exports Problem, ProblemError and Hiding
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
+    hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
+                           one of the four reasons of a Report and a note for maintainers
+    application/
+      ports.rs             ProblemRepository, which names a Problem by its number and answers
+                           RepositoryError of members/, and ProblemState, Shown or Hidden
+      hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
+      unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
+                           recorded; and its unit tests
+      fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
   members/                 the Members feature
     mod.rs                 re-exports the entities and value objects below
     member.rs              the Member entity, its id value object (MemberId) and their unit tests
@@ -178,9 +187,13 @@ crates/api/src/
                            and erase_member_again(), the same after a backup restore
       queries.rs           the read queries (login_email, member_with_username,
                            departures_that_hold_a_member_id)
-  problems/                the Problems feature, the shape a read-only feature copies
-    mod.rs                 re-exports routes(), and for a feature that hangs from a Problem, the
-                           read of one by number and its address
+  problems/                the Problems feature, the shape a feature's reads copy
+    mod.rs                 re-exports routes(), the Operator's commands, and for a feature that
+                           hangs from a Problem, the read of one by number and its address
+    operator.rs            what `backend problem hide` and `backend problem unhide` run:
+                           ProblemToHide and problem_number_given(), which read what the command
+                           was given, and hide_problem_by_number() and unhide_problem_by_number(),
+                           which run the use cases
     http/
       mod.rs
       routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
@@ -195,7 +208,9 @@ crates/api/src/
       mod.rs
       queries.rs           the read queries (list, count, by_number, sitemap) and
                            visible_problems!, the one place that decides which Problems a read
-                           shows
+                           shows: every one not Hidden
+      problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
+                           which reads problems directly, since it must find a Hidden one
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemSitemapEntryReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
@@ -239,8 +254,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `operator email-test` and `report list --since <date>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since` and `api::list_reports` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number` and `api::unhide_problem_by_number` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -390,11 +405,11 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs` and sending, listing and cleaning up **Reports** in `tests/reports.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, and hiding a **Problem** and showing it again in `tests/hiding.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, and that `report list` refuses a date it cannot read | `crates/server/tests/serve.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, and that `problem hide` and `problem unhide` refuse a number or a reason they cannot read | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
@@ -414,8 +429,8 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
-Today that is every row; **Hidden** and **Removed** are added there.
-The one exception is the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), which reads `problems` directly: a **Problem** nobody may see any more still has **Reports** the Operator must read.
+Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
+Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one.
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.

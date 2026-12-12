@@ -63,6 +63,32 @@ It prints each **Report** received since the start of that day in UTC, oldest fi
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
 
+## Hiding a Problem
+
+A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
+A **Report** of personal data is the one with a legal clock: hide within 3 working days.
+Run this in the production container:
+
+```sh
+backend problem hide --number <n> --reason <category> [--note <text>]
+```
+
+The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
+The note is for maintainers; the person who posted the **Problem** sees neither it nor the reason.
+The command records when, why and the note on the **Problem**, and logs the number, the reason and whether a note was given, never the note itself.
+From then on the **Problem** is out of the list, its count and the sitemap, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)); a **Report** sent from a form left open is not stored.
+Its **Reports** stay in `backend report list`.
+
+To show a **Problem** again when a hide was a mistake:
+
+```sh
+backend problem unhide --number <n>
+```
+
+It clears all three, logs the reason the **Problem** had been hidden for, and the **Problem** gets its address back.
+Each command exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already in that state, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
+A database backup restored later loses the hides made after it was taken: hide those **Problems** again.
+
 ## A Member who asks by email to leave the site
 
 A **Member** who can log in leaves the site themselves, from their profile page.

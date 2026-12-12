@@ -5,8 +5,9 @@
 //! `backend member departures` and `backend member reapply-leaves` are the two the Operator
 //! runs around the restore of a database backup (ADR 0017). `backend operator email-test`
 //! proves that the site's email reaches the Operator's mailbox, and
-//! `backend report list --since <date>` prints the **Reports** received since a date
-//! (spec #202).
+//! `backend report list --since <date>` prints the **Reports** received since a date, and
+//! `backend problem hide` and `backend problem unhide` take a **Problem** out of view and show
+//! it again (spec #202).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -15,16 +16,18 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, SenderAdapter, check_schema,
-    clean_up, init_logging, leave_by_username, list_departures, list_reports, reapply_leaves,
-    report_list_since, router, send_operator_email_test,
+    AppState, Config, LogFormat, LoginCodeSenderConfig, MIGRATOR, ProblemToHide, SenderAdapter,
+    check_schema, clean_up, hide_problem_by_number, init_logging, leave_by_username,
+    list_departures, list_reports, problem_number_given, reapply_leaves, report_list_since, router,
+    send_operator_email_test, unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
-    |member departures|member reapply-leaves|operator email-test|report list --since <date>>";
+    |member departures|member reapply-leaves|operator email-test|report list --since <date>\
+    |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -50,6 +53,21 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["operator", ..] => Err(anyhow!("unknown `operator` command; {USAGE}")),
         ["report", "list", "--since", since] => report_list(since).await,
         ["report", ..] => Err(anyhow!("unknown `report` command; {USAGE}")),
+        ["problem", "hide", "--number", number, "--reason", reason] => {
+            problem_hide(number, reason, None).await
+        }
+        [
+            "problem",
+            "hide",
+            "--number",
+            number,
+            "--reason",
+            reason,
+            "--note",
+            note,
+        ] => problem_hide(number, reason, Some(note)).await,
+        ["problem", "unhide", "--number", number] => problem_unhide(number).await,
+        ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
     };
@@ -153,6 +171,37 @@ async fn report_list(since: &str) -> anyhow::Result<()> {
     std::io::stdout()
         .write_all(reports?.as_bytes())
         .context("cannot write the list of Reports")
+}
+
+/// Takes a **Problem** out of view, then exits: what a maintainer runs on a **Report** that
+/// holds. What it was given is read before it connects, so an unknown reason changes nothing.
+///
+/// The log line names the number and the reason, and only whether a note was given: the note
+/// is for maintainers, and may quote what the **Problem** said.
+async fn problem_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow::Result<()> {
+    let problem = ProblemToHide::read(number, reason, note)?;
+    let pool = operator_pool().await?;
+    let hidden = hide_problem_by_number(&pool, &problem).await;
+    pool.close().await;
+    hidden?;
+    tracing::info!(
+        number = problem.number(),
+        reason = problem.reason(),
+        noted = note.is_some(),
+        "the Problem is Hidden"
+    );
+    Ok(())
+}
+
+/// Shows a **Hidden** **Problem** again, then exits: what a maintainer runs when a hide was a
+/// mistake.
+async fn problem_unhide(number: &str) -> anyhow::Result<()> {
+    let number = problem_number_given(number)?;
+    let pool = operator_pool().await?;
+    let shown = unhide_problem_by_number(&pool, number).await;
+    pool.close().await;
+    tracing::info!(number, hidden_for = shown?, "the Problem is shown again");
+    Ok(())
 }
 
 /// The one connection an Operator's command works over.
