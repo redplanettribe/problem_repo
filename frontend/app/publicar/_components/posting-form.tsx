@@ -2,6 +2,14 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { POST_PROBLEM_PATH, problemPath } from "@/lib/api/problems";
+import {
+  CLOSED_ERRORS,
+  DUPLICATE,
+  FIELD_ERRORS,
+  isClosedError,
+  isFieldError,
+  PostingRefused,
+} from "./posting-refused";
 
 // The id of each question's field, keyed by the name the API takes; its hint and its limit
 // take the same id with `-hint` and `-limit`.
@@ -12,24 +20,6 @@ const FIELD_IDS = {
 } as const;
 
 type Field = keyof typeof FIELD_IDS;
-
-// The copy for each broken rule the API names when it sends the browser back here, and the
-// field it is about. `duplicado` is about no field and links to the Problem already posted;
-// the block and the caps are the page's to show, and any other code shows nothing.
-const FIELD_ERRORS = {
-  titulo: { copy: "refused.blankTitle", field: "title" },
-  "titulo-largo": { copy: "refused.titleTooLong", field: "title" },
-  descripcion: { copy: "refused.blankDescription", field: "description" },
-  "descripcion-larga": {
-    copy: "refused.descriptionTooLong",
-    field: "description",
-  },
-  "lugar-largo": { copy: "refused.placeTooLong", field: "place" },
-} as const;
-
-function isFieldError(value: unknown): value is keyof typeof FIELD_ERRORS {
-  return typeof value === "string" && Object.hasOwn(FIELD_ERRORS, value);
-}
 
 // The number of the Problem a duplicate leads to, when the API sent one the page can link to.
 function duplicateNumber(value: unknown): number | null {
@@ -63,7 +53,7 @@ export async function PostingForm({
     reason = (
       <a href={`#${FIELD_IDS[fieldError.field]}`}>{t(fieldError.copy)}</a>
     );
-  } else if (error === "duplicado") {
+  } else if (error === DUPLICATE) {
     const earlier = duplicateNumber(number);
     reason = (
       <>
@@ -79,17 +69,15 @@ export async function PostingForm({
         )}
       </>
     );
+  } else if (isClosedError(error)) {
+    // The block or the cap that refused the post has passed since: the form is back, and the
+    // Member is told their text was not published rather than shown a bare form.
+    reason = t(CLOSED_ERRORS[error]);
   }
 
   return (
     <form className="posting-form" method="post" action={POST_PROBLEM_PATH}>
-      {reason && (
-        <div className="posting-summary posting-summary-error" role="alert">
-          <h2>{t("refused.heading")}</h2>
-          <p>{reason}</p>
-          <p>{t("refused.recover")}</p>
-        </div>
-      )}
+      {reason && <PostingRefused reason={reason} />}
       <ol className="posting-questions">
         <li>
           <label htmlFor={FIELD_IDS.title}>{t("questions.title.label")}</label>

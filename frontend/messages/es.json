@@ -101,7 +101,9 @@
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "placeTooLong": "El lugar tiene más de 80 caracteres.",
       "duplicate": "Ya publicaste este problema.",
-      "seeDuplicate": "Ver el Problema que ya publicaste"
+      "seeDuplicate": "Ver el Problema que ya publicaste",
+      "capPassed": "Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.",
+      "blockLifted": "Tu acceso para publicar estaba bloqueado, pero ya no lo está: ahora puedes publicarlo."
     },
     "closed": {
       "dailyHeading": "Hoy ya no puedes publicar más",

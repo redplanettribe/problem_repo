@@ -356,8 +356,10 @@ frontend/
     publicar/page.tsx      the form a Member posts a Problem with, a plain form posted to the API,
                            noindex and wider than the other pages: three numbered questions
                            and the guidance column (_components/), one summary of why a post
-                           was refused, and in place of the form the block or the cap the API's
-                           posting state names; nobody logged in is sent to the login page
+                           was refused and that Back recovers the text, and in place of the form
+                           the block or the cap the API's posting state names, below that summary
+                           when a refused post came back to it; nobody logged in is sent to the
+                           login page
     normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
                            consents to them
     entrar/page.tsx        the login page: the form that asks for a Login code, which passes
