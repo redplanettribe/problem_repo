@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use time::{Date, OffsetDateTime, UtcOffset};
 
 use super::infrastructure::{ReportReadModel, received_since};
-use crate::operator_date::{NotADate, date_given};
+use crate::operator_arguments::{NotADate, date_given};
 
 /// The day `backend report list --since <date>` lists **Reports** from, read from `since`,
 /// a date written as `YYYY-MM-DD`. The command reads it before it connects to anything.

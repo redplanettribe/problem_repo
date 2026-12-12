@@ -2,7 +2,7 @@ use time::{Duration, OffsetDateTime};
 
 use crate::reports::ReportReason;
 
-/// A rule of the **Block** that was broken. Nothing was blocked.
+/// A rule of a block that was broken. Nothing was blocked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum BlockError {
     /// The date the block was to last until is not after now, so it would lapse at once.
@@ -40,7 +40,7 @@ impl Block {
         Ok(Self { reason, until })
     }
 
-    /// Rebuilds a **Block** an adapter read from storage, without applying any rule.
+    /// Rebuilds a block an adapter read from storage, without applying any rule.
     #[must_use]
     pub const fn from_storage(reason: ReportReason, until: OffsetDateTime) -> Self {
         Self { reason, until }

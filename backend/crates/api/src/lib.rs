@@ -3,14 +3,15 @@
 //! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
 //! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
 //! composition root: it defines `AppState` and builds the router. `cleanup` runs each
-//! feature's hourly cleanup, and `operator_date` reads the date an Operator's command is given.
+//! feature's hourly cleanup, and `operator_arguments` reads what
+//! several features' Operator commands are given alike.
 
 mod app;
 mod cleanup;
 mod health;
 mod http;
 mod members;
-mod operator_date;
+mod operator_arguments;
 mod platform;
 mod problems;
 mod reports;
@@ -29,7 +30,7 @@ pub use members::{
     block_by_username, insert_member, leave_by_username, list_departures, login_cookie,
     reapply_leaves, send_operator_email_test, session_cookie, unblock_by_username,
 };
-pub use operator_date::NotADate;
+pub use operator_arguments::NotADate;
 pub use platform::config::{
     Config, ConfigError, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
 };

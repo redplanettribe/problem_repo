@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::infrastructure::{
     PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id, member_with_username,
 };
-use crate::operator_date::{NotADate, date_given};
+use crate::operator_arguments::{NotADate, date_given, reason_names};
 
 /// The Operator's command could not finish. What failed is already in the log. The one thing
 /// the command was doing did not happen: a **Member** who was leaving is as they were, and a
@@ -84,13 +84,6 @@ pub enum UnreadableMemberCommand {
     /// `--until` was not a date written as `YYYY-MM-DD`.
     #[error(transparent)]
     NotADate(#[from] NotADate),
-}
-
-/// The names of the four reasons, as the command takes them.
-fn reason_names() -> String {
-    let names = ReportReason::ALL.map(ReportReason::name);
-    let (last, others) = names.split_last().unwrap_or((&"", &[]));
-    format!("{} or {last}", others.join(", "))
 }
 
 /// What `backend member block --username <name> --reason <category> [--until <date>]` asks

@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 
 use super::http::problem_number;
 use super::infrastructure::PgProblemRepository;
+use crate::operator_arguments::reason_names;
 
 /// What `backend problem hide` or `backend problem unhide` was given cannot be read. The
 /// command reads it before it connects to anything, so nothing changed.
@@ -19,13 +20,6 @@ pub enum UnreadableProblemCommand {
     /// `--reason` was not one of the four reasons.
     #[error("`{0}` is not a reason to hide a Problem; give one of {reasons}", reasons = reason_names())]
     UnknownReason(String),
-}
-
-/// The names of the four reasons, as the command takes them.
-fn reason_names() -> String {
-    let names = ReportReason::ALL.map(ReportReason::name);
-    let (last, others) = names.split_last().unwrap_or((&"", &[]));
-    format!("{} or {last}", others.join(", "))
 }
 
 /// The **Problem** number a command was given, written as its address writes it (ADR 0018).

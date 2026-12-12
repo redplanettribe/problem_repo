@@ -135,8 +135,9 @@ crates/api/src/
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
   cleanup.rs               clean_up(), which `backend serve` runs every hour: it runs each
                            feature's own
-  operator_date.rs         date_given() and NotADate: how an Operator's command reads a date,
-                           strictly YYYY-MM-DD, for `--since` and `--until` alike
+  operator_arguments.rs    what several features' Operator commands read alike: date_given()
+                           and NotADate, a date strictly as YYYY-MM-DD, for `--since` and
+                           `--until`; and reason_names(), the four reasons a refusal lists
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
@@ -350,6 +351,7 @@ frontend/
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
 | Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
+| Reading an argument that the Operator's commands of several features take alike, such as a date | `crates/api/src/operator_arguments.rs`; what one feature's command reads stays in its `operator.rs` |
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
 | A backend test of an entity or a use case | The entity's or the use case's own file |
 | Something several test files of `api` need | `crates/api/tests/common/mod.rs` |

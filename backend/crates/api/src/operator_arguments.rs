@@ -1,7 +1,17 @@
-//! The date an Operator's command is given, such as `backend report list --since` and
-//! `backend member block --until`: one rule, so every command reads a date alike.
+//! What several features' Operator commands are given and read alike: a date, such as
+//! `backend report list --since` and `backend member block --until`, and the four reasons of
+//! a **Report**, which `backend problem hide` and `backend member block` take.
 
+use domain::reports::ReportReason;
 use time::{Date, Month};
+
+/// The names of the four reasons, as the commands take them, for the message that refuses
+/// another: "personal-data, spam, offensive-or-illegal or other".
+pub fn reason_names() -> String {
+    let names = ReportReason::ALL.map(ReportReason::name);
+    let (last, others) = names.split_last().unwrap_or((&"", &[]));
+    format!("{} or {last}", others.join(", "))
+}
 
 /// What a command was given is not a date written as `YYYY-MM-DD`.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
