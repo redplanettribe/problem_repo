@@ -259,8 +259,15 @@ export interface paths {
          *     Problem with the same title and description, as stored, that is still on the site, a
          *     Hidden one included, and whatever its Place: within the last 10 minutes, the post is
          *     answered as a success that leads to that Problem; before that, `Location` is
-         *     `/publicar?error=duplicado&numero=<number>`. Nothing is stored on any refusal. A Problem
-         *     posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`.
+         *     `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem
+         *     stored in a rolling window, a Hidden one included: the whole site has taken 60 Problems in
+         *     the last hour or 200 in the last day, `error=limite-sitio`; the Member posted one in the
+         *     last minute, `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the
+         *     last day, `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`.
+         *     Each carries the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
+         *     `horas=<n>` otherwise. Nothing is stored on any refusal. A Problem posted is answered with
+         *     its page, `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap
+         *     is also emailed to the Operator as a warning, and a failed email changes nothing.
          */
         post: operations["postProblem"];
         delete?: never;

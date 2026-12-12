@@ -4,6 +4,7 @@ use crate::members::{
     Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
+use crate::problems::PostingCap;
 use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
@@ -307,6 +308,13 @@ pub enum OperatorEmail {
         /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
         /// until the window rolls over, so this one warns the Operator, once.
         fills_site_cap: Option<ReportCap>,
+    },
+    /// The **Problem** numbered `problem_number` filled the site-wide posting `cap`
+    /// (ADR 0019): nobody can post another until the window rolls over, so the Operator is
+    /// told, once.
+    PostingCapFilled {
+        cap: PostingCap,
+        problem_number: i64,
     },
 }
 

@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{Hiding, Problem};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem};
 
 /// Whether a stored **Problem** is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,11 +16,19 @@ pub enum ProblemState {
 /// What became of a **Problem** handed to [`ProblemRepository::post`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Posting {
-    /// It was stored, posted by the **Member**, and given this public number (ADR 0018).
-    Posted(i64),
+    /// It was stored, posted by the **Member**, and given a public number (ADR 0018).
+    Posted {
+        /// Its public number.
+        number: i64,
+        /// The site-wide cap it filled, if it filled one: posting is closed after it until
+        /// the window rolls over.
+        fills_site_cap: Option<PostingCap>,
+    },
     /// Nothing was stored: the **Member** already posted a **Problem** with the same title and
     /// description, as stored, that is still on the site.
     AlreadyPosted(EarlierProblem),
+    /// Nothing was stored: a cap in force refused it.
+    CapReached(CapReached),
     /// Nothing was stored: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
@@ -58,12 +66,18 @@ pub trait ProblemRepository {
     /// included; the **Place** is not compared. When there are several, the latest is
     /// answered.
     ///
-    /// The check and the insert are one step, serialised per **Member**, so two posts of the
-    /// same **Problem** at once store one. A posting cap, counted from the posts (ADR 0019),
-    /// belongs in this same step, since it too must see every post the Member landed before.
+    /// When there is none, `caps` judge the post against every **Problem** stored after
+    /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones
+    /// included (ADR 0019); a refused post stores nothing.
+    ///
+    /// The duplicate check, the counts and the insert are one step, serialised per **Member**,
+    /// so two posts of the same **Problem** at once store one and a Member never exceeds their
+    /// own caps. The site-wide caps may overshoot by the few Problems different Members land
+    /// in the same instant.
     async fn post(
         &self,
         problem: &Problem,
         posted_by: MemberId,
+        caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError>;
 }

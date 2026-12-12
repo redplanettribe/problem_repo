@@ -104,6 +104,13 @@ It prints each **Report** received since the start of that day in UTC, oldest fi
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
 
+### When the site closes posting
+
+The whole site takes 60 **Problems** an hour and 200 a day ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post until the window rolls over, while reading and **Reports** stay open.
+The email is sent once per cap reached, and nothing is lost if it fails.
+If the flood is abuse, hide what should not be there and block who posted it, as below.
+
 ### Hiding a Problem
 
 A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.

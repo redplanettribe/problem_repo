@@ -4,7 +4,7 @@
 //! knows nothing of cookies, HTTP or the clock.
 
 #[cfg(test)]
-mod fakes;
+pub(crate) mod fakes;
 mod forget_old_reports;
 mod ports;
 mod send_report;

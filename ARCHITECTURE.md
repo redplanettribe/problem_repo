@@ -64,18 +64,25 @@ crates/domain/src/
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
     hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
                            one of the four reasons of a Report and a note for maintainers
+    posting_cap.rs         PostingCaps: the caps on posting (ADR 0019), per Member, tighter on
+                           their FIRST_DAY, and across the site, as constants Solutions reuse;
+                           CapsInForce, which judges one more post against the StoredPosts and
+                           answers the site-wide cap it fills or the CapReached and its Wait,
+                           rounded up as the copy says it; and their unit tests
     application/           the use cases a Member posting and a maintainer's commands run, and
                            the port they need
       mod.rs               re-exports each use case and the port
       ports.rs             ProblemRepository, which names a Problem by its number and answers
                            RepositoryError of members/; ProblemState, Shown or Hidden; and
-                           Posting, what became of a post: Posted, AlreadyPosted (with the
-                           EarlierProblem) or NoMember
+                           Posting, what became of a post: Posted (with the site-wide cap it
+                           filled), AlreadyPosted (with the EarlierProblem), CapReached or
+                           NoMember
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
                            is current, may_write lets them and the entity's rules hold, and
                            answered with the latest one when they posted the same Problem
                            before, as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate
-                           after; and its unit tests
+                           after, then refused when a cap is reached; the one that fills a
+                           site-wide cap emails the Operator; and its unit tests
       hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
       unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
                            recorded; and its unit tests
@@ -204,7 +211,8 @@ crates/api/src/
       sigv4.rs             AWS Signature Version 4, which signs that request
       login_email.rs       the subject and the body of the Login code email, in Spanish
       operator_email.rs    the subject, the body and the Reply-To of each email to the
-                           Operator (the test email and a Report), in Spanish
+                           Operator (the test email, a Report and the warning that the site
+                           reached its posting cap), in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed
@@ -595,11 +603,11 @@ A use case may need the ports of two features: `post_problem` takes a `MemberRep
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
 | The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | No: every rule broken so far comes from a plain HTML form, answered with a `303` (below) |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`), and as posting a **Problem** does for each rule of the entity it breaks (`problems/http/posting_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`), and as posting a **Problem** does for each rule of the entity it breaks and each cap it meets (`problems/http/posting_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
-So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before and inserts, and answers `Posting::AlreadyPosted` or `Posting::NoMember` by name; the posting caps (ADR 0019) belong in the same transaction.
+So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name.
 
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before: an `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
 

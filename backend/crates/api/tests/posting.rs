@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use api::EmailToOperator;
 use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
 
 const POST: &str = "/api/v1/problems";
@@ -152,6 +153,7 @@ async fn a_problem_with_a_blank_or_absent_place_is_stored_with_no_place(pool: Pg
     let jose = logged_in_member(&pool, "José").await;
 
     post_as(&pool, &jose, "title=Uno&description=Uno.&place=+++").await;
+    let_problems_age(&pool, "1 minute").await;
     post_as(&pool, &jose, "title=Dos&description=Dos.").await;
 
     let places: Vec<Option<String>> = stored_problems(&pool)
@@ -244,6 +246,7 @@ async fn the_same_problem_posted_again_later_is_refused_as_a_duplicate_with_its_
 ) {
     let jose = logged_in_member(&pool, "José").await;
     post_as(&pool, &jose, "title=Otro&description=Otro.").await;
+    let_problems_age(&pool, "1 minute").await;
     post_as(&pool, &jose, STREETLIGHTS).await;
     let_problems_age(&pool, "10 minutes").await;
     let another_place = "title=Falta+alumbrado+en+el+parque\
@@ -372,4 +375,193 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_eq!(problem_count(&pool).await, 0);
+}
+
+/// The body of a Problem of its own, titled `Problema <n>`.
+fn problem_number_of(n: u32) -> String {
+    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.")
+}
+
+/// Ends `member`'s first day, by moving when they consented two days into the past.
+async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
+    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
+        .bind(member.member.id().as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// `member` posts `count` Problems of their own, each an hour before the next, and the last
+/// an hour ago.
+async fn posted_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
+    for n in 1..=count {
+        let response = post_as(pool, member, &problem_number_of(n)).await;
+        assert!(
+            response
+                .header(header::LOCATION)
+                .ends_with("?aviso=publicado"),
+            "{}",
+            response.header(header::LOCATION)
+        );
+        let_problems_age(pool, "1 hour").await;
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_sixth_problem_of_a_day_is_refused_with_the_wait_and_stores_nothing(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    end_first_day_of(&pool, &jose).await;
+    posted_hourly(&pool, &jose, 5).await;
+
+    let sixth = post_as(&pool, &jose, &problem_number_of(6)).await;
+
+    // The first was posted 5 hours ago, so it leaves the day in 19.
+    assert_sent_to(&sixth, "/publicar?error=limite-diario&horas=19");
+    assert_eq!(problem_count(&pool).await, 5);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_third_problem_of_a_first_day_is_refused_with_the_wait_and_stores_nothing(
+    pool: PgPool,
+) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_hourly(&pool, &jose, 2).await;
+
+    let third = post_as(&pool, &jose, &problem_number_of(3)).await;
+
+    assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
+    assert_eq!(problem_count(&pool).await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_past_their_first_day_posts_a_third_problem(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    end_first_day_of(&pool, &jose).await;
+    posted_hourly(&pool, &jose, 2).await;
+
+    let third = post_as(&pool, &jose, &problem_number_of(3)).await;
+
+    assert_sent_to(&third, "/problemas/3-problema-3?aviso=publicado");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_problem_within_a_minute_is_refused_with_the_wait_and_stores_nothing(
+    pool: PgPool,
+) {
+    let jose = logged_in_member(&pool, "José").await;
+    post_as(&pool, &jose, &problem_number_of(1)).await;
+    let_problems_age(&pool, "59 seconds").await;
+
+    let second = post_as(&pool, &jose, &problem_number_of(2)).await;
+
+    assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
+    assert_eq!(problem_count(&pool).await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_problem_still_counts_toward_its_posters_caps(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_hourly(&pool, &jose, 2).await;
+    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let third = post_as(&pool, &jose, &problem_number_of(3)).await;
+
+    assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
+    assert_eq!(problem_count(&pool).await, 2);
+}
+
+/// Stores `count` Problems posted by nobody `ago` (Postgres syntax), as other Members' posts
+/// the site-wide caps count.
+async fn posted_across_the_site(pool: &PgPool, count: i32, ago: &str) {
+    sqlx::query(
+        "INSERT INTO problems (title, description, created_at, updated_at)
+         SELECT 'Otro ' || n, 'Otro.', now() - $2::interval, now() - $2::interval
+         FROM generate_series(1, $1) AS n",
+    )
+    .bind(count)
+    .bind(ago)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The email that tells the Operator the Problem numbered `number` filled the site's hourly
+/// cap.
+fn hourly_cap_filled_by(number: i64) -> EmailToOperator {
+    EmailToOperator {
+        from: "avisos@login.example.test".to_owned(),
+        to: "operador@example.test".to_owned(),
+        subject: "El sitio llegó a su límite de problemas".to_owned(),
+        body: format!(
+            "AVISO: con el Problema {number} el sitio llegó a su límite de 60 problemas en una \
+             hora. Nadie puede publicar otro problema hasta que pase ese plazo; leer y reportar \
+             siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a \
+             un Miembro con `backend member block`.\n"
+        ),
+        reply_to: None,
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_posting_for_another_member(
+    pool: PgPool,
+) {
+    let jose = logged_in_member(&pool, "José").await;
+    let ana = logged_in_member(&pool, "ana").await;
+    posted_across_the_site(&pool, 59, "30 minutes").await;
+    let site = Site::new(&pool);
+
+    let sixtieth = site
+        .send_from(NODE_PEER, posting(STREETLIGHTS, Some(&jose.cookie)))
+        .await;
+    let sixty_first = site
+        .send_from(NODE_PEER, posting(&problem_number_of(1), Some(&ana.cookie)))
+        .await;
+
+    assert_sent_to(
+        &sixtieth,
+        "/problemas/60-falta-alumbrado-en-el-parque?aviso=publicado",
+    );
+    // The 59 others were posted 30 minutes ago, so the hour lets one more in 30 minutes.
+    assert_sent_to(&sixty_first, "/publicar?error=limite-sitio&minutos=30");
+    assert_eq!(problem_count(&pool).await, 60);
+    assert_eq!(site.emails.sent_to_operator(), [hourly_cap_filled_by(60)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_sites_daily_cap_closes_posting_until_the_oldest_problem_leaves_the_day(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_across_the_site(&pool, 200, "3 hours").await;
+    let site = Site::new(&pool);
+
+    let response = site
+        .send_from(NODE_PEER, posting(STREETLIGHTS, Some(&jose.cookie)))
+        .await;
+
+    assert_sent_to(&response, "/publicar?error=limite-sitio&horas=21");
+    assert_eq!(problem_count(&pool).await, 200);
+    assert_eq!(site.emails.sent_to_operator(), []);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_across_the_site(&pool, 59, "30 minutes").await;
+    let site = Site::new(&pool);
+    site.emails.refuse_emails_to_operator();
+
+    let sixtieth = site
+        .send_from(NODE_PEER, posting(STREETLIGHTS, Some(&jose.cookie)))
+        .await;
+
+    assert_sent_to(
+        &sixtieth,
+        "/problemas/60-falta-alumbrado-en-el-parque?aviso=publicado",
+    );
+    assert_eq!(problem_count(&pool).await, 60);
 }

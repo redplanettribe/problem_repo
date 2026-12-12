@@ -1,14 +1,14 @@
 //! Where the browser is sent after a **Member** posted the form at `/publicar` (spec #202).
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
-//! refusal names why with a short code in the query string, and for a duplicate the number of
-//! the **Problem** already posted. The page picks the Spanish copy for the code. Nothing the
+//! refusal names why with a short code in the query string, for a duplicate the number of the
+//! **Problem** already posted, and for a cap the wait. The page picks the Spanish copy for the code. Nothing the
 //! Member typed travels in a URL, so the form comes back empty.
 
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use domain::problems::ProblemError;
 use domain::problems::application::PostedProblem;
+use domain::problems::{CapReached, ProblemError, Wait};
 
 use super::address::problem_path;
 
@@ -61,6 +61,22 @@ pub fn refused(error: ProblemError) -> Response {
 /// the same one before.
 pub fn duplicate(number: i64) -> Response {
     see_other(format!("{POSTING_PAGE}?error=duplicado&numero={number}"))
+}
+
+/// Back to the form, which says which cap refused the post and how long until one more fits,
+/// as `minutos=<n>` under an hour and `horas=<n>` otherwise, rounded up (ADR 0019).
+pub fn cap_reached(reached: CapReached) -> Response {
+    let outcome = match reached {
+        CapReached::SiteWide(_) => "limite-sitio",
+        CapReached::PerMinute(_) => "limite-minuto",
+        CapReached::FirstDay(_) => "limite-primer-dia",
+        CapReached::PerDay(_) => "limite-diario",
+    };
+    let wait = match reached.wait() {
+        Wait::Minutes(minutes) => format!("minutos={minutes}"),
+        Wait::Hours(hours) => format!("horas={hours}"),
+    };
+    see_other(format!("{POSTING_PAGE}?error={outcome}&{wait}"))
 }
 
 fn back_to_posting_page(outcome: &str) -> Response {

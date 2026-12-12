@@ -3,8 +3,10 @@ use uuid::Uuid;
 
 use super::ports::{Posting, ProblemRepository};
 use crate::members::Member;
-use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::{Problem, ProblemError};
+use crate::members::application::{
+    MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
+};
+use crate::problems::{CapReached, PostingCap, PostingCaps, Problem, ProblemError};
 
 /// How long after a **Member** posts a **Problem** the same one posted again is taken for the
 /// same form sent twice, as by a second click on a slow connection, and answered as a success
@@ -42,6 +44,9 @@ pub struct PostedProblem {
 pub enum ProblemPosted {
     /// The **Problem** was stored.
     Stored(PostedProblem),
+    /// The **Problem** was stored and filled this site-wide cap: posting is closed for
+    /// everyone until the window rolls over, and the **Operator** was told.
+    StoredFillingSiteCap(PostedProblem, PostingCap),
     /// The **Member** posted the same **Problem** within the [`REPEAT_WINDOW`]; nothing was
     /// stored, and this is the first one.
     Repeat(PostedProblem),
@@ -64,6 +69,9 @@ pub enum PostProblemError {
     /// is its number.
     #[error("the Member already posted this Problem")]
     Duplicate(i64),
+    /// A cap of the whole site or of the **Member** is reached (ADR 0019).
+    #[error("a posting cap is reached")]
+    CapReached(CapReached),
     /// The **Member** left the site while posting.
     #[error("the Member left the site")]
     NoMember,
@@ -80,15 +88,20 @@ pub enum PostProblemError {
 /// the same title and description, as stored, that is still on the site, a **Hidden** one
 /// included. Such a Problem posted within the [`REPEAT_WINDOW`] is answered as
 /// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The
-/// **Place** is not compared.
+/// **Place** is not compared. Then no cap of [`PostingCaps::POSTS`] is reached, the site-wide
+/// ones first, then the Member's, whose first day starts when they consented.
+///
+/// The **Problem** that fills a site-wide cap is stored, and the **Operator** is emailed; a
+/// failed email changes nothing, since the Problem is posted whether or not they hear of it.
 ///
 /// # Errors
 ///
 /// [`PostProblemError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
-pub async fn post_problem<M: MemberRepository, P: ProblemRepository>(
+pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: OperatorEmailSender>(
     members: &M,
     problems: &P,
+    operator: &O,
     request: PostingRequest<'_>,
     now: OffsetDateTime,
 ) -> Result<ProblemPosted, PostProblemError> {
@@ -110,12 +123,29 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository>(
         number,
         title: problem.title().to_owned(),
     };
-    match problems.post(&problem, member.id()).await? {
-        Posting::Posted(number) => Ok(ProblemPosted::Stored(posted(number))),
+    let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
+    match problems.post(&problem, member.id(), &caps).await? {
+        Posting::Posted {
+            number,
+            fills_site_cap: None,
+        } => Ok(ProblemPosted::Stored(posted(number))),
+        Posting::Posted {
+            number,
+            fills_site_cap: Some(cap),
+        } => {
+            let email = OperatorEmail::PostingCapFilled {
+                cap,
+                problem_number: number,
+            };
+            // A failed email fails nothing: the sender logged why, and the Problem stands.
+            let _ = operator.tell_operator(&email).await;
+            Ok(ProblemPosted::StoredFillingSiteCap(posted(number), cap))
+        }
         Posting::AlreadyPosted(earlier) if now - earlier.posted_at < REPEAT_WINDOW => {
             Ok(ProblemPosted::Repeat(posted(earlier.number)))
         }
         Posting::AlreadyPosted(earlier) => Err(PostProblemError::Duplicate(earlier.number)),
+        Posting::CapReached(reached) => Err(PostProblemError::CapReached(reached)),
         Posting::NoMember => Err(PostProblemError::NoMember),
     }
 }
@@ -131,8 +161,9 @@ mod tests {
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
-    use crate::problems::Hiding;
+    use crate::problems::{Hiding, Wait};
     use crate::reports::ReportReason;
+    use crate::reports::application::fakes::InMemoryOperator;
 
     /// The version of the **Privacy notice** the fake Members consented to.
     const IN_FORCE: u32 = 1;
@@ -180,7 +211,18 @@ mod tests {
         request: PostingRequest<'_>,
         now: OffsetDateTime,
     ) -> Result<ProblemPosted, PostProblemError> {
-        block_on(post_problem(members, problems, request, now))
+        let operator = InMemoryOperator::default();
+        post_telling(members, problems, &operator, request, now)
+    }
+
+    fn post_telling(
+        members: &InMemoryMembers,
+        problems: &InMemoryProblems,
+        operator: &InMemoryOperator,
+        request: PostingRequest<'_>,
+        now: OffsetDateTime,
+    ) -> Result<ProblemPosted, PostProblemError> {
+        block_on(post_problem(members, problems, operator, request, now))
     }
 
     fn stored(number: i64, title: &str) -> ProblemPosted {
@@ -421,12 +463,13 @@ mod tests {
             ..request(&ana, 3)
         };
 
+        // A day apart, after Ana's first day, so that no cap refuses them.
         assert_eq!(
-            post(&site(), &problems, retitled, NOW),
+            post(&site(), &problems, retitled, NOW + Duration::days(1)),
             Ok(stored(2, "No pharmacy opens on Sundays"))
         );
         assert_eq!(
-            post(&site(), &problems, redescribed, NOW),
+            post(&site(), &problems, redescribed, NOW + Duration::days(2)),
             Ok(stored(3, TITLE))
         );
     }
@@ -440,6 +483,203 @@ mod tests {
 
         assert_eq!(posted, Ok(stored(2, TITLE)));
         assert_eq!(problems.posts()[1].posted_by, beto.id());
+    }
+
+    /// `member` posting a **Problem** of their own, titled `title`, under the id `seed`.
+    fn another<'a>(member: &'a Member, seed: u128, title: &'a str) -> PostingRequest<'a> {
+        PostingRequest {
+            title,
+            ..request(member, seed)
+        }
+    }
+
+    #[test]
+    fn a_second_problem_within_a_minute_is_refused_with_the_wait_and_stores_nothing() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+
+        let second = post(
+            &site(),
+            &problems,
+            another(&ana, 2, "No bus after ten"),
+            NOW + Duration::seconds(30),
+        );
+
+        assert_eq!(
+            second,
+            Err(PostProblemError::CapReached(CapReached::PerMinute(
+                Wait::Minutes(1)
+            )))
+        );
+        assert_eq!(problems.posts().len(), 1);
+    }
+
+    #[test]
+    fn a_third_problem_on_the_first_day_after_consenting_is_refused() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let second = another(&ana, 2, "No bus after ten");
+        post(&site(), &problems, second, NOW + Duration::hours(1)).unwrap();
+
+        let third = post(
+            &site(),
+            &problems,
+            another(&ana, 3, "No clinic on Saturdays"),
+            NOW + Duration::hours(2),
+        );
+
+        assert_eq!(
+            third,
+            Err(PostProblemError::CapReached(CapReached::FirstDay(
+                Wait::Hours(22)
+            )))
+        );
+        assert_eq!(problems.posts().len(), 2);
+    }
+
+    #[test]
+    fn a_hidden_problem_still_counts_toward_its_posters_caps() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "", NOW);
+        block_on(hide_problem(&problems, 1, &hiding)).unwrap();
+
+        let second = post(
+            &site(),
+            &problems,
+            another(&ana, 2, "No bus after ten"),
+            NOW + Duration::seconds(30),
+        );
+
+        assert!(
+            matches!(second, Err(PostProblemError::CapReached(_))),
+            "{second:?}"
+        );
+    }
+
+    #[test]
+    fn the_same_problem_again_within_the_minute_is_a_repeat_not_a_cap() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+
+        let again = post(
+            &site(),
+            &problems,
+            request(&ana, 2),
+            NOW + Duration::seconds(30),
+        );
+
+        assert_eq!(again, Ok(repeat_of(1)));
+    }
+
+    #[test]
+    fn an_older_duplicate_is_refused_as_one_even_when_a_cap_is_reached() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let second = another(&ana, 2, "No bus after ten");
+        post(&site(), &problems, second, NOW + Duration::minutes(20)).unwrap();
+
+        let again = post(
+            &site(),
+            &problems,
+            request(&ana, 3),
+            NOW + Duration::minutes(20),
+        );
+
+        assert_eq!(again, Err(PostProblemError::Duplicate(1)));
+    }
+
+    #[test]
+    fn a_broken_rule_is_refused_before_the_caps_are_counted() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+
+        let blank = post(
+            &site(),
+            &problems,
+            another(&ana, 2, " "),
+            NOW + Duration::seconds(30),
+        );
+
+        assert_eq!(
+            blank,
+            Err(PostProblemError::Refused(ProblemError::BlankTitle))
+        );
+    }
+
+    /// Problems with 59 **Problems** posted within the last hour by 59 other **Members**.
+    fn fifty_nine_posted_across_the_site() -> InMemoryProblems {
+        let problems = InMemoryProblems::default();
+        for seed in 0..59 {
+            let neighbour = member(100 + seed, "vecino");
+            let posted_at =
+                NOW - Duration::minutes(59) + Duration::seconds(seed.try_into().unwrap());
+            post(
+                &site(),
+                &problems,
+                request(&neighbour, 100 + seed),
+                posted_at,
+            )
+            .unwrap();
+        }
+        problems
+    }
+
+    #[test]
+    fn the_problem_that_fills_a_site_wide_cap_is_stored_and_the_operator_is_told_once() {
+        let ana = ana();
+        let beto = beto();
+        let problems = fifty_nine_posted_across_the_site();
+        let operator = InMemoryOperator::default();
+
+        let sixtieth = post_telling(&site(), &problems, &operator, request(&ana, 1), NOW);
+        let sixty_first = post_telling(&site(), &problems, &operator, request(&beto, 2), NOW);
+
+        let Ok(ProblemPosted::StoredFillingSiteCap(posted, cap)) = sixtieth else {
+            panic!("the sixtieth was not stored filling the cap: {sixtieth:?}");
+        };
+        assert_eq!((cap.limit(), cap.window()), (60, Duration::hours(1)));
+        assert_eq!(
+            operator.told(),
+            [OperatorEmail::PostingCapFilled {
+                cap,
+                problem_number: posted.number
+            }]
+        );
+        assert_eq!(
+            sixty_first,
+            Err(PostProblemError::CapReached(CapReached::SiteWide(
+                Wait::Minutes(1)
+            )))
+        );
+        assert_eq!(problems.posts().len(), 60);
+    }
+
+    #[test]
+    fn a_failed_email_to_the_operator_leaves_the_problem_posted() {
+        let ana = ana();
+        let problems = fifty_nine_posted_across_the_site();
+        let operator = InMemoryOperator::default();
+        operator.fail();
+
+        let sixtieth = post_telling(&site(), &problems, &operator, request(&ana, 1), NOW);
+
+        assert!(
+            matches!(sixtieth, Ok(ProblemPosted::StoredFillingSiteCap(..))),
+            "{sixtieth:?}"
+        );
+        assert_eq!(problems.posts().len(), 60);
+    }
+
+    #[test]
+    fn a_problem_that_fills_no_cap_tells_the_operator_nothing() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let operator = InMemoryOperator::default();
+
+        post_telling(&site(), &problems, &operator, request(&ana, 1), NOW).unwrap();
+
+        assert_eq!(operator.told(), []);
     }
 
     #[test]

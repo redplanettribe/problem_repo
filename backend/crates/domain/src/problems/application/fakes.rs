@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::ports::{EarlierProblem, Posting, ProblemRepository, ProblemState};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{Hiding, Problem};
+use crate::problems::{CapsInForce, Hiding, Problem, StoredPosts};
 
 /// A **Problem** a **Member** posted, as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +101,7 @@ impl ProblemRepository for InMemoryProblems {
         &self,
         problem: &Problem,
         posted_by: MemberId,
+        caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError> {
         self.check()?;
         if self.departed.borrow().contains(&posted_by) {
@@ -118,6 +119,24 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(earlier) = earlier {
             return Ok(Posting::AlreadyPosted(earlier));
         }
+        let counted_after = caps.counted_after();
+        let posted_at = |by: Option<MemberId>| -> Vec<_> {
+            self.posts
+                .borrow()
+                .iter()
+                .filter(|post| by.is_none_or(|by| post.posted_by == by))
+                .map(|post| post.problem.created_at())
+                .filter(|at| *at > counted_after)
+                .collect()
+        };
+        let (across_the_site, by_the_member) = (posted_at(None), posted_at(Some(posted_by)));
+        let fills_site_cap = match caps.judge(StoredPosts {
+            across_the_site: &across_the_site,
+            by_the_member: &by_the_member,
+        }) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(Posting::CapReached(reached)),
+        };
         let number = self.states.borrow().keys().max().map_or(1, |last| last + 1);
         self.states.borrow_mut().insert(number, ProblemState::Shown);
         self.posts.borrow_mut().push(Post {
@@ -125,6 +144,9 @@ impl ProblemRepository for InMemoryProblems {
             problem: problem.clone(),
             posted_by,
         });
-        Ok(Posting::Posted(number))
+        Ok(Posting::Posted {
+            number,
+            fills_site_cap,
+        })
     }
 }

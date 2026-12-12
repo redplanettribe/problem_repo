@@ -156,8 +156,15 @@ async fn sitemap(
 /// Problem with the same title and description, as stored, that is still on the site, a
 /// Hidden one included, and whatever its Place: within the last 10 minutes, the post is
 /// answered as a success that leads to that Problem; before that, `Location` is
-/// `/publicar?error=duplicado&numero=<number>`. Nothing is stored on any refusal. A Problem
-/// posted is answered with its page, `/problemas/<number>-<slug>?aviso=publicado`.
+/// `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem
+/// stored in a rolling window, a Hidden one included: the whole site has taken 60 Problems in
+/// the last hour or 200 in the last day, `error=limite-sitio`; the Member posted one in the
+/// last minute, `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the
+/// last day, `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`.
+/// Each carries the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
+/// `horas=<n>` otherwise. Nothing is stored on any refusal. A Problem posted is answered with
+/// its page, `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap
+/// is also emailed to the Operator as a warning, and a failed email changes nothing.
 #[utoipa::path(
     post,
     path = "",
@@ -215,7 +222,8 @@ async fn post_problem(
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let posted = application::post_problem(&members, &problems, request, now).await;
+    let posted =
+        application::post_problem(&members, &problems, &state.email_sender, request, now).await;
     answer(posted, member.id())
 }
 
@@ -225,21 +233,47 @@ fn answer(
     member_id: MemberId,
 ) -> Result<Response, AppError> {
     match posted {
-        Ok(ProblemPosted::Stored(problem)) => {
+        Ok(posted) => Ok(answer_posted(posted, member_id)),
+        Err(refused) => answer_refused(refused, member_id),
+    }
+}
+
+/// Logs a **Problem** posted, warning when it closed posting for everyone, and leads to it.
+fn answer_posted(posted: ProblemPosted, member_id: MemberId) -> Response {
+    match posted {
+        ProblemPosted::Stored(problem) => {
             tracing::info!(%member_id, number = problem.number, "a Member posted a Problem");
-            Ok(posting_outcome::posted(&problem))
+            posting_outcome::posted(&problem)
         }
-        Ok(ProblemPosted::Repeat(problem)) => Ok(posting_outcome::posted(&problem)),
-        Err(PostProblemError::ConsentNotCurrent) => {
-            Ok(posting_outcome::accept_privacy_notice_first())
+        ProblemPosted::StoredFillingSiteCap(problem, cap) => {
+            tracing::warn!(
+                %member_id,
+                number = problem.number,
+                limit = cap.limit(),
+                window_hours = cap.window().whole_hours(),
+                "a Problem filled the site-wide posting cap; posting is closed until the window rolls over"
+            );
+            posting_outcome::posted(&problem)
         }
-        Err(PostProblemError::Blocked) => {
+        ProblemPosted::Repeat(problem) => posting_outcome::posted(&problem),
+    }
+}
+
+/// Logs why a post was refused, where it helps, and sends the browser back.
+fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Response, AppError> {
+    match refused {
+        PostProblemError::ConsentNotCurrent => Ok(posting_outcome::accept_privacy_notice_first()),
+        PostProblemError::Blocked => {
             tracing::info!(%member_id, "a Blocked Member's Problem was refused");
             Ok(posting_outcome::blocked())
         }
-        Err(PostProblemError::Refused(error)) => Ok(posting_outcome::refused(error)),
-        Err(PostProblemError::Duplicate(number)) => Ok(posting_outcome::duplicate(number)),
-        Err(PostProblemError::NoMember) => Ok(posting_outcome::log_in_first()),
-        Err(PostProblemError::Repository(error)) => Err(error.into()),
+        PostProblemError::Refused(error) => Ok(posting_outcome::refused(error)),
+        PostProblemError::Duplicate(number) => Ok(posting_outcome::duplicate(number)),
+        PostProblemError::CapReached(reached) => {
+            tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
+            Ok(posting_outcome::cap_reached(reached))
+        }
+        PostProblemError::NoMember => Ok(posting_outcome::log_in_first()),
+        PostProblemError::Repository(error) => Err(error.into()),
     }
 }

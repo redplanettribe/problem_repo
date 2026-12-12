@@ -1,9 +1,10 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{EarlierProblem, Posting, ProblemRepository, ProblemState};
-use domain::problems::{Hiding, Problem};
+use domain::problems::{CapsInForce, Hiding, Problem, StoredPosts};
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -82,21 +83,38 @@ impl ProblemRepository for PgProblemRepository<'_> {
         &self,
         problem: &Problem,
         posted_by: MemberId,
+        caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError> {
         let post = async {
             let mut transaction = self.pool.begin().await?;
             // Locking the Member's row serialises their posts, so a second one waits here and
-            // then sees the first; a Member leaving the site waits too, then clears
-            // `posted_by` on what this stored.
+            // then sees the first, for the duplicate check and their caps alike; a Member
+            // leaving the site waits too, then clears `posted_by` on what this stored. Other
+            // Members' posts are not locked out, so the site-wide caps may overshoot by a few.
             if !lock_member(&mut transaction, posted_by).await? {
                 return Ok(Posting::NoMember);
             }
             if let Some(earlier) = earlier_post(&mut transaction, problem, posted_by).await? {
                 return Ok(Posting::AlreadyPosted(earlier));
             }
+            let counted_after = caps.counted_after();
+            let across_the_site = posted_after(&mut transaction, counted_after).await?;
+            let by_the_member =
+                posted_by_member_after(&mut transaction, posted_by, counted_after).await?;
+            let stored = StoredPosts {
+                across_the_site: &across_the_site,
+                by_the_member: &by_the_member,
+            };
+            let fills_site_cap = match caps.judge(stored) {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(reached) => return Ok(Posting::CapReached(reached)),
+            };
             let number = insert_problem(&mut transaction, problem, posted_by).await?;
             transaction.commit().await?;
-            Ok(Posting::Posted(number))
+            Ok(Posting::Posted {
+                number,
+                fills_site_cap,
+            })
         };
         post.await.map_err(failed("post the Problem"))
     }
@@ -140,6 +158,36 @@ async fn earlier_post(
         number: row.number,
         posted_at: row.created_at,
     }))
+}
+
+/// When each **Problem** stored after `after` was posted, a **Hidden** one included: what
+/// the site-wide caps count (ADR 0019).
+async fn posted_after(
+    connection: &mut PgConnection,
+    after: OffsetDateTime,
+) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT created_at FROM problems WHERE created_at > $1",
+        after,
+    )
+    .fetch_all(connection)
+    .await
+}
+
+/// When each **Problem** `posted_by` posted after `after` was posted, a **Hidden** one
+/// included: what the **Member's** caps count (ADR 0019).
+async fn posted_by_member_after(
+    connection: &mut PgConnection,
+    posted_by: MemberId,
+    after: OffsetDateTime,
+) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT created_at FROM problems WHERE posted_by = $1 AND created_at > $2",
+        posted_by.as_uuid(),
+        after,
+    )
+    .fetch_all(connection)
+    .await
 }
 
 /// Stores `problem` as posted by `posted_by` and answers the number its column's default drew
