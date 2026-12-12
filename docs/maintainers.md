@@ -44,14 +44,14 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | Command | What it does |
 |---|---|
 | `backend operator email-test` | Sends one test email to the **Operator**, [to prove the route](#proving-that-the-sites-email-reaches-the-operator) |
-| `backend report list --since <YYYY-MM-DD>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
+| `backend report list --since <date>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
 | `backend member block --username <name> --reason <category> [--until <date>]` | [Blocks a **Member**](#blocking-a-member) |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
 
-A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10 when they left a reply address.
+A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
 A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves are applied again as [the restore](#restoring-a-database-backup) describes.
@@ -74,6 +74,7 @@ A request to remove one, such as from a person whose data it holds, is answered 
 
    Read its **Reports** with `backend report list` first when they are still needed: they go with it.
    Its number is never given again, since it comes from a sequence, and its address answers the same `404` it answered while **Hidden**.
+   Unlike the removal ADR 0022 decides, this leaves no record of the **Problem**: it is a stopgap the edit and remove spec replaces, not **Removed**.
 
 A database backup restored later brings the erased row back, **Hidden** or not, as the backup holds it: hide it and erase it again.
 
@@ -106,7 +107,7 @@ The hourly cleanup clears a **Report's** client 24 hours after it was received a
 ### Hiding a Problem
 
 A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
-A **Report** of personal data is the one with a legal clock: hide within 3 working days, and answer the person within 10 when they left a reply address.
+A **Report** of personal data runs against [the legal clock](#moderation).
 Run this in the production container:
 
 ```sh
