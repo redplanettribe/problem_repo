@@ -64,7 +64,7 @@ const SES_VARIABLES: [(&str, &str); 7] = [
     ("LOGIN_EMAIL_FROM", "codigo@login.example.test"),
     ("SES_CONFIGURATION_SET", "login"),
     ("OPERATOR_EMAIL_FROM", "avisos@login.example.test"),
-    ("OPERATOR_EMAIL_TO", "privacidad@example.test"),
+    ("OPERATOR_EMAIL_TO", "privacy@example.test"),
 ];
 
 /// The key of the block list, plainly not a secret.

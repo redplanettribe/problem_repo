@@ -162,7 +162,7 @@ run "env_vars" {
       AWS_ACCESS_KEY_ID     = "AKIAEXAMPLEKEYID"
       LOGIN_EMAIL_FROM      = "codigo@login.soluciones.redplanettribe.org"
       SES_CONFIGURATION_SET = "problem-repo-login"
-      OPERATOR_EMAIL_TO     = "privacidad@redplanettribe.org"
+      OPERATOR_EMAIL_TO     = "privacy@redplanettribe.org"
       OPERATOR_EMAIL_FROM   = "avisos@login.soluciones.redplanettribe.org"
     }
     error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info, LOG_FORMAT=json, the six plain login variables of spec #120 and the two Operator email addresses of spec #202."
