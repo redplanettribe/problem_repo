@@ -4,7 +4,7 @@ use crate::members::{
     EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
-use crate::reports::Report;
+use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -267,6 +267,9 @@ pub enum OperatorEmail {
         problem_number: i64,
         /// The page's absolute address, so the Operator opens it from their mail program.
         problem_address: String,
+        /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
+        /// until the window rolls over, so this one warns the Operator, once.
+        fills_site_cap: Option<ReportCap>,
     },
 }
 

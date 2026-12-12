@@ -3,5 +3,7 @@
 
 pub mod application;
 mod report;
+mod report_cap;
 
 pub use report::{Report, ReportError, ReportReason, TypedReport};
+pub use report_cap::ReportCap;

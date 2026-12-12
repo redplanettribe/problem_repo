@@ -2,7 +2,7 @@
 //! plain text, as the **Login code** email is.
 
 use domain::members::application::OperatorEmail;
-use domain::reports::{Report, ReportReason};
+use domain::reports::{Report, ReportCap, ReportReason};
 use time::{OffsetDateTime, UtcOffset};
 
 /// An email to the Operator as the adapter writes it.
@@ -27,9 +27,14 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
             report,
             problem_number,
             problem_address,
+            fills_site_cap,
         } => Written {
             subject: report_subject(report, *problem_number),
-            body: report_body(report, *problem_number, problem_address),
+            body: format!(
+                "{}{}",
+                fills_site_cap.map(site_cap_warning).unwrap_or_default(),
+                report_body(report, *problem_number, problem_address)
+            ),
             reply_to: report
                 .reply_address()
                 .map(|address| address.as_str().to_owned()),
@@ -72,6 +77,22 @@ fn report_body(report: &Report, problem_number: i64, problem_address: &str) -> S
          \n\
          Lo que escribió:\n\
          {text}\n"
+    )
+}
+
+/// Heads the email of the **Report** that fills a site-wide cap, the last one emailed until
+/// the window rolls over, so the Operator is warned once and knows where the rest are.
+fn site_cap_warning(cap: ReportCap) -> String {
+    let window = match cap.window().whole_hours() {
+        1 => "en una hora".to_owned(),
+        hours => format!("en {hours} horas"),
+    };
+    format!(
+        "AVISO: con este reporte el sitio llegó a su límite de {limit} reportes {window}. \
+         Los reportes que lleguen después se guardan, pero no se envían por correo hasta que \
+         pase ese plazo. Para leerlos, usa `backend report list`.\n\
+         \n",
+        limit = cap.limit()
     )
 }
 
@@ -124,6 +145,7 @@ mod tests {
             report: report.unwrap(),
             problem_number: 12,
             problem_address: ADDRESS.to_owned(),
+            fills_site_cap: None,
         }
     }
 
@@ -205,6 +227,62 @@ mod tests {
                 written.body
             );
         }
+    }
+
+    fn filling(cap: ReportCap) -> OperatorEmail {
+        let OperatorEmail::Report {
+            report,
+            problem_number,
+            problem_address,
+            ..
+        } = report_email("spam", "", "")
+        else {
+            unreachable!("report_email writes a Report");
+        };
+        OperatorEmail::Report {
+            report,
+            problem_number,
+            problem_address,
+            fills_site_cap: Some(cap),
+        }
+    }
+
+    #[test]
+    fn a_report_that_fills_the_sites_hourly_cap_warns_first_and_names_report_list() {
+        let written = write(&filling(ReportCap::SITE_WIDE[0]));
+
+        assert_eq!(written.subject, "Reporte del Problema 12");
+        assert!(
+            written.body.starts_with(
+                "AVISO: con este reporte el sitio llegó a su límite de 30 reportes en una hora. \
+                 Los reportes que lleguen después se guardan, pero no se envían por correo hasta \
+                 que pase ese plazo. Para leerlos, usa `backend report list`.\n\
+                 \n\
+                 Alguien reportó el Problema 12 de Problem Repository.\n"
+            ),
+            "{}",
+            written.body
+        );
+    }
+
+    #[test]
+    fn a_report_that_fills_the_sites_daily_cap_names_its_window_in_hours() {
+        let written = write(&filling(ReportCap::SITE_WIDE[1]));
+
+        assert!(
+            written.body.starts_with(
+                "AVISO: con este reporte el sitio llegó a su límite de 100 reportes en 24 horas."
+            ),
+            "{}",
+            written.body
+        );
+    }
+
+    #[test]
+    fn a_report_that_fills_no_cap_carries_no_warning() {
+        let written = write(&report_email("spam", "", ""));
+
+        assert!(!written.body.contains("AVISO"), "{}", written.body);
     }
 
     #[test]

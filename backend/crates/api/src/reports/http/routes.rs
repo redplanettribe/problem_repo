@@ -32,13 +32,18 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// cross-site request, or a number that is not one, is a `303`. Nothing stored identifies who
 /// sent it: only what was typed, the client it came from and when it arrived. A stored Report
 /// is emailed to the Operator, answered at the reply address when one was given; an email that
-/// fails is logged and changes nothing in the answer. A Report the site received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
+/// fails is logged and changes nothing in the answer. Once the whole site has stored 30
+/// Reports in an hour or 100 in a day, the next ones are stored and not emailed until the
+/// window rolls over; the one that filled the cap warned the Operator. A Report the site
+/// received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
 /// that fills the honeypot, which is discarded, and a second one of the same Problem from the
 /// same client within 24 hours, which is not stored twice. A refusal is answered `303` to the
 /// form, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`
-/// (no reason picked), `error=largo` (the text is over 1,000 characters) or `error=correo`
-/// (the reply address is not an email address). A number no visible Problem has is answered
-/// `303` to `/problemas/<number>`, which renders the `404` page.
+/// (no reason picked), `error=largo` (the text is over 1,000 characters), `error=correo`
+/// (the reply address is not an email address), or `error=limite` (the client already sent 3
+/// Reports in the last hour or 10 in the last day, and nothing was stored). A number no
+/// visible Problem has is answered `303` to `/problemas/<number>`, which renders the `404`
+/// page.
 #[utoipa::path(
     post,
     path = "/{number}/reports",
@@ -121,7 +126,7 @@ async fn send_report(
         ),
     };
     let now = OffsetDateTime::now_utc();
-    match application::send_report(
+    let received = application::send_report(
         &reports,
         &state.email_sender,
         &reported_problem,
@@ -129,14 +134,40 @@ async fn send_report(
         &client,
         now,
     )
-    .await
-    {
+    .await;
+    answer(received, &reported)
+}
+
+/// Logs what became of the **Report** and where the browser goes next.
+fn answer(
+    received: Result<ReportReceived, SendReportError>,
+    reported: &ReportedProblem<'_>,
+) -> Result<Response, AppError> {
+    let number = reported.number;
+    match received {
         Ok(ReportReceived::Stored) => {
             tracing::info!(number, "a Report was stored");
-            Ok(report_outcome::received(&reported))
+            Ok(report_outcome::received(reported))
         }
-        Ok(ReportReceived::Repeat) => Ok(report_outcome::received(&reported)),
-        Err(SendReportError::Refused(error)) => Ok(report_outcome::refused(&reported, error)),
+        Ok(ReportReceived::StoredFillingSiteCap(cap)) => {
+            tracing::warn!(
+                number,
+                limit = cap.limit(),
+                window_hours = cap.window().whole_hours(),
+                "a Report filled the site-wide cap; later ones are stored and not emailed"
+            );
+            Ok(report_outcome::received(reported))
+        }
+        Ok(ReportReceived::StoredOverSiteCap) => {
+            tracing::info!(
+                number,
+                "a Report was stored and not emailed: the site is over its cap"
+            );
+            Ok(report_outcome::received(reported))
+        }
+        Ok(ReportReceived::Repeat) => Ok(report_outcome::received(reported)),
+        Err(SendReportError::Refused(error)) => Ok(report_outcome::refused(reported, error)),
+        Err(SendReportError::TooMany) => Ok(report_outcome::too_many(reported)),
         Err(SendReportError::Repository(error)) => Err(error.into()),
     }
 }

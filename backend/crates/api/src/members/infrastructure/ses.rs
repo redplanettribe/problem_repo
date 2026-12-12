@@ -526,6 +526,7 @@ mod tests {
             report,
             problem_number: 12,
             problem_address: "https://problemas.example.test/problemas/12".to_owned(),
+            fills_site_cap: None,
         };
 
         sender.tell_operator(&email).await.unwrap();

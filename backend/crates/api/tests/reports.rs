@@ -480,3 +480,263 @@ async fn a_reports_reason_cannot_take_another_value_in_the_schema(pool: PgPool) 
     let constraint = error.as_database_error().unwrap().constraint();
     assert_eq!(constraint, Some("reports_reason_is_known"));
 }
+
+/// Stores `count` more **Problems** with the same title as [`a_problem`]'s, numbered from 2,
+/// so one client can report several without a repeat.
+async fn more_problems(pool: &PgPool, count: i64) {
+    sqlx::query(
+        "INSERT INTO problems (title, description) SELECT $1, '' FROM generate_series(1, $2)",
+    )
+    .bind(TITLE)
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// The Report form of the **Problem** numbered `number`, where a refusal sends the browser.
+fn form_of(number: i64) -> String {
+    format!("/problemas/{number}-falta-alumbrado-en-el-parque/reportar")
+}
+
+/// Moves every stored **Report** `interval` back in time, as if it had been received earlier.
+async fn received_earlier(pool: &PgPool, interval: &str) {
+    sqlx::query("UPDATE reports SET received_at = received_at - $1::interval")
+        .bind(interval)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Stores `count` **Reports** of the **Problem** 1, each from another client and none from
+/// [`VISITOR`], received `ago`.
+async fn reports_from_other_clients(pool: &PgPool, count: i32, ago: &str) {
+    sqlx::query(
+        "INSERT INTO reports (problem_id, reason, text, client, received_at)
+         SELECT (SELECT id FROM problems WHERE number = 1), 'spam', '',
+                '198.51.100.' || i, now() - $2::interval
+         FROM generate_series(1, $1) AS i",
+    )
+    .bind(count)
+    .bind(ago)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_clients_fourth_report_of_an_hour_is_refused_and_stores_nothing_while_another_client_is_not_affected(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    more_problems(&pool, 3).await;
+    let site = Site::new(&pool);
+    for number in ["1", "2", "3"] {
+        let response = Post::form(SPAM).of_number(number).send_to(&site).await;
+        assert_eq!(
+            response.header(header::LOCATION),
+            format!("/problemas/{number}-falta-alumbrado-en-el-parque?aviso=reporte")
+        );
+    }
+
+    let refused = Post::form(SPAM).of_number("4").send_to(&site).await;
+
+    assert_sent_to(&refused, &format!("{}?error=limite", form_of(4)));
+    assert_eq!(report_count(&pool).await, 3);
+    assert_eq!(site.emails.sent_to_operator().len(), 3);
+
+    let other = Post::form(SPAM)
+        .of_number("4")
+        .through_cloudflare_from("198.51.100.1")
+        .send_to(&site)
+        .await;
+
+    assert_eq!(
+        other.header(header::LOCATION),
+        "/problemas/4-falta-alumbrado-en-el-parque?aviso=reporte"
+    );
+    assert_eq!(report_count(&pool).await, 4);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_from_a_client_is_stored_once_its_hourly_window_has_rolled_over(pool: PgPool) {
+    a_problem(&pool).await;
+    more_problems(&pool, 3).await;
+    for number in ["1", "2", "3"] {
+        Post::form(SPAM).of_number(number).send(&pool).await;
+    }
+    received_earlier(&pool, "1 hour").await;
+
+    let response = Post::form(SPAM).of_number("4").send(&pool).await;
+
+    assert_eq!(
+        response.header(header::LOCATION),
+        "/problemas/4-falta-alumbrado-en-el-parque?aviso=reporte"
+    );
+    assert_eq!(report_count(&pool).await, 4);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_clients_eleventh_report_of_a_day_is_refused_and_stores_nothing_while_another_client_is_not_affected(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    more_problems(&pool, 10).await;
+    for number in 1..=10 {
+        let response = Post::form(SPAM)
+            .of_number(&number.to_string())
+            .send(&pool)
+            .await;
+        assert!(
+            response
+                .header(header::LOCATION)
+                .ends_with("?aviso=reporte"),
+            "{number}"
+        );
+        // Out of the hourly window, still in the daily one.
+        received_earlier(&pool, "2 hours").await;
+    }
+
+    let refused = Post::form(SPAM).of_number("11").send(&pool).await;
+
+    assert_sent_to(&refused, &format!("{}?error=limite", form_of(11)));
+    assert_eq!(report_count(&pool).await, 10);
+
+    let other = Post::form(SPAM)
+        .of_number("11")
+        .through_cloudflare_from("198.51.100.1")
+        .send(&pool)
+        .await;
+
+    assert!(other.header(header::LOCATION).ends_with("?aviso=reporte"));
+    assert_eq!(report_count(&pool).await, 11);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_from_a_client_is_stored_once_its_daily_window_has_rolled_over(pool: PgPool) {
+    a_problem(&pool).await;
+    more_problems(&pool, 10).await;
+    for number in 1..=10 {
+        Post::form(SPAM)
+            .of_number(&number.to_string())
+            .send(&pool)
+            .await;
+        received_earlier(&pool, "2 hours").await;
+    }
+    // The first is now 24 hours old.
+    received_earlier(&pool, "4 hours").await;
+
+    let response = Post::form(SPAM).of_number("11").send(&pool).await;
+
+    assert!(
+        response
+            .header(header::LOCATION)
+            .ends_with("?aviso=reporte")
+    );
+    assert_eq!(report_count(&pool).await, 11);
+}
+
+/// The warning that heads the email of the **Report** that fills a site-wide cap.
+fn warning(limit: &str, window: &str) -> String {
+    format!(
+        "AVISO: con este reporte el sitio llegó a su límite de {limit} reportes {window}. Los \
+         reportes que lleguen después se guardan, pero no se envían por correo hasta que pase \
+         ese plazo. Para leerlos, usa `backend report list`.\n\nAlguien reportó"
+    )
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn at_the_sites_hourly_cap_reports_are_stored_the_one_that_fills_it_warns_and_later_ones_are_not_emailed(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    reports_from_other_clients(&pool, 28, "1 minute").await;
+    let site = Site::new(&pool);
+
+    let twenty_ninth = Post::form(SPAM).send_to(&site).await;
+    let thirtieth = Post::form(SPAM)
+        .through_cloudflare_from("192.0.2.1")
+        .send_to(&site)
+        .await;
+    let thirty_first = Post::form(SPAM)
+        .through_cloudflare_from("192.0.2.2")
+        .send_to(&site)
+        .await;
+
+    for response in [&twenty_ninth, &thirtieth, &thirty_first] {
+        assert_received(response);
+    }
+    assert_eq!(report_count(&pool).await, 31);
+    let bodies: Vec<String> = site
+        .emails
+        .sent_to_operator()
+        .into_iter()
+        .map(|email| email.body)
+        .collect();
+    assert_eq!(bodies.len(), 2, "the thirty-first is not emailed");
+    assert!(bodies[0].starts_with("Alguien reportó"), "{}", bodies[0]);
+    assert!(
+        bodies[1].starts_with(&warning("30", "en una hora")),
+        "{}",
+        bodies[1]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn emails_resume_once_the_sites_hourly_window_has_rolled_over(pool: PgPool) {
+    a_problem(&pool).await;
+    reports_from_other_clients(&pool, 30, "1 minute").await;
+    let site = Site::new(&pool);
+    Post::form(SPAM).send_to(&site).await;
+    assert_eq!(site.emails.sent_to_operator(), []);
+    received_earlier(&pool, "1 hour").await;
+
+    let response = Post::form(SPAM)
+        .through_cloudflare_from("192.0.2.1")
+        .send_to(&site)
+        .await;
+
+    assert_received(&response);
+    let sent = site.emails.sent_to_operator();
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].body.starts_with("Alguien reportó"),
+        "{}",
+        sent[0].body
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn at_the_sites_daily_cap_the_report_that_fills_it_warns_and_emails_resume_a_day_later(
+    pool: PgPool,
+) {
+    a_problem(&pool).await;
+    reports_from_other_clients(&pool, 99, "2 hours").await;
+    let site = Site::new(&pool);
+
+    Post::form(SPAM).send_to(&site).await;
+    Post::form(SPAM)
+        .through_cloudflare_from("192.0.2.1")
+        .send_to(&site)
+        .await;
+    received_earlier(&pool, "22 hours").await;
+    Post::form(SPAM)
+        .through_cloudflare_from("192.0.2.2")
+        .send_to(&site)
+        .await;
+
+    assert_eq!(report_count(&pool).await, 102);
+    let bodies: Vec<String> = site
+        .emails
+        .sent_to_operator()
+        .into_iter()
+        .map(|email| email.body)
+        .collect();
+    assert_eq!(bodies.len(), 2, "the hundred-and-first is not emailed");
+    assert!(
+        bodies[0].starts_with(&warning("100", "en 24 horas")),
+        "{}",
+        bodies[0]
+    );
+    assert!(bodies[1].starts_with("Alguien reportó"), "{}", bodies[1]);
+}

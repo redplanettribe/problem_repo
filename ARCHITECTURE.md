@@ -91,14 +91,18 @@ crates/domain/src/
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
   reports/                 the Reports feature
     mod.rs                 re-exports Report, its reason (ReportReason), what was typed
-                           (TypedReport) and its rules (ReportError)
+                           (TypedReport), its rules (ReportError) and ReportCap
     report.rs              the Report entity: one of four reasons, a text of at most 1,000
                            characters, a reply address that is an EmailAddress or none, the client
                            and when it was received; and its unit tests
+    report_cap.rs          ReportCap: the caps on Reports, per client and across the site, as
+                           constants with their rolling windows; and its unit tests
     application/
-      ports.rs             ReportRepository, which answers RepositoryError of members/
-      send_report.rs       send_report: stores a Report unless its client reported the same
-                           Problem within 24 hours, and emails a stored one to the Operator
+      ports.rs             ReportRepository, which answers RepositoryError of members/, and
+                           ReportsCounted, which Reports a cap counts
+      send_report.rs       send_report: refuses a client over its cap, stores a Report unless its
+                           client reported the same Problem within 24 hours, and emails a stored
+                           one to the Operator until the site is over its cap, warning once
                            (ReportedProblem names the Problem); and its unit tests
       fakes.rs             the handwritten in-memory fakes of the port and of
                            OperatorEmailSender, compiled for tests only

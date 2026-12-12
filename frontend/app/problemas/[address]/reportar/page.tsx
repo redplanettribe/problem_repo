@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { problemPath } from "@/lib/api/problems";
 import { reportFormPath, sendReportPath } from "@/lib/api/reports";
+import { OPERATOR_EMAIL } from "@/lib/operator";
 import { problemAt } from "@/lib/problem-address";
 
 export async function generateMetadata({
@@ -29,8 +30,9 @@ const REASONS = [
   { name: "other", copy: "reasons.other" },
 ] as const;
 
-// The copy for each outcome the API names when it sends the browser back here, and the field it
-// is about. One this page does not know shows no message.
+// The copy for each refused field the API names when it sends the browser back here, and the
+// field it is about. `limite`, the client's cap, is about no field and is shown above the form;
+// any other code shows no message.
 const ERRORS = {
   motivo: { copy: "errors.noReason", field: "reason" },
   largo: { copy: "errors.textTooLong", field: "text" },
@@ -61,12 +63,23 @@ export default async function ReportPage({
   const reasonError = errorOn("reason");
   const textError = errorOn("text");
   const replyAddressError = errorOn("reply_address");
+  const tooMany = query.error === "limite";
 
   return (
     <main className="page">
       <header className="page-header">
         <h1>{t("title", { title: problem.title })}</h1>
       </header>
+      {tooMany && (
+        <p className="form-error" role="alert">
+          {t.rich("errors.tooMany", {
+            email: OPERATOR_EMAIL,
+            contact: (chunks: ReactNode) => (
+              <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
+            ),
+          })}
+        </p>
+      )}
       {/* A plain form the browser itself posts to the Rust API, which answers 303 to the
           Problem's page or back here with why; it works without JavaScript. `noValidate`
           leaves every check to the API, so the message is the same Spanish one in every

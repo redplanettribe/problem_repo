@@ -4,6 +4,16 @@ use uuid::Uuid;
 use crate::members::application::RepositoryError;
 use crate::reports::Report;
 
+/// Which stored **Reports** a cap counts (spec #202).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportsCounted<'a> {
+    /// The **Reports** one client sent; the client is named as the adapter groups it, an IPv4
+    /// address or the /64 of an IPv6 address (ADR 0015).
+    FromClient(&'a str),
+    /// Every **Report** the site stored.
+    AcrossTheSite,
+}
+
 /// Where **Reports** are kept (spec #202).
 #[expect(
     async_fn_in_trait,
@@ -18,6 +28,13 @@ pub trait ReportRepository {
         client: &str,
         after: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;
+
+    /// How many of the `counted` **Reports** were received after `after`.
+    async fn count_received_since(
+        &self,
+        counted: ReportsCounted<'_>,
+        after: OffsetDateTime,
+    ) -> Result<u32, RepositoryError>;
 
     /// Stores `report`.
     async fn insert(&self, report: &Report) -> Result<(), RepositoryError>;

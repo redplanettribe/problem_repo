@@ -44,7 +44,8 @@
     "errors": {
       "noReason": "Elige un motivo.",
       "textTooLong": "Usa como máximo 1000 caracteres.",
-      "invalidReplyAddress": "Escribe un correo válido o deja el campo vacío."
+      "invalidReplyAddress": "Escribe un correo válido o deja el campo vacío.",
+      "tooMany": "Enviaste varios reportes. Inténtalo más tarde o escríbenos a <contact>{email}</contact>."
     }
   },
   "ServerError": {

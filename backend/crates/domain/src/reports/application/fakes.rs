@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::ports::ReportRepository;
+use super::ports::{ReportRepository, ReportsCounted};
 use crate::members::application::{
     OperatorEmail, OperatorEmailSender, RepositoryError, SenderError,
 };
@@ -22,6 +22,12 @@ impl InMemoryReports {
     /// Keeps `report` as storage would hand it back.
     pub fn with_report(self, report: Report) -> Self {
         self.reports.borrow_mut().push(report);
+        self
+    }
+
+    /// Keeps every **Report** `other` keeps too.
+    pub fn with_reports(self, other: Self) -> Self {
+        self.reports.borrow_mut().extend(other.reports());
         self
     }
 
@@ -57,6 +63,25 @@ impl ReportRepository for InMemoryReports {
                 && report.client() == client
                 && report.received_at() > after
         }))
+    }
+
+    async fn count_received_since(
+        &self,
+        counted: ReportsCounted<'_>,
+        after: OffsetDateTime,
+    ) -> Result<u32, RepositoryError> {
+        self.check()?;
+        let count = self
+            .reports
+            .borrow()
+            .iter()
+            .filter(|report| report.received_at() > after)
+            .filter(|report| match counted {
+                ReportsCounted::FromClient(client) => report.client() == client,
+                ReportsCounted::AcrossTheSite => true,
+            })
+            .count();
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
     async fn insert(&self, report: &Report) -> Result<(), RepositoryError> {

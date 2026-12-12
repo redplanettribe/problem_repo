@@ -8,7 +8,7 @@ mod fakes;
 mod ports;
 mod send_report;
 
-pub use ports::ReportRepository;
+pub use ports::{ReportRepository, ReportsCounted};
 pub use send_report::{
     REPEAT_WINDOW, ReportReceived, ReportedProblem, SendReportError, send_report,
 };

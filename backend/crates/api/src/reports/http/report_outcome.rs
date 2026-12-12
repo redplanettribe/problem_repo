@@ -36,6 +36,13 @@ pub fn refused(problem: &ReportedProblem<'_>, error: ReportError) -> Response {
     see_other(format!("{page}/reportar?error={outcome}"))
 }
 
+/// Back to the **Report** form: the client already sent as many **Reports** as its cap
+/// allows, so nothing was stored.
+pub fn too_many(problem: &ReportedProblem<'_>) -> Response {
+    let page = problem_path(problem.number, problem.title);
+    see_other(format!("{page}/reportar?error=limite"))
+}
+
 /// To the page of the number the **Report** named, which renders the `404` page: no visible
 /// **Problem** has it, so one hidden while the form was open looks like one that never
 /// existed.
