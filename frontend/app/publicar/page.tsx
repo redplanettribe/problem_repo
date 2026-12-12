@@ -6,7 +6,7 @@ import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { PostingClosed } from "./_components/posting-closed";
 import { PostingForm } from "./_components/posting-form";
 import { PostingGuidance } from "./_components/posting-guidance";
-import { wasRefused } from "./_components/posting-refused";
+import { PostingRefused, wasRefused } from "./_components/posting-refused";
 
 // Where a person who is not logged in is sent: the login page, told to come back here once
 // logged in. The API sends a logged-out post to the same address.
@@ -51,11 +51,12 @@ export default async function PostingPage({
           {state.refusal === null ? (
             <PostingForm error={query.error} number={query.numero} />
           ) : (
-            <PostingClosed
-              refusal={state.refusal}
-              wait={state.wait}
-              refused={wasRefused(query.error)}
-            />
+            <>
+              {/* A post refused on its way here may have lost a text; a page merely
+                  requested had none. */}
+              {wasRefused(query.error) && <PostingRefused />}
+              <PostingClosed refusal={state.refusal} wait={state.wait} />
+            </>
           )}
         </div>
         <PostingGuidance username={member.username} />

@@ -19,7 +19,7 @@ export const DUPLICATE = "duplicado";
 
 export const CLOSED_ERRORS = {
   bloqueado: "refused.blockLifted",
-  "limite-sitio": "refused.capPassed",
+  "limite-sitio": "refused.siteWidePassed",
   "limite-minuto": "refused.capPassed",
   "limite-primer-dia": "refused.capPassed",
   "limite-diario": "refused.capPassed",

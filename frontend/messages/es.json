@@ -102,6 +102,7 @@
       "placeTooLong": "El lugar tiene más de 80 caracteres.",
       "duplicate": "Ya publicaste este problema.",
       "seeDuplicate": "Ver el Problema que ya publicaste",
+      "siteWidePassed": "Publicar estuvo cerrado por un momento, pero ya se abrió: ahora puedes publicarlo.",
       "capPassed": "Habías llegado a un límite para publicar, pero ya pasó: ahora puedes publicarlo.",
       "blockLifted": "Tu acceso para publicar estaba bloqueado, pero ya no lo está: ahora puedes publicarlo."
     },

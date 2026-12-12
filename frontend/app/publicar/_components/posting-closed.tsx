@@ -3,22 +3,18 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import type { PostingState, Wait } from "@/lib/api/problems";
 import { OPERATOR_EMAIL } from "@/lib/operator";
-import { PostingRefused } from "./posting-refused";
 
 type Refusal = NonNullable<PostingState["refusal"]>;
 
 // What replaces the form while the Member may not post: the block, or the cap reached and the
-// wait the API rounded up, then the way back to the list. A page merely requested had no text
-// to lose; one a refused post came back to (`refused`) says first that the post was not
-// published and that Back recovers it.
+// wait the API rounded up, then the way back to the list. Nothing to write in means no text to
+// lose; a post refused on its way here is the page's to tell of.
 export async function PostingClosed({
   refusal,
   wait,
-  refused,
 }: {
   refusal: Refusal;
   wait: Wait | null;
-  refused: boolean;
 }) {
   const t = await getTranslations("PostingPage.closed");
   const waitCopy =
@@ -51,15 +47,12 @@ export async function PostingClosed({
   const { heading, message } = copy[refusal];
 
   return (
-    <>
-      {refused && <PostingRefused />}
-      <div className="posting-summary" role="status">
-        {heading && <h2>{heading}</h2>}
-        <p>{message}</p>
-        <p>
-          <Link href="/">{t("toList")}</Link>
-        </p>
-      </div>
-    </>
+    <div className="posting-summary" role="status">
+      {heading && <h2>{heading}</h2>}
+      <p>{message}</p>
+      <p>
+        <Link href="/">{t("toList")}</Link>
+      </p>
+    </div>
   );
 }
