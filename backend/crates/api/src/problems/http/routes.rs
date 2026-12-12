@@ -12,7 +12,9 @@ use uuid::Uuid;
 use super::address::problem_number;
 use super::posting_outcome;
 use super::requests::ProblemForm;
-use super::responses::{ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse};
+use super::responses::{
+    PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse,
+};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
@@ -25,6 +27,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list, post_problem))
         .routes(routes!(read))
         .routes(routes!(sitemap))
+        .routes(routes!(posting_state))
 }
 
 /// One page of Problems, newest first, each with its excerpt rather than its whole description.
@@ -138,6 +141,51 @@ async fn sitemap(
         .map(ProblemSitemapEntryResponse::from)
         .collect();
     Ok(Json(entries))
+}
+
+/// Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks
+/// before the Member writes, so it says so rather than refuse what they wrote.
+///
+/// It answers what posting would, from the same checks in the same order, leaving out those
+/// that need the text: a Blocked Member is `blocked`; then the caps, counted from every Problem
+/// stored in a rolling window, a Hidden one included, the whole site's first: `siteWide` (60
+/// in the last hour or 200 in the last day), then the Member's, the longest wait first:
+/// `perMinute` (one in the last minute), `firstDay` (2 in the last day, within 24 hours of
+/// consenting) or `perDay` (5 in the last day). A cap carries the wait until one more fits,
+/// rounded up, in `minutes` under an hour and `hours` otherwise. Another Member's post may
+/// still close posting before this Member sends theirs; posting checks again.
+// The router matches this static path before `/{number}`, as it does `/sitemap`.
+#[utoipa::path(
+    get,
+    path = "/posting",
+    tag = "problems",
+    operation_id = "readPostingState",
+    security(("sessionCookie" = [])),
+    responses(
+        (status = OK, description = "Whether the Member may post now", body = PostingStateResponse),
+        (
+            status = UNAUTHORIZED,
+            description = "Nobody is logged in",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn posting_state(
+    State(state): State<AppState>,
+    CurrentMember(member): CurrentMember,
+) -> Result<Json<PostingStateResponse>, AppError> {
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let problems = PgProblemRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let posting = application::posting_state(&members, &problems, &member, now).await?;
+    Ok(Json(PostingStateResponse::from(posting)))
 }
 
 /// A logged-in Member posts a Problem, which appears on the site at once, then the browser is

@@ -36,9 +36,9 @@ export async function generateMetadata({
 }
 
 // One Problem's page: what it has today, a title, its Place, who it was posted by and when, a
-// description and the way to report it. A Hidden one, which only its poster reads, says so
-// instead of offering the Report. What later specs add (Images, the Vote box,
-// Solutions) has no placeholder here.
+// description and the way to report it, and above them the notice that it was just posted. A
+// Hidden one, which only its poster reads, says so instead of offering the Report. What later
+// specs add (Images, the Vote box, Solutions) has no placeholder here.
 export default async function ProblemPage({
   params,
   searchParams,
@@ -50,13 +50,20 @@ export default async function ProblemPage({
     getTranslations("ProblemPage"),
   ]);
   // The API sends the browser here with `aviso=reporte` once it received a Report, stored or
-  // not, so a script cannot tell which.
+  // not, so a script cannot tell which, and with `aviso=publicado` once the Member posted it,
+  // or posted the same one moments before.
   const reported = query.aviso === "reporte";
+  const posted = query.aviso === "publicado";
   return (
     <main className="page">
       {reported && (
         <p className="form-status" role="status">
           {t("reported")}
+        </p>
+      )}
+      {posted && (
+        <p className="form-status" role="status">
+          {t("posted")}
         </p>
       )}
       {problem.hidden && (

@@ -1,6 +1,8 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::application::{EarlierProblem, Posting, ProblemRepository, ProblemState};
+use domain::problems::application::{
+    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState,
+};
 use domain::problems::{CapsInForce, Hiding, Problem, StoredPosts};
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
@@ -117,6 +119,22 @@ impl ProblemRepository for PgProblemRepository<'_> {
             })
         };
         post.await.map_err(failed("post the Problem"))
+    }
+
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        let read = async {
+            let mut connection = self.pool.acquire().await?;
+            Ok(CountedPosts {
+                across_the_site: posted_after(&mut connection, after).await?,
+                by_the_member: posted_by_member_after(&mut connection, member_id, after).await?,
+            })
+        };
+        read.await
+            .map_err(failed("read when the Problems the caps count were posted"))
     }
 }
 

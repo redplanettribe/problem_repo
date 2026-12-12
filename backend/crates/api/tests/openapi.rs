@@ -82,6 +82,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me/leave",
             "/api/v1/members",
             "/api/v1/problems",
+            "/api/v1/problems/posting",
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/reports",
@@ -117,6 +118,20 @@ fn a_route_that_needs_a_member_declares_the_session_cookie_and_its_401() {
     assert_eq!(
         me["responses"]["401"]["content"]["application/problem+json"]["schema"]["$ref"],
         "#/components/schemas/ProblemDetails"
+    );
+}
+
+#[test]
+fn the_forms_read_needs_a_member_and_says_why_a_post_would_be_refused() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/problems/posting"]["get"];
+    let refusal = &document["components"]["schemas"]["PostingRefusal"];
+
+    assert_eq!(read["security"], json!([{ "sessionCookie": [] }]));
+    assert!(read["responses"]["401"].is_object());
+    assert_eq!(
+        refusal["enum"],
+        json!(["blocked", "siteWide", "perMinute", "firstDay", "perDay"])
     );
 }
 

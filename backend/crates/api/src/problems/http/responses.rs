@@ -6,6 +6,8 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use domain::problems::application::PostingState;
+use domain::problems::{CapReached, Wait};
 use domain::text;
 
 use crate::problems::infrastructure::{ProblemReadModel, ProblemSitemapEntryReadModel};
@@ -145,6 +147,87 @@ impl From<ProblemSitemapEntryReadModel> for ProblemSitemapEntryResponse {
             number: problem.number,
             slug: text::slug(&problem.title),
             updated_at: problem.updated_at,
+        }
+    }
+}
+
+/// Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
+/// them before they write. Both fields are null when they may.
+// Named `PostingState` in the API contract, as the use case's answer is named in the domain.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PostingState)]
+pub struct PostingStateResponse {
+    /// Why a post would be refused now, or null when it would not.
+    // Sent as null rather than left out, so the contract marks both required.
+    #[schema(required = true)]
+    pub refusal: Option<PostingRefusalResponse>,
+    /// How long until one more Problem fits, for a cap; null otherwise.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
+}
+
+impl From<PostingState> for PostingStateResponse {
+    fn from(state: PostingState) -> Self {
+        let (refusal, wait) = match state {
+            PostingState::Open => (None, None),
+            PostingState::Blocked => (Some(PostingRefusalResponse::Blocked), None),
+            PostingState::CapReached(reached) => (
+                Some(PostingRefusalResponse::from(reached)),
+                Some(WaitResponse::from(reached.wait())),
+            ),
+        };
+        Self { refusal, wait }
+    }
+}
+
+/// Why a post would be refused now. A block is answered before any cap, as the post checks
+/// it first, and the whole site's cap before the Member's.
+// Named `PostingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PostingRefusal)]
+pub enum PostingRefusalResponse {
+    /// The Member is Blocked, and may write to the Operator if they think it a mistake.
+    Blocked,
+    /// The whole site took 60 Problems in the last hour or 200 in the last day: posting is
+    /// closed for everyone.
+    SiteWide,
+    /// The Member posted one in the last minute.
+    PerMinute,
+    /// The Member, within 24 hours of consenting, posted 2 in the last day.
+    FirstDay,
+    /// The Member posted 5 in the last day.
+    PerDay,
+}
+
+impl From<CapReached> for PostingRefusalResponse {
+    fn from(reached: CapReached) -> Self {
+        match reached {
+            CapReached::SiteWide(_) => Self::SiteWide,
+            CapReached::PerMinute(_) => Self::PerMinute,
+            CapReached::FirstDay(_) => Self::FirstDay,
+            CapReached::PerDay(_) => Self::PerDay,
+        }
+    }
+}
+
+/// A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in
+/// hours otherwise.
+// Named `Wait` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = Wait)]
+pub enum WaitResponse {
+    Minutes(u32),
+    Hours(u32),
+}
+
+impl From<Wait> for WaitResponse {
+    fn from(wait: Wait) -> Self {
+        match wait {
+            Wait::Minutes(minutes) => Self::Minutes(minutes),
+            Wait::Hours(hours) => Self::Hours(hours),
         }
     }
 }

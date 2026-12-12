@@ -565,3 +565,122 @@ async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) 
     );
     assert_eq!(problem_count(&pool).await, 60);
 }
+
+// The form's read: whether the Member asking may post now, which `/publicar` asks before the
+// Member writes.
+
+const POSTING_STATE: &str = "/api/v1/problems/posting";
+
+async fn posting_state_of(pool: &PgPool, member: &LoggedIn) -> TestResponse {
+    send(pool, Method::GET, POSTING_STATE, Some(&member.cookie)).await
+}
+
+/// Asserts the form's read answered `refusal` and `wait`.
+fn assert_posting_state(
+    response: &TestResponse,
+    refusal: &serde_json::Value,
+    wait: &serde_json::Value,
+) {
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, json!({ "refusal": refusal, "wait": wait }));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_that_a_member_with_nothing_posted_may_post(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    assert_posting_state(&response, &json!(null), &json!(null));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_that_a_blocked_member_is_blocked(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let block = MemberToBlock::read("jose", "spam", None).unwrap();
+    block_by_username(&pool, &common::block_list_key(), &block)
+        .await
+        .unwrap();
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    assert_posting_state(&response, &json!("blocked"), &json!(null));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_the_minutes_cap_after_a_post(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    post_as(&pool, &jose, STREETLIGHTS).await;
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    assert_posting_state(&response, &json!("perMinute"), &json!({ "minutes": 1 }));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_the_first_days_cap_with_its_wait(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_hourly(&pool, &jose, 2).await;
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    // The first of his two was posted 2 hours ago, so it leaves the day in 22, before his
+    // first day ends.
+    assert_posting_state(&response, &json!("firstDay"), &json!({ "hours": 22 }));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_the_daily_cap_with_its_wait(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    end_first_day_of(&pool, &jose).await;
+    posted_hourly(&pool, &jose, 5).await;
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    // The first was posted 5 hours ago, so it leaves the day in 19.
+    assert_posting_state(&response, &json!("perDay"), &json!({ "hours": 19 }));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_the_sites_cap_over_the_members_own(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_across_the_site(&pool, 59, "30 minutes").await;
+    post_as(&pool, &jose, STREETLIGHTS).await;
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    // José's minute frees sooner, but the site's hour waits 30 minutes for the 59 others.
+    assert_posting_state(&response, &json!("siteWide"), &json!({ "minutes": 30 }));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_across_the_site(&pool, 200, "3 hours").await;
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    assert_posting_state(&response, &json!("siteWide"), &json!({ "hours": 21 }));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_answers_the_block_over_the_sites_cap(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_across_the_site(&pool, 200, "3 hours").await;
+    let block = MemberToBlock::read("jose", "other", None).unwrap();
+    block_by_username(&pool, &common::block_list_key(), &block)
+        .await
+        .unwrap();
+
+    let response = posting_state_of(&pool, &jose).await;
+
+    // A post would be refused as Blocked first, so the form says what the post would.
+    assert_posting_state(&response, &json!("blocked"), &json!(null));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_forms_read_is_unauthorized_to_nobody_logged_in(pool: PgPool) {
+    let response = send(&pool, Method::GET, POSTING_STATE, None).await;
+
+    assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+}

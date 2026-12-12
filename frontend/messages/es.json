@@ -25,6 +25,7 @@
   "ProblemPage": {
     "back": "← Problemas",
     "reported": "Gracias. Recibimos tu reporte.",
+    "posted": "Tu Problema fue publicado.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema"
   },
@@ -48,6 +49,70 @@
       "textTooLong": "Usa como máximo 1000 caracteres.",
       "invalidReplyAddress": "Escribe un correo válido o deja el campo vacío.",
       "tooMany": "Enviaste varios reportes. Inténtalo más tarde o escríbenos a <contact>{email}</contact>."
+    }
+  },
+  "PostingPage": {
+    "title": "Publicar un Problema",
+    "lead": "Tres preguntas. Toma unos cinco minutos.",
+    "questions": {
+      "title": {
+        "label": "¿Cuál es el Problema?",
+        "hint": "Dilo en una frase, como se lo dirías a un vecino.",
+        "limit": "Máximo 120 caracteres."
+      },
+      "description": {
+        "label": "Cuéntalo con detalle",
+        "hints": {
+          "who": "¿A quién le pasa y desde cuándo?",
+          "today": "¿Cómo se las arreglan hoy?",
+          "change": "¿Qué cambiaría si se resolviera?"
+        },
+        "limit": "Máximo 5000 caracteres."
+      },
+      "place": {
+        "label": "¿Dónde ocurre? <optional>(opcional)</optional>",
+        "hint": "Un barrio, una parroquia o un lugar, con tus palabras."
+      }
+    },
+    "guidance": {
+      "goodProblem": {
+        "heading": "Un buen Problema",
+        "need": "Es algo que alguien necesita, no una idea de aplicación.",
+        "understood": "Se entiende sin conocer tu barrio.",
+        "noPeople": "No nombra ni señala a personas."
+      },
+      "afterwards": {
+        "heading": "Qué pasa después",
+        "listed": "Aparece en la lista al instante, publicado por <strong>{username}</strong>.",
+        "public": "Cualquiera puede leerlo."
+      },
+      "publicNote": "Se publica con tu nombre de usuario, {username}, y cualquiera puede leerlo. No incluyas teléfonos, direcciones exactas ni otros datos personales, tuyos o de otras personas.",
+      "rules": "Lee las <rules>Normas para publicar</rules>."
+    },
+    "submit": "Publicar el Problema",
+    "cancel": "Cancelar",
+    "refused": {
+      "heading": "No se publicó",
+      "recover": "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
+      "blankTitle": "Escribe un título.",
+      "titleTooLong": "El título tiene más de 120 caracteres.",
+      "blankDescription": "Cuenta el Problema con detalle.",
+      "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
+      "placeTooLong": "El lugar tiene más de 80 caracteres.",
+      "duplicate": "Ya publicaste este problema.",
+      "seeDuplicate": "Ver el Problema que ya publicaste"
+    },
+    "closed": {
+      "dailyHeading": "Hoy ya no puedes publicar más",
+      "perDay": "Ya publicaste varios problemas hoy. Podrás publicar otro en {wait}.",
+      "firstDay": "En tu primer día puedes publicar 2 problemas. Podrás publicar otro en {wait}.",
+      "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otro.",
+      "siteWideHeading": "Publicar está cerrado por ahora",
+      "siteWide": "En este momento no se pueden publicar problemas. Inténtalo más tarde.",
+      "blocked": "Tu acceso para publicar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+      "minutes": "{count, plural, one {# minuto} other {# minutos}}",
+      "hours": "{count, plural, one {# hora} other {# horas}}",
+      "toList": "Volver a los Problemas"
     }
   },
   "ServerError": {

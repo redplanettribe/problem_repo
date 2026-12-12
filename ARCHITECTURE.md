@@ -73,16 +73,21 @@ crates/domain/src/
                            the port they need
       mod.rs               re-exports each use case and the port
       ports.rs             ProblemRepository, which names a Problem by its number and answers
-                           RepositoryError of members/; ProblemState, Shown or Hidden; and
+                           RepositoryError of members/; ProblemState, Shown or Hidden;
                            Posting, what became of a post: Posted (with the site-wide cap it
                            filled), AlreadyPosted (with the EarlierProblem), CapReached or
-                           NoMember
+                           NoMember; and CountedPosts, when each Problem the caps count was
+                           posted, read outside a post
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
                            is current, may_write lets them and the entity's rules hold, and
                            answered with the latest one when they posted the same Problem
                            before, as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate
                            after, then refused when a cap is reached; the one that fills a
                            site-wide cap emails the Operator; and its unit tests
+      posting_state.rs     posting_state: whether a Member may post now, which the form asks
+                           before they write: Open, Blocked, or the CapReached a post would
+                           meet, from the checks of post_problem that need no text, in its
+                           order; and its unit tests
       hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
       unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
                            recorded; and its unit tests
@@ -243,8 +248,8 @@ crates/api/src/
                            which run the use cases
     http/
       mod.rs
-      routes.rs            the handlers (list, post_problem, read, sitemap) and their
-                           #[utoipa::path] annotations
+      routes.rs            the handlers (list, post_problem, read, sitemap, posting_state) and
+                           their #[utoipa::path] annotations
       requests.rs          the request DTO (ProblemForm), what the form at /publicar posts;
                            private to http
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
@@ -253,9 +258,10 @@ crates/api/src/
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
-                           description, ProblemSitemapEntryResponse for the sitemap), built
-                           with From, which adds the slug and the excerpt of the domain crate's
-                           `text`; private to http
+                           description, ProblemSitemapEntryResponse for the sitemap,
+                           PostingStateResponse for the form's read, with its refusal and wait),
+                           built with From, which adds the slug and the excerpt of the domain
+                           crate's `text`; private to http
     infrastructure/
       mod.rs
       queries.rs           the read queries (list, count, by_number, sitemap) and
@@ -265,7 +271,8 @@ crates/api/src/
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
                            which reads problems directly, since it must find a Hidden one; a
                            post is one transaction that locks the Member's row, looks for the
-                           same Problem posted before and inserts
+                           same Problem posted before and inserts; the form's read takes the
+                           same counts without a lock
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemSitemapEntryReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
@@ -328,7 +335,8 @@ frontend/
                            site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
-                           anything else with the 404 page, all before it renders; it thanks
+                           anything else with the 404 page, all before it renders; it says
+                           the Problem was posted to the Member who just posted it, thanks
                            the person who reported it and links to its Report form; a Hidden
                            one, which only its poster reads, is noindex and says it was hidden
                            instead of linking to the form
@@ -338,6 +346,11 @@ frontend/
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
+    publicar/page.tsx      the form a Member posts a Problem with, a plain form posted to the API,
+                           noindex and wider than the other pages: three numbered questions
+                           and the guidance column (_components/), one summary of why a post
+                           was refused, and in place of the form the block or the cap the API's
+                           posting state names; nobody logged in is sent to the login page
     normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
                            consents to them
     entrar/page.tsx        the login page: the form that asks for a Login code
@@ -354,8 +367,9 @@ frontend/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
       problems.ts          the Problems API module: listProblems(), readProblem(),
-                           listProblemSitemapEntries(), their types, and problemPath(), the one
-                           function that builds a Problem's address
+                           listProblemSitemapEntries(), readPostingState(), their types,
+                           POST_PROBLEM_PATH, where the form at /publicar posts, and
+                           problemPath(), the one function that builds a Problem's address
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's
       members.ts           the Members API module: currentMember(), cached for the request being
@@ -593,6 +607,7 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
 The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member`, `unblock_member` and `unblock_login`.
 A use case may need the ports of two features: `post_problem` takes a `MemberRepository` beside its `ProblemRepository`, to ask `may_write`, and its handler builds `members::PgMemberRepository` from the Members feature's surface.
+A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 

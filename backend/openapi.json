@@ -684,6 +684,53 @@
         ]
       }
     },
+    "/api/v1/problems/posting": {
+      "get": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks\nbefore the Member writes, so it says so rather than refuse what they wrote.",
+        "description": "It answers what posting would, from the same checks in the same order, leaving out those\nthat need the text: a Blocked Member is `blocked`; then the caps, counted from every Problem\nstored in a rolling window, a Hidden one included, the whole site's first: `siteWide` (60\nin the last hour or 200 in the last day), then the Member's, the longest wait first:\n`perMinute` (one in the last minute), `firstDay` (2 in the last day, within 24 hours of\nconsenting) or `perDay` (5 in the last day). A cap carries the wait until one more fits,\nrounded up, in `minutes` under an hour and `hours` otherwise. Another Member's post may\nstill close posting before this Member sends theirs; posting checks again.",
+        "operationId": "readPostingState",
+        "responses": {
+          "200": {
+            "description": "Whether the Member may post now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostingState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Nobody is logged in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems/sitemap": {
       "get": {
         "tags": [
@@ -1140,6 +1187,49 @@
           "expired"
         ]
       },
+      "PostingRefusal": {
+        "type": "string",
+        "description": "Why a post would be refused now. A block is answered before any cap, as the post checks\nit first, and the whole site's cap before the Member's.",
+        "enum": [
+          "blocked",
+          "siteWide",
+          "perMinute",
+          "firstDay",
+          "perDay"
+        ]
+      },
+      "PostingState": {
+        "type": "object",
+        "description": "Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells\nthem before they write. Both fields are null when they may.",
+        "required": [
+          "refusal",
+          "wait"
+        ],
+        "properties": {
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostingRefusal",
+                "description": "Why a post would be refused now, or null when it would not."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "wait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Wait",
+                "description": "How long until one more Problem fits, for a cap; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Problem": {
         "type": "object",
         "description": "A concrete need someone in the community has, in full, as its own page shows it.",
@@ -1396,6 +1486,37 @@
             "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
           }
         }
+      },
+      "Wait": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "minutes"
+            ],
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "hours"
+            ],
+            "properties": {
+              "hours": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in\nhours otherwise."
       }
     },
     "securitySchemes": {

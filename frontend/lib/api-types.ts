@@ -276,6 +276,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/posting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks
+         *     before the Member writes, so it says so rather than refuse what they wrote.
+         * @description It answers what posting would, from the same checks in the same order, leaving out those
+         *     that need the text: a Blocked Member is `blocked`; then the caps, counted from every Problem
+         *     stored in a rolling window, a Hidden one included, the whole site's first: `siteWide` (60
+         *     in the last hour or 200 in the last day), then the Member's, the longest wait first:
+         *     `perMinute` (one in the last minute), `firstDay` (2 in the last day, within 24 hours of
+         *     consenting) or `perDay` (5 in the last day). A cap carries the wait until one more fits,
+         *     rounded up, in `minutes` under an hour and `hours` otherwise. Another Member's post may
+         *     still close posting before this Member sends theirs; posting checks again.
+         */
+        get: operations["readPostingState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/sitemap": {
         parameters: {
             query?: never;
@@ -513,6 +541,20 @@ export interface components {
          * @enum {string}
          */
         PendingLogin: "none" | "live" | "expired";
+        /**
+         * @description Why a post would be refused now. A block is answered before any cap, as the post checks
+         *     it first, and the whole site's cap before the Member's.
+         * @enum {string}
+         */
+        PostingRefusal: "blocked" | "siteWide" | "perMinute" | "firstDay" | "perDay";
+        /**
+         * @description Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
+         *     them before they write. Both fields are null when they may.
+         */
+        PostingState: {
+            refusal: components["schemas"]["PostingRefusal"] | null;
+            wait: components["schemas"]["Wait"] | null;
+        };
         /** @description A concrete need someone in the community has, in full, as its own page shows it. */
         Problem: {
             /**
@@ -692,6 +734,17 @@ export interface components {
              *     whose code is not 6 digits.
              */
             code?: string;
+        };
+        /**
+         * @description A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in
+         *     hours otherwise.
+         */
+        Wait: {
+            /** Format: int32 */
+            minutes: number;
+        } | {
+            /** Format: int32 */
+            hours: number;
         };
     };
     responses: never;
@@ -1193,6 +1246,44 @@ export interface operations {
             };
             /** @description The request did not come from the site itself */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readPostingState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the Member may post now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostingState"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

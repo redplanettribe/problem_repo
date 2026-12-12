@@ -3,10 +3,12 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use super::ports::{EarlierProblem, Posting, ProblemRepository, ProblemState};
+use time::OffsetDateTime;
+
+use super::ports::{CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapsInForce, Hiding, Problem, StoredPosts};
+use crate::problems::{CapsInForce, Hiding, Problem};
 
 /// A **Problem** a **Member** posted, as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +58,24 @@ impl InMemoryProblems {
             .iter()
             .map(|(number, state)| (*number, state.clone()))
             .collect()
+    }
+
+    /// When each **Problem** posted after `after` was posted, across the site and by
+    /// `member_id`.
+    fn posted_after(&self, member_id: MemberId, after: OffsetDateTime) -> CountedPosts {
+        let posted_at = |by: Option<MemberId>| -> Vec<_> {
+            self.posts
+                .borrow()
+                .iter()
+                .filter(|post| by.is_none_or(|by| post.posted_by == by))
+                .map(|post| post.problem.created_at())
+                .filter(|at| *at > after)
+                .collect()
+        };
+        CountedPosts {
+            across_the_site: posted_at(None),
+            by_the_member: posted_at(Some(member_id)),
+        }
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -119,21 +139,8 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(earlier) = earlier {
             return Ok(Posting::AlreadyPosted(earlier));
         }
-        let counted_after = caps.counted_after();
-        let posted_at = |by: Option<MemberId>| -> Vec<_> {
-            self.posts
-                .borrow()
-                .iter()
-                .filter(|post| by.is_none_or(|by| post.posted_by == by))
-                .map(|post| post.problem.created_at())
-                .filter(|at| *at > counted_after)
-                .collect()
-        };
-        let (across_the_site, by_the_member) = (posted_at(None), posted_at(Some(posted_by)));
-        let fills_site_cap = match caps.judge(StoredPosts {
-            across_the_site: &across_the_site,
-            by_the_member: &by_the_member,
-        }) {
+        let counted = self.posted_after(posted_by, caps.counted_after());
+        let fills_site_cap = match caps.judge(counted.stored()) {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(Posting::CapReached(reached)),
         };
@@ -148,5 +155,14 @@ impl ProblemRepository for InMemoryProblems {
             number,
             fills_site_cap,
         })
+    }
+
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        self.check()?;
+        Ok(self.posted_after(member_id, after))
     }
 }

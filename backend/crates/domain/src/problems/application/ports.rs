@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem, StoredPosts};
 
 /// Whether a stored **Problem** is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +40,26 @@ pub struct EarlierProblem {
     pub number: i64,
     /// When it was posted.
     pub posted_at: OffsetDateTime,
+}
+
+/// When each **Problem** the posting caps count was posted, as storage answers it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CountedPosts {
+    /// Every **Problem** on the site, a **Hidden** one included.
+    pub across_the_site: Vec<OffsetDateTime>,
+    /// The **Problems** of one **Member**, a **Hidden** one included.
+    pub by_the_member: Vec<OffsetDateTime>,
+}
+
+impl CountedPosts {
+    /// The posts as [`CapsInForce::judge`] weighs them.
+    #[must_use]
+    pub fn stored(&self) -> StoredPosts<'_> {
+        StoredPosts {
+            across_the_site: &self.across_the_site,
+            by_the_member: &self.by_the_member,
+        }
+    }
 }
 
 /// Where **Problems** are kept. A **Problem** is named by its public number (ADR 0018), as
@@ -80,4 +100,13 @@ pub trait ProblemRepository {
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError>;
+
+    /// When each **Problem** stored after `after` was posted, across the site and by the
+    /// **Member** `member_id`, **Hidden** ones included: what the posting caps count, read
+    /// outside a post, so it locks nothing.
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError>;
 }
