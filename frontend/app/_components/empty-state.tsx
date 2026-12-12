@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { PostButton } from "./post-button";
 
 export async function EmptyState() {
   const t = await getTranslations("HomePage.empty");
@@ -16,6 +17,7 @@ export async function EmptyState() {
       </svg>
       <h2 id="empty-state-title">{t("title")}</h2>
       <p>{t("body")}</p>
+      <PostButton />
     </section>
   );
 }

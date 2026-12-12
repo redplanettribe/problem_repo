@@ -8,6 +8,7 @@
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
     "intro": "Lo que necesitan las personas de Quito, del más reciente al más antiguo.",
+    "post": "Publicar un Problema",
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
@@ -128,6 +129,7 @@
     "home": "Ver los Problemas"
   },
   "Header": {
+    "post": "Publicar un Problema",
     "logIn": "Entrar",
     "logOut": "Salir"
   },

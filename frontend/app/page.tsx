@@ -4,6 +4,7 @@ import { listProblems } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
+import { PostButton } from "./_components/post-button";
 import { ProblemList } from "./_components/problem-list";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -63,9 +64,12 @@ export default async function HomePage({
           {notice}
         </p>
       )}
-      <header className="page-header">
-        <h1>{t("heading")}</h1>
-        <p>{t("intro")}</p>
+      <header className="page-header list-header">
+        <div>
+          <h1>{t("heading")}</h1>
+          <p>{t("intro")}</p>
+        </div>
+        <PostButton />
       </header>
       {problems.length === 0 ? (
         <EmptyState />
