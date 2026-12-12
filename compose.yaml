@@ -46,7 +46,7 @@ services:
       # The email to the Operator goes the way LOGIN_CODE_SENDER says, so here it is written to
       # the log too; `ses` requires both addresses (spec #202).
       OPERATOR_EMAIL_FROM: avisos@login.example.test
-      OPERATOR_EMAIL_TO: privacidad@example.test
+      OPERATOR_EMAIL_TO: privacy@example.test
       # The key a departed Blocked Login is hashed under on the block list (ADR 0020). Required
       # in every mode, with no default; this one is plainly not a secret, and Terraform
       # generates production's.
@@ -141,7 +141,7 @@ services:
       # container's log, not in a mailbox.
       LOGIN_CODE_SENDER: log
       OPERATOR_EMAIL_FROM: avisos@login.example.test
-      OPERATOR_EMAIL_TO: privacidad@example.test
+      OPERATOR_EMAIL_TO: privacy@example.test
       # As in the dev stack, plainly not a secret.
       BLOCK_LIST_KEY: not-a-secret-local-block-list-key
     ports:

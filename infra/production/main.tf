@@ -47,7 +47,7 @@ locals {
   login_email_from = "codigo@${local.mail_domain}"
   # Reports and warnings reach the Operator's mailbox from the same identity, under an address
   # of their own (spec #202).
-  operator_email_to   = "privacidad@${local.zone}"
+  operator_email_to   = "privacy@${local.zone}"
   operator_email_from = "avisos@${local.mail_domain}"
   sending_addresses   = [local.login_email_from, local.operator_email_from]
   configuration_set   = "problem-repo-login"

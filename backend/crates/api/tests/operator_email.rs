@@ -13,7 +13,7 @@ use api::{
 async fn the_email_test_sends_one_email_from_the_configured_address_to_the_operators() {
     let sent = RecordingSender::with_operator(OperatorAddresses {
         from: "avisos@login.example.test".to_owned(),
-        to: "privacidad@example.test".to_owned(),
+        to: "privacy@example.test".to_owned(),
     });
 
     send_operator_email_test(&SenderAdapter::Recording(sent.clone()))
@@ -24,7 +24,7 @@ async fn the_email_test_sends_one_email_from_the_configured_address_to_the_opera
         sent.sent_to_operator(),
         [EmailToOperator {
             from: "avisos@login.example.test".to_owned(),
-            to: "privacidad@example.test".to_owned(),
+            to: "privacy@example.test".to_owned(),
             subject: "Prueba del correo al Operador".to_owned(),
             body: "Este es un correo de prueba de Problem Repository. Lo envió el comando \
                    `backend operator email-test` para comprobar que los reportes y los avisos \
