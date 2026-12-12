@@ -101,7 +101,8 @@ async fn erase_what_is_kept_of(
         .execute(&mut *connection)
         .await?;
     // What a Member posted belongs to the community and stays, posted by nobody (ADR 0017).
-    // Done here rather than by ON DELETE SET NULL, as for every other reference to a Member.
+    // Done here, as for every other reference to a Member; the reference's ON DELETE SET NULL
+    // is for an older release after a rollback, which does not know `posted_by`.
     sqlx::query!(
         "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
         id

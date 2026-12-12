@@ -144,6 +144,31 @@ async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(po
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_release_that_predates_posting_can_still_erase_a_member_who_posted(pool: PgPool) {
+    // After a rollback, the older release's leave erases a Member without knowing `posted_by`
+    // (ADR 0007): these are its writes on the rows a Member who posted has.
+    let jose = logged_in_member(&pool, "José").await;
+    let problem = a_problem_posted_by(&pool, &jose).await;
+    let id = jose.member.id().as_uuid();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM sessions WHERE member_id = $1",
+        "DELETE FROM logins WHERE member_id = $1",
+        "DELETE FROM members WHERE id = $1",
+    ] {
+        sqlx::query(older_write)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(posters(&pool).await, [(problem, None)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     a_problem_posted_by(&pool, &jose).await;
