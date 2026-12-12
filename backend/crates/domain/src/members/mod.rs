@@ -2,6 +2,7 @@
 //! (GLOSSARY.md).
 
 pub mod application;
+mod block;
 mod departure;
 mod email_address;
 mod login_attempt;
@@ -11,6 +12,7 @@ mod send_cap;
 mod session;
 mod username;
 
+pub use block::{Block, BlockError};
 pub use departure::Departure;
 pub use email_address::{EmailAddress, InvalidEmailAddress};
 pub use login_attempt::{LoginAttempt, LoginAttemptTokenHash};

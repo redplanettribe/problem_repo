@@ -1,30 +1,46 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
-//! Feature modules (`health`, `members`, `problems`) hold only their feature. Shared HTTP plumbing lives in
-//! `http`, process wiring in `platform`, and `app` is the single composition root: it defines
-//! `AppState` and builds the router.
+//! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
+//! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
+//! composition root: it defines `AppState` and builds the router. `cleanup` runs each
+//! feature's hourly cleanup, and `operator_arguments` reads what
+//! several features' Operator commands are given alike.
 
 mod app;
+mod cleanup;
 mod health;
 mod http;
 mod members;
+mod operator_arguments;
 mod platform;
 mod problems;
+mod reports;
 
 pub use app::{AppState, openapi, openapi_json, router};
+pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
-// and to read the Login code its app sent.
+// and to read the Login code and the email to the Operator its app sent.
 pub use members::{
-    CONSENT_VERSION, CleanUpError, InvalidSesSettings, LOGIN_COOKIE, LeavesReapplied, LoginToken,
+    BlockListKey, CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
+    LeavesReapplied, LoginToUnblock, LoginToken, MemberBlocked, MemberCommandError, MemberToBlock,
     NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
-    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, clean_up,
-    insert_member, leave_by_username, list_departures, login_cookie, reapply_leaves,
-    session_cookie,
+    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
+    UnreadableMemberCommand, block_by_username, insert_member, leave_by_username, list_departures,
+    login_cookie, reapply_leaves, send_operator_email_test, session_cookie, unblock_by_username,
+    unblock_login_by_email,
 };
-pub use platform::config::{Config, ConfigError, LoginCodeSenderConfig, SesConfig};
+pub use operator_arguments::NotADate;
+pub use platform::config::{
+    Config, ConfigError, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
+};
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
+pub use problems::{
+    ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
+    problem_number_given, unhide_problem_by_number,
+};
+pub use reports::{ListReportsError, list_reports, report_list_since};

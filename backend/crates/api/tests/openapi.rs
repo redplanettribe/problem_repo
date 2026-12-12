@@ -38,7 +38,8 @@ async fn the_api_serves_the_committed_document() {
         pool,
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
-        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")
@@ -83,6 +84,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems",
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
+            "/api/v1/problems/{number}/reports",
             "/api/v1/session/logout",
         ]
     );
@@ -172,6 +174,20 @@ fn becoming_a_member_takes_a_form_and_the_login_cookie_and_answers_with_a_redire
         json!([{}, { "loginCookie": [] }])
     );
     assert!(become_member["responses"]["303"].is_object());
+}
+
+#[test]
+fn sending_a_report_takes_a_form_with_no_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let send = &document["paths"]["/api/v1/problems/{number}/reports"]["post"];
+
+    assert_eq!(
+        send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/ReportForm"
+    );
+    // Anyone may report, and nothing stored names a logged-in reporter, so no cookie is read.
+    assert!(send["security"].is_null());
+    assert!(send["responses"]["303"].is_object());
 }
 
 #[test]

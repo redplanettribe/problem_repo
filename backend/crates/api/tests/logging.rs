@@ -83,7 +83,8 @@ async fn send_from(
         pool,
         version: "dev",
         public_origin: "http://localhost:3000".parse().unwrap(),
-        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
     })
     .oneshot(request)
     .await

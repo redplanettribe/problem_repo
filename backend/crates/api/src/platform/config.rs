@@ -2,6 +2,7 @@ use std::env;
 use std::net::SocketAddr;
 
 use crate::http::csrf::{InvalidPublicOrigin, PublicOrigin};
+use crate::members::BlockListKey;
 
 /// Configuration read from the environment at startup.
 #[derive(Debug, Clone)]
@@ -16,6 +17,10 @@ pub struct Config {
     /// How a **Login code** reaches its address (ADR 0012). It has no default: a production
     /// that forgot it would log codes, or a contributor's stack would try to reach AWS.
     pub login_code_sender: LoginCodeSenderConfig,
+    /// `BLOCK_LIST_KEY`, the secret a departed **Blocked** **Login** is hashed under on the
+    /// block list (ADR 0020). It has no default, in any mode: a guessed key would hash every
+    /// departed Login under a key anyone can read, and one that changed would void the list.
+    pub block_list_key: BlockListKey,
 }
 
 /// How `LOGIN_CODE_SENDER` says a **Login code** is sent.
@@ -25,6 +30,18 @@ pub enum LoginCodeSenderConfig {
     Log,
     /// `ses`: emailed through Amazon SES, with the settings only it needs.
     Ses(SesConfig),
+}
+
+impl LoginCodeSenderConfig {
+    /// The sender `LOGIN_CODE_SENDER` selects, for a command that sends email and needs
+    /// nothing else of [`Config`].
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] when the selector or a variable `ses` needs is missing or wrong.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        parse_sender("LOGIN_CODE_SENDER")
+    }
 }
 
 /// What sending through Amazon SES needs (ADR 0016). Terraform sets every one in production.
@@ -40,6 +57,17 @@ pub struct SesConfig {
     pub from: String,
     /// `SES_CONFIGURATION_SET`: the configuration set that suppresses bounces and complaints.
     pub configuration_set: String,
+    /// Where the email to the **Operator** goes and comes from (spec #202).
+    pub operator: OperatorAddresses,
+}
+
+/// The two addresses of the email to the **Operator**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperatorAddresses {
+    /// `OPERATOR_EMAIL_FROM`: the address it comes from, on the SES mail domain.
+    pub from: String,
+    /// `OPERATOR_EMAIL_TO`: the Operator's mailbox.
+    pub to: String,
 }
 
 /// Never prints the secret, so it cannot reach a log through `{:?}`.
@@ -51,6 +79,7 @@ impl std::fmt::Debug for SesConfig {
             .field("access_key_id", &self.access_key_id)
             .field("from", &self.from)
             .field("configuration_set", &self.configuration_set)
+            .field("operator", &self.operator)
             .finish_non_exhaustive()
     }
 }
@@ -81,6 +110,7 @@ impl Config {
             bind_addr: parse_addr("API_BIND_ADDR", DEFAULT_BIND_ADDR)?,
             public_origin: parse_origin("PUBLIC_ORIGIN")?,
             login_code_sender: parse_sender("LOGIN_CODE_SENDER")?,
+            block_list_key: parse_block_list_key("BLOCK_LIST_KEY")?,
         })
     }
 }
@@ -111,6 +141,10 @@ fn parse_sender(name: &'static str) -> Result<LoginCodeSenderConfig, ConfigError
             secret_access_key: required_and_not_empty("AWS_SECRET_ACCESS_KEY")?,
             from: required_and_not_empty("LOGIN_EMAIL_FROM")?,
             configuration_set: required_and_not_empty("SES_CONFIGURATION_SET")?,
+            operator: OperatorAddresses {
+                from: required_and_not_empty("OPERATOR_EMAIL_FROM")?,
+                to: required_and_not_empty("OPERATOR_EMAIL_TO")?,
+            },
         })),
         _ => Err(ConfigError::InvalidSender { name, value }),
     }
@@ -121,6 +155,11 @@ fn parse_addr(name: &'static str, default: &str) -> Result<SocketAddr, ConfigErr
     value
         .parse()
         .map_err(|_| ConfigError::InvalidAddr { name, value })
+}
+
+/// The key `name` holds; set to nothing, it is as good as missing.
+fn parse_block_list_key(name: &'static str) -> Result<BlockListKey, ConfigError> {
+    BlockListKey::new(&required(name)?).ok_or(ConfigError::Missing(name))
 }
 
 fn parse_origin(name: &'static str) -> Result<PublicOrigin, ConfigError> {

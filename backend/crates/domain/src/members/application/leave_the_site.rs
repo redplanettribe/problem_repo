@@ -12,7 +12,8 @@ use crate::members::MemberId;
 /// Storage erases the Member, their **Logins**, their consent, every session of theirs and
 /// everything kept for their address, retires their **Username** and records the departure,
 /// all of it or nothing. Someone who comes back with the same address is a new Member, and
-/// cannot pick the old Username.
+/// cannot pick the old Username. A block does not end with leaving: each **Blocked** Login
+/// joins the block list, and someone who comes back through it is Blocked again (ADR 0020).
 ///
 /// Answers whether a Member left: `false` when `member_id` is no Member's, as when they had
 /// already left from another device, and then nothing changes.
@@ -40,7 +41,9 @@ mod tests {
     use super::super::fakes::{InMemoryMembers, NOW, address, attempt_key, key, member};
     use super::super::ports::MemberCreation;
     use super::*;
-    use crate::members::{Departure, Member, Session, Username};
+    use crate::members::application::may_write;
+    use crate::members::{Block, Departure, Member, Session, Username};
+    use crate::reports::ReportReason;
 
     /// The site with two **Members**: José, logged in on two devices, and bea.
     fn site() -> InMemoryMembers {
@@ -123,6 +126,50 @@ mod tests {
         assert_eq!(new_name, MemberCreation::Created);
         let login = block_on(members.find_by_email_login(&address("jose")));
         assert_eq!(login, Ok(Some(MemberId::new(Uuid::from_u128(9)))));
+    }
+
+    fn spam_block() -> Block {
+        Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap()
+    }
+
+    /// Whether the **Member** who came back as [`become_a_member`] stores them may write.
+    fn newcomer_may_write(members: &InMemoryMembers) -> bool {
+        block_on(may_write(members, MemberId::new(Uuid::from_u128(9)), NOW)).unwrap()
+    }
+
+    #[test]
+    fn a_blocked_member_who_leaves_and_comes_back_through_the_same_login_is_still_blocked() {
+        let members = site().with_block(&address("jose"), spam_block());
+        block_on(leave_the_site(&members, member(1, "José").id(), NOW)).unwrap();
+        assert_eq!(members.listed_blocks(), [(address("jose"), spam_block())]);
+
+        become_a_member(&members, "jose", "pepe");
+
+        assert!(!newcomer_may_write(&members));
+        assert_eq!(members.blocks_by_login(), [(address("jose"), spam_block())]);
+        assert_eq!(members.listed_blocks(), []);
+    }
+
+    #[test]
+    fn a_blocked_member_who_comes_back_through_another_address_is_not_blocked() {
+        let members = site().with_block(&address("jose"), spam_block());
+        block_on(leave_the_site(&members, member(1, "José").id(), NOW)).unwrap();
+
+        become_a_member(&members, "jose.otra", "pepe");
+
+        assert!(newcomer_may_write(&members));
+        assert_eq!(members.listed_blocks(), [(address("jose"), spam_block())]);
+    }
+
+    #[test]
+    fn a_member_who_leaves_unblocked_or_with_a_lapsed_block_lists_nothing() {
+        let lapsed = Block::from_storage(ReportReason::Other, NOW);
+        let members = site().with_block(&address("bea"), lapsed);
+
+        block_on(leave_the_site(&members, member(1, "José").id(), NOW)).unwrap();
+        block_on(leave_the_site(&members, member(2, "bea").id(), NOW)).unwrap();
+
+        assert_eq!(members.listed_blocks(), []);
     }
 
     #[test]

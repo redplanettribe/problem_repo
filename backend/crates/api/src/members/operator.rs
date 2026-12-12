@@ -1,13 +1,19 @@
-use domain::members::application::{leave_the_site, reapply_leave};
-use domain::members::{MemberId, Username};
+use domain::members::application::{
+    BlockMemberError, OperatorEmail, OperatorEmailSender as _, SenderError, UnblockLoginError,
+    UnblockMemberError, block_member, leave_the_site, reapply_leave, unblock_login, unblock_member,
+};
+use domain::members::{EmailAddress, MemberId, Username};
+use domain::reports::ReportReason;
 use sqlx::PgPool;
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use super::infrastructure::{
-    PgMemberRepository, departures_that_hold_a_member_id, member_with_username,
+    BlockListKey, PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id,
+    member_with_username,
 };
+use crate::operator_arguments::{NotADate, date_given, reason_names};
 
 /// The Operator's command could not finish. What failed is already in the log. The one thing
 /// the command was doing did not happen: a **Member** who was leaving is as they were, and a
@@ -16,38 +22,256 @@ use super::infrastructure::{
 #[error("the Operator's command could not finish")]
 pub struct OperatorCommandError;
 
+/// Sends the fixed test email to the **Operator** by the route a **Report** and the cap
+/// warnings take, so a maintainer can prove the sending policy, the addresses and the mailbox
+/// before anything else uses it (spec #202).
+///
+/// # Errors
+///
+/// [`SenderError`] when the sender refused the email; why is already in the log.
+pub async fn send_operator_email_test(sender: &SenderAdapter) -> Result<(), SenderError> {
+    sender.tell_operator(&OperatorEmail::Test).await
+}
+
 /// The **Member** known by `username` leaves the site now, for the Operator, who was asked
 /// by email by a Member who can no longer log in (ADR 0017). It runs the use case the
 /// "Sí, dejar el sitio" button runs, so the erasure is the same.
 ///
 /// The name is read as the site reads one, on its folded form, so the Operator need not
 /// match its capitals or accents. Answers the id the Member had, which is what the
-/// Operator's log of the request keeps, or `None` when `username` is no Member's.
+/// Operator's log of the request keeps, or `None` when `username` is no Member's. A
+/// **Blocked** **Login** of theirs joins the block list, hashed under `block_list_key`.
 ///
 /// # Errors
 ///
 /// [`OperatorCommandError`] when the database refused.
 pub async fn leave_by_username(
     pool: &PgPool,
+    block_list_key: &BlockListKey,
+    username: &str,
+) -> Result<Option<MemberId>, OperatorCommandError> {
+    let Some(member_id) = member_known_as(pool, username).await? else {
+        return Ok(None);
+    };
+    let members = PgMemberRepository::new(pool, block_list_key);
+    let left = leave_the_site(&members, member_id, OffsetDateTime::now_utc())
+        .await
+        .map_err(|_| OperatorCommandError)?;
+    Ok(left.then_some(member_id))
+}
+
+/// The **Member** known by `username`, read as the site reads one, on its folded form, so
+/// the maintainer need not match its capitals or accents; `None` when it is no Member's.
+async fn member_known_as(
+    pool: &PgPool,
     username: &str,
 ) -> Result<Option<MemberId>, OperatorCommandError> {
     // Not `Username::new`: a Member's name must still be found if a rule tightened or a list
     // grew after they picked it.
     let username = Username::from_storage(username.to_owned());
-    let member_id = member_with_username(pool, &username)
+    member_with_username(pool, &username)
         .await
         .map_err(|error| {
             tracing::error!(%error, "cannot read the Member with that Username");
             OperatorCommandError
-        })?;
-    let Some(member_id) = member_id else {
-        return Ok(None);
-    };
-    let members = PgMemberRepository::new(pool);
-    let left = leave_the_site(&members, member_id, OffsetDateTime::now_utc())
+        })
+}
+
+/// What `backend member block` was given cannot be read. The command reads it before it
+/// connects to anything, so nothing changed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum UnreadableMemberCommand {
+    /// `--reason` was not one of the four reasons.
+    #[error("`{0}` is not a reason to block a Member; give one of {reasons}", reasons = reason_names())]
+    UnknownReason(String),
+    /// `--until` was not a date written as `YYYY-MM-DD`.
+    #[error(transparent)]
+    NotADate(#[from] NotADate),
+    /// `--email` of `backend login unblock` was not an address a **Login code** could have
+    /// been sent to, so it cannot be a **Login**.
+    #[error("`{0}` is not an email address; give the address the person logged in with")]
+    NotAnEmailAddress(String),
+}
+
+/// What `backend member block --username <name> --reason <category> [--until <date>]` asks
+/// for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MemberToBlock {
+    username: String,
+    reason: ReportReason,
+    until: Option<Date>,
+}
+
+impl MemberToBlock {
+    /// Reads what the command was given: the **Username**, one of the four reasons by the
+    /// name a **Report** gives it, and the date the block lasts until, if any, written as
+    /// `YYYY-MM-DD`.
+    ///
+    /// # Errors
+    ///
+    /// [`UnreadableMemberCommand`] names the first of the reason and the date it cannot read.
+    pub fn read(
+        username: &str,
+        reason: &str,
+        until: Option<&str>,
+    ) -> Result<Self, UnreadableMemberCommand> {
+        let reason = ReportReason::from_name(reason)
+            .ok_or_else(|| UnreadableMemberCommand::UnknownReason(reason.to_owned()))?;
+        let until = until.map(date_given).transpose()?;
+        Ok(Self {
+            username: username.to_owned(),
+            reason,
+            until,
+        })
+    }
+
+    /// The name of the reason the **Member** is blocked for.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        self.reason.name()
+    }
+}
+
+/// Why `backend member block` or `backend member unblock` changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MemberCommandError {
+    /// No **Member** has the **Username**, in any capitals or accents.
+    #[error("no Member has that Username; nothing changed")]
+    NoMember,
+    /// The block was to last until a day that has already begun, in UTC.
+    #[error("{0} has already begun in UTC; give a later date; nothing changed")]
+    UntilHasPassed(Date),
+    /// The **Member** was not **Blocked**.
+    #[error("that Member is not Blocked; nothing changed")]
+    NotBlocked,
+    /// The block list holds no entry for the address: nobody left the site while **Blocked**
+    /// with it as their **Login**, their block lapsed, or they came back as a **Member**.
+    #[error(
+        "the block list holds no entry for that address; nothing changed (a Member who has not \
+         left is unblocked with `backend member unblock`)"
+    )]
+    NotListed,
+    /// The database refused; why is already in the log, and the **Member** is as they were.
+    #[error("the database refused; the Member is as they were")]
+    Failed,
+}
+
+impl From<OperatorCommandError> for MemberCommandError {
+    fn from(_: OperatorCommandError) -> Self {
+        Self::Failed
+    }
+}
+
+/// What [`block_by_username`] recorded, for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemberBlocked {
+    /// The id of the **Member** who is now **Blocked**.
+    pub member_id: MemberId,
+    /// When the block lapses.
+    pub until: OffsetDateTime,
+}
+
+/// Blocks every **Login** of the **Member** `member.username` names, now, so they may no
+/// longer write (ADR 0020): until the start of the day given, in UTC, or for a year. Blocking
+/// a **Blocked** Member again renews the block with the new reason and date.
+///
+/// It ends no session, and the Member still logs in, reads, sends a **Report** and leaves the
+/// site.
+///
+/// # Errors
+///
+/// [`MemberCommandError`] when no **Member** has the **Username**, the date has already
+/// begun, or the database refused.
+pub async fn block_by_username(
+    pool: &PgPool,
+    block_list_key: &BlockListKey,
+    member: &MemberToBlock,
+) -> Result<MemberBlocked, MemberCommandError> {
+    let member_id = member_known_as(pool, &member.username)
+        .await?
+        .ok_or(MemberCommandError::NoMember)?;
+    let until = member.until.map(|day| day.midnight().assume_utc());
+    let members = PgMemberRepository::new(pool, block_list_key);
+    let now = OffsetDateTime::now_utc();
+    let block = block_member(&members, member_id, member.reason, until, now)
         .await
-        .map_err(|_| OperatorCommandError)?;
-    Ok(left.then_some(member_id))
+        .map_err(|error| match error {
+            BlockMemberError::UntilHasPassed => {
+                MemberCommandError::UntilHasPassed(member.until.unwrap_or(now.date()))
+            }
+            BlockMemberError::NoMember => MemberCommandError::NoMember,
+            BlockMemberError::Repository(_) => MemberCommandError::Failed,
+        })?;
+    Ok(MemberBlocked {
+        member_id,
+        until: block.until(),
+    })
+}
+
+/// Lifts the block of the **Member** known by `username`, in any capitals or accents, so a
+/// mistake costs nothing (spec #202). Answers the id the Member has, for the log.
+///
+/// # Errors
+///
+/// [`MemberCommandError`] when no **Member** has the **Username**, they are not **Blocked**,
+/// or the database refused.
+pub async fn unblock_by_username(
+    pool: &PgPool,
+    block_list_key: &BlockListKey,
+    username: &str,
+) -> Result<MemberId, MemberCommandError> {
+    let member_id = member_known_as(pool, username)
+        .await?
+        .ok_or(MemberCommandError::NoMember)?;
+    unblock_member(&PgMemberRepository::new(pool, block_list_key), member_id)
+        .await
+        .map_err(|error| match error {
+            UnblockMemberError::NotBlocked => MemberCommandError::NotBlocked,
+            UnblockMemberError::Repository(_) => MemberCommandError::Failed,
+        })?;
+    Ok(member_id)
+}
+
+/// What `backend login unblock --email <address>` asks for: the email **Login** of someone
+/// who left the site while **Blocked**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginToUnblock(EmailAddress);
+
+impl LoginToUnblock {
+    /// Reads the address the command was given, as a **Login** keeps it: trimmed and
+    /// lowercased, so the maintainer need not match its capitals.
+    ///
+    /// # Errors
+    ///
+    /// [`UnreadableMemberCommand::NotAnEmailAddress`] when no **Login code** could ever have
+    /// been sent to it.
+    pub fn read(email: &str) -> Result<Self, UnreadableMemberCommand> {
+        EmailAddress::new(email)
+            .map(Self)
+            .map_err(|_| UnreadableMemberCommand::NotAnEmailAddress(email.to_owned()))
+    }
+}
+
+/// Takes the **Login** of someone who left the site while **Blocked** off the block list, by
+/// hashing its address under `block_list_key`, so a mistake costs nothing once there is no
+/// **Username** to name them by (spec #202). Someone who comes back through it is then not
+/// Blocked.
+///
+/// # Errors
+///
+/// [`MemberCommandError::NotListed`] when the list holds no entry for the address, or
+/// [`MemberCommandError::Failed`] when the database refused.
+pub async fn unblock_login_by_email(
+    pool: &PgPool,
+    block_list_key: &BlockListKey,
+    login: &LoginToUnblock,
+) -> Result<(), MemberCommandError> {
+    unblock_login(&PgMemberRepository::new(pool, block_list_key), &login.0)
+        .await
+        .map_err(|error| match error {
+            UnblockLoginError::NotListed => MemberCommandError::NotListed,
+            UnblockLoginError::Repository(_) => MemberCommandError::Failed,
+        })
 }
 
 /// The departures list: every departure that still holds the id the **Member** had, one per
@@ -105,7 +329,8 @@ pub enum ReapplyLeavesError {
 /// database backup was restored, so that the restore brings no erased **Member** back
 /// (ADR 0017).
 ///
-/// Each **Member** listed whom the backup holds is erased as leaving erased them, and each
+/// Each **Member** listed whom the backup holds is erased as leaving erased them, a
+/// **Blocked** **Login** of theirs joining the block list again, and each
 /// departure the backup does not hold is recorded again with the time the Member left. A
 /// leave the restored database already holds is left alone, so running it twice changes
 /// nothing more. The whole list is read before anything changes; blank lines are skipped.
@@ -115,10 +340,11 @@ pub enum ReapplyLeavesError {
 /// [`ReapplyLeavesError`]: a line that cannot be read, or the database's refusal.
 pub async fn reapply_leaves(
     pool: &PgPool,
+    block_list_key: &BlockListKey,
     departures: &str,
 ) -> Result<LeavesReapplied, ReapplyLeavesError> {
     let departures = read_departures(departures)?;
-    let members = PgMemberRepository::new(pool);
+    let members = PgMemberRepository::new(pool, block_list_key);
     let mut erased_again = 0;
     for &(member_id, departed_at) in &departures {
         let erased = reapply_leave(&members, member_id, departed_at)

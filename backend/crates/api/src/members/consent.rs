@@ -4,4 +4,4 @@
 /// same pull request, and every **Member** whose consent is to an older version is asked again.
 /// A typo fix does not. CONTRIBUTING.md, "Changing the Privacy notice", lists what a bump
 /// changes with it.
-pub const CONSENT_VERSION: u32 = 1;
+pub const CONSENT_VERSION: u32 = 2;

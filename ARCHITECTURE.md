@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, and Problems is still read-only.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show one.
 
 Two paths cross these layers:
 
@@ -57,8 +57,18 @@ crates/domain/src/
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
   problems/                the Problems feature
-    mod.rs                 re-exports Problem and ProblemError
+    mod.rs                 re-exports Problem, ProblemError and Hiding
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
+    hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
+                           one of the four reasons of a Report and a note for maintainers
+    application/           the use cases a maintainer's commands run, and the port they need
+      mod.rs               re-exports each use case and the port
+      ports.rs             ProblemRepository, which names a Problem by its number and answers
+                           RepositoryError of members/, and ProblemState, Shown or Hidden
+      hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
+      unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
+                           recorded; and its unit tests
+      fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
   members/                 the Members feature
     mod.rs                 re-exports the entities and value objects below
     member.rs              the Member entity, its id value object (MemberId) and their unit tests
@@ -77,16 +87,46 @@ crates/domain/src/
                            site-wide
     departure.rs           the Departure entity: the record that a Member left the site, the 8
                            days it keeps their id and the 5 years it is kept
+    block.rs               the Block a maintainer records on a Login: one of the four reasons of
+                           a Report, and when it lapses, a year on unless a date is given
+                           (BlockError); whether it is in force at a moment; and its unit tests
     application/           the use cases and the ports they need
       mod.rs               re-exports each use case and the ports
       ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
-                           MemberCreation) and RepositoryError; LoginCodeSender and SenderError
+                           MemberCreation, and the block list, which it keys as the adapter
+                           sees fit) and RepositoryError; LoginCodeSender and SenderError;
+                           OperatorEmailSender and OperatorEmail, what the site tells the
+                           Operator by email
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
-                           forget_old_departures, reapply_leave), each with its unit tests
+                           forget_old_departures, reapply_leave, block_member, unblock_member,
+                           unblock_login, lift_lapsed_blocks), each with its unit tests
+      may_write.rs         may_write: the one place that answers whether a Member may write,
+                           which every write asks: not while a block on one of their Logins is
+                           in force; and its unit tests
       fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
+  reports/                 the Reports feature
+    mod.rs                 re-exports Report, its reason (ReportReason), what was typed
+                           (TypedReport), its rules (ReportError) and ReportCap
+    report.rs              the Report entity: one of four reasons, a text of at most 1,000
+                           characters, a reply address that is an EmailAddress or none, the client
+                           and when it was received, the 24 hours it keeps its client and the
+                           calendar year it is kept; and its unit tests
+    report_cap.rs          ReportCap: the caps on Reports, per client and across the site, as
+                           constants with their rolling windows; and its unit tests
+    application/
+      ports.rs             ReportRepository, which answers RepositoryError of members/, and
+                           ReportsCounted, which Reports a cap counts
+      send_report.rs       send_report: refuses a client over its cap, stores a Report unless its
+                           client reported the same Problem within 24 hours, and emails a stored
+                           one to the Operator until the site is over its cap, warning once
+                           (ReportedProblem names the Problem); and its unit tests
+      forget_old_reports.rs  forget_old_reports: clears the client of a Report after 24 hours
+                           and deletes the Report after a year; and its unit tests
+      fakes.rs             the handwritten in-memory fakes of the port and of
+                           OperatorEmailSender, compiled for tests only
 ```
 
 ### `backend/crates/api`: the adapters
@@ -95,6 +135,11 @@ crates/domain/src/
 crates/api/src/
   lib.rs                   the crate's public surface, re-exported for `server` and the tests
   app.rs                   the single composition root: AppState, the router, the OpenAPI document
+  cleanup.rs               clean_up(), which `backend serve` runs every hour: it runs each
+                           feature's own
+  operator_arguments.rs    what several features' Operator commands read alike: date_given()
+                           and NotADate, a date strictly as YYYY-MM-DD, for `--since` and
+                           `--until`; and reason_names(), the four reasons a refusal lists
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
@@ -102,11 +147,17 @@ crates/api/src/
                            or stand up a Pending login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today;
                            CONTRIBUTING.md says when to bump it
-    cleanup.rs             clean_up(), which `backend serve` runs every hour
+    cleanup.rs             clean_up(), the feature's part of the hourly cleanup
     operator.rs            what the `backend member` commands run for the Operator:
                            leave_by_username(), the use case of the "Sí, dejar el sitio"
                            button; list_departures() and reapply_leaves(), which write and read
-                           the departures list around the restore of a database backup
+                           the departures list around the restore of a database backup;
+                           MemberToBlock, block_by_username() and unblock_by_username(), what
+                           `backend member block` and `backend member unblock` read and run;
+                           LoginToUnblock and unblock_login_by_email(), what `backend login
+                           unblock` reads and runs;
+                           and send_operator_email_test(), what `backend operator email-test`
+                           runs
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
                            check_login_code, become_member, cancel_pending_login,
@@ -132,28 +183,47 @@ crates/api/src/
       secret_token.rs      the random token a cookie carries; session_token.rs and login_token.rs
                            wrap it, and are the one place each that hashes it
       login_token.rs       LoginToken, and issue_login_code(), which draws a Login code
-      sender.rs            SenderAdapter, the enum that implements LoginCodeSender: Ses, Log and
-                           Recording, which keeps the codes in memory for the tests
+      sender.rs            SenderAdapter, the enum that implements LoginCodeSender and
+                           OperatorEmailSender: Ses, Log and Recording, which keeps the codes and
+                           the emails to the Operator in memory for the tests, and can be told
+                           to refuse the latter
       ses.rs               SesSender: the one request to the SES HTTP API
       sigv4.rs             AWS Signature Version 4, which signs that request
-      login_email.rs       the subject and the body of the email, in Spanish
+      login_email.rs       the subject and the body of the Login code email, in Spanish
+      operator_email.rs    the subject, the body and the Reply-To of each email to the
+                           Operator (the test email and a Report), in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed
                            Privacy notice, the transaction that erases a Member, the one that
-                           erases a Member a restored backup brought back, and how the records
-                           of departures age
+                           erases a Member a restored backup brought back, how the records
+                           of departures age, the block on each Login: recorded, cleared,
+                           read and lifted once it lapses, and the block list: carried over
+                           onto a Login that becomes a Member, taken off and cleaned
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
-                           and erase_member_again(), the same after a backup restore
+                           and erase_member_again(), the same after a backup restore; both
+                           list each Blocked Login first
+      block_list.rs        BlockListKey, BLOCK_LIST_KEY: the one place a Login is hashed for the
+                           block list (ADR 0020), an HMAC-SHA-256 of its issuer and subject,
+                           each after its length; and the writes that list a departing
+                           Member's blocks, take a Login's entry off and delete the lapsed
+                           ones
       queries.rs           the read queries (login_email, member_with_username,
                            departures_that_hold_a_member_id)
-  problems/                the Problems feature, the shape a read-only feature copies
-    mod.rs                 re-exports routes()
+  problems/                the Problems feature, the shape a feature's reads copy
+    mod.rs                 re-exports routes(), the Operator's commands, and for a feature that
+                           hangs from a Problem, the read of one by number and its address
+    operator.rs            what `backend problem hide` and `backend problem unhide` run:
+                           ProblemToHide and problem_number_given(), which read what the command
+                           was given, and hide_problem_by_number() and unhide_problem_by_number(),
+                           which run the use cases
     http/
       mod.rs
       routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
+      address.rs           a Problem's address: problem_number(), how a request names one, and
+                           problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
                            description, ProblemSitemapEntryResponse for the sitemap), built
@@ -163,13 +233,32 @@ crates/api/src/
       mod.rs
       queries.rs           the read queries (list, count, by_number, sitemap) and
                            visible_problems!, the one place that decides which Problems a read
-                           shows
+                           shows: every one not Hidden
+      problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
+                           which reads problems directly, since it must find a Hidden one
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemSitemapEntryReadModel)
+  reports/                 the Reports feature, a write that copies members/; its route is
+                           merged into the Problems' in app.rs, since a Report hangs from one
+    mod.rs                 re-exports routes(), clean_up and the Operator's command
+    cleanup.rs             clean_up(), the feature's part of the hourly cleanup
+    operator.rs            what `backend report list --since <date>` runs: report_list_since(),
+                           which reads the date, and list_reports(), which writes the list
+    http/
+      routes.rs            the handler (send_report) and its #[utoipa::path] annotation
+      requests.rs          the request DTO (ReportForm), with the honeypot; private to http
+      report_outcome.rs    where the browser is sent after sending a Report: the 303s and the
+                           outcome codes their query strings carry
+    infrastructure/
+      report_repository.rs PgReportRepository, the sqlx implementation of ReportRepository
+      queries.rs           the read query of the Operator's list (received_since), which reads
+                           problems without visible_problems!, so a Hidden one's Reports are listed
+      read_models.rs       the struct it fills (ReportReadModel)
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
-    client.rs              Client: who a request comes from, the way the login caps count it
+    client.rs              Client: who a request comes from, the way the login caps count it and
+                           a Report records it
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
   platform/                process wiring
     config.rs              environment configuration
@@ -190,8 +279,8 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures` and `member reapply-leaves`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures` and `api::reapply_leaves` for the Operator.
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>]`, `member unblock --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -209,10 +298,15 @@ frontend/
                            site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
-                           anything else with the 404 page, all before it renders
+                           anything else with the 404 page, all before it renders; it thanks
+                           the person who reported it and links to its Report form
+    problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
+                           noindex; its address answers 308 and 404 as the Problem's page does
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
+    normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
+                           consents to them
     entrar/page.tsx        the login page: the form that asks for a Login code
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
@@ -229,14 +323,18 @@ frontend/
       problems.ts          the Problems API module: listProblems(), readProblem(),
                            listProblemSitemapEntries(), their types, and problemPath(), the one
                            function that builds a Problem's address
+      reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
+                           and reportFormPath(), the form's address below the Problem's
       members.ts           the Members API module: currentMember(), cached for the request being
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id and the cookies an API
                            call forwards (request-context.ts), the site and API URLs,
-                           the address the Operator is written to (operator.ts), the Member a
-                           page renders for once their consent is current (consent.ts), the
-                           Open Graph fields every page spreads into its own (open-graph.ts)
+                           the address the Operator is written to (operator.ts), the Problem
+                           an address segment names, or its 308 or 404 (problem-address.ts),
+                           the Member a page renders for once their consent is current
+                           (consent.ts), the Open Graph fields every page spreads into its own
+                           (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
@@ -264,6 +362,7 @@ frontend/
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
 | Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
+| Reading an argument that the Operator's commands of several features take alike, such as a date | `crates/api/src/operator_arguments.rs`; what one feature's command reads stays in its `operator.rs` |
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
 | A backend test of an entity or a use case | The entity's or the use case's own file |
 | Something several test files of `api` need | `crates/api/tests/common/mod.rs` |
@@ -332,10 +431,11 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code** from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs` and leaving the site in `tests/leave.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with | `crates/server/tests/serve.rs` |
+| The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide` and `problem unhide` refuse a number or a reason they cannot read, that `member block` refuses a reason or a date, and `login unblock` an address, it cannot read | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
@@ -355,12 +455,13 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
-Today that is every row; **Hidden** and **Removed** are added there.
+Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
+Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one.
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
 A failed call throws, so the error page renders rather than an empty list.
-`readProblem()` answers null for the API's `404` only, so `app/problemas/[address]/page.tsx` renders the `404` page for that and the error page for any other failure.
+`readProblem()` answers null for the API's `404` only, so `problemAt()` of `lib/problem-address.ts`, which both `app/problemas/[address]/page.tsx` and its Report form call, renders the `404` page for that and the error page for any other failure.
 `app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
@@ -454,7 +555,8 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 }
 ```
 
-A use case need not be driven by a handler: `members::clean_up`, which `backend serve` calls every hour, drives `delete_ended_sessions` the same way, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
+A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
+The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member`, `unblock_member` and `unblock_login`.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 

@@ -53,7 +53,7 @@ async fn ask_for_code(site: &Site, email: &str) -> Asked {
     assert!(pair.starts_with("__Host-login="), "{set_cookie}");
     Asked {
         cookie: pair.to_owned(),
-        code: site.login_codes.last_code_sent_to(email).unwrap(),
+        code: site.emails.last_code_sent_to(email).unwrap(),
     }
 }
 
@@ -293,7 +293,9 @@ async fn a_code_typed_after_the_cleanup_deleted_its_attempt_no_longer_works(pool
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
     let_the_codes_age(&pool, "10 minutes").await;
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
     assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 0);
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;

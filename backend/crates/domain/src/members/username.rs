@@ -44,6 +44,9 @@ const RESERVED: &[&str] = &[
     "salir",
     "perfil",
     "privacidad",
+    "normas",
+    "publicar",
+    "miembros",
     "api",
     "problemrepository",
     "problem_repository",
@@ -388,6 +391,9 @@ mod tests {
             "entrar",
             "perfil",
             "privacidad",
+            "normas",
+            "publicar",
+            "miembros",
             "api",
             "problemrepository",
             "redplanettribe",
@@ -406,6 +412,9 @@ mod tests {
     fn a_reserved_name_is_matched_on_its_folded_form() {
         assert_eq!(refusal("Admín"), Some(UsernameError::NotAvailable));
         assert_eq!(refusal("ENTRAR"), Some(UsernameError::NotAvailable));
+        assert_eq!(refusal("NORMAS"), Some(UsernameError::NotAvailable));
+        assert_eq!(refusal("Públicar"), Some(UsernameError::NotAvailable));
+        assert_eq!(refusal("Míembros"), Some(UsernameError::NotAvailable));
     }
 
     #[test]

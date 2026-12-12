@@ -11,7 +11,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 // version the API holds. It is rewritten with each bump, together with `change` in the message
 // catalogue, which says what changed (CONTRIBUTING.md, "Changing the Privacy notice"). A change
 // that only fixes wording moves neither.
-const CHANGED_ON = "2026-12-09";
+const CHANGED_ON = "2026-12-12";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("ConsentPage");

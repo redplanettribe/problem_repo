@@ -287,6 +287,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tells the Operator that a Problem should not be on the site, by storing a Report and
+         *     emailing it to them, then sends the browser back to the Problem's page.
+         * @description A plain HTML form posts here, logged in or not, so every answer but a malformed or
+         *     cross-site request, or a number that is not one, is a `303`. Nothing stored identifies who
+         *     sent it: only what was typed, the client it came from and when it arrived. A stored Report
+         *     is emailed to the Operator, answered at the reply address when one was given; an email that
+         *     fails is logged and changes nothing in the answer. Once the whole site has stored 30
+         *     Reports in an hour or 100 in a day, the next ones are stored and not emailed until the
+         *     window rolls over; the one that filled the cap warned the Operator. A Report the site
+         *     received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
+         *     that fills the honeypot, which is discarded, and a second one of the same Problem from the
+         *     same client within 24 hours, which is not stored twice. A refusal is answered `303` to the
+         *     form, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`
+         *     (no reason picked), `error=largo` (the text is over 1,000 characters), `error=correo`
+         *     (the reply address is not an email address), or `error=limite` (the client already sent 3
+         *     Reports in the last hour or 10 in the last day, and nothing was stored). A number no
+         *     visible Problem has is answered `303` to `/problemas/<number>`, which renders the `404`
+         *     page.
+         */
+        post: operations["sendReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session/logout": {
         parameters: {
             query?: never;
@@ -558,6 +594,25 @@ export interface components {
          * @enum {string}
          */
         ReadyStatus: "ready" | "unavailable";
+        /** @description What the **Report** form at `/problemas/<number>-<slug>/reportar` posts. */
+        ReportForm: {
+            /**
+             * @description The reason picked: `personal-data`, `spam`, `offensive-or-illegal` or `other`. A form
+             *     without the field, or with any other value, is answered as one where no reason was
+             *     picked.
+             */
+            reason?: string;
+            /** @description The address the Operator may reply to; it may be empty or absent. */
+            reply_address?: string;
+            /** @description "Cuéntanos más", at most 1,000 characters once trimmed; it may be empty or absent. */
+            text?: string;
+            /**
+             * @description A honeypot, a field a person never sees or reaches. A form that fills it is answered as
+             *     a Report the site received, and is discarded. Named for what a script fills in by
+             *     reflex; the site's own "¿Dónde se usa?" field is unrelated.
+             */
+            website?: string;
+        };
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
             /**
@@ -1084,6 +1139,69 @@ export interface operations {
                 };
             };
             /** @description No visible Problem has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sendReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ReportForm"];
+            };
+        };
+        responses: {
+            /** @description The Report was received and `Location` is the Problem's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Problem has the number and `Location` is `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
             404: {
                 headers: {
                     [name: string]: unknown;

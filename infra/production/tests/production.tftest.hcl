@@ -162,8 +162,10 @@ run "env_vars" {
       AWS_ACCESS_KEY_ID     = "AKIAEXAMPLEKEYID"
       LOGIN_EMAIL_FROM      = "codigo@login.soluciones.redplanettribe.org"
       SES_CONFIGURATION_SET = "problem-repo-login"
+      OPERATOR_EMAIL_TO     = "privacidad@redplanettribe.org"
+      OPERATOR_EMAIL_FROM   = "avisos@login.soluciones.redplanettribe.org"
     }
-    error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info, LOG_FORMAT=json and the six plain login variables of spec #120."
+    error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info, LOG_FORMAT=json, the six plain login variables of spec #120 and the two Operator email addresses of spec #202."
   }
 
   assert {
@@ -172,8 +174,8 @@ run "env_vars" {
   }
 
   assert {
-    condition     = keys(sevalla_application_environment_variable.secret) == ["AWS_SECRET_ACCESS_KEY", "DATABASE_URL"]
-    error_message = "DATABASE_URL and AWS_SECRET_ACCESS_KEY, and nothing else, must be secret env vars."
+    condition     = keys(sevalla_application_environment_variable.secret) == ["AWS_SECRET_ACCESS_KEY", "BLOCK_LIST_KEY", "DATABASE_URL"]
+    error_message = "DATABASE_URL, AWS_SECRET_ACCESS_KEY and BLOCK_LIST_KEY, and nothing else, must be secret env vars."
   }
 
   assert {
@@ -216,6 +218,32 @@ run "database_url" {
   assert {
     condition     = length(nonsensitive(random_password.db.result)) == 40 && can(regex("^[A-Za-z0-9]+$", nonsensitive(random_password.db.result)))
     error_message = "The generated password must be 40 alphanumeric characters."
+  }
+}
+
+# The key of the Blocked Login hash (ADR 0020): generated, so no human sees it. Replacing it
+# voids the block list, which the ADR accepts.
+run "block_list_key" {
+  command = apply
+
+  assert {
+    condition     = nonsensitive(sevalla_application_environment_variable.secret["BLOCK_LIST_KEY"].value == random_password.block_list_key.result)
+    error_message = "BLOCK_LIST_KEY must be the generated key."
+  }
+
+  assert {
+    condition     = issensitive(random_password.block_list_key.result) && issensitive(sevalla_application_environment_variable.secret["BLOCK_LIST_KEY"].value)
+    error_message = "BLOCK_LIST_KEY must never appear in a plan."
+  }
+
+  assert {
+    condition     = length(nonsensitive(random_password.block_list_key.result)) == 64 && can(regex("^[A-Za-z0-9]+$", nonsensitive(random_password.block_list_key.result)))
+    error_message = "The generated block list key must be 64 alphanumeric characters."
+  }
+
+  assert {
+    condition     = random_password.block_list_key.length == 64 && !random_password.block_list_key.special && random_password.block_list_key.upper && random_password.block_list_key.lower && random_password.block_list_key.numeric
+    error_message = "The block list key must be 64 alphanumeric characters."
   }
 }
 
@@ -363,11 +391,16 @@ run "sending_key" {
           "arn:aws:ses:us-east-1:123456789012:configuration-set/problem-repo-login",
         ]
         Condition = {
-          StringEquals = { "ses:FromAddress" = "codigo@login.soluciones.redplanettribe.org" }
+          StringEquals = {
+            "ses:FromAddress" = [
+              "codigo@login.soluciones.redplanettribe.org",
+              "avisos@login.soluciones.redplanettribe.org",
+            ]
+          }
         }
       }]
     }
-    error_message = "The sending key may only ses:SendEmail, on our identity and configuration set, from codigo@login.soluciones.redplanettribe.org."
+    error_message = "The sending key may only ses:SendEmail, on our identity and configuration set, from codigo@ or avisos@login.soluciones.redplanettribe.org."
   }
 
   assert {

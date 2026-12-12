@@ -1,9 +1,10 @@
 use time::OffsetDateTime;
 
 use crate::members::{
-    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
+    Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
+use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -172,6 +173,11 @@ pub trait MemberRepository {
     /// The **Username** is unique on its folded form among **Members** and the retired ones
     /// (ADR 0013), and an address is the **Login** of one **Member**; storage holds both, so
     /// two people who ask at once cannot both be answered [`MemberCreation::Created`].
+    ///
+    /// When the block list holds `address`, because someone left the site while it was
+    /// **Blocked**, the entry is deleted in the same step, and the new **Login** starts
+    /// Blocked with its reason and date unless the block lapsed by the moment the Member
+    /// consented (ADR 0020).
     async fn create(
         &self,
         member: &Member,
@@ -199,6 +205,10 @@ pub trait MemberRepository {
     /// **Pending login** and record of a sent **Login code** for the address of their email
     /// Login. The folded form of their **Username** joins the retired ones, which nobody may
     /// take again, and the departure is recorded with the id and the time.
+    ///
+    /// Each of their **Logins** that is **Blocked** at `departed_at` joins the block list with
+    /// the block's reason and date, kept so that it names no address and no **Member**
+    /// (ADR 0020): someone who comes back through it is Blocked again.
     async fn erase(
         &self,
         member_id: MemberId,
@@ -208,8 +218,9 @@ pub trait MemberRepository {
     /// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
     /// restored database backup brought back, and answers whether they were back (ADR 0017).
     ///
-    /// All of it or nothing. What is erased and retired is what [`Self::erase`] erases and
-    /// retires. The departure is recorded with the id and the time unless one is already
+    /// All of it or nothing. What is erased, retired and listed is what [`Self::erase`]
+    /// erases, retires and lists, and a Login already on the block list is listed again with
+    /// the block the backup held. The departure is recorded with the id and the time unless one is already
     /// kept for that id, and it is recorded whether or not the Member was back, so doing
     /// this twice changes nothing more.
     async fn erase_again(
@@ -229,12 +240,39 @@ pub trait MemberRepository {
         &self,
         departed_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
+
+    /// Records `block` on every **Login** of the **Member** `member_id`, in place of any
+    /// block recorded before, and answers whether the Member has a Login; when they have
+    /// none, as when they left the site a moment ago, nothing changes (ADR 0020).
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
+
+    /// Clears the block of every **Login** of the **Member** `member_id`, and answers
+    /// whether one of them was **Blocked**, lapsed or not.
+    async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError>;
+
+    /// The block recorded on each **Login** of the **Member** `member_id` that has one,
+    /// lapsed or not: the repository applies no rule.
+    async fn blocks(&self, member_id: MemberId) -> Result<Vec<Block>, RepositoryError>;
+
+    /// Clears every block that lapses at or before `until_at_or_before`.
+    async fn lift_blocks(&self, until_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
+
+    /// Deletes the block list's entry for the email **Login** `address`, of someone who left
+    /// the site while **Blocked**, and answers whether there was one, lapsed or not.
+    async fn unlist_block(&self, address: &EmailAddress) -> Result<bool, RepositoryError>;
+
+    /// Deletes every entry of the block list whose block lapses at or before
+    /// `until_at_or_before`.
+    async fn delete_listed_blocks(
+        &self,
+        until_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 }
 
-/// The **Login code** could not be handed over for delivery. The adapter has already logged
-/// why.
+/// An email, a **Login code** or one to the **Operator**, could not be handed over for
+/// delivery. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the Login code could not be sent")]
+#[error("the email could not be sent")]
 pub struct SenderError;
 
 /// What carries a **Login code** to an address (ADR 0012).
@@ -248,4 +286,42 @@ pub struct SenderError;
 pub trait LoginCodeSender {
     /// Sends `code` to `address`.
     async fn send(&self, address: &EmailAddress, code: LoginCode) -> Result<(), SenderError>;
+}
+
+/// What the site tells the **Operator** by email (spec #202). It names the message and carries
+/// its facts; the adapter writes the Spanish subject, body and `Reply-To` from them, as it
+/// writes the **Login code** email.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OperatorEmail {
+    /// The fixed message `backend operator email-test` sends, which proves the route to the
+    /// Operator's mailbox before anything else uses it.
+    Test,
+    /// A **Report** was stored about the **Problem** numbered `problem_number`, whose page is
+    /// at `problem_address`. The Operator's answer goes to the reporter's address, when they
+    /// gave one.
+    Report {
+        report: Report,
+        problem_number: i64,
+        /// The page's absolute address, so the Operator opens it from their mail program.
+        problem_address: String,
+        /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
+        /// until the window rolls over, so this one warns the Operator, once.
+        fills_site_cap: Option<ReportCap>,
+    },
+}
+
+/// What carries an email to the **Operator's** mailbox: the one route a **Report** and the
+/// cap warnings take (spec #202). It is implemented by the adapters of [`LoginCodeSender`],
+/// which also know the address it comes from and the Operator's.
+///
+/// A caller logs nothing more and fails nothing when it gets [`SenderError`]: what caused the
+/// email has happened whether or not the Operator hears of it. Only the command that tests
+/// the route reports the failure.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait OperatorEmailSender {
+    /// Sends `email` to the Operator.
+    async fn tell_operator(&self, email: &OperatorEmail) -> Result<(), SenderError>;
 }

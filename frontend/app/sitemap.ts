@@ -12,6 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   return [
     { url: new URL("/", siteUrl()).href, changeFrequency: "daily" },
     { url: new URL("/privacidad", siteUrl()).href },
+    { url: new URL("/normas", siteUrl()).href },
     ...problems.map((problem) => ({
       url: new URL(problemPath(problem), siteUrl()).href,
       lastModified: problem.updatedAt,

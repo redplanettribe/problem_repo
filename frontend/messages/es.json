@@ -22,7 +22,31 @@
     "publishedOn": "Publicado el {date}"
   },
   "ProblemPage": {
-    "back": "← Problemas"
+    "back": "← Problemas",
+    "reported": "Gracias. Recibimos tu reporte.",
+    "report": "Reportar este Problema"
+  },
+  "ReportPage": {
+    "title": "Reportar «{title}»",
+    "reasonLegend": "¿Por qué lo reportas?",
+    "reasons": {
+      "personalData": "Contiene datos personales míos o de otra persona",
+      "spam": "Es spam o publicidad",
+      "offensiveOrIllegal": "Es ofensivo o ilegal",
+      "other": "Otro"
+    },
+    "textLabel": "Cuéntanos más (opcional)",
+    "replyAddressLabel": "Tu correo (opcional)",
+    "replyAddressHint": "Solo lo usamos para responderte.",
+    "notice": "Tu reporte lo recibe el equipo de Problem Repository. El correo es opcional y solo lo usamos para responderte. Borramos el reporte al año y la dirección de tu conexión a las 24 horas. Más detalles en el <privacy>Aviso de privacidad</privacy>.",
+    "submit": "Enviar reporte",
+    "cancel": "Cancelar",
+    "errors": {
+      "noReason": "Elige un motivo.",
+      "textTooLong": "Usa como máximo 1000 caracteres.",
+      "invalidReplyAddress": "Escribe un correo válido o deja el campo vacío.",
+      "tooMany": "Enviaste varios reportes. Inténtalo más tarde o escríbenos a <contact>{email}</contact>."
+    }
   },
   "ServerError": {
     "status": "Error 500",
@@ -41,7 +65,8 @@
     "logOut": "Salir"
   },
   "Footer": {
-    "privacy": "Privacidad"
+    "privacy": "Privacidad",
+    "postingRules": "Normas"
   },
   "LoginPage": {
     "title": "Entrar",
@@ -80,7 +105,7 @@
     "usernameLabel": "Elige tu nombre de usuario",
     "hint": "De 3 a 20 caracteres: letras, números y guion bajo (_), empezando con una letra. Se muestra tal como lo escribas. <strong>No podrás cambiarlo después.</strong>",
     "isOldEnough": "Tengo 15 años o más.",
-    "acceptsNotice": "Acepto el <privacy>Aviso de privacidad</privacy>. Entiendo que mi nombre de usuario se muestra públicamente junto a lo que publique.",
+    "acceptsNotice": "Acepto el <privacy>Aviso de privacidad</privacy>. Mi nombre de usuario, lo que publique y mi página pública son visibles para cualquier persona.",
     "submit": "Crear mi nombre de usuario",
     "cancel": "Cancelar",
     "cancelHint": "Si sales ahora no guardamos nada. Tu correo solo queda pendiente hasta que elijas un nombre.",
@@ -131,8 +156,8 @@
   "ConsentPage": {
     "title": "Actualizamos el aviso de privacidad",
     "greeting": "Hola, {username}. Cambiamos el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>: {change}. Para seguir entrando necesitamos que lo aceptes.",
-    "change": "publicamos su primera versión",
-    "accepts": "Acepto el Aviso de privacidad vigente. Mi nombre de usuario se sigue mostrando públicamente junto a lo que publique.",
+    "change": "ahora los Miembros pueden publicar, votar y subir fotos, cada Miembro tiene una página pública y cualquiera puede reportar una publicación",
+    "accepts": "Acepto el Aviso de privacidad vigente. Mi nombre de usuario, lo que publique y mi página pública son visibles para cualquier persona.",
     "submit": "Aceptar y seguir",
     "decline": "No acepto",
     "errors": {
@@ -141,12 +166,12 @@
   },
   "PrivacyNotice": {
     "title": "Aviso de privacidad",
-    "description": "Qué datos personales guarda Problem Repository de sus Miembros, para qué los usa, cuánto tiempo los conserva y cómo ejercer tus derechos.",
+    "description": "Qué datos personales trata Problem Repository, de sus Miembros y de quienes no lo son, para qué los usa, cuánto tiempo los conserva y cómo ejercer tus derechos.",
     "effectiveFrom": "Vigente desde el {date}",
-    "intro": "Este aviso explica qué datos personales tuyos trata Problem Repository, para qué y qué puedes hacer al respecto. Contiene todo lo que pide el artículo 12 de la Ley Orgánica de Protección de Datos Personales de Ecuador.",
+    "intro": "Este aviso explica qué datos personales tuyos trata Problem Repository, para qué y qué puedes hacer al respecto. Contiene todo lo que pide el artículo 12 de la Ley Orgánica de Protección de Datos Personales de Ecuador. Vale para los Miembros y, en la sección «Si no eres Miembro», para quien envía un reporte o aparece en algo que publicó otra persona.",
     "summary": {
       "title": "En pocas palabras",
-      "body": "<ul><li>Puedes leer todo el sitio sin entrar.</li><li>Si entras, guardamos tu correo. Solo lo usamos para enviarte códigos de acceso, y no se muestra en el sitio.</li><li>Al hacerte Miembro eliges un nombre de usuario. Ese nombre es público: se muestra junto a lo que publiques.</li><li>Para ser Miembro tienes que tener 15 años o más.</li><li>No vendemos tus datos, no mostramos publicidad y no te enviamos boletines ni avisos.</li><li>Tus datos se guardan en Estados Unidos, con dos empresas que trabajan para nosotros: Sevalla y Amazon.</li><li>Puedes dejar el sitio cuando quieras, por tu cuenta, y borramos tus datos en el momento.</li><li>Si tienes dudas o quieres ejercer tus derechos, escríbenos a <contact>{email}</contact>.</li></ul>"
+      "body": "<ul><li>Puedes leer todo el sitio sin entrar.</li><li>Si entras, guardamos tu correo. Solo lo usamos para enviarte códigos de acceso, y no se muestra en el sitio.</li><li>Al hacerte Miembro eliges un nombre de usuario. Ese nombre es público: se muestra junto a lo que publiques.</li><li>Lo que publiques (problemas, soluciones y fotos) es público y cualquiera puede verlo. Los buscadores pueden mostrarlo.</li><li>Tienes una página pública con tu nombre de usuario y lo que publicaste. No la ofrecemos a los buscadores y desaparece en el momento si dejas el sitio.</li><li>De tus fotos guardamos solo una copia limpia, sin la ubicación ni los demás datos del archivo.</li><li>Tus votos no se muestran: solo se ve el total.</li><li>Puedes eliminar lo que publicaste cuando quieras y se borra en el momento. Si dejas el sitio, lo que publicaste se queda sin tu nombre y ya no podrás eliminarlo.</li><li>Para ser Miembro tienes que tener 15 años o más.</li><li>No vendemos tus datos, no mostramos publicidad y no te enviamos boletines ni avisos.</li><li>Tus datos se guardan en Estados Unidos, con empresas que trabajan para nosotros: Sevalla, Amazon y Cloudflare.</li><li>Puedes dejar el sitio cuando quieras, por tu cuenta, y borramos tus datos en el momento, salvo lo que dice el punto sobre bloqueos.</li><li>Si bloqueamos tu acceso para publicar por abuso, guardamos una huella cifrada de tu correo hasta por 1 año, aunque dejes el sitio, para que el bloqueo siga.</li><li>Si no eres Miembro y algo publicado aquí tiene datos tuyos, puedes reportarlo o escribirnos y lo ocultamos mientras lo revisamos.</li><li>Si tienes dudas o quieres ejercer tus derechos, escríbenos a <contact>{email}</contact>.</li></ul>"
     },
     "details": {
       "title": "El aviso completo"
@@ -154,27 +179,27 @@
     "items": {
       "purposes": {
         "title": "Para qué usamos tus datos",
-        "body": "<p>Usamos tus datos para esto y para nada más:</p><ul><li><strong>Tu correo</strong>, para enviarte un código de acceso cada vez que entras y para reconocerte cuando vuelves.</li><li><strong>Tu nombre de usuario</strong>, para mostrar públicamente quién publicó cada cosa en el sitio.</li><li><strong>La dirección de internet (IP) de tu conexión</strong>, para limitar cuántos códigos de acceso se envían y evitar abusos.</li><li><strong>La fecha en que aceptaste este aviso y la versión que aceptaste</strong>, para poder demostrar que diste tu consentimiento.</li></ul>"
+        "body": "<p>Usamos tus datos para esto y para nada más:</p><ul><li><strong>Tu correo</strong>, para enviarte un código de acceso cada vez que entras y para reconocerte cuando vuelves.</li><li><strong>Tu nombre de usuario</strong>, para mostrar públicamente quién publicó cada cosa y para darte una página pública con lo que publicaste.</li><li><strong>Lo que publicas</strong> (problemas, soluciones y fotos), para publicarlo en el sitio.</li><li><strong>Tu avatar</strong> (la imagen de tu página pública), si subes uno, para mostrarlo en esa página.</li><li><strong>Tus votos</strong>, para contarlos. Solo se muestra el total.</li><li><strong>Las fechas de lo que publicas, votas y subes</strong>, para aplicar los límites del sitio y evitar abusos.</li><li><strong>La dirección de internet (IP) de tu conexión</strong>, para limitar cuántos códigos de acceso y cuántos reportes se envían y evitar abusos.</li><li><strong>Un reporte que envíes</strong> y el correo que escribas en él, para revisarlo y responderte.</li><li><strong>Un bloqueo de tu acceso para publicar</strong>, si abusas del sitio, para que el abuso no se repita.</li><li><strong>La fecha en que aceptaste este aviso y la versión que aceptaste</strong>, para poder demostrar que diste tu consentimiento.</li></ul>"
       },
       "legalBasis": {
         "title": "Con qué base legal",
-        "body": "<p>Tu consentimiento. Lo das la primera vez que entras, al marcar dos casillas: una en la que declaras que tienes 15 años o más y otra en la que aceptas este aviso y entiendes que tu nombre de usuario se muestra públicamente junto a lo que publiques. Hasta que no marcas las dos, no eres Miembro.</p><p>La ley te permite dar ese consentimiento por tu cuenta desde los 15 años. Por eso no pueden ser Miembros las personas menores de 15.</p>"
+        "body": "<p>Tu consentimiento. Lo das la primera vez que entras, al marcar dos casillas: una en la que declaras que tienes 15 años o más y otra en la que aceptas este aviso y entiendes que tu nombre de usuario, lo que publiques y tu página pública son visibles para cualquier persona. Hasta que no marcas las dos, no eres Miembro.</p><p>La ley te permite dar ese consentimiento por tu cuenta desde los 15 años. Por eso no pueden ser Miembros las personas menores de 15.</p><p>Hay dos casos que no se apoyan en ese consentimiento:</p><ul><li><strong>Un reporte.</strong> Quien envía un reporte, sea Miembro o no, da su consentimiento al enviar el formulario.</li><li><strong>Un bloqueo que sigue después de dejar el sitio.</strong> Si bloqueamos tu acceso para publicar y dejas el sitio, conservamos una huella cifrada de tu correo (punto 4). Lo hacemos por nuestro interés legítimo en proteger el sitio y a las personas que lo usan de abusos repetidos, y lo revisamos al año.</li></ul>"
       },
       "processing": {
         "title": "Qué hacemos con tus datos",
-        "body": "<p>Recogemos los datos que nos das, los guardamos, los usamos para lo que dice el punto 1, mostramos tu nombre de usuario en el sitio y los borramos cuando dejas el sitio.</p><p>No vendemos tus datos, no los usamos para publicidad y no los juntamos con datos de otras fuentes. Usamos dos cookies propias: una mientras entras con tu código y otra que mantiene tu sesión abierta. No usamos cookies de publicidad ni de seguimiento.</p>"
+        "body": "<p>Recogemos los datos que nos das, los guardamos, los usamos para lo que dice el punto 1, mostramos en el sitio tu nombre de usuario y lo que publicas, y los borramos cuando eliminas algo o dejas el sitio.</p><p>De una foto que subes guardamos solo una copia limpia: la abrimos, la guardamos de nuevo sin la ubicación ni los demás datos del archivo, y descartamos el original.</p><p>El equipo del sitio puede ocultar o eliminar una publicación que incumpla las <rules>Normas para publicar</rules>. Si ocultamos algo tuyo, tú lo sigues viendo, con un aviso.</p><p>Los buscadores pueden mostrar lo que publicas. No les ofrecemos tu página pública. No guardamos lo que buscas en el sitio.</p><p>No vendemos tus datos, no los usamos para publicidad y no los juntamos con datos de otras fuentes. Usamos dos cookies propias: una mientras entras con tu código y otra que mantiene tu sesión abierta. No usamos cookies de publicidad ni de seguimiento.</p>"
       },
       "retention": {
         "title": "Cuánto tiempo los guardamos",
-        "body": "<ul><li><strong>Tu correo, tu nombre de usuario y el registro de tu consentimiento</strong>: mientras seas Miembro. No borramos a nadie por llevar tiempo sin entrar.</li><li><strong>Tu sesión en cada dispositivo</strong>: se cierra sola tras 30 días sin usarla y, en todo caso, 90 días después de que entraste.</li><li><strong>Un código de acceso</strong>: sirve 10 minutos. Si demuestras que el correo es tuyo pero no terminas de hacerte Miembro, guardamos ese correo una hora como máximo.</li><li><strong>El registro de cada código enviado</strong> (el correo, la dirección IP y la hora): 24 horas.</li><li><strong>Los registros técnicos del servidor</strong>, que incluyen la dirección IP de cada visita: 30 días.</li><li><strong>Cuando dejas el sitio</strong>, borramos tus datos en el momento. Las copias de seguridad de la base de datos se guardan 7 días, así que en ese plazo tus datos desaparecen también de ellas.</li><li><strong>Tu nombre de usuario, después de dejar el sitio</strong>: conservamos tu nombre de usuario, sin ningún vínculo contigo, para que nadie más lo use. Lo conservamos para siempre.</li><li><strong>El registro de que alguien dejó el sitio</strong>: 5 años, para poder demostrar que cumplimos. Guarda la fecha y, durante los primeros 8 días, un número interno que te identificaba como Miembro. Nunca guarda tu correo ni tu nombre de usuario.</li><li><strong>Lo que hayas publicado</strong> se queda en el sitio, sin tu nombre.</li></ul>"
+        "body": "<ul><li><strong>Tu correo, tu nombre de usuario y el registro de tu consentimiento</strong>: mientras seas Miembro. No borramos a nadie por llevar tiempo sin entrar.</li><li><strong>Tu sesión en cada dispositivo</strong>: se cierra sola tras 30 días sin usarla y, en todo caso, 90 días después de que entraste.</li><li><strong>Un código de acceso</strong>: sirve 10 minutos. Si demuestras que el correo es tuyo pero no terminas de hacerte Miembro, guardamos ese correo una hora como máximo.</li><li><strong>El registro de cada código enviado</strong> (el correo, la dirección IP y la hora): 24 horas.</li><li><strong>Los registros técnicos del servidor</strong>, que incluyen la dirección IP de cada visita: 30 días.</li><li><strong>Cuando dejas el sitio</strong>, borramos tus datos en el momento, salvo un bloqueo (más abajo). Las copias de seguridad de la base de datos se guardan 7 días, así que en ese plazo tus datos desaparecen también de ellas.</li><li><strong>Tu nombre de usuario, después de dejar el sitio</strong>: conservamos tu nombre de usuario, sin ningún vínculo contigo, para que nadie más lo use. Lo conservamos para siempre.</li><li><strong>El registro de que alguien dejó el sitio</strong>: 5 años, para poder demostrar que cumplimos. Guarda la fecha y, durante los primeros 8 días, un número interno que te identificaba como Miembro. Nunca guarda tu correo ni tu nombre de usuario.</li><li><strong>Lo que publicas</strong> (problemas, soluciones y sus fotos): hasta que lo elimines. Si dejas el sitio, se queda sin tu nombre.</li><li><strong>Tu avatar, tu página pública y tus votos</strong>: hasta que los quites. Se borran en el momento si dejas el sitio.</li><li><strong>Una foto que se borra</strong>: deja de verse en el momento y desaparece del almacenamiento en una hora como máximo. Ese almacenamiento no tiene copias de seguridad.</li><li><strong>Algo que eliminas</strong>: el texto, las fotos y los votos se borran en el momento, y desaparecen de las copias de seguridad en 7 días.</li><li><strong>El registro de que algo se eliminó</strong>: para siempre. Guarda el número de la publicación, si era un problema o una solución, las fechas y, si la eliminó el equipo del sitio, la categoría del motivo. No guarda el texto. Su vínculo contigo se borra a las 24 horas, o en el momento si dejas el sitio.</li><li><strong>El registro de que algo se ocultó</strong> (la fecha y la categoría del motivo): para siempre. No dice nada de ninguna persona.</li><li><strong>Un reporte</strong>: 1 año. La dirección IP desde la que se envió: 24 horas.</li><li><strong>Un bloqueo</strong>: 1 año, salvo que lo renovemos. Mientras eres Miembro está guardado junto a tu correo. Si dejas el sitio, queda solo una huella cifrada de tu correo, con la que nadie puede leerlo.</li></ul>"
       },
       "database": {
         "title": "Dónde están guardados",
-        "body": "<p>Sí existe una base de datos con tus datos: la del sitio, donde están el correo, el nombre de usuario y el registro de consentimiento de cada Miembro. Está en Estados Unidos, en los servidores de Sevalla (punto 10).</p>"
+        "body": "<p>Sí existe una base de datos con tus datos: la del sitio, donde están el correo, el nombre de usuario y el registro de consentimiento de cada Miembro, lo que se publica y los reportes. Está en Estados Unidos, en los servidores de Sevalla. Las fotos y los avatares están en un almacenamiento aparte, también en Estados Unidos (punto 10).</p>"
       },
       "origin": {
         "title": "De dónde salen",
-        "body": "<p>Todos los datos nos los das tú: el correo y el nombre de usuario los escribes tú, y la dirección IP la envía tu conexión al visitar el sitio. No obtenemos datos tuyos de otras personas ni de otras empresas.</p>"
+        "body": "<p>Casi todos los datos nos los das tú: el correo, el nombre de usuario y lo que publicas los escribes tú, y la dirección IP la envía tu conexión al visitar el sitio.</p><p>Hay una excepción: lo que publica otro Miembro, o un reporte que envía otra persona, puede contener datos tuyos. La sección «Si no eres Miembro» dice qué puedes hacer, y vale también si eres Miembro.</p><p>No obtenemos datos tuyos de otras empresas.</p>"
       },
       "otherPurposes": {
         "title": "Otros usos",
@@ -190,7 +215,7 @@
       },
       "transfers": {
         "title": "Quién más recibe tus datos",
-        "body": "<p>No entregamos tus datos a nadie para que los use por su cuenta. Dos empresas los tratan por encargo nuestro, solo para prestarnos su servicio:</p><ul><li><strong>Sevalla</strong> aloja el sitio y su base de datos. Los datos están en Estados Unidos.</li><li><strong>Amazon SES</strong>, de Amazon Web Services, envía los correos con los códigos de acceso, así que recibe tu correo. Los datos están en Estados Unidos, en la región <code>us-east-1</code>.</li></ul><p>Las dos trabajan bajo un contrato que no les permite usar tus datos para otra cosa.</p><p>Tu nombre de usuario es público: cualquier persona que visite el sitio, desde cualquier país, puede verlo.</p>"
+        "body": "<p>No entregamos tus datos a nadie para que los use por su cuenta. Estas empresas los tratan por encargo nuestro, solo para prestarnos su servicio:</p><ul><li><strong>Sevalla</strong> aloja el sitio y su base de datos. Los datos están en Estados Unidos.</li><li><strong>Cloudflare R2</strong>, a través de Sevalla, guarda las fotos y los avatares. Los datos están en Estados Unidos.</li><li><strong>Amazon SES</strong>, de Amazon Web Services, envía los correos con los códigos de acceso, así que recibe tu correo. También nos envía a nosotros los reportes y los avisos del sitio. Los datos están en Estados Unidos, en la región <code>us-east-1</code>.</li><li><strong>Private Mail</strong> aloja el buzón en el que recibimos los reportes y los mensajes que nos escribes. Los datos están en Estados Unidos.</li></ul><p>Todas trabajan bajo un contrato que no les permite usar tus datos para otra cosa.</p><p>Tu nombre de usuario, lo que publicas y tu página pública son públicos: cualquier persona que visite el sitio, desde cualquier país, puede verlos.</p>"
       },
       "consequences": {
         "title": "Qué pasa si no nos das tus datos",
@@ -198,15 +223,15 @@
       },
       "inaccurateData": {
         "title": "Qué pasa si los datos son incorrectos",
-        "body": "<p>Si escribes mal tu correo, el código llegará a otro buzón o a ninguno, y no podrás entrar. Si pierdes el acceso a tu correo, pierdes también el acceso como Miembro, y quien controle ese correo podrá entrar en tu lugar.</p><p>Tu nombre de usuario no se puede cambiar. Si quieres otro, tienes que dejar el sitio y volver a entrar.</p>"
+        "body": "<p>Si escribes mal tu correo, el código llegará a otro buzón o a ninguno, y no podrás entrar. Si pierdes el acceso a tu correo, pierdes también el acceso como Miembro, y quien controle ese correo podrá entrar en tu lugar.</p><p>Tu nombre de usuario no se puede cambiar. Si quieres otro, tienes que dejar el sitio y volver a entrar.</p><p>Puedes editar lo que publicaste. No guardamos la versión anterior.</p>"
       },
       "withdrawal": {
         "title": "Cómo retirar tu consentimiento",
-        "body": "<p>Puedes retirarlo cuando quieras y sin dar explicaciones: basta con dejar el sitio. Lo haces por tu cuenta desde tu perfil, con «Dejar el sitio». En ese momento borramos tu correo, tu nombre de usuario y el registro de tu consentimiento, y cerramos tu sesión en todos tus dispositivos. Tu nombre de usuario queda guardado, sin ningún vínculo contigo, para que nadie más lo use (punto 4).</p><p>Si no puedes entrar, escríbenos a <contact>{email}</contact> y lo hacemos por ti. Si después vuelves con el mismo correo, serás un Miembro nuevo, con otro nombre de usuario.</p>"
+        "body": "<p>Puedes retirarlo cuando quieras y sin dar explicaciones: basta con dejar el sitio. Lo haces por tu cuenta desde tu perfil, con «Dejar el sitio». En ese momento borramos tu correo, tu nombre de usuario, el registro de tu consentimiento, tu avatar, tu página pública y tus votos, y cerramos tu sesión en todos tus dispositivos. Tu nombre de usuario queda guardado, sin ningún vínculo contigo, para que nadie más lo use (punto 4).</p><p>Lo que publicaste y sus fotos se quedan en el sitio, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres que algo desaparezca, elimínalo antes de dejar el sitio.</p><p>Si tu acceso para publicar estaba bloqueado, el bloqueo se conserva (punto 4).</p><p>Si no puedes entrar, escríbenos a <contact>{email}</contact> y lo hacemos por ti. Si después vuelves con el mismo correo, serás un Miembro nuevo, con otro nombre de usuario.</p>"
       },
       "rights": {
         "title": "Tus derechos y cómo ejercerlos",
-        "body": "<p>La ley te da estos derechos sobre tus datos:</p><ul><li><strong>Acceso</strong>: saber qué datos tuyos tenemos y recibir una copia. Tu perfil ya te muestra tu nombre de usuario, tu correo y la fecha en que aceptaste este aviso.</li><li><strong>Rectificación y actualización</strong>: que corrijamos datos equivocados o desactualizados, por ejemplo el correo con el que entras. El nombre de usuario no se puede cambiar (punto 12).</li><li><strong>Eliminación</strong>: que borremos tus datos. Para eso basta con dejar el sitio.</li><li><strong>Oposición, anulación y limitación del tratamiento</strong>: que dejemos de usar tus datos o que los usemos menos.</li><li><strong>No ser objeto de decisiones automatizadas</strong>: el punto 17 explica que no las tomamos.</li></ul><p>Para ejercer cualquiera de ellos, escríbenos a <contact>{email}</contact> desde el correo con el que entras, para que sepamos que eres tú. Es gratis y respondemos en 10 días hábiles como máximo. Dejar el sitio no necesita ningún correo: lo haces por tu cuenta desde tu perfil.</p>"
+        "body": "<p>La ley te da estos derechos sobre tus datos:</p><ul><li><strong>Acceso</strong>: saber qué datos tuyos tenemos y recibir una copia. Tu perfil ya te muestra tu nombre de usuario, tu correo y la fecha en que aceptaste este aviso.</li><li><strong>Rectificación y actualización</strong>: que corrijamos datos equivocados o desactualizados, por ejemplo el correo con el que entras. Lo que publicaste lo corriges tú, con «Editar» en su página. El nombre de usuario no se puede cambiar (punto 12).</li><li><strong>Eliminación</strong>: que borremos tus datos. Para eso basta con dejar el sitio. Para borrar algo que publicaste, usa «Eliminar» en su página; si ya dejaste el sitio, escríbenos. Si no eres Miembro, usa el formulario de reporte o escríbenos.</li><li><strong>Oposición, anulación y limitación del tratamiento</strong>: que dejemos de usar tus datos o que los usemos menos.</li><li><strong>No ser objeto de decisiones automatizadas</strong>: el punto 17 explica que no las tomamos.</li></ul><p>Mientras el sitio no tenga todavía «Editar» y «Eliminar», escríbenos a <contact>{email}</contact> y lo hacemos por ti.</p><p>Para ejercer cualquiera de ellos, escríbenos a <contact>{email}</contact> desde el correo con el que entras, para que sepamos que eres tú. Es gratis y respondemos en 10 días hábiles como máximo. Dejar el sitio no necesita ningún correo: lo haces por tu cuenta desde tu perfil.</p>"
       },
       "portability": {
         "title": "Cómo llevarte tus datos",
@@ -218,7 +243,39 @@
       },
       "automatedDecisions": {
         "title": "Decisiones automatizadas y perfiles",
-        "body": "<p>No tomamos decisiones automatizadas sobre ti ni elaboramos perfiles. Las únicas reglas automáticas del sitio son iguales para todas las personas: un límite a cuántos códigos de acceso se envían y las reglas sobre qué nombres de usuario se pueden elegir.</p>"
+        "body": "<p>No tomamos decisiones automatizadas sobre ti ni elaboramos perfiles. Las únicas reglas automáticas del sitio son iguales para todas las personas: los límites a cuántos códigos de acceso se envían y a cuánto se puede publicar, votar, subir y reportar; el rechazo de un problema idéntico a otro que ya publicaste; y las reglas sobre qué nombres de usuario se pueden elegir.</p><p>Un bloqueo lo decide siempre una persona del equipo del sitio. Después se aplica de forma automática, también a quien vuelve al sitio con un correo bloqueado.</p>"
+      }
+    },
+    "notAMember": {
+      "title": "Si no eres Miembro",
+      "body": "<p>Esta sección es para ti si enviaste un reporte, o si algo publicado en el sitio habla de ti o te muestra.</p><p><strong>Si envías un reporte.</strong> Guardamos el motivo que eliges, lo que escribes y, si lo das, tu correo, que solo usamos para responderte. Lo recibe por correo el equipo del sitio. Al enviar el formulario nos das tu consentimiento para esto. No guardamos quién eres, aunque hayas entrado al sitio. Borramos el reporte al año, y la dirección IP de tu conexión a las 24 horas.</p><p><strong>Si algo publicado tiene datos tuyos.</strong> Repórtalo con el enlace «Reportar» de la página de esa publicación, o escríbenos a <contact>{email}</contact>. Lo ocultamos en 3 días hábiles como máximo mientras lo revisamos, y te respondemos en 10 días hábiles como máximo. Si tienes razón, lo eliminamos: se borra de verdad, no solo deja de verse.</p><p>Tienes los derechos del punto 14 y puedes reclamar como dice el punto 16. Las <rules>Normas para publicar</rules> dicen qué no se puede publicar en el sitio.</p>"
+    }
+  },
+  "PostingRules": {
+    "title": "Normas para publicar",
+    "description": "Qué no se puede publicar en Problem Repository y qué pasa si algo incumple estas normas.",
+    "effectiveFrom": "Vigentes desde el {date}",
+    "intro": "Problem Repository es un catálogo público. Todo lo que publicas lo puede leer cualquier persona, desde cualquier país, y los buscadores pueden mostrarlo. Estas normas dicen qué no se puede publicar.",
+    "sections": {
+      "goodProblem": {
+        "title": "Qué es un buen Problema",
+        "body": "<p>Un Problema es una necesidad concreta que tienes tú o tu comunidad. Cuéntalo de forma que lo entienda alguien que no conoce tu barrio, sin nombrar ni señalar a nadie.</p>"
+      },
+      "notAllowed": {
+        "title": "Qué no se puede publicar",
+        "body": "<ul><li>Datos personales de otra persona: nombres completos, teléfonos, correos, direcciones exactas, números de cédula o placas de vehículos.</li><li>Tus propios datos de contacto. Lo que publicas es público y no podemos controlar quién lo lee.</li><li>Datos sensibles de cualquier persona: su salud, su origen étnico, su religión, sus opiniones políticas, su orientación sexual, su situación migratoria o sus antecedentes.</li><li>Fotos en las que se reconozca a una persona, y fotos de documentos, placas o pantallas con datos personales.</li><li>Nada que permita identificar a una niña, un niño o un adolescente.</li><li>Acusaciones contra personas concretas. Este sitio no es un lugar para acusar a nadie: si hubo un delito, acude a las autoridades.</li><li>Insultos, amenazas, acoso o contenido que discrimine.</li><li>Publicidad, spam o cualquier cosa que no sea un Problema de la comunidad o una Solución de código abierto.</li><li>Contenido ilegal.</li></ul>"
+      },
+      "breaches": {
+        "title": "Qué pasa si algo incumple estas normas",
+        "body": "<p>Cualquier persona puede reportar una publicación con el enlace «Reportar» de su página. El equipo del sitio puede ocultarla mientras la revisa y puede eliminarla. Si alguien abusa del sitio, podemos bloquear su acceso para publicar.</p>"
+      },
+      "yourData": {
+        "title": "Si algo publicado aquí tiene datos tuyos",
+        "body": "<p>Repórtalo o escríbenos a <contact>{email}</contact>. Lo ocultamos en 3 días hábiles como máximo mientras lo revisamos y te respondemos en 10 días hábiles como máximo. El <privacy>Aviso de privacidad</privacy> explica el resto.</p>"
+      },
+      "notAccepted": {
+        "title": "Estas normas no se aceptan",
+        "body": "<p>No son un contrato ni algo que tengas que aceptar: son lo que el equipo del sitio aplica al decidir qué se oculta o se elimina. Pueden cambiar, y esta página muestra siempre las vigentes.</p>"
       }
     }
   }

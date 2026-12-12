@@ -3,12 +3,15 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::EMAIL_ISSUER;
+use super::block_list::{BlockListKey, list_blocks_of};
 
 /// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers
 /// whether there was such a Member (ADR 0017).
 ///
 /// Every row that names the Member or the address of their email **Login** is deleted, the
 /// folded form of their **Username** joins the retired ones and the departure is recorded.
+/// Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
+/// (ADR 0020).
 /// It takes a connection so that the caller makes all of it one transaction, as
 /// `PgMemberRepository::erase` does.
 ///
@@ -17,10 +20,11 @@ use super::EMAIL_ISSUER;
 /// The database's refusal; the caller's transaction must then be rolled back.
 pub async fn erase_member(
     connection: &mut PgConnection,
+    key: &BlockListKey,
     member_id: MemberId,
     departed_at: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
-    if !erase_what_is_kept_of(connection, member_id).await? {
+    if !erase_what_is_kept_of(connection, key, member_id, departed_at).await? {
         return Ok(false);
     }
     sqlx::query!(
@@ -36,7 +40,8 @@ pub async fn erase_member(
 /// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
 /// restored database backup brought back, and answers whether they were back (ADR 0017).
 ///
-/// It erases and retires what [`erase_member`] does. The departure is recorded unless one is
+/// It erases, retires and lists what [`erase_member`] does, so a Login the backup holds as
+/// **Blocked** is listed again with the block the backup held. The departure is recorded unless one is
 /// already kept for that id, and whether or not the Member was back: the backup holds no
 /// record of a leave made after it was taken. So a second run changes nothing. It takes a
 /// connection so that the caller makes all of it one transaction.
@@ -46,10 +51,11 @@ pub async fn erase_member(
 /// The database's refusal; the caller's transaction must then be rolled back.
 pub async fn erase_member_again(
     connection: &mut PgConnection,
+    key: &BlockListKey,
     member_id: MemberId,
     departed_at: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
-    let erased = erase_what_is_kept_of(connection, member_id).await?;
+    let erased = erase_what_is_kept_of(connection, key, member_id, departed_at).await?;
     sqlx::query!(
         "INSERT INTO departures (member_id, departed_at)
          SELECT $1, $2 WHERE NOT EXISTS (SELECT FROM departures WHERE member_id = $1)",
@@ -62,11 +68,14 @@ pub async fn erase_member_again(
 }
 
 /// Deletes every row that names the **Member** `member_id` or the address of their email
-/// **Login** and retires the folded form of their **Username**. Answers whether there was
-/// such a Member; when there was none, nothing changes.
+/// **Login**, lists each Login **Blocked** at `departed_at` and retires the folded form of
+/// their **Username**. Answers whether there was such a Member; when there was none, nothing
+/// changes.
 async fn erase_what_is_kept_of(
     connection: &mut PgConnection,
+    key: &BlockListKey,
     member_id: MemberId,
+    departed_at: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
     let id = member_id.as_uuid();
     // The lock makes a session or a Login that is being stored for the Member at this moment
@@ -81,6 +90,8 @@ async fn erase_what_is_kept_of(
     let Some(username_folded) = username_folded else {
         return Ok(false);
     };
+    // Read from the Logins, so before they are deleted.
+    list_blocks_of(connection, key, member_id, departed_at).await?;
     delete_what_is_kept_for_the_address(connection, member_id).await?;
     sqlx::query!("DELETE FROM sessions WHERE member_id = $1", id)
         .execute(&mut *connection)

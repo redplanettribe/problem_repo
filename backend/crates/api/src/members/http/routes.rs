@@ -201,8 +201,7 @@ async fn send_login_code(
     };
     let attempts = PgLoginAttemptRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let sent =
-        application::send_login_code(&attempts, &state.login_code_sender, request, now).await;
+    let sent = application::send_login_code(&attempts, &state.email_sender, request, now).await;
     match sent {
         Ok(LoginCodeSent::First) => Ok(login_outcome::code_sent(&token)),
         Ok(LoginCodeSent::Replacement) => Ok(login_outcome::code_sent_again(&token)),
@@ -337,7 +336,7 @@ async fn check_login_code(
         session_token_hash: session.hash(),
     };
     let attempts = PgLoginAttemptRepository::new(&state.pool);
-    let members = PgMemberRepository::new(&state.pool);
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let sessions = PgSessionRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
     let checked = application::log_in_with_code(&attempts, &members, &sessions, check, now).await?;
@@ -429,7 +428,7 @@ async fn become_member(
         session_token_hash: session.hash(),
     };
     let attempts = PgLoginAttemptRepository::new(&state.pool);
-    let members = PgMemberRepository::new(&state.pool);
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let sessions = PgSessionRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
     let became = application::become_member(&attempts, &members, &sessions, request, now).await;
@@ -559,7 +558,7 @@ async fn accept_privacy_notice(
         accepts_privacy_notice: form.accepts_privacy_notice.is_some(),
         consent_version: CONSENT_VERSION,
     };
-    let members = PgMemberRepository::new(&state.pool);
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let now = OffsetDateTime::now_utc();
     let accepted = application::accept_privacy_notice(&members, request, now).await;
     match accepted {
@@ -624,7 +623,7 @@ async fn leave_the_site(
     let Some(CurrentMember(member)) = member else {
         return Ok(login_outcome::nobody_to_leave());
     };
-    let members = PgMemberRepository::new(&state.pool);
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let now = OffsetDateTime::now_utc();
     // `false` when the Member left from another device a moment ago: this browser is told
     // the same, since they are gone either way. The log line names nobody: the id is kept

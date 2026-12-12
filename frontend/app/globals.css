@@ -161,6 +161,9 @@ a {
 }
 
 .site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
   max-width: 44rem;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 3rem;
@@ -168,7 +171,8 @@ a {
   font-size: 0.875rem;
 }
 
-.privacy-notice h2 {
+.privacy-notice h2,
+.posting-rules h2 {
   margin: 2.5rem 0 0.75rem;
   font-size: 1.5rem;
   line-height: 1.25;
@@ -180,11 +184,13 @@ a {
   line-height: 1.3;
 }
 
-.privacy-notice ul {
+.privacy-notice ul,
+.posting-rules ul {
   padding-left: 1.25rem;
 }
 
-.privacy-notice li + li {
+.privacy-notice li + li,
+.posting-rules li + li {
   margin-top: 0.5rem;
 }
 
@@ -200,7 +206,8 @@ a {
   font-weight: 600;
 }
 
-.privacy-notice a {
+.privacy-notice a,
+.posting-rules a {
   overflow-wrap: anywhere;
 }
 
@@ -210,11 +217,17 @@ a {
   max-width: 24rem;
 }
 
+/* Wider than a one-field form, so "Cuéntanos más" has room for a few sentences. */
+.report-form {
+  max-width: 32rem;
+}
+
 .form label {
   font-weight: 600;
 }
 
-.form input {
+.form input,
+.form textarea {
   padding: 0.625rem 0.75rem;
   font: inherit;
   color: var(--text);
@@ -244,7 +257,27 @@ a {
   color: var(--muted);
 }
 
-.form input[aria-invalid="true"] {
+/* The reasons of a Report: a group of choices under one question, with no box around it. */
+.form fieldset {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 600;
+}
+
+.form textarea {
+  resize: vertical;
+}
+
+.form input[aria-invalid="true"],
+.form textarea[aria-invalid="true"] {
   border-color: var(--accent);
 }
 
@@ -340,6 +373,12 @@ a {
 
 .consequences li + li {
   margin-top: 0.5rem;
+}
+
+/* At the foot of a Problem's page, small: few readers need it. */
+.report-link {
+  margin-top: 2.5rem;
+  font-size: 0.875rem;
 }
 
 .back-link {

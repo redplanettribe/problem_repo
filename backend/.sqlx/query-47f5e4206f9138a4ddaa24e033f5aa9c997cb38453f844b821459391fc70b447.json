@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, title, description, created_at, updated_at FROM problems WHERE TRUE ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
+  "query": "SELECT id, number, title, description, created_at, updated_at FROM problems WHERE hidden_at IS NULL ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
   "describe": {
     "columns": [
       {
@@ -85,5 +85,5 @@
       false
     ]
   },
-  "hash": "28dc7dff513f10548f2fe9858f77033827b7fa9a150aed0f56edfa9f2d87f5dd"
+  "hash": "47f5e4206f9138a4ddaa24e033f5aa9c997cb38453f844b821459391fc70b447"
 }

@@ -33,8 +33,8 @@ pub enum AppError {
     #[error("no route matches the request")]
     NotFound,
     /// No visible **Problem** has the number asked for, or what was asked for is not a number
-    /// one could have (ADR 0018). Said the same way for every case, so a Problem that later
-    /// specs hide looks as if it never existed.
+    /// one could have (ADR 0018). Said the same way for every case, so a **Hidden** Problem
+    /// looks as if it never existed.
     #[error("no Problem has this number")]
     NoProblem,
     #[error("the method is not allowed on this route")]

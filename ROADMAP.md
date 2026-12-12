@@ -24,7 +24,7 @@ When the last one ships, the site is announced in Quito.
    A **Problem** gets an address that can be shared and found by search engines ([spec #188](https://github.com/redplanettribe/problem_repo/issues/188)).
 2. **A Member posts a Problem.**
    The **Problem** shows who it was **posted by**.
-   Because every merge deploys to production, this entry also brings the least moderation the site can open with: anyone can report a post to the **Operator**, and a maintainer can hide it.
+   Because every merge deploys to production, this entry also brings the least moderation the site can open with: anyone can report a post to the **Operator**, and a maintainer can hide it ([spec #202](https://github.com/redplanettribe/problem_repo/issues/202)).
 3. **A Member votes for a Problem.**
    A **Vote** says the **Problem** deserves a **Solution**, and the list can be ordered by **Votes**, so people who build know where the need is greatest.
 4. **A Member posts a Solution.**

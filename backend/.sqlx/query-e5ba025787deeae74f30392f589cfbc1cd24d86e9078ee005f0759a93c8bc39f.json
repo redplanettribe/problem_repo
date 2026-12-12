@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT blocked_until AS \"blocked_until!\", blocked_reason AS \"blocked_reason!\"\n               FROM logins WHERE member_id = $1 AND blocked_until IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "blocked_until!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "logins",
+            "name": "blocked_until"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "blocked_reason!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "logins",
+            "name": "blocked_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "e5ba025787deeae74f30392f589cfbc1cd24d86e9078ee005f0759a93c8bc39f"
+}

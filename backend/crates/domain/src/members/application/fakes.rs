@@ -10,8 +10,8 @@ use super::ports::{
     SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
-    Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, Member,
-    MemberId, Session, SessionTokenHash, Username,
+    Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash,
+    Member, MemberId, Session, SessionTokenHash, Username,
 };
 
 /// The moment the tests call "now".
@@ -394,12 +394,17 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
 }
 
 /// The **Members** and their email **Logins**, kept in memory, with what creating a Member
-/// writes beside them, the session it starts and the **Pending login** it deletes, and the
-/// record of the Members who left. It can be told to fail.
+/// writes beside them, the session it starts and the **Pending login** it deletes, the record
+/// of the Members who left and the block list. It can be told to fail.
+///
+/// The block list is kept by address, as no key is at hand; what it promises, a list that
+/// holds no address, is the Postgres adapter's to keep.
 #[derive(Default)]
 pub struct InMemoryMembers {
     members: RefCell<Vec<Member>>,
     logins: RefCell<Vec<(EmailAddress, MemberId)>>,
+    blocks: RefCell<Vec<(EmailAddress, Block)>>,
+    listed_blocks: RefCell<Vec<(EmailAddress, Block)>>,
     retired_usernames: RefCell<Vec<String>>,
     sessions: RefCell<Vec<Session>>,
     departures: RefCell<Vec<Departure>>,
@@ -418,6 +423,64 @@ impl InMemoryMembers {
             .borrow_mut()
             .push((address.clone(), member.id()));
         self
+    }
+
+    /// Records `block` on the **Login** `address`, which [`Self::with_login`] kept.
+    pub fn with_block(self, address: &EmailAddress, block: Block) -> Self {
+        self.blocks.borrow_mut().push((address.clone(), block));
+        self
+    }
+
+    /// The block recorded on each **Login** that has one, by its address, in the order the
+    /// Logins were kept.
+    pub fn blocks_by_login(&self) -> Vec<(EmailAddress, Block)> {
+        let blocks = self.blocks.borrow();
+        self.logins
+            .borrow()
+            .iter()
+            .filter_map(|(address, _)| {
+                let (_, block) = blocks.iter().find(|(blocked, _)| blocked == address)?;
+                Some((address.clone(), *block))
+            })
+            .collect()
+    }
+
+    /// Keeps `block` on the block list for the **Login** `address`, as when someone left the
+    /// site while it was **Blocked**.
+    pub fn with_listed_block(self, address: &EmailAddress, block: Block) -> Self {
+        self.listed_blocks
+            .borrow_mut()
+            .push((address.clone(), block));
+        self
+    }
+
+    /// The block list, by address, in the order the entries were listed.
+    pub fn listed_blocks(&self) -> Vec<(EmailAddress, Block)> {
+        self.listed_blocks.borrow().clone()
+    }
+
+    /// Lists `block` for `address`, in place of any entry it had.
+    fn list_block(&self, address: &EmailAddress, block: Block) {
+        let mut listed = self.listed_blocks.borrow_mut();
+        listed.retain(|(listed, _)| listed != address);
+        listed.push((address.clone(), block));
+    }
+
+    /// Takes the block list's entry for `address` off it, and answers its block.
+    fn take_listed_block(&self, address: &EmailAddress) -> Option<Block> {
+        let mut listed = self.listed_blocks.borrow_mut();
+        let index = listed.iter().position(|(listed, _)| listed == address)?;
+        Some(listed.remove(index).1)
+    }
+
+    /// The addresses of the **Logins** of the **Member** `member_id`.
+    fn logins_of(&self, member_id: MemberId) -> Vec<EmailAddress> {
+        self.logins
+            .borrow()
+            .iter()
+            .filter(|(_, login_of)| *login_of == member_id)
+            .map(|(address, _)| address.clone())
+            .collect()
     }
 
     /// Keeps `folded` as the **Username** of a Member who left the site.
@@ -494,14 +557,24 @@ impl InMemoryMembers {
         }
     }
 
-    /// Erases the **Member** `member_id` with their **Login** and their sessions, retires
-    /// their **Username**, and answers whether there was such a Member.
-    fn erase_what_is_kept_of(&self, member_id: MemberId) -> bool {
+    /// Erases the **Member** `member_id` with their **Login** and their sessions, lists each
+    /// block in force at `departed_at`, retires their **Username**, and answers whether there
+    /// was such a Member.
+    fn erase_what_is_kept_of(&self, member_id: MemberId, departed_at: OffsetDateTime) -> bool {
         let mut members = self.members.borrow_mut();
         let Some(index) = members.iter().position(|member| member.id() == member_id) else {
             return false;
         };
         let member = members.remove(index);
+        let logins = self.logins_of(member_id);
+        let mut blocks = self.blocks.borrow_mut();
+        for (address, block) in blocks.iter() {
+            if logins.contains(address) && block.is_in_force_at(departed_at) {
+                self.list_block(address, *block);
+            }
+        }
+        blocks.retain(|(address, _)| !logins.contains(address));
+        drop(blocks);
         self.logins
             .borrow_mut()
             .retain(|(_, login_of)| *login_of != member_id);
@@ -574,6 +647,11 @@ impl MemberRepository for InMemoryMembers {
             .push((address.clone(), member.id()));
         self.sessions.borrow_mut().push(session.clone());
         self.deleted_pending_logins.borrow_mut().push(pending_login);
+        if let Some(block) = self.take_listed_block(address)
+            && block.is_in_force_at(member.consented_at())
+        {
+            self.blocks.borrow_mut().push((address.clone(), block));
+        }
         Ok(MemberCreation::Created)
     }
 
@@ -603,7 +681,7 @@ impl MemberRepository for InMemoryMembers {
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.working()?;
-        if !self.erase_what_is_kept_of(member_id) {
+        if !self.erase_what_is_kept_of(member_id, departed_at) {
             return Ok(false);
         }
         self.departures
@@ -618,7 +696,7 @@ impl MemberRepository for InMemoryMembers {
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.working()?;
-        let erased = self.erase_what_is_kept_of(member_id);
+        let erased = self.erase_what_is_kept_of(member_id, departed_at);
         let mut departures = self.departures.borrow_mut();
         if !departures
             .iter()
@@ -650,6 +728,59 @@ impl MemberRepository for InMemoryMembers {
         self.departures
             .borrow_mut()
             .retain(|departure| departure.departed_at() > departed_at_or_before);
+        Ok(())
+    }
+
+    async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let logins = self.logins_of(member_id);
+        let mut blocks = self.blocks.borrow_mut();
+        blocks.retain(|(address, _)| !logins.contains(address));
+        blocks.extend(logins.iter().map(|address| (address.clone(), *block)));
+        Ok(!logins.is_empty())
+    }
+
+    async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError> {
+        self.working()?;
+        let logins = self.logins_of(member_id);
+        let mut blocks = self.blocks.borrow_mut();
+        let before = blocks.len();
+        blocks.retain(|(address, _)| !logins.contains(address));
+        Ok(blocks.len() < before)
+    }
+
+    async fn blocks(&self, member_id: MemberId) -> Result<Vec<Block>, RepositoryError> {
+        self.working()?;
+        let logins = self.logins_of(member_id);
+        let blocks = self.blocks.borrow();
+        Ok(blocks
+            .iter()
+            .filter(|(address, _)| logins.contains(address))
+            .map(|(_, block)| *block)
+            .collect())
+    }
+
+    async fn lift_blocks(&self, until_at_or_before: OffsetDateTime) -> Result<(), RepositoryError> {
+        self.working()?;
+        self.blocks
+            .borrow_mut()
+            .retain(|(_, block)| block.until() > until_at_or_before);
+        Ok(())
+    }
+
+    async fn unlist_block(&self, address: &EmailAddress) -> Result<bool, RepositoryError> {
+        self.working()?;
+        Ok(self.take_listed_block(address).is_some())
+    }
+
+    async fn delete_listed_blocks(
+        &self,
+        until_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.working()?;
+        self.listed_blocks
+            .borrow_mut()
+            .retain(|(_, block)| block.until() > until_at_or_before);
         Ok(())
     }
 }

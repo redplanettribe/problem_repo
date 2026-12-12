@@ -3,18 +3,19 @@ use sqlx::PgPool;
 use super::read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
 /// Runs a sqlx macro over the Problems anyone may see: the one place that decides which those
-/// are, so every read of a Problem agrees on it. Today that is every row; the posting spec adds
-/// **Hidden** here and the edit spec adds **Removed**.
+/// are, so every read of a Problem agrees on it. Today that is every Problem not **Hidden**,
+/// for everyone: until a Problem records who posted it, nobody is its poster, who is the one
+/// person the glossary lets still see it. The edit spec leaves out **Removed** ones here too.
 ///
 /// It splices `FROM problems WHERE <visible>` between the query's two literals, so the second
 /// one opens with `AND` or with what follows a `WHERE`. A macro, not a function or a constant,
 /// because sqlx checks a query at compile time only when it is written as literals.
 macro_rules! visible_problems {
     (query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
-        sqlx::query_as!($out, $select + " FROM problems WHERE TRUE " + $rest $(, $arg)*)
+        sqlx::query_as!($out, $select + " FROM problems WHERE hidden_at IS NULL " + $rest $(, $arg)*)
     };
     (query_scalar!($select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
-        sqlx::query_scalar!($select + " FROM problems WHERE TRUE " + $rest $(, $arg)*)
+        sqlx::query_scalar!($select + " FROM problems WHERE hidden_at IS NULL " + $rest $(, $arg)*)
     };
 }
 

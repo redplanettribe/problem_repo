@@ -243,6 +243,12 @@ A material change, which is a new purpose, a new kind of data or a new recipient
 Never lower `CONSENT_VERSION` and never bump it for a wording fix: every **Member** would be stopped and asked for a consent the site already has.
 To see the re-consent page on the local stack, log in as `vecina` and set her `consent_version` to a lower number in the local database (`UPDATE members SET consent_version = 0;`); `just db-reset` puts it back.
 
+### Changing the Posting rules
+
+The **Posting rules** are `frontend/app/normas/page.tsx`, with their text in `frontend/messages/es.json` under `PostingRules`.
+A **Member** never consents to them and the API holds no version of them, so any change, wording or material, moves `EFFECTIVE_FROM` in that page, the date behind "Vigentes desde", and never touches the consent version or the re-consent page.
+A change that also alters what the **Privacy notice** says about posting changes the **Privacy notice** too, as above, in the same pull request.
+
 ## AI-assisted contributions
 
 AI-assisted contributions are welcome, and disclosing them is required, without stigma:

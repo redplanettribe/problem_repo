@@ -647,7 +647,9 @@ async fn the_cleanup_deletes_exactly_the_sessions_that_have_ended(pool: PgPool) 
     let resting = member_with_session(&pool, "resting", "40 days", "30 days -1 minute").await;
     let fresh = member_with_session(&pool, "fresh", "0 days", "0 days").await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     let left: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM sessions ORDER BY created_at")
         .fetch_all(&pool)
@@ -661,7 +663,9 @@ async fn the_cleanup_leaves_the_members_whose_sessions_ended(pool: PgPool) {
     logged_in_member(&pool, "vecina").await;
     let_time_pass(&pool, "90 days").await;
 
-    api::clean_up(&pool).await.unwrap();
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
 
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);

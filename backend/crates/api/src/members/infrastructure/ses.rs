@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::http::{Request, StatusCode, header};
-use domain::members::application::SenderError;
+use domain::members::application::{OperatorEmail, SenderError};
 use domain::members::{EmailAddress, LoginCode};
 use http_body_util::{BodyExt as _, Full};
 use hyper_rustls::{HttpsConnector, HttpsConnectorBuilder};
@@ -12,7 +12,7 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::json;
 use time::OffsetDateTime;
 
-use super::{login_email, sigv4};
+use super::{login_email, operator_email, sigv4};
 use crate::platform::config::SesConfig;
 
 /// The path of the SES API v2 operation that sends one email.
@@ -37,8 +37,8 @@ const LONGEST_ERROR_KIND: usize = 64;
 #[error("AWS_REGION is not the name of an AWS region: {0}")]
 pub struct InvalidSesSettings(String);
 
-/// Sends a **Login code** through the Amazon SES HTTP API (ADR 0016), since Sevalla blocks
-/// outbound SMTP (ADR 0012).
+/// Sends a **Login code**, and the email to the **Operator**, through the Amazon SES HTTP API
+/// (ADR 0016), since Sevalla blocks outbound SMTP (ADR 0012).
 pub struct SesSender {
     client: Client<HttpsConnector<HttpConnector>, Full<Bytes>>,
     /// The scheme and host of the region's SES endpoint.
@@ -95,45 +95,61 @@ impl SesSender {
     /// # Errors
     ///
     /// [`SenderError`] when SES could not be reached in time or did not accept the email; why
-    /// is logged here.
+    /// is logged here, as an error: the person who asked for the code is told it was not sent.
     pub async fn send(&self, address: &EmailAddress, code: LoginCode) -> Result<(), SenderError> {
+        let email = Outgoing {
+            from: &self.config.from,
+            to: address.as_str(),
+            subject: login_email::subject(code),
+            body: login_email::body(code),
+            reply_to: None,
+        };
+        self.deliver(&email).await.map_err(|failure| {
+            failure.log(Severity::Error);
+            SenderError
+        })
+    }
+
+    /// Hands `email` to SES for delivery to the **Operator**.
+    ///
+    /// # Errors
+    ///
+    /// [`SenderError`] when SES could not be reached in time or did not accept the email; why
+    /// is logged here, as a warning: what caused the email does not fail with it.
+    pub async fn tell_operator(&self, email: &OperatorEmail) -> Result<(), SenderError> {
+        let written = operator_email::write(email);
+        let email = Outgoing {
+            from: &self.config.operator.from,
+            to: &self.config.operator.to,
+            subject: written.subject,
+            body: written.body,
+            reply_to: written.reply_to.as_deref(),
+        };
+        self.deliver(&email).await.map_err(|failure| {
+            failure.log(Severity::Warning);
+            SenderError
+        })
+    }
+
+    async fn deliver(&self, email: &Outgoing<'_>) -> Result<(), Failure> {
         let request = self
-            .signed_request(address, code, OffsetDateTime::now_utc())
-            .map_err(|error| {
-                tracing::error!(error, "cannot build the request to SES");
-                SenderError
-            })?;
-        let answer = tokio::time::timeout(TIMEOUT, self.answer_to(request)).await;
-        match answer {
+            .signed_request(email, OffsetDateTime::now_utc())
+            .map_err(Failure::Unbuildable)?;
+        match tokio::time::timeout(TIMEOUT, self.answer_to(request)).await {
             Ok(Ok(Answer::Accepted)) => Ok(()),
-            Ok(Ok(Answer::Refused { status, kind })) => {
-                let kind = kind.as_ref().map_or("unreported", ErrorKind::as_str);
-                tracing::error!(
-                    status = status.as_u16(),
-                    kind,
-                    "SES did not accept the email"
-                );
-                Err(SenderError)
-            }
-            Ok(Err(error)) => {
-                tracing::error!(error, "cannot reach SES");
-                Err(SenderError)
-            }
-            Err(_) => {
-                tracing::error!("SES did not answer in time");
-                Err(SenderError)
-            }
+            Ok(Ok(Answer::Refused { status, kind })) => Err(Failure::Refused { status, kind }),
+            Ok(Err(error)) => Err(Failure::Unreachable(error)),
+            Err(_) => Err(Failure::TimedOut),
         }
     }
 
-    /// The `SendEmail` request for `code`, signed at `now` with the sending key.
+    /// The `SendEmail` request for `email`, signed at `now` with the sending key.
     fn signed_request(
         &self,
-        address: &EmailAddress,
-        code: LoginCode,
+        email: &Outgoing<'_>,
         now: OffsetDateTime,
-    ) -> Result<Request<Full<Bytes>>, Box<dyn std::error::Error + Send + Sync>> {
-        let body = self.email(address, code).to_string();
+    ) -> Result<Request<Full<Bytes>>, BoxedError> {
+        let body = self.send_email_operation(email).to_string();
         let amz_date = sigv4::amz_date(now);
         let authorization = sigv4::authorization(
             &sigv4::SignedRequest {
@@ -163,31 +179,32 @@ impl SesSender {
         Ok(request)
     }
 
-    /// The email as the SES API v2 `SendEmail` operation takes it.
-    fn email(&self, address: &EmailAddress, code: LoginCode) -> serde_json::Value {
-        json!({
-            "FromEmailAddress": self.config.from,
-            "Destination": { "ToAddresses": [address.as_str()] },
+    /// `email` as the SES API v2 `SendEmail` operation takes it: plain text only.
+    fn send_email_operation(&self, email: &Outgoing<'_>) -> serde_json::Value {
+        let mut operation = json!({
+            "FromEmailAddress": email.from,
+            "Destination": { "ToAddresses": [email.to] },
             "Content": {
                 "Simple": {
-                    "Subject": { "Data": login_email::subject(code), "Charset": "UTF-8" },
+                    "Subject": { "Data": email.subject, "Charset": "UTF-8" },
                     "Body": {
-                        "Text": { "Data": login_email::body(code), "Charset": "UTF-8" },
+                        "Text": { "Data": email.body, "Charset": "UTF-8" },
                     },
                 },
             },
             "ConfigurationSetName": self.config.configuration_set,
-        })
+        });
+        if let Some(reply_to) = email.reply_to {
+            operation["ReplyToAddresses"] = json!([reply_to]);
+        }
+        operation
     }
 
     /// What SES answers `request` with.
     ///
     /// The body stays here: SES names the recipient in the message of some refusals, and the
     /// log of a refused send must not hold a person's email address.
-    async fn answer_to(
-        &self,
-        request: Request<Full<Bytes>>,
-    ) -> Result<Answer, Box<dyn std::error::Error + Send + Sync>> {
+    async fn answer_to(&self, request: Request<Full<Bytes>>) -> Result<Answer, BoxedError> {
         let response = self.client.request(request).await?;
         let status = response.status();
         let in_header = response
@@ -204,6 +221,70 @@ impl SesSender {
         // A refusal whose body cannot be read is still a refusal with a status to log.
         let kind = in_header.or_else(|| ErrorKind::in_body(&body.ok()?.to_bytes()));
         Ok(Answer::Refused { status, kind })
+    }
+}
+
+type BoxedError = Box<dyn std::error::Error + Send + Sync>;
+
+/// One email as it is handed to SES.
+struct Outgoing<'a> {
+    from: &'a str,
+    to: &'a str,
+    subject: String,
+    body: String,
+    reply_to: Option<&'a str>,
+}
+
+/// How loudly a failed send is logged, which depends on what the email was for.
+#[derive(Clone, Copy)]
+enum Severity {
+    Error,
+    Warning,
+}
+
+/// Logs at `$severity`, since `tracing`'s macros take a level only as a constant.
+macro_rules! log_at {
+    ($severity:expr, $($event:tt)+) => {
+        match $severity {
+            Severity::Error => tracing::error!($($event)+),
+            Severity::Warning => tracing::warn!($($event)+),
+        }
+    };
+}
+
+/// Why an email was not handed over, as far as the log may know it.
+enum Failure {
+    Unbuildable(BoxedError),
+    Refused {
+        status: StatusCode,
+        kind: Option<ErrorKind>,
+    },
+    Unreachable(BoxedError),
+    TimedOut,
+}
+
+impl Failure {
+    #[expect(
+        clippy::cognitive_complexity,
+        reason = "log_at! writes each event once per severity; the match is four arms"
+    )]
+    fn log(&self, severity: Severity) {
+        match self {
+            Self::Unbuildable(error) => {
+                log_at!(severity, error, "cannot build the request to SES");
+            }
+            Self::Refused { status, kind } => {
+                let kind = kind.as_ref().map_or("unreported", ErrorKind::as_str);
+                log_at!(
+                    severity,
+                    status = status.as_u16(),
+                    kind,
+                    "SES did not accept the email"
+                );
+            }
+            Self::Unreachable(error) => log_at!(severity, error, "cannot reach SES"),
+            Self::TimedOut => log_at!(severity, "SES did not answer in time"),
+        }
     }
 }
 
@@ -269,6 +350,11 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use domain::reports::{Report, TypedReport};
+    use uuid::Uuid;
+
+    use crate::members::{SenderAdapter, send_operator_email_test};
+    use crate::platform::config::OperatorAddresses;
     use crate::platform::telemetry::{LogFormat, subscriber};
 
     fn config() -> SesConfig {
@@ -278,6 +364,10 @@ mod tests {
             secret_access_key: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY".to_owned(),
             from: "codigo@login.example.test".to_owned(),
             configuration_set: "login".to_owned(),
+            operator: OperatorAddresses {
+                from: "avisos@login.example.test".to_owned(),
+                to: "operador@example.test".to_owned(),
+            },
         }
     }
 
@@ -381,14 +471,125 @@ mod tests {
     fn the_signature_covers_the_email() {
         let sender = SesSender::new(&config()).unwrap();
         let now = datetime!(2026-12-10 12:00:00 UTC);
-        let signature = |code: u32| {
-            let code = LoginCode::new(code).unwrap();
-            let request = sender.signed_request(&ana(), code, now).unwrap();
+        let signature = |body: &str| {
+            let email = Outgoing {
+                from: "codigo@login.example.test",
+                to: "ana@correo.com",
+                subject: "Tu código para entrar".to_owned(),
+                body: body.to_owned(),
+                reply_to: None,
+            };
+            let request = sender.signed_request(&email, now).unwrap();
             request.headers()["authorization"].clone()
         };
 
-        assert_eq!(signature(123_456), signature(123_456));
-        assert_ne!(signature(123_456), signature(123_457));
+        assert_eq!(signature("123456"), signature("123456"));
+        assert_ne!(signature("123456"), signature("123457"));
+    }
+
+    #[tokio::test]
+    async fn the_email_to_the_operator_goes_from_its_address_to_the_operators() {
+        let (sender, received) = sender_reaching_a_stand_in(StatusCode::OK).await;
+
+        sender.tell_operator(&OperatorEmail::Test).await.unwrap();
+
+        let received = received.lock().unwrap();
+        let email = &received[0].1;
+        assert_eq!(received.len(), 1);
+        assert_eq!(email["FromEmailAddress"], "avisos@login.example.test");
+        assert_eq!(
+            email["Destination"],
+            json!({ "ToAddresses": ["operador@example.test"] })
+        );
+        assert_eq!(email["ConfigurationSetName"], "login");
+        let content = &email["Content"]["Simple"];
+        assert_eq!(content["Subject"]["Data"], "Prueba del correo al Operador");
+        assert_eq!(
+            content["Body"].as_object().unwrap().len(),
+            1,
+            "plain text only"
+        );
+        assert!(email.get("ReplyToAddresses").is_none(), "{email}");
+    }
+
+    #[tokio::test]
+    async fn a_report_to_the_operator_carries_the_reporters_address_as_reply_to() {
+        let (sender, received) = sender_reaching_a_stand_in(StatusCode::OK).await;
+        let typed = TypedReport {
+            reason: "personal-data",
+            text: "Sale mi teléfono.",
+            reply_address: "Ana@Correo.com",
+        };
+        let now = datetime!(2026-12-12 14:03 UTC);
+        let report = Report::new(Uuid::nil(), typed, "203.0.113.7".to_owned(), now).unwrap();
+        let email = OperatorEmail::Report {
+            report,
+            problem_number: 12,
+            problem_address: "https://problemas.example.test/problemas/12".to_owned(),
+            fills_site_cap: None,
+        };
+
+        sender.tell_operator(&email).await.unwrap();
+
+        let received = received.lock().unwrap();
+        let email = &received[0].1;
+        assert_eq!(received.len(), 1);
+        assert_eq!(email["FromEmailAddress"], "avisos@login.example.test");
+        assert_eq!(
+            email["Destination"],
+            json!({ "ToAddresses": ["operador@example.test"] })
+        );
+        assert_eq!(email["ReplyToAddresses"], json!(["ana@correo.com"]));
+        let content = &email["Content"]["Simple"];
+        assert_eq!(
+            content["Subject"]["Data"],
+            "[Datos personales] Reporte del Problema 12"
+        );
+        let body = content["Body"]["Text"]["Data"].as_str().unwrap();
+        assert!(body.contains("Sale mi teléfono."), "{body}");
+    }
+
+    #[test]
+    fn an_email_with_a_reply_to_address_names_it() {
+        let sender = SesSender::new(&config()).unwrap();
+        let email = Outgoing {
+            from: "avisos@login.example.test",
+            to: "operador@example.test",
+            subject: "Asunto".to_owned(),
+            body: "Cuerpo".to_owned(),
+            reply_to: Some("ana@correo.com"),
+        };
+
+        let operation = sender.send_email_operation(&email);
+
+        assert_eq!(operation["ReplyToAddresses"], json!(["ana@correo.com"]));
+    }
+
+    #[tokio::test]
+    async fn the_email_test_fails_when_ses_refuses_the_email() {
+        let (sender, received) = sender_reaching_a_stand_in(StatusCode::FORBIDDEN).await;
+
+        let outcome = send_operator_email_test(&SenderAdapter::Ses(Arc::new(sender))).await;
+
+        assert_eq!(outcome, Err(SenderError));
+        let received = received.lock().unwrap();
+        assert_eq!(
+            received[0].1["FromEmailAddress"],
+            "avisos@login.example.test"
+        );
+        assert_eq!(
+            received[0].1["Destination"],
+            json!({ "ToAddresses": ["operador@example.test"] })
+        );
+    }
+
+    #[tokio::test]
+    async fn the_email_test_succeeds_when_ses_accepts_the_email() {
+        let (sender, _) = sender_reaching_a_stand_in(StatusCode::OK).await;
+
+        let outcome = send_operator_email_test(&SenderAdapter::Ses(Arc::new(sender))).await;
+
+        assert_eq!(outcome, Ok(()));
     }
 
     #[tokio::test]
@@ -457,6 +658,32 @@ mod tests {
         assert!(!log.contains("ana@correo.com"), "{log}");
         assert!(!log.contains("not verified"), "{log}");
         assert!(!log.contains("internal.amazon.com"), "{log}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_email_to_the_operator_is_a_warning_without_what_ses_wrote() {
+        let (sender, _) = sender_reaching_a_stand_in_that_answers(
+            StatusCode::BAD_REQUEST,
+            HeaderMap::new(),
+            NAMES_ANA,
+        )
+        .await;
+        let log = Log::default();
+        let writer = log.clone();
+        let _guard =
+            tracing::subscriber::set_default(subscriber(LogFormat::Json, "trace", move || {
+                writer.clone()
+            }));
+
+        let outcome = sender.tell_operator(&OperatorEmail::Test).await;
+
+        assert_eq!(outcome, Err(SenderError));
+        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(log.contains("SES did not accept the email"), "{log}");
+        assert!(log.contains(r#""level":"warn""#), "{log}");
+        assert!(!log.contains(r#""level":"error""#), "{log}");
+        assert!(!log.contains("ana@correo.com"), "{log}");
+        assert!(!log.contains("not verified"), "{log}");
     }
 
     #[tokio::test]

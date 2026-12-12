@@ -1,4 +1,7 @@
-//! Tests of the `backend` binary itself: what `serve` refuses to start with.
+//! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
+//! `operator email-test` does without SES, the `report` command a date it cannot read, the
+//! `problem` commands a number or a reason they cannot read, the `member block` command a
+//! reason or a date it cannot read, and the `login unblock` command an address it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -7,8 +10,13 @@ use std::process::{Command, Output};
 /// Runs `backend serve` with only the variables in `env`. The configuration is read before the
 /// database is reached or the port bound, so a refused start needs neither.
 fn serve(env: &[(&str, &str)]) -> Output {
+    backend(&["serve"], env)
+}
+
+/// Runs `backend` with `arguments` and only the variables in `env`.
+fn backend(arguments: &[&str], env: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_backend"))
-        .arg("serve")
+        .args(arguments)
         .env_clear()
         .envs(env.iter().copied())
         .output()
@@ -49,13 +57,18 @@ fn serve_refuses_to_start_when_public_origin_is_not_an_origin() {
 const PUBLIC_ORIGIN: (&str, &str) = ("PUBLIC_ORIGIN", "http://localhost:3000");
 
 /// Every variable the SES sender needs, with values no AWS account knows.
-const SES_VARIABLES: [(&str, &str); 5] = [
+const SES_VARIABLES: [(&str, &str); 7] = [
     ("AWS_REGION", "us-east-1"),
     ("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE"),
     ("AWS_SECRET_ACCESS_KEY", "not-a-real-secret"),
     ("LOGIN_EMAIL_FROM", "codigo@login.example.test"),
     ("SES_CONFIGURATION_SET", "login"),
+    ("OPERATOR_EMAIL_FROM", "avisos@login.example.test"),
+    ("OPERATOR_EMAIL_TO", "privacidad@example.test"),
 ];
+
+/// The key of the block list, plainly not a secret.
+const BLOCK_LIST_KEY: (&str, &str) = ("BLOCK_LIST_KEY", "not-a-secret-block-list-key");
 
 fn log_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
@@ -121,6 +134,7 @@ fn serve_refuses_to_start_with_the_ses_sender_in_a_region_that_names_no_endpoint
     let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "ses")];
     env.extend(SES_VARIABLES.iter().skip(1));
     env.push(("AWS_REGION", "us-east-1.example.org/"));
+    env.push(BLOCK_LIST_KEY);
 
     let output = serve(&env);
 
@@ -130,6 +144,34 @@ fn serve_refuses_to_start_with_the_ses_sender_in_a_region_that_names_no_endpoint
         log.contains("AWS_REGION is not the name of an AWS region"),
         "{log}"
     );
+}
+
+#[test]
+fn serve_refuses_to_start_without_the_block_list_key_whichever_the_sender() {
+    for sender in ["log", "ses"] {
+        let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", sender)];
+        env.extend(SES_VARIABLES);
+
+        let output = serve(&env);
+
+        assert!(!output.status.success(), "{sender}");
+        let log = log_of(&output);
+        assert!(log.contains("BLOCK_LIST_KEY must be set"), "{log}");
+    }
+}
+
+#[test]
+fn serve_refuses_to_start_with_an_empty_block_list_key() {
+    let output = serve(&[
+        DATABASE_URL,
+        PUBLIC_ORIGIN,
+        ("LOGIN_CODE_SENDER", "log"),
+        ("BLOCK_LIST_KEY", ""),
+    ]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("BLOCK_LIST_KEY must be set"), "{log}");
 }
 
 /// Past the configuration, `serve` reaches for the database, which these tests do not have.
@@ -142,7 +184,12 @@ fn assert_only_the_database_stopped_it(output: &Output) {
 
 #[test]
 fn the_log_sender_needs_none_of_the_ses_variables() {
-    let output = serve(&[DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "log")]);
+    let output = serve(&[
+        DATABASE_URL,
+        PUBLIC_ORIGIN,
+        ("LOGIN_CODE_SENDER", "log"),
+        BLOCK_LIST_KEY,
+    ]);
 
     assert_only_the_database_stopped_it(&output);
 }
@@ -151,10 +198,188 @@ fn the_log_sender_needs_none_of_the_ses_variables() {
 fn the_ses_sender_starts_with_every_one_of_its_variables() {
     let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "ses")];
     env.extend(SES_VARIABLES);
+    env.push(BLOCK_LIST_KEY);
 
     let output = serve(&env);
 
     assert_only_the_database_stopped_it(&output);
     let log = log_of(&output);
     assert!(!log.contains("not-a-real-secret"), "{log}");
+    assert!(!log.contains(BLOCK_LIST_KEY.1), "{log}");
+}
+
+#[test]
+fn the_email_test_with_the_log_sender_writes_the_email_to_the_log() {
+    let output = backend(&["operator", "email-test"], &[("LOGIN_CODE_SENDER", "log")]);
+
+    let log = log_of(&output);
+    assert!(output.status.success(), "{log}");
+    assert!(log.contains("an email to the Operator"), "{log}");
+    assert!(log.contains("Prueba del correo al Operador"), "{log}");
+    assert!(log.contains("Este es un correo de prueba"), "{log}");
+}
+
+#[test]
+fn the_email_test_with_the_ses_sender_refuses_to_run_without_an_operator_address() {
+    for missing in ["OPERATOR_EMAIL_FROM", "OPERATOR_EMAIL_TO"] {
+        let mut env = vec![("LOGIN_CODE_SENDER", "ses")];
+        env.extend(SES_VARIABLES.iter().filter(|(name, _)| *name != missing));
+
+        let output = backend(&["operator", "email-test"], &env);
+
+        assert!(!output.status.success(), "{missing}");
+        let log = log_of(&output);
+        assert!(log.contains(&format!("{missing} must be set")), "{log}");
+    }
+}
+
+#[test]
+fn an_operator_command_it_does_not_know_is_refused() {
+    let output = backend(&["operator", "email"], &[("LOGIN_CODE_SENDER", "log")]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `operator` command"), "{log}");
+}
+
+#[test]
+fn report_list_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(&["report", "list", "--since", "01/12/2026"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/12/2026` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_report_command_it_does_not_know_is_refused() {
+    let output = backend(&["report", "lists"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `report` command"), "{log}");
+}
+
+#[test]
+fn problem_hide_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["problem", "hide", "--number", "3", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to hide a Problem; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn problem_commands_refuse_a_number_they_cannot_read_before_they_connect_to_anything() {
+    for arguments in [
+        &["problem", "hide", "--number", "03", "--reason", "spam"][..],
+        &["problem", "unhide", "--number", "03"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains("`03` is not a Problem's number; write it as its address does"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn a_problem_command_it_does_not_know_is_refused() {
+    let output = backend(&["problem", "hide", "--number", "3"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `problem` command"), "{log}");
+}
+
+#[test]
+fn member_block_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["member", "block", "--username", "ana", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to block a Member; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn member_block_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(
+        &[
+            "member",
+            "block",
+            "--username",
+            "ana",
+            "--reason",
+            "spam",
+            "--until",
+            "01/03/2027",
+        ],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/03/2027` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_member_block_without_a_reason_is_refused() {
+    let output = backend(&["member", "block", "--username", "ana"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `member` command"), "{log}");
+}
+
+#[test]
+fn login_unblock_refuses_what_is_not_an_email_address_before_it_connects_to_anything() {
+    let output = backend(&["login", "unblock", "--email", "ana"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`ana` is not an email address; give the address the person logged in with"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_login_command_it_does_not_know_is_refused() {
+    for arguments in [
+        ["login", "unblock", "--username", "ana"],
+        ["login", "block", "--email", "ana@correo.com"],
+    ] {
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success());
+        let log = log_of(&output);
+        assert!(log.contains("unknown `login` command"), "{log}");
+    }
 }

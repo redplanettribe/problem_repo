@@ -42,10 +42,15 @@ locals {
   # both together.
   aws_region = "us-east-1"
   # Mail comes from a subdomain of its own, so the apex's DMARC and other mail stay untouched.
-  mail_domain       = "login.${local.domain}"
-  mail_from_domain  = "bounce.${local.mail_domain}"
-  login_email_from  = "codigo@${local.mail_domain}"
-  configuration_set = "problem-repo-login"
+  mail_domain      = "login.${local.domain}"
+  mail_from_domain = "bounce.${local.mail_domain}"
+  login_email_from = "codigo@${local.mail_domain}"
+  # Reports and warnings reach the Operator's mailbox from the same identity, under an address
+  # of their own (spec #202).
+  operator_email_to   = "privacidad@${local.zone}"
+  operator_email_from = "avisos@${local.mail_domain}"
+  sending_addresses   = [local.login_email_from, local.operator_email_from]
+  configuration_set   = "problem-repo-login"
 
   # The records SES and receivers need on the zone (ADR 0016): the three Easy DKIM CNAMEs, the
   # custom MAIL FROM's MX and SPF, and DMARC for the mail domain alone.
@@ -79,6 +84,9 @@ locals {
     AWS_ACCESS_KEY_ID     = aws_iam_access_key.ses_sender.id
     LOGIN_EMAIL_FROM      = local.login_email_from
     SES_CONFIGURATION_SET = aws_sesv2_configuration_set.login.configuration_set_name
+    # The Operator's email goes out the way LOGIN_CODE_SENDER says Login codes do (spec #202).
+    OPERATOR_EMAIL_TO   = local.operator_email_to
+    OPERATOR_EMAIL_FROM = local.operator_email_from
     # The Rust API inside the same container (ADR 0003).
     API_INTERNAL_URL = "http://127.0.0.1:8081"
     RUST_LOG         = "info"
@@ -86,10 +94,11 @@ locals {
   }
   # Secrets: runtime only, and never printed by a plan. The keys stay outside the sensitive map,
   # because Terraform refuses sensitive `for_each` keys.
-  secret_env_keys = toset(["DATABASE_URL", "AWS_SECRET_ACCESS_KEY"])
+  secret_env_keys = toset(["DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "BLOCK_LIST_KEY"])
   secret_env = sensitive({
     DATABASE_URL          = local.database_url
     AWS_SECRET_ACCESS_KEY = aws_iam_access_key.ses_sender.secret
+    BLOCK_LIST_KEY        = random_password.block_list_key.result
   })
 
   # Sevalla's dns_records is a JSON object: a list of `name`, `type` and `value` records per
@@ -210,6 +219,14 @@ resource "random_password" "db" {
   special = false
 }
 
+# Keys the hash that keeps a departed Blocked Login blocked (ADR 0020). No human ever sees it.
+# Replacing it, with `terraform apply -replace=random_password.block_list_key`, voids the block
+# list, which the ADR accepts.
+resource "random_password" "block_list_key" {
+  length  = 64
+  special = false
+}
+
 resource "sevalla_database" "main" {
   display_name = "problem_repo"
   type         = "postgresql"
@@ -289,6 +306,8 @@ resource "aws_iam_user" "ses_sender" {
   path = "/problem-repo/"
 }
 
+# Its name and Sid predate the Operator's address and stay, so widening it is an in-place update.
+# Changing it is a maintainer-local apply: tf-apply has no IAM write (ADR 0016).
 resource "aws_iam_user_policy" "ses_sender" {
   name = "send-login-codes"
   user = aws_iam_user.ses_sender.name
@@ -305,7 +324,8 @@ resource "aws_iam_user_policy" "ses_sender" {
         aws_sesv2_configuration_set.login.arn,
       ]
       Condition = {
-        StringEquals = { "ses:FromAddress" = local.login_email_from }
+        # A list matches any of its values (IAM's condition evaluation logic).
+        StringEquals = { "ses:FromAddress" = local.sending_addresses }
       }
     }]
   })

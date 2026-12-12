@@ -11,14 +11,17 @@ mod http;
 mod infrastructure;
 mod operator;
 
-pub use cleanup::{CleanUpError, clean_up};
+pub use cleanup::clean_up;
 pub use consent::CONSENT_VERSION;
 pub use http::{CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, login_cookie, routes, session_cookie};
 pub use infrastructure::{
-    InvalidSesSettings, LoginToken, NoRandomness, PgLoginAttemptRepository, PgSessionRepository,
-    RecordingSender, SenderAdapter, SessionToken, insert_member,
+    BlockListKey, EmailToOperator, InvalidSesSettings, LoginToken, NoRandomness,
+    PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SenderAdapter, SessionToken,
+    insert_member,
 };
 pub use operator::{
-    LeavesReapplied, OperatorCommandError, ReapplyLeavesError, leave_by_username, list_departures,
-    reapply_leaves,
+    LeavesReapplied, LoginToUnblock, MemberBlocked, MemberCommandError, MemberToBlock,
+    OperatorCommandError, ReapplyLeavesError, UnreadableMemberCommand, block_by_username,
+    leave_by_username, list_departures, reapply_leaves, send_operator_email_test,
+    unblock_by_username, unblock_login_by_email,
 };

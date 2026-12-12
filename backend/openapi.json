@@ -704,6 +704,91 @@
         }
       }
     },
+    "/api/v1/problems/{number}/reports": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Tells the Operator that a Problem should not be on the site, by storing a Report and\nemailing it to them, then sends the browser back to the Problem's page.",
+        "description": "A plain HTML form posts here, logged in or not, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. Nothing stored identifies who\nsent it: only what was typed, the client it came from and when it arrived. A stored Report\nis emailed to the Operator, answered at the reply address when one was given; an email that\nfails is logged and changes nothing in the answer. Once the whole site has stored 30\nReports in an hour or 100 in a day, the next ones are stored and not emailed until the\nwindow rolls over; the one that filled the cap warned the Operator. A Report the site\nreceived is answered `303` to the Problem's page with `aviso=reporte`, and so is one\nthat fills the honeypot, which is discarded, and a second one of the same Problem from the\nsame client within 24 hours, which is not stored twice. A refusal is answered `303` to the\nform, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`\n(no reason picked), `error=largo` (the text is over 1,000 characters), `error=correo`\n(the reply address is not an email address), or `error=limite` (the client already sent 3\nReports in the last hour or 10 in the last day, and nothing was stored). A number no\nvisible Problem has is answered `303` to `/problemas/<number>`, which renders the `404`\npage.",
+        "operationId": "sendReport",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Report was received and `Location` is the Problem's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Problem has the number and `Location` is `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/session/logout": {
       "post": {
         "tags": [
@@ -1134,6 +1219,28 @@
           "ready",
           "unavailable"
         ]
+      },
+      "ReportForm": {
+        "type": "object",
+        "description": "What the **Report** form at `/problemas/<number>-<slug>/reportar` posts.",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "The reason picked: `personal-data`, `spam`, `offensive-or-illegal` or `other`. A form\nwithout the field, or with any other value, is answered as one where no reason was\npicked."
+          },
+          "reply_address": {
+            "type": "string",
+            "description": "The address the Operator may reply to; it may be empty or absent."
+          },
+          "text": {
+            "type": "string",
+            "description": "\"Cuéntanos más\", at most 1,000 characters once trimmed; it may be empty or absent."
+          },
+          "website": {
+            "type": "string",
+            "description": "A honeypot, a field a person never sees or reaches. A form that fills it is answered as\na Report the site received, and is discarded. Named for what a script fills in by\nreflex; the site's own \"¿Dónde se usa?\" field is unrelated."
+          }
+        }
       },
       "TypedLoginCodeForm": {
         "type": "object",

@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, members, problems};
+use crate::{health, members, problems, reports};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -19,8 +19,11 @@ pub struct AppState {
     pub version: &'static str,
     /// The origin the site is served from, which the CSRF check compares `Origin` with.
     pub public_origin: PublicOrigin,
-    /// What carries a **Login code** to its address (ADR 0012).
-    pub login_code_sender: members::SenderAdapter,
+    /// What carries a **Login code** to its address (ADR 0012), and an email to the
+    /// **Operator** (spec #202).
+    pub email_sender: members::SenderAdapter,
+    /// What a departed **Blocked** **Login** is hashed under on the block list (ADR 0020).
+    pub block_list_key: members::BlockListKey,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
@@ -69,7 +72,11 @@ fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
         .nest("/api/v1", members::routes())
-        .nest("/api/v1/problems", problems::routes())
+        // A Report hangs from the Problem it is about, so its route sits under the Problem's.
+        .nest(
+            "/api/v1/problems",
+            problems::routes().merge(reports::routes()),
+        )
 }
 
 pub fn router(state: AppState) -> Router {

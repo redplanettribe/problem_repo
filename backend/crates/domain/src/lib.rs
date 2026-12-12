@@ -6,4 +6,5 @@
 
 pub mod members;
 pub mod problems;
+pub mod reports;
 pub mod text;

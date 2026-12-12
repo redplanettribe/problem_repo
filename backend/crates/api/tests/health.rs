@@ -18,7 +18,8 @@ async fn get(pool: PgPool, version: &'static str, uri: &str) -> (StatusCode, Val
         pool,
         version,
         public_origin: "http://localhost:3000".parse().unwrap(),
-        login_code_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
+        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
     })
     .oneshot(Request::get(uri).body(Body::empty()).unwrap())
     .await

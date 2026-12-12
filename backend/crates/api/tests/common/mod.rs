@@ -1,6 +1,6 @@
 //! What the router tests share: the app, a request as a browser on the site makes it, a
 //! **Member** who is already logged in and a person with a **Pending login**, so no test
-//! walks through the login flow, and the **Login codes** the app was asked to send.
+//! walks through the login flow, and the emails the app was asked to send.
 //!
 //! The Member, their Login, their session and the Pending login are stored by the same
 //! functions the API uses, so each token is hashed in one place.
@@ -11,7 +11,7 @@
 use std::net::SocketAddr;
 
 use api::{
-    AppState, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
+    AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
     PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
     insert_member, login_cookie, router, session_cookie,
 };
@@ -50,17 +50,27 @@ impl TestResponse {
 /// loopback, and Cloudflare's header names the visitor (ADR 0015).
 pub const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
 
-/// The site as one test sees it: its database and the **Login codes** it was asked to send.
+/// The key the tests' app hashes a departed **Blocked** **Login** under, as Compose's is,
+/// plainly not a secret.
+pub const BLOCK_LIST_KEY: &str = "not-a-secret-block-list-key-for-the-tests";
+
+/// [`BLOCK_LIST_KEY`] as the app holds it.
+pub fn block_list_key() -> BlockListKey {
+    BlockListKey::new(BLOCK_LIST_KEY).unwrap()
+}
+
+/// The site as one test sees it: its database and the emails it was asked to send, **Login
+/// codes** and those to the **Operator**.
 pub struct Site {
     pub pool: PgPool,
-    pub login_codes: RecordingSender,
+    pub emails: RecordingSender,
 }
 
 impl Site {
     pub fn new(pool: &PgPool) -> Self {
         Self {
             pool: pool.clone(),
-            login_codes: RecordingSender::default(),
+            emails: RecordingSender::default(),
         }
     }
 
@@ -69,7 +79,8 @@ impl Site {
             pool: self.pool.clone(),
             version: "dev",
             public_origin: "http://localhost:3000".parse().unwrap(),
-            login_code_sender: SenderAdapter::Recording(self.login_codes.clone()),
+            email_sender: SenderAdapter::Recording(self.emails.clone()),
+            block_list_key: block_list_key(),
         }
     }
 

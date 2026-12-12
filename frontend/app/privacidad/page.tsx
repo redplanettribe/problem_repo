@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { siteOpenGraph } from "@/lib/open-graph";
@@ -8,7 +9,7 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 // change (a new purpose, kind of data or recipient) also bumps the consent version the API
 // holds, in the same pull request (ADR 0014; CONTRIBUTING.md, "Changing the Privacy notice").
 // This page never sends a Member to the re-consent page: it is what they are asked to accept.
-const EFFECTIVE_FROM = "2026-12-09";
+const EFFECTIVE_FROM = "2026-12-12";
 
 const AUTHORITY_URL = "https://spdp.gob.ec";
 
@@ -46,6 +47,7 @@ const richText = {
     <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
   ),
   authority: (chunks: ReactNode) => <a href={AUTHORITY_URL}>{chunks}</a>,
+  rules: (chunks: ReactNode) => <Link href="/normas">{chunks}</Link>,
   // Details the Operator fills in under the pre-launch checklist (ADR 0014).
   pending: (chunks: ReactNode) => <mark>{chunks}</mark>,
 };
@@ -109,6 +111,13 @@ export default async function PrivacyNoticePage() {
             </li>
           ))}
         </ol>
+      </section>
+      {/* After the law's points, outside their numbering, which the copy cites ("punto 14",
+          "punto 16"): it speaks to someone who sends a Report or is named in what a Member
+          posted. */}
+      <section aria-labelledby="privacy-not-a-member-title">
+        <h2 id="privacy-not-a-member-title">{t("notAMember.title")}</h2>
+        {t.rich("notAMember.body", richText)}
       </section>
     </main>
   );

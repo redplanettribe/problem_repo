@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT number, title, updated_at FROM problems WHERE TRUE ORDER BY number",
+  "query": "SELECT number, title, updated_at FROM problems WHERE hidden_at IS NULL ORDER BY number",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "85ca1872f869fd69f10d9bf4c59d4d58e24a9e40579432ee2278f2801529ec79"
+  "hash": "c072243d609e7153d541581db495abad3e9ab204071d762c82e74b5c3a5a31a3"
 }
