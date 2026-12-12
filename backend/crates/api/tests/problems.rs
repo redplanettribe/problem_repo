@@ -314,7 +314,8 @@ async fn two_problems_with_the_same_number_are_rejected_by_the_schema(pool: PgPo
 async fn the_dev_seed_is_idempotent(pool: PgPool) {
     async fn snapshot(pool: &PgPool) -> Vec<(String, i64, String, String)> {
         sqlx::query_as(
-            "SELECT id::text, number, title, created_at::text || ' ' || updated_at::text
+            "SELECT id::text, number, title,
+                    concat_ws(' ', created_at, updated_at, posted_by, place)
              FROM problems ORDER BY id",
         )
         .fetch_all(pool)
@@ -343,6 +344,32 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
             (2, "Turnos en centros de salud del barrio".to_owned()),
             (3, "Inventario compartido de la feria".to_owned()),
             (4, "Reportar baches y luminarias dañadas".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool) {
+    let seeded: Vec<(i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT p.number, m.username, p.place
+         FROM problems AS p LEFT JOIN members AS m ON m.id = p.posted_by
+         ORDER BY p.number",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let vecina = || Some("vecina".to_owned());
+    assert_eq!(
+        seeded,
+        [
+            (1, vecina(), Some("Quito".to_owned())),
+            (2, vecina(), Some("Chillogallo, Quito".to_owned())),
+            (3, vecina(), None),
+            (4, vecina(), None),
         ]
     );
 }

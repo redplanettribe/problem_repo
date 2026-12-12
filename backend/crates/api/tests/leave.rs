@@ -102,6 +102,47 @@ async fn leaving_removes_every_row_that_names_the_member_or_their_address(pool: 
     assert_eq!(rows(&pool).await, [0, 0, 0, 0, 0, 1, 1]);
 }
 
+/// A **Problem** **posted by** the **Member** `member`, which nothing can post through the
+/// site yet. Answers its id.
+async fn posted_by(pool: &PgPool, member: &LoggedIn) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO problems (title, description, posted_by, place)
+         VALUES ('Sin agua', 'El barrio no tiene agua los fines de semana.', $1, 'Chillogallo')
+         RETURNING id",
+    )
+    .bind(member.member.id().as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// Who posted each **Problem**, by id.
+async fn posters(pool: &PgPool) -> Vec<(Uuid, Option<Uuid>)> {
+    sqlx::query_as("SELECT id, posted_by FROM problems ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let bea = logged_in_member(&pool, "bea").await;
+    let first = posted_by(&pool, &jose).await;
+    let second = posted_by(&pool, &jose).await;
+    let beas = posted_by(&pool, &bea).await;
+
+    leave(&pool, &jose.cookie).await;
+
+    let mut expected = vec![
+        (first, None),
+        (second, None),
+        (beas, Some(bea.member.id().as_uuid())),
+    ];
+    expected.sort();
+    assert_eq!(posters(&pool).await, expected);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn leaving_retires_the_folded_username_and_records_the_departure(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
@@ -426,8 +467,8 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 }
 
 /// The tables of Member login, in an order in which a restore can fill them, with the block
-/// list; the departures come last.
-const TABLES: [&str; 8] = [
+/// list and the **Problems**, which name who posted them; the departures come last.
+const TABLES: [&str; 9] = [
     "members",
     "logins",
     "sessions",
@@ -435,6 +476,7 @@ const TABLES: [&str; 8] = [
     "sent_login_codes",
     "retired_usernames",
     "block_list",
+    "problems",
     "departures",
 ];
 
@@ -515,6 +557,33 @@ async fn reapplying_the_saved_departures_to_a_restored_backup_leaves_the_databas
     assert_eq!(reapplied.erased_again, 1);
     assert_eq!(kept_of(&pool, &jose).await, (0, 0, true, 1));
     assert_eq!(state(&pool).await, after_the_leave);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_a_leave_to_a_restored_backup_leaves_the_problems_posted_by_nobody_again(
+    pool: PgPool,
+) {
+    let jose = logged_in_member(&pool, "José").await;
+    let bea = logged_in_member(&pool, "bea").await;
+    let joses = posted_by(&pool, &jose).await;
+    posted_by(&pool, &bea).await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let after_the_leave = posters(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    assert!(
+        posters(&pool)
+            .await
+            .contains(&(joses, Some(jose.member.id().as_uuid())))
+    );
+
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
+
+    assert!(after_the_leave.contains(&(joses, None)));
+    assert_eq!(posters(&pool).await, after_the_leave);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

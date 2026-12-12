@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ed749aef8cc4d2713e6ed7c4552b989875f1e326be72b4c24166adeddc2ca4fc"
+}
