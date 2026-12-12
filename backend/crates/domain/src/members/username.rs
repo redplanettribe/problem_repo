@@ -1,3 +1,5 @@
+use crate::text::{fold, fold_all};
+
 /// A rule of the **Username** value object that was broken (ADR 0013).
 ///
 /// Each rule is its own variant so a page can name the rule to the person; the Spanish copy
@@ -222,23 +224,6 @@ fn is_allowed(character: char) -> bool {
 /// Whether `character` is a letter of the Spanish alphabet, in either case.
 fn is_letter(character: char) -> bool {
     fold(character).is_ascii_lowercase()
-}
-
-fn fold_all(typed: &str) -> String {
-    typed.chars().map(fold).collect()
-}
-
-/// One character of the folded form: lowercased, its accent removed, ñ read as n.
-const fn fold(character: char) -> char {
-    match character {
-        'á' | 'Á' => 'a',
-        'é' | 'É' => 'e',
-        'í' | 'Í' => 'i',
-        'ó' | 'Ó' => 'o',
-        'ú' | 'Ú' | 'ü' | 'Ü' => 'u',
-        'ñ' | 'Ñ' => 'n',
-        other => other.to_ascii_lowercase(),
-    }
 }
 
 fn is_reserved(folded: &str) -> bool {

@@ -6,5 +6,5 @@
 mod queries;
 mod read_models;
 
-pub use queries::{count, list};
-pub use read_models::ProblemReadModel;
+pub use queries::{by_number, count, list, sitemap};
+pub use read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};

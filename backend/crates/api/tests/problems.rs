@@ -113,10 +113,11 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_problem_is_camel_case_json_with_rfc_3339_timestamps(pool: PgPool) {
+async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(pool: PgPool) {
     sqlx::query(
         "INSERT INTO problems (id, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-0000000000aa', 'Title', 'Description',
+         VALUES ('019af5a0-6c00-7000-8000-0000000000aa', 'Niños sin agua, otra vez',
+                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
                  '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
     )
     .execute(&pool)
@@ -129,8 +130,10 @@ async fn a_problem_is_camel_case_json_with_rfc_3339_timestamps(pool: PgPool) {
         response.body["items"][0],
         json!({
             "id": "019af5a0-6c00-7000-8000-0000000000aa",
-            "title": "Title",
-            "description": "Description",
+            "number": 1,
+            "title": "Niños sin agua, otra vez",
+            "slug": "ninos-sin-agua-otra-vez",
+            "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })
@@ -259,11 +262,58 @@ async fn an_unsupported_method_is_a_method_not_allowed_problem(pool: PgPool) {
     assert_eq!(response.body["status"], 405);
 }
 
+/// Every Problem's number and title, in order of number.
+async fn numbered(pool: &PgPool) -> Vec<(i64, String)> {
+    sqlx::query_as("SELECT number, title FROM problems ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn new_problems_are_numbered_in_the_order_they_are_inserted(pool: PgPool) {
+    for title in ["First", "Second", "Third"] {
+        sqlx::query("INSERT INTO problems (title, description) VALUES ($1, '')")
+            .bind(title)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        numbered(&pool).await,
+        [
+            (1, "First".to_owned()),
+            (2, "Second".to_owned()),
+            (3, "Third".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_problems_with_the_same_number_are_rejected_by_the_schema(pool: PgPool) {
+    sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'First', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let result =
+        sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'Second', '')")
+            .execute(&pool)
+            .await;
+
+    let error = result.unwrap_err();
+    let constraint = error
+        .as_database_error()
+        .and_then(|error| error.constraint());
+    assert_eq!(constraint, Some("problems_number_key"));
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_dev_seed_is_idempotent(pool: PgPool) {
-    async fn snapshot(pool: &PgPool) -> Vec<(String, String, String)> {
+    async fn snapshot(pool: &PgPool) -> Vec<(String, i64, String, String)> {
         sqlx::query_as(
-            "SELECT id::text, title, created_at::text || ' ' || updated_at::text
+            "SELECT id::text, number, title, created_at::text || ' ' || updated_at::text
              FROM problems ORDER BY id",
         )
         .fetch_all(pool)
@@ -278,4 +328,154 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
 
     assert_eq!(once.len(), 4);
     assert_eq!(once, twice);
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPool) {
+    assert_eq!(
+        numbered(&pool).await,
+        [
+            (1, "Horarios de buses en tiempo real".to_owned()),
+            (2, "Turnos en centros de salud del barrio".to_owned()),
+            (3, "Inventario compartido de la feria".to_owned()),
+            (4, "Reportar baches y luminarias dañadas".to_owned()),
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(pool: PgPool) {
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    sqlx::query("INSERT INTO problems (title, description) VALUES ('After the seed', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        numbered(&pool).await.last().unwrap(),
+        &(5, "After the seed".to_owned())
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO problems (id, number, title, description, created_at, updated_at)
+         VALUES ('019af5a0-6c00-7000-8000-0000000000bb', 7, 'Niños sin agua, otra vez',
+                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
+                 '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let response = get(pool, "/api/v1/problems/7").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.content_type, "application/json");
+    assert_eq!(
+        response.body,
+        json!({
+            "id": "019af5a0-6c00-7000-8000-0000000000bb",
+            "number": 7,
+            "title": "Niños sin agua, otra vez",
+            "slug": "ninos-sin-agua-otra-vez",
+            "description": "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
+            "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
+            "createdAt": "2026-11-02T13:30:00Z",
+            "updatedAt": "2026-11-03T14:00:00.5Z",
+        })
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
+    for number in [
+        "5",
+        "0",
+        "-1",
+        "+1",
+        "%2B1",
+        "001",
+        "abc",
+        "1.5",
+        "99999999999999999999",
+        "9223372036854775807",
+    ] {
+        let response = get(pool.clone(), &format!("/api/v1/problems/{number}")).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
+        assert_eq!(
+            response.content_type, "application/problem+json",
+            "{number}"
+        );
+        assert_eq!(response.body["type"], "about:blank", "{number}");
+        assert_eq!(response.body["title"], "Not Found", "{number}");
+        assert_eq!(response.body["status"], 404, "{number}");
+        assert!(response.body["detail"].is_string(), "{number}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_sitemap_read_of_an_empty_table_is_an_empty_list(pool: PgPool) {
+    let response = get(pool, "/api/v1/problems/sitemap").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.body, json!([]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_sitemap_read_has_every_problems_number_slug_and_last_change_in_order_of_number(
+    pool: PgPool,
+) {
+    // Inserted out of order, and more than a page of the list, so neither the order of
+    // insertion nor paging can pass for the order of number.
+    sqlx::query(
+        "INSERT INTO problems (number, title, description, created_at, updated_at)
+         VALUES (3, 'Niños sin agua, otra vez', '', '2026-11-02 08:30:00-05',
+                 '2026-11-03 09:00:00.5-05'),
+                (1, '¿¿??', '', '2026-01-01Z', '2026-01-01Z')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO problems (number, title, description)
+         SELECT n, 'Problem ' || n, '' FROM generate_series(4, 103) AS n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let response = get(pool, "/api/v1/problems/sitemap").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    let entries = response.body.as_array().unwrap();
+    assert_eq!(entries.len(), 102);
+    assert_eq!(
+        entries[..2],
+        [
+            json!({ "number": 1, "slug": "", "updatedAt": "2026-01-01T00:00:00Z" }),
+            json!({
+                "number": 3,
+                "slug": "ninos-sin-agua-otra-vez",
+                "updatedAt": "2026-11-03T14:00:00.5Z",
+            }),
+        ]
+    );
+    let numbers: Vec<i64> = entries
+        .iter()
+        .map(|entry| entry["number"].as_i64().unwrap())
+        .collect();
+    let in_order: Vec<i64> = [1, 3].into_iter().chain(4..=103).collect();
+    assert_eq!(numbers, in_order);
 }

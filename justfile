@@ -180,7 +180,15 @@ smoke $url $version=`git rev-parse HEAD`:
     expect '<meta property="og:url" content="https?://[^"]+"' 'og:url'
     expect '<meta property="og:type" content="website"' 'og:type'
     expect '<meta property="og:locale" content="es_EC"' 'og:locale'
+    expect '<meta property="og:site_name" content="Problem Repository"' 'og:site_name'
+    expect '<meta property="og:image" content="https?://[^"]+/og-image\.png"' 'og:image'
+    expect '<meta property="og:image:alt" content="[^"]+"' 'og:image:alt'
     echo "smoke: ok: / is 200 with the expected <title> and meta tags"
+
+    status="$(curl -sS -o /dev/null -w '%{http_code}' "${url}/og-image.png")" ||
+        fail "/og-image.png did not answer"
+    [[ "${status}" == 200 ]] || fail "/og-image.png answered ${status}"
+    echo "smoke: ok: /og-image.png, the link preview image, is 200"
 
     live="$(curl -fsS "${url}/api/health/live")" || fail "/api/health/live did not answer 200"
     [[ "${live}" == *"\"version\":\"${version}\""* ]] ||

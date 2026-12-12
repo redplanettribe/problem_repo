@@ -81,6 +81,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me/leave",
             "/api/v1/members",
             "/api/v1/problems",
+            "/api/v1/problems/sitemap",
+            "/api/v1/problems/{number}",
             "/api/v1/session/logout",
         ]
     );

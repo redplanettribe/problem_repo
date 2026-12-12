@@ -1,13 +1,13 @@
 {
   "Metadata": {
-    "siteName": "Problem Repository"
+    "siteName": "Problem Repository",
+    "previewAlt": "El ícono de Problem Repository, una hoja de papel en un cuadrado rojo, sobre el nombre del sitio."
   },
   "HomePage": {
     "title": "Problemas de la comunidad",
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
     "intro": "Lo que necesitan las personas de Quito, del más reciente al más antiguo.",
-    "publishedOn": "Publicado el {date}",
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
@@ -18,12 +18,23 @@
       "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo."
     }
   },
+  "Problem": {
+    "publishedOn": "Publicado el {date}"
+  },
+  "ProblemPage": {
+    "back": "← Problemas"
+  },
   "ServerError": {
     "status": "Error 500",
     "title": "Algo salió mal",
     "body": "No pudimos cargar esta página por un error en el servidor. Inténtalo de nuevo en unos minutos.",
     "reference": "Código de referencia:",
     "home": "Volver al inicio"
+  },
+  "NotFound": {
+    "title": "No encontramos esta página",
+    "body": "Puede que la dirección esté mal escrita o que la página ya no exista.",
+    "home": "Ver los Problemas"
   },
   "Header": {
     "logIn": "Entrar",

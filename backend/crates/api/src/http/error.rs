@@ -32,6 +32,11 @@ pub enum AppError {
     NoLoginAttempt,
     #[error("no route matches the request")]
     NotFound,
+    /// No visible **Problem** has the number asked for, or what was asked for is not a number
+    /// one could have (ADR 0018). Said the same way for every case, so a Problem that later
+    /// specs hide looks as if it never existed.
+    #[error("no Problem has this number")]
+    NoProblem,
     #[error("the method is not allowed on this route")]
     MethodNotAllowed,
     /// Logged in detail, answered generically.
@@ -90,7 +95,7 @@ impl IntoResponse for AppError {
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
             other @ Self::Unauthorized => (StatusCode::UNAUTHORIZED, other.to_string()),
             other @ Self::CrossSite => (StatusCode::FORBIDDEN, other.to_string()),
-            other @ (Self::NotFound | Self::NoLoginAttempt) => {
+            other @ (Self::NotFound | Self::NoLoginAttempt | Self::NoProblem) => {
                 (StatusCode::NOT_FOUND, other.to_string())
             }
             other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),

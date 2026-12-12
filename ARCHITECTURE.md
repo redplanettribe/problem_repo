@@ -51,6 +51,11 @@ Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its
 ```text
 crates/domain/src/
   lib.rs
+  text/                    rules about text that belong to no feature in particular
+    mod.rs                 re-exports slug and excerpt; the folding stays inside the crate
+    folding.rs             the folding of ADR 0013 a Username and a slug share
+    slug.rs                the slug of a post's address (ADR 0018) and its unit tests
+    excerpt.rs             the excerpt of a description and its unit tests
   problems/                the Problems feature
     mod.rs                 re-exports Problem and ProblemError
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
@@ -148,12 +153,19 @@ crates/api/src/
     mod.rs                 re-exports routes()
     http/
       mod.rs
-      routes.rs            the handlers and their #[utoipa::path] annotations
-      responses.rs         the response DTOs (ProblemResponse), built with From; private to http
+      routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
+      responses.rs         the response DTOs (ProblemResponse for one Problem in full,
+                           ProblemListItemResponse for the list, with the excerpt and no
+                           description, ProblemSitemapEntryResponse for the sitemap), built
+                           with From, which adds the slug and the excerpt of the domain crate's
+                           `text`; private to http
     infrastructure/
       mod.rs
-      queries.rs           the read queries (list, count)
-      read_models.rs       the structs the read queries fill (ProblemReadModel)
+      queries.rs           the read queries (list, count, by_number, sitemap) and
+                           visible_problems!, the one place that decides which Problems a read
+                           shows
+      read_models.rs       the structs the read queries fill (ProblemReadModel,
+                           ProblemSitemapEntryReadModel)
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
@@ -189,12 +201,15 @@ Next.js renders and nothing else ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-fr
 
 ```text
 frontend/
-  app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, sitemap.ts,
-                           globals.css, icon.svg, ...
+  app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, not-found.tsx,
+                           sitemap.ts, globals.css, icon.svg, ...
     _components/           components only the root route's files use: the home page's
                            (problem-list.tsx, empty-state.tsx), the layout's and the error
                            boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
                            site-footer.tsx)
+    problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
+                           answers the current address, redirects any other slug with a 308 and
+                           anything else with the 404 page, all before it renders
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
@@ -206,20 +221,25 @@ frontend/
     perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm;
                            it is also where "No acepto" of the re-consent page leads
     <route>/_components/   components only that route uses
-  components/              components shared across routes; created with its first file
+  components/              components shared across routes: published-on.tsx, the date line of a
+                           Problem in the list and on its page
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
-      problems.ts          the Problems API module: listProblems() and the Problem type
+      problems.ts          the Problems API module: listProblems(), readProblem(),
+                           listProblemSitemapEntries(), their types, and problemPath(), the one
+                           function that builds a Problem's address
       members.ts           the Members API module: currentMember(), cached for the request being
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id and the cookies an API
                            call forwards (request-context.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Member a
-                           page renders for once their consent is current (consent.ts)
+                           page renders for once their consent is current (consent.ts), the
+                           Open Graph fields every page spreads into its own (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
+  public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
   proxy.ts                 gives every request its request id
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
@@ -229,6 +249,7 @@ frontend/
 | You are adding | It goes in |
 |---|---|
 | An entity, a value object or a rule about one | `crates/domain/src/<feature>/<entity>.rs`, with its `thiserror` enum |
+| A rule about text that several features share, such as the slug | `crates/domain/src/text/<rule>.rs`, re-exported from `text/mod.rs` |
 | A use case, with its error enum | `crates/domain/src/<feature>/application/<use_case>.rs` |
 | A port: a trait a use case needs the outside world to implement | `crates/domain/src/<feature>/application/ports.rs` |
 | The implementation of a port, sqlx or not | `crates/api/src/<feature>/infrastructure/` |
@@ -250,6 +271,7 @@ frontend/
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
 | A frontend helper with no UI | `frontend/lib/` |
 | A page, layout or error boundary | `frontend/app/<route>/` |
+| A page's own Open Graph fields | Its `generateMetadata`, spreading `siteOpenGraph()` of `frontend/lib/open-graph.ts` first: a page's `openGraph` replaces the layout's, so without it the link previews with no image |
 | A page that renders for a logged-in **Member** | It asks who is logged in with `currentMemberWithCurrentConsent()` of `frontend/lib/consent.ts`, not `currentMember()`, so a **Member** whose consent is to an older **Privacy notice** is sent to the re-consent page. Only that page, the Privacy notice and the leave confirmation show to such a Member; the header, and a page that sends every logged-in Member elsewhere, as the login pages do, still ask `currentMember()` |
 | A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
 | A component the files of several routes import | `frontend/components/` |
@@ -328,10 +350,18 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
 3. `http/responses.rs`: `ProblemResponse` is built with `From<ProblemReadModel>` and serialized.
    It is named `Problem` in the contract (`#[schema(as = Problem)]`) and `ProblemResponse` in Rust, so it cannot be confused with the entity.
+   The list answers `ProblemListItemResponse` instead (`ProblemListItem` in the contract): the same **Problem** with its excerpt and without its description, which only the read of one **Problem** returns.
+   The slug and the excerpt are rules, so that `From` calls `domain::text::slug` and `domain::text::excerpt`: the one place a read touches the `domain` crate.
 4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
 
-On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `Problem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`.
+Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
+Today that is every row; **Hidden** and **Removed** are added there.
+The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
+
+On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
 A failed call throws, so the error page renders rather than an empty list.
+`readProblem()` answers null for the API's `404` only, so `app/problemas/[address]/page.tsx` renders the `404` page for that and the error page for any other failure.
+`app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
 
@@ -445,4 +475,5 @@ What the first feature that takes a JSON body or answers a broken domain rule as
 - An `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
 - Who issues a **Problem**'s id.
   Today the `problems` column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature that posts a **Problem** decides who issues them and rewords that comment.
+  A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
   The tables of Member login have no such defaults: the handler that creates a **Member** issues the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and reads the clock, and hands both to the use case, so the `domain` crate draws nothing at random.

@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
-import { openGraphLocale } from "@/i18n/locale";
 import { listProblems } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
 import { ProblemList } from "./_components/problem-list";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations();
+  const [t, openGraph] = await Promise.all([
+    getTranslations(),
+    siteOpenGraph(),
+  ]);
   const title = t("HomePage.title");
   const siteName = t("Metadata.siteName");
   const description = t("HomePage.description");
@@ -17,10 +20,9 @@ export async function generateMetadata(): Promise<Metadata> {
     description,
     alternates: { canonical: "/" },
     openGraph: {
+      ...openGraph,
       type: "website",
       url: "/",
-      siteName,
-      locale: openGraphLocale,
       title,
       description,
     },

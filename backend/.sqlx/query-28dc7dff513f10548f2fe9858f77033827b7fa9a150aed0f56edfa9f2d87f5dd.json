@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, title, description, created_at, updated_at\n         FROM problems\n         ORDER BY created_at DESC, id DESC\n         LIMIT $1 OFFSET $2",
+  "query": "SELECT id, number, title, description, created_at, updated_at FROM problems WHERE TRUE ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "title",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "description",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -70,8 +81,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "cd5e6fd91f21bdf65fe24721066495666a1d0ca13a1b6f94d6ad9f2ba7a42c0f"
+  "hash": "28dc7dff513f10548f2fe9858f77033827b7fa9a150aed0f56edfa9f2d87f5dd"
 }

@@ -104,6 +104,7 @@ WORKDIR /app
 # Next's standalone server with the dependencies it traced, plus the assets it does not copy.
 COPY --from=frontend-build --chown=node:node /app/frontend/.next/standalone ./
 COPY --from=frontend-build --chown=node:node /app/frontend/.next/static ./.next/static
+COPY --from=frontend-build --chown=node:node /app/frontend/public ./public
 COPY --from=backend-build /usr/local/bin/backend /usr/local/bin/backend
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
 USER node

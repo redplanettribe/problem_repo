@@ -16,26 +16,28 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
 
 ## Now: open for posting
 
-Today nobody can post anything: the **Problems** on the site are samples.
+Today nobody can post anything, so the site has no **Problems** yet.
 These six entries, built in this order, make the site usable by the community.
 When the last one ships, the site is announced in Quito.
 
-1. **A Member posts a Problem.**
+1. **Each Problem has its own page.**
+   A **Problem** gets an address that can be shared and found by search engines ([spec #188](https://github.com/redplanettribe/problem_repo/issues/188)).
+2. **A Member posts a Problem.**
    The **Problem** shows who it was **posted by**.
    Because every merge deploys to production, this entry also brings the least moderation the site can open with: anyone can report a post to the **Operator**, and a maintainer can hide it.
-2. **Each Problem has its own page.**
-   A **Problem** gets an address that can be shared and found by search engines.
 3. **A Member votes for a Problem.**
    A **Vote** says the **Problem** deserves a **Solution**, and the list can be ordered by **Votes**, so people who build know where the need is greatest.
 4. **A Member posts a Solution.**
    A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
 5. **A Member edits or removes what they posted.**
+   A **Member's** **Public page** lists what they posted.
 6. **Anyone searches Problems and Solutions by keyword.**
 
 ## Next
 
 Committed, and built once the site is open for posting, when the catalogue has content for them to organise.
 
+- **Images** on **Problems** and **Solutions**, and an **Avatar** on a **Member's** **Public page**.
 - **Categories and tags** on **Problems** and **Solutions**.
 - **The state of a Solution**: whether it is an idea, in progress or usable today.
 - **Comments** on **Problems** and **Solutions**.

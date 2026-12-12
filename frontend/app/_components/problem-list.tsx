@@ -1,27 +1,21 @@
-import { getFormatter, getTranslations } from "next-intl/server";
-import type { Problem } from "@/lib/api/problems";
+import Link from "next/link";
+import { PublishedOn } from "@/components/published-on";
+import { type ProblemListItem, problemPath } from "@/lib/api/problems";
 
-export async function ProblemList({ problems }: { problems: Problem[] }) {
-  const [t, format] = await Promise.all([
-    getTranslations("HomePage"),
-    getFormatter(),
-  ]);
-
+// Only the excerpt, so the list stays something to scan; the title leads to the whole text on
+// the Problem's own page.
+export function ProblemList({ problems }: { problems: ProblemListItem[] }) {
   return (
     <ol className="problem-list">
       {problems.map((problem) => (
         <li key={problem.id}>
           <article className="problem">
-            <h2>{problem.title}</h2>
-            <p>{problem.description}</p>
+            <h2>
+              <Link href={problemPath(problem)}>{problem.title}</Link>
+            </h2>
+            <p>{problem.excerpt}</p>
             <p className="problem-date">
-              <time dateTime={problem.createdAt}>
-                {t("publishedOn", {
-                  date: format.dateTime(new Date(problem.createdAt), {
-                    dateStyle: "long",
-                  }),
-                })}
-              </time>
+              <PublishedOn createdAt={problem.createdAt} />
             </p>
           </article>
         </li>
