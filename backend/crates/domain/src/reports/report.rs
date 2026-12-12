@@ -4,7 +4,8 @@ use uuid::Uuid;
 use crate::members::EmailAddress;
 
 /// Why a person tells the **Operator** a **Problem** should not be on the site: one of four
-/// fixed reasons, the same four a hide is given (spec #202).
+/// fixed reasons, the same four a maintainer gives when making a **Problem** **Hidden**
+/// (spec #202).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReportReason {
     /// "Contiene datos personales míos o de otra persona": the one reason with a legal clock.
@@ -74,7 +75,7 @@ pub struct TypedReport<'a> {
 /// should not be on the site (GLOSSARY.md).
 ///
 /// It holds nothing that identifies a logged-in reporter: only what they typed and the client
-/// it came from, which the hourly cleanup clears after 24 hours (spec #202).
+/// it came from, which the spec has the hourly cleanup clear after 24 hours (spec #202).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     problem_id: Uuid,

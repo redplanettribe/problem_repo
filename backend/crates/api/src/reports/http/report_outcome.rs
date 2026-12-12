@@ -12,7 +12,9 @@ use crate::problems::{problem_number_path, problem_path};
 
 /// The **Problem** a **Report** is about: what its address is built from.
 pub struct ReportedProblem<'a> {
+    /// Its public number (ADR 0018).
     pub number: i64,
+    /// Its title, which the slug of its address is derived from.
     pub title: &'a str,
 }
 

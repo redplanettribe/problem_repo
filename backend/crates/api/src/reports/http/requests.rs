@@ -16,7 +16,8 @@ pub struct ReportForm {
     #[serde(default)]
     pub reply_address: String,
     /// A honeypot, a field a person never sees or reaches. A form that fills it is answered as
-    /// a Report the site received, and is discarded.
+    /// a Report the site received, and is discarded. Named for what a script fills in by
+    /// reflex; the site's own "¿Dónde se usa?" field is unrelated.
     #[serde(default)]
     pub website: String,
 }
