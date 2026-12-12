@@ -1,6 +1,6 @@
 use time::{Duration, OffsetDateTime};
 
-use super::{EmailAddress, LoginCodeHash};
+use super::{EmailAddress, LoginCodeHash, LoginDestination};
 
 /// The key of a login attempt: the SHA-256 hash of the random token the `__Host-login` cookie
 /// carries (ADR 0012).
@@ -39,6 +39,7 @@ pub struct LoginAttempt {
     tries_left: u32,
     code_expires_at: OffsetDateTime,
     hold_expires_at: Option<OffsetDateTime>,
+    destination: Option<LoginDestination>,
 }
 
 impl LoginAttempt {
@@ -69,6 +70,7 @@ impl LoginAttempt {
             tries_left: Self::TRIES,
             code_expires_at: now + Self::CODE_LIFETIME,
             hold_expires_at: None,
+            destination: None,
         }
     }
 
@@ -90,6 +92,18 @@ impl LoginAttempt {
             tries_left,
             code_expires_at,
             hold_expires_at,
+            destination: None,
+        }
+    }
+
+    /// The attempt, returning the person to `destination` once they are logged in, or to the
+    /// home page when it is `None`. It is kept through the **Login code** and the **Pending
+    /// login**.
+    #[must_use]
+    pub fn leading_to(self, destination: Option<LoginDestination>) -> Self {
+        Self {
+            destination,
+            ..self
         }
     }
 
@@ -171,6 +185,12 @@ impl LoginAttempt {
     pub const fn hold_expires_at(&self) -> Option<OffsetDateTime> {
         self.hold_expires_at
     }
+
+    /// Where the person is returned to once logged in, or `None` for the home page.
+    #[must_use]
+    pub const fn destination(&self) -> Option<LoginDestination> {
+        self.destination
+    }
 }
 
 #[cfg(test)]
@@ -195,6 +215,14 @@ mod tests {
         assert_eq!(attempt.token_hash(), KEY);
         assert_eq!(attempt.address().as_str(), "ana@correo.com");
         assert_eq!(attempt.code_hash(), CODE_HASH);
+    }
+
+    #[test]
+    fn an_attempt_leads_to_the_home_page_unless_it_is_given_a_destination() {
+        let destination = Some(LoginDestination::PostingForm);
+
+        assert_eq!(started().destination(), None);
+        assert_eq!(started().leading_to(destination).destination(), destination);
     }
 
     #[test]

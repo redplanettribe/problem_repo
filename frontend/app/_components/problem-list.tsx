@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PublishedOn } from "@/components/published-on";
+import { PostedBy } from "@/components/posted-by";
 import { type ProblemListItem, problemPath } from "@/lib/api/problems";
 
 // Only the excerpt, so the list stays something to scan; the title leads to the whole text on
@@ -13,9 +13,15 @@ export function ProblemList({ problems }: { problems: ProblemListItem[] }) {
             <h2>
               <Link href={problemPath(problem)}>{problem.title}</Link>
             </h2>
+            {problem.place !== null && (
+              <p className="problem-place">{problem.place}</p>
+            )}
             <p>{problem.excerpt}</p>
-            <p className="problem-date">
-              <PublishedOn createdAt={problem.createdAt} />
+            <p className="problem-posted-by">
+              <PostedBy
+                postedBy={problem.postedBy}
+                createdAt={problem.createdAt}
+              />
             </p>
           </article>
         </li>

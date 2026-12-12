@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use axum::extract::rejection::FormRejection;
 use axum::extract::{ConnectInfo, State};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
 use domain::members::application::{
@@ -10,7 +10,7 @@ use domain::members::application::{
     ConsentRequest, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent, MembershipRequest,
     PrivacyNoticeAccepted, SendLoginCodeError,
 };
-use domain::members::{EmailAddress, LoginCode, MemberId};
+use domain::members::{EmailAddress, LoginCode, LoginDestination, MemberId};
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -24,6 +24,7 @@ use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
+use crate::http::redirect::see_other;
 use crate::members::infrastructure::{
     self, LoginToken, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
     SessionToken, issue_login_code,
@@ -117,14 +118,8 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
             tracing::info!(%member_id, "a Member logged out");
         }
     }
-    let logged_out = (
-        StatusCode::SEE_OTHER,
-        [
-            (header::LOCATION, "/".to_owned()),
-            (header::SET_COOKIE, cleared_session_cookie()),
-        ],
-    );
-    Ok(logged_out.into_response())
+    let cookie = [(header::SET_COOKIE, cleared_session_cookie())];
+    Ok((cookie, see_other("/".to_owned())).into_response())
 }
 
 /// Sends a Login code to an email address, then sends the browser to the page that asks for
@@ -135,7 +130,9 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 /// is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
 /// address), `error=limite&minutos=N` (too many codes for the address or the client; another
 /// may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
-/// now).
+/// now), then `&destino=` and the destination when the form gave one on the list, so the form
+/// passes it on again. A destination on the list is kept with the login attempt, and the
+/// person is returned to it once logged in; any other is ignored.
 #[utoipa::path(
     post,
     path = "/login/codes",
@@ -185,8 +182,13 @@ async fn send_login_code(
     form: Result<Form<LoginCodeForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let Form(form) = form?;
+    // Off the list is ignored, never refused: the person still logs in, and lands home.
+    let destination = form
+        .destination
+        .as_deref()
+        .and_then(LoginDestination::from_code);
     let Ok(address) = EmailAddress::new(&form.email) else {
-        return Ok(login_outcome::invalid_address());
+        return Ok(login_outcome::invalid_address(destination));
     };
     let client = Client::resolve(peer.ip(), &headers).to_string();
     let token = LoginToken::generate()?;
@@ -198,6 +200,7 @@ async fn send_login_code(
         code,
         code_hash: token.code_hash(code),
         voids: login_token(&headers).map(|earlier| earlier.hash()),
+        destination,
     };
     let attempts = PgLoginAttemptRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
@@ -205,17 +208,17 @@ async fn send_login_code(
     match sent {
         Ok(LoginCodeSent::First) => Ok(login_outcome::code_sent(&token)),
         Ok(LoginCodeSent::Replacement) => Ok(login_outcome::code_sent_again(&token)),
-        Err(SendLoginCodeError::TooMany { wait }) => Ok(login_outcome::too_many(wait)),
+        Err(SendLoginCodeError::TooMany { wait }) => Ok(login_outcome::too_many(wait, destination)),
         Err(SendLoginCodeError::SiteCapReached) => {
             tracing::warn!(
                 "the site-wide cap on Login codes is reached: nobody can log in until its \
                  window rolls over"
             );
-            Ok(login_outcome::sending_is_closed())
+            Ok(login_outcome::sending_is_closed(destination))
         }
         // The sender logged why. The person is told what they are told at the site-wide cap:
         // try later.
-        Err(SendLoginCodeError::NotSent) => Ok(login_outcome::sending_is_closed()),
+        Err(SendLoginCodeError::NotSent) => Ok(login_outcome::sending_is_closed(destination)),
         Err(SendLoginCodeError::Repository(error)) => Err(error.into()),
     }
 }
@@ -257,7 +260,8 @@ async fn login_attempt(
 }
 
 /// Checks the Login code a person typed and, when it is right and its address is a Member's
-/// Login, logs that Member in and sends the browser to the home page.
+/// Login, logs that Member in and sends the browser to the home page, or to the destination
+/// the login attempt keeps.
 ///
 /// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
 /// `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
@@ -283,7 +287,8 @@ async fn login_attempt(
     responses(
         (
             status = SEE_OTHER,
-            description = "The Member is logged in and `Location` is `/`; or nobody is, and \
+            description = "The Member is logged in and `Location` is `/`, or `/publicar` when \
+                           the login attempt keeps that destination; or nobody is, and \
                            `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` \
                            when the address is no Member's Login.",
             headers(
@@ -341,9 +346,12 @@ async fn check_login_code(
     let now = OffsetDateTime::now_utc();
     let checked = application::log_in_with_code(&attempts, &members, &sessions, check, now).await?;
     Ok(match checked {
-        CodeChecked::LoggedIn(member_id) => {
+        CodeChecked::LoggedIn {
+            member_id,
+            destination,
+        } => {
             tracing::info!(%member_id, "a Member logged in");
-            login_outcome::logged_in(&session)
+            login_outcome::logged_in(&session, destination)
         }
         CodeChecked::PendingLogin => login_outcome::pending_login(&login),
         // The page reads the tries left from the attempt; the URL only chooses the copy.
@@ -354,7 +362,8 @@ async fn check_login_code(
 }
 
 /// Turns this browser's Pending login into a Member, with the Username the person picked,
-/// logs them in and sends the browser to the home page.
+/// logs them in and sends the browser to the home page, or to the destination the Pending
+/// login keeps.
 ///
 /// A plain HTML form posts here, so every answer but a malformed or cross-site request is a
 /// `303`. The Member, their Login, their consent to the Privacy notice in force and their
@@ -364,7 +373,8 @@ async fn check_login_code(
 /// Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
 /// no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
 /// Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-/// logged in as that Member and `Location` is `/?aviso=existente`.
+/// logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
+/// keeps a destination, either one is logged in and `Location` is that destination instead.
 #[utoipa::path(
     post,
     path = "/members",
@@ -377,8 +387,9 @@ async fn check_login_code(
             status = SEE_OTHER,
             description = "The person is a Member, logged in, and `Location` is \
                            `/?aviso=bienvenida`, or `/?aviso=existente` when they already were \
-                           one; or nobody became a Member, and `Location` is `/entrar/nombre` \
-                           or `/entrar` with an `error`.",
+                           one, or `/publicar` when the Pending login keeps that destination; \
+                           or nobody became a Member, and `Location` is `/entrar/nombre` or \
+                           `/entrar` with an `error`.",
             headers(
                 ("Location" = String, description = "The page of the site to show next"),
                 (
@@ -433,13 +444,19 @@ async fn become_member(
     let now = OffsetDateTime::now_utc();
     let became = application::become_member(&attempts, &members, &sessions, request, now).await;
     match became {
-        Ok(BecameMember::New(member_id)) => {
+        Ok(BecameMember::New {
+            member_id,
+            destination,
+        }) => {
             tracing::info!(%member_id, "a person became a Member");
-            Ok(login_outcome::became_member(&session))
+            Ok(login_outcome::became_member(&session, destination))
         }
-        Ok(BecameMember::Existing(member_id)) => {
+        Ok(BecameMember::Existing {
+            member_id,
+            destination,
+        }) => {
             tracing::info!(%member_id, "a Member logged in from a second Pending login");
-            Ok(login_outcome::already_a_member(&session))
+            Ok(login_outcome::already_a_member(&session, destination))
         }
         Err(BecomeMemberError::NoPendingLogin) => Ok(login_outcome::no_pending_login()),
         Err(BecomeMemberError::Username(error)) => {

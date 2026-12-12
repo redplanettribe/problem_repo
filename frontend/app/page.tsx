@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { listProblems } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
@@ -63,9 +64,15 @@ export default async function HomePage({
           {notice}
         </p>
       )}
-      <header className="page-header">
-        <h1>{t("heading")}</h1>
-        <p>{t("intro")}</p>
+      <header className="page-header list-header">
+        <div>
+          <h1>{t("heading")}</h1>
+          <p>{t("intro")}</p>
+        </div>
+        {/* Also the empty list's call to action, so the empty state needs no button of its own. */}
+        <Link className="button" href="/publicar">
+          {t("post")}
+        </Link>
       </header>
       {problems.length === 0 ? (
         <EmptyState />

@@ -24,6 +24,7 @@ The current address answers 200; the right number with any other slug, or none, 
 ## Consequences
 
 - The numbers can be guessed and show how many posts exist; both are harmless for a public catalogue, and a hidden post answers like one that never existed.
+  Amended 2026-12-12: to everyone but the **Member** it is posted by; they, logged in, still read their hidden post at its address, with a notice that it was hidden and whom to write to, and it is `noindex` (spec #202, as **Hidden** in the glossary says); once they leave the site nobody reads it.
 - Changing the scheme after the site opens means redirecting every address already shared and indexed, so it is hard to reverse.
   Changing only the slug rule is cheap: old slugs already redirect.
 - Each page's canonical link is its current address, and the sitemap lists every visible post by it; a hidden or removed post leaves the sitemap at once.

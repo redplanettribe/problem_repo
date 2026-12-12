@@ -57,6 +57,34 @@ a {
   color: var(--muted);
 }
 
+/* Wraps, so a phone shows the button under the heading rather than squeezing the heading. */
+.list-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0 1.5rem;
+  margin-bottom: 2rem;
+}
+
+.list-header p {
+  margin-bottom: 1rem;
+}
+
+/* A link that leads to a form reads as that form's main button. */
+.button {
+  display: inline-block;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* The Place and who posted it, side by side while they fit, one under the other on a phone. */
+.page-header .problem-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
 .problem-list {
   display: grid;
   gap: 1rem;
@@ -87,7 +115,13 @@ a {
   margin: 0;
 }
 
-.problem .problem-date {
+.problem .problem-place {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.problem .problem-posted-by {
   margin-top: 0.75rem;
   font-size: 0.875rem;
   color: var(--muted);
@@ -137,14 +171,26 @@ a {
 
 .site-header {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   max-width: 44rem;
   margin: 0 auto;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.875rem;
+}
+
+/* The site's name on the left pushes the rest of the header to the right. */
+.site-header .site-name {
+  margin-right: auto;
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.site-header .site-header-post {
+  font-weight: 600;
 }
 
 /* A form's button that reads as the link beside it: "Salir" and "Enviarme otro código" are
@@ -327,6 +373,161 @@ a {
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
   margin-top: 1.5rem;
+}
+
+/* The form at /publicar is wider than the rest of the site, to fit the guidance column beside
+   it; on a phone the column sits above the form. */
+.posting-page {
+  max-width: 62rem;
+}
+
+.posting-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: 2.5rem;
+  align-items: start;
+}
+
+@media (max-width: 52rem) {
+  .posting-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .posting-guidance {
+    order: -1;
+  }
+}
+
+.posting-questions {
+  display: grid;
+  gap: 2rem;
+  margin: 0;
+  padding-left: 1.75rem;
+}
+
+.posting-questions > li::marker {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.posting-questions label {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.posting-optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.posting-questions .form-hint {
+  margin: 0.25rem 0 0.6rem;
+}
+
+.posting-questions ul.form-hint {
+  padding-left: 1.1rem;
+}
+
+.posting-questions input,
+.posting-questions textarea {
+  display: block;
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.posting-questions textarea {
+  resize: vertical;
+}
+
+.posting-questions input[aria-invalid="true"],
+.posting-questions textarea[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.posting-limit {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  text-align: right;
+  color: var(--muted);
+}
+
+.posting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1rem 1.25rem;
+  margin: 2rem 0 0 1.75rem;
+}
+
+.button,
+.posting-actions button {
+  padding: 0.625rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+/* One summary at the top: why the form was refused, or what replaces it. */
+.posting-summary {
+  margin-bottom: 2rem;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 0.3rem solid var(--muted);
+  border-radius: 0.5rem;
+}
+
+.posting-summary-error {
+  border-left-color: var(--accent);
+}
+
+.posting-summary h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.1rem;
+}
+
+.posting-summary p {
+  margin: 0.25rem 0 0;
+}
+
+.posting-guidance {
+  padding: 1.25rem 1.5rem;
+  font-size: 0.925rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+}
+
+.posting-guidance h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.posting-guidance ul {
+  margin: 0 0 1.25rem;
+  padding-left: 1.1rem;
+}
+
+.posting-guidance li + li {
+  margin-top: 0.35rem;
+}
+
+.posting-guidance p {
+  margin: 0 0 0.75rem;
+}
+
+.posting-guidance p:last-child {
+  margin-bottom: 0;
 }
 
 .email-address {

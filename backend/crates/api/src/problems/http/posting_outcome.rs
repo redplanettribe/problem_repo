@@ -1,0 +1,84 @@
+//! Where the browser is sent after a **Member** posted the form at `/publicar` (spec #202).
+//!
+//! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
+//! refusal names why with a short code in the query string, for a duplicate the number of the
+//! **Problem** already posted, and for a cap the wait. The page picks the Spanish copy for the
+//! code. Nothing the Member typed travels in a URL, so the form comes back empty.
+
+use axum::response::Response;
+use domain::problems::application::PostedProblem;
+use domain::problems::{CapReached, ProblemError, Wait};
+
+use super::address::problem_path;
+use crate::http::redirect::see_other;
+
+/// The form that posts a **Problem**.
+const POSTING_PAGE: &str = "/publicar";
+
+/// The login page, told to come back to the form once the person is logged in. The login
+/// pages read `destino`; `publicar` is the one destination they know.
+const LOGIN_PAGE_BACK_TO_POSTING: &str = "/entrar?destino=publicar";
+
+/// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014); the
+/// Members feature answers what is posted there.
+const RECONSENT_PAGE: &str = "/privacidad/aceptar";
+
+/// To the page of the **Problem** the post led to, which says it was posted: the one just
+/// stored, or the one the Member posted moments before.
+pub fn posted(problem: &PostedProblem) -> Response {
+    let page = problem_path(problem.number, &problem.title);
+    see_other(format!("{page}?aviso=publicado"))
+}
+
+/// To the login page, which then leads back to the form: nobody is logged in.
+pub fn log_in_first() -> Response {
+    see_other(LOGIN_PAGE_BACK_TO_POSTING.to_owned())
+}
+
+/// To the page that asks the **Member** to accept the **Privacy notice** in force first.
+pub fn accept_privacy_notice_first() -> Response {
+    see_other(RECONSENT_PAGE.to_owned())
+}
+
+/// Back to the form, which says the **Member** is **Blocked** and whom to write to.
+pub fn blocked() -> Response {
+    back_to_posting_page("bloqueado")
+}
+
+/// Back to the form, naming the rule what was typed breaks.
+pub fn refused(error: ProblemError) -> Response {
+    let outcome = match error {
+        ProblemError::BlankTitle => "titulo",
+        ProblemError::TitleTooLong => "titulo-largo",
+        ProblemError::BlankDescription => "descripcion",
+        ProblemError::DescriptionTooLong => "descripcion-larga",
+        ProblemError::PlaceTooLong => "lugar-largo",
+    };
+    back_to_posting_page(outcome)
+}
+
+/// Back to the form, which links to the **Problem** numbered `number`: the **Member** posted
+/// the same one before.
+pub fn duplicate(number: i64) -> Response {
+    see_other(format!("{POSTING_PAGE}?error=duplicado&numero={number}"))
+}
+
+/// Back to the form, which says which cap refused the post and how long until one more fits,
+/// as `minutos=<n>` under an hour and `horas=<n>` otherwise, rounded up (ADR 0019).
+pub fn cap_reached(reached: CapReached) -> Response {
+    let outcome = match reached {
+        CapReached::SiteWide(_) => "limite-sitio",
+        CapReached::PerMinute(_) => "limite-minuto",
+        CapReached::FirstDay(_) => "limite-primer-dia",
+        CapReached::PerDay(_) => "limite-diario",
+    };
+    let wait = match reached.wait() {
+        Wait::Minutes(minutes) => format!("minutos={minutes}"),
+        Wait::Hours(hours) => format!("horas={hours}"),
+    };
+    see_other(format!("{POSTING_PAGE}?error={outcome}&{wait}"))
+}
+
+fn back_to_posting_page(outcome: &str) -> Response {
+    see_other(format!("{POSTING_PAGE}?error={outcome}"))
+}

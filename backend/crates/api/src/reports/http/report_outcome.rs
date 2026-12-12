@@ -4,10 +4,10 @@
 //! refusal names why with a short code in the query string. The page picks the Spanish copy for
 //! the code. Nothing the person typed travels in a URL, so the form comes back empty.
 
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use domain::reports::ReportError;
 
+use crate::http::redirect::see_other;
 use crate::problems::{problem_number_path, problem_path};
 
 /// The **Problem** a **Report** is about: what its address is built from.
@@ -48,8 +48,4 @@ pub fn too_many(problem: &ReportedProblem<'_>) -> Response {
 /// existed.
 pub fn no_problem(number: i64) -> Response {
     see_other(problem_number_path(number))
-}
-
-fn see_other(location: String) -> Response {
-    (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
 }

@@ -135,6 +135,8 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "title": "Niños sin agua, otra vez",
             "slug": "ninos-sin-agua-otra-vez",
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
+            "place": null,
+            "postedBy": null,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })
@@ -314,7 +316,8 @@ async fn two_problems_with_the_same_number_are_rejected_by_the_schema(pool: PgPo
 async fn the_dev_seed_is_idempotent(pool: PgPool) {
     async fn snapshot(pool: &PgPool) -> Vec<(String, i64, String, String)> {
         sqlx::query_as(
-            "SELECT id::text, number, title, created_at::text || ' ' || updated_at::text
+            "SELECT id::text, number, title,
+                    concat_ws(' ', created_at, updated_at, posted_by, place)
              FROM problems ORDER BY id",
         )
         .fetch_all(pool)
@@ -345,6 +348,70 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
             (4, "Reportar baches y luminarias dañadas".to_owned()),
         ]
     );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool) {
+    let seeded: Vec<(i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT p.number, m.username, p.place
+         FROM problems AS p LEFT JOIN members AS m ON m.id = p.posted_by
+         ORDER BY p.number",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let vecina = || Some("vecina".to_owned());
+    assert_eq!(
+        seeded,
+        [
+            (1, vecina(), Some("Quito".to_owned())),
+            (2, vecina(), Some("Chillogallo, Quito".to_owned())),
+            (3, vecina(), None),
+            (4, vecina(), None),
+        ]
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
+    let response = get(pool, "/api/v1/problems").await;
+
+    let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["number"], &item["place"], &item["postedBy"]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (&json!(4), &Value::Null, &json!("vecina")),
+            (&json!(3), &Value::Null, &json!("vecina")),
+            (&json!(2), &json!("Chillogallo, Quito"), &json!("vecina")),
+            (&json!(1), &json!("Quito"), &json!("vecina")),
+        ]
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
+    let with_a_place = get(pool.clone(), "/api/v1/problems/1").await;
+    let without_one = get(pool, "/api/v1/problems/3").await;
+
+    assert_eq!(with_a_place.body["place"], "Quito");
+    assert_eq!(with_a_place.body["postedBy"], "vecina");
+    assert_eq!(without_one.body["place"], Value::Null);
+    assert_eq!(without_one.body["postedBy"], "vecina");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -388,6 +455,9 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "slug": "ninos-sin-agua-otra-vez",
             "description": "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
+            "place": null,
+            "postedBy": null,
+            "hidden": false,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })

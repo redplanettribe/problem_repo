@@ -1,5 +1,8 @@
+use time::OffsetDateTime;
+
+use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::Hiding;
+use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem, StoredPosts};
 
 /// Whether a stored **Problem** is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -8,6 +11,55 @@ pub enum ProblemState {
     Shown,
     /// A maintainer took it out of view, as recorded.
     Hidden(Hiding),
+}
+
+/// What became of a **Problem** handed to [`ProblemRepository::post`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Posting {
+    /// It was stored, posted by the **Member**, and given a public number (ADR 0018).
+    Posted {
+        /// Its public number.
+        number: i64,
+        /// The site-wide cap it filled, if it filled one: posting is closed after it until
+        /// the window rolls over.
+        fills_site_cap: Option<PostingCap>,
+    },
+    /// Nothing was stored: the **Member** already posted a **Problem** with the same title and
+    /// description, as stored, that is still on the site.
+    AlreadyPosted(EarlierProblem),
+    /// Nothing was stored: a cap in force refused it.
+    CapReached(CapReached),
+    /// Nothing was stored: no **Member** has the id, as when they left the site a moment ago.
+    NoMember,
+}
+
+/// The **Problem** a **Member** already posted with the same title and description.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EarlierProblem {
+    /// Its public number (ADR 0018).
+    pub number: i64,
+    /// When it was posted.
+    pub posted_at: OffsetDateTime,
+}
+
+/// When each **Problem** the posting caps count was posted, as storage answers it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CountedPosts {
+    /// Every **Problem** on the site, a **Hidden** one included.
+    pub across_the_site: Vec<OffsetDateTime>,
+    /// The **Problems** of one **Member**, a **Hidden** one included.
+    pub by_the_member: Vec<OffsetDateTime>,
+}
+
+impl CountedPosts {
+    /// The posts as [`CapsInForce::judge`] weighs them.
+    #[must_use]
+    pub fn stored(&self) -> StoredPosts<'_> {
+        StoredPosts {
+            across_the_site: &self.across_the_site,
+            by_the_member: &self.by_the_member,
+        }
+    }
 }
 
 /// Where **Problems** are kept. A **Problem** is named by its public number (ADR 0018), as
@@ -28,4 +80,33 @@ pub trait ProblemRepository {
     /// Clears what was recorded when the **Problem** numbered `number` was hidden, if it is
     /// **Hidden**, and answers whether it did.
     async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
+
+    /// Stores `problem` as posted by the **Member** `posted_by`, unless they already posted
+    /// one with the same title and description that is still on the site, a **Hidden** one
+    /// included; the **Place** is not compared. When there are several, the latest is
+    /// answered.
+    ///
+    /// When there is none, `caps` judge the post against every **Problem** stored after
+    /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones
+    /// included (ADR 0019); a refused post stores nothing.
+    ///
+    /// The duplicate check, the counts and the insert are one step, serialised per **Member**,
+    /// so two posts of the same **Problem** at once store one and a Member never exceeds their
+    /// own caps. The site-wide caps may overshoot by the few Problems different Members land
+    /// in the same instant.
+    async fn post(
+        &self,
+        problem: &Problem,
+        posted_by: MemberId,
+        caps: &CapsInForce,
+    ) -> Result<Posting, RepositoryError>;
+
+    /// When each **Problem** stored after `after` was posted, across the site and by the
+    /// **Member** `member_id`, **Hidden** ones included: what the posting caps count, read
+    /// outside a post, so it locks nothing.
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError>;
 }

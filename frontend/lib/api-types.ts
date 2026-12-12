@@ -88,7 +88,8 @@ export interface paths {
         put?: never;
         /**
          * Checks the Login code a person typed and, when it is right and its address is a Member's
-         *     Login, logs that Member in and sends the browser to the home page.
+         *     Login, logs that Member in and sends the browser to the home page, or to the destination
+         *     the login attempt keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
          *     When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
@@ -125,7 +126,9 @@ export interface paths {
          *     is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
          *     address), `error=limite&minutos=N` (too many codes for the address or the client; another
          *     may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
-         *     now).
+         *     now), then `&destino=` and the destination when the form gave one on the list, so the form
+         *     passes it on again. A destination on the list is kept with the login attempt, and the
+         *     person is returned to it once logged in; any other is ignored.
          */
         post: operations["sendLoginCode"];
         delete?: never;
@@ -215,7 +218,8 @@ export interface paths {
         put?: never;
         /**
          * Turns this browser's Pending login into a Member, with the Username the person picked,
-         *     logs them in and sends the browser to the home page.
+         *     logs them in and sends the browser to the home page, or to the destination the Pending
+         *     login keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. The Member, their Login, their consent to the Privacy notice in force and their
          *     session are stored together, and the Pending login is deleted with them. When nobody
@@ -224,7 +228,8 @@ export interface paths {
          *     Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
          *     no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
          *     Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-         *     logged in as that Member and `Location` is `/?aviso=existente`.
+         *     logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
+         *     keeps a destination, either one is logged in and `Location` is that destination instead.
          */
         post: operations["becomeMember"];
         delete?: never;
@@ -242,6 +247,60 @@ export interface paths {
         };
         /** One page of Problems, newest first, each with its excerpt rather than its whole description. */
         get: operations["listProblems"];
+        put?: never;
+        /**
+         * A logged-in Member posts a Problem, which appears on the site at once, then the browser is
+         *     sent to its page.
+         * @description The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed
+         *     or cross-site request is a `303`. The title and the Place are stored trimmed, with each run
+         *     of whitespace made one space; the description trimmed, with its line endings made `\n` and
+         *     runs of blank lines made one; a blank Place is no Place. The checks run in this order, and
+         *     the first that fails answers. Nobody is logged in: `Location` is
+         *     `/entrar?destino=publicar`. The Member's consent is to an older Privacy notice: it is
+         *     `/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed
+         *     breaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120
+         *     characters), `descripcion` (blank description), `descripcion-larga` (over 5,000
+         *     characters) or `lugar-largo` (Place over 80 characters). The Member already posted a
+         *     Problem with the same title and description, as stored, that is still on the site, a
+         *     Hidden one included, and whatever its Place: within the last 10 minutes, the post is
+         *     answered as a success that leads to that Problem; before that, `Location` is
+         *     `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem
+         *     stored in a rolling window, a Hidden one included: the whole site has taken 60 Problems in
+         *     the last hour or 200 in the last day, `error=limite-sitio`; the Member posted one in the
+         *     last minute, `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the
+         *     last day, `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`.
+         *     Each carries the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
+         *     `horas=<n>` otherwise. Nothing is stored on any refusal. A Problem posted is answered with
+         *     its page, `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap
+         *     is also emailed to the Operator as a warning, and a failed email changes nothing.
+         */
+        post: operations["postProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/posting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks
+         *     before the Member writes, so it says so rather than refuse what they wrote.
+         * @description It answers what posting would, from the same checks in the same order, leaving out those
+         *     that need the text: a Blocked Member is `blocked`; then the caps, counted from every Problem
+         *     stored in a rolling window, a Hidden one included, the whole site's first: `siteWide` (60
+         *     in the last hour or 200 in the last day), then the Member's, the longest wait first:
+         *     `perMinute` (one in the last minute), `firstDay` (2 in the last day, within 24 hours of
+         *     consenting) or `perDay` (5 in the last day). A cap carries the wait until one more fits,
+         *     rounded up, in `minutes` under an hour and `hours` otherwise. Another Member's post may
+         *     still close posting before this Member sends theirs; posting checks again.
+         */
+        get: operations["readPostingState"];
         put?: never;
         post?: never;
         delete?: never;
@@ -277,7 +336,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One Problem in full, by the public number its address carries (ADR 0018). */
+        /**
+         * One Problem in full, by the public number its address carries (ADR 0018).
+         * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
+         *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
+         *     hidden is never sent.
+         */
         get: operations["readProblem"];
         put?: never;
         post?: never;
@@ -400,6 +464,14 @@ export interface components {
         /** @description What the form on `/entrar` posts to ask for a Login code. */
         LoginCodeForm: {
             /**
+             * @description Where to return the person to once they are logged in, as the code the login page was
+             *     given: `publicar`, the form a Member posts a Problem with. It is a code, never an
+             *     address. Any other value is ignored, never refused. Without one on the list, the
+             *     destination of the login attempt this browser's code replaces is kept, else the home
+             *     page.
+             */
+            destination?: string | null;
+            /**
              * @description The email address to send the Login code to, as the person typed it. A form without
              *     the field is answered like one whose address is not valid.
              */
@@ -443,6 +515,13 @@ export interface components {
                  *     another Problem (ADR 0018).
                  */
                 number: number;
+                /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
+                place: string | null;
+                /**
+                 * @description The **Username** of the **Member** it was posted by, as they write it; null once they
+                 *     left the site (ADR 0017).
+                 */
+                postedBy: string | null;
                 /**
                  * @description The decorative part of its address, derived from the current title: lowercase `a` to
                  *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -475,6 +554,20 @@ export interface components {
          * @enum {string}
          */
         PendingLogin: "none" | "live" | "expired";
+        /**
+         * @description Why a post would be refused now. A block is answered before any cap, as the post checks
+         *     it first, and the whole site's cap before the Member's.
+         * @enum {string}
+         */
+        PostingRefusal: "blocked" | "siteWide" | "perMinute" | "firstDay" | "perDay";
+        /**
+         * @description Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
+         *     them before they write. Both fields are null when they may.
+         */
+        PostingState: {
+            refusal: components["schemas"]["PostingRefusal"] | null;
+            wait: components["schemas"]["Wait"] | null;
+        };
         /** @description A concrete need someone in the community has, in full, as its own page shows it. */
         Problem: {
             /**
@@ -490,6 +583,11 @@ export interface components {
              */
             excerpt: string;
             /**
+             * @description Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**
+             *     Problem, so only they are ever sent `true`; why it was hidden is never sent.
+             */
+            hidden: boolean;
+            /**
              * Format: uuid
              * @description A UUIDv7, so ids sort by creation time.
              */
@@ -500,6 +598,13 @@ export interface components {
              *     another Problem (ADR 0018).
              */
             number: number;
+            /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
+            place: string | null;
+            /**
+             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
+             *     left the site (ADR 0017).
+             */
+            postedBy: string | null;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -523,6 +628,21 @@ export interface components {
             title: string;
             /** @description Always `about:blank`. */
             type: string;
+        };
+        /**
+         * @description What the form at `/publicar` posts. A field the form leaves out is read as empty, so it is
+         *     answered by the rule it then breaks.
+         */
+        ProblemForm: {
+            /** @description "Cuéntalo con detalle": required, at most 5,000 characters once cleaned. */
+            description?: string;
+            /**
+             * @description "¿Dónde ocurre?": the Place, in the Member's own words, at most 80 characters once
+             *     cleaned; it may be empty or absent, and is then no Place.
+             */
+            place?: string;
+            /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
+            title?: string;
         };
         /**
          * @description A Problem as the list shows it: the excerpt instead of the whole description, which only its
@@ -550,6 +670,13 @@ export interface components {
              *     another Problem (ADR 0018).
              */
             number: number;
+            /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
+            place: string | null;
+            /**
+             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
+             *     left the site (ADR 0017).
+             */
+            postedBy: string | null;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -620,6 +747,23 @@ export interface components {
              *     whose code is not 6 digits.
              */
             code?: string;
+        };
+        /**
+         * @description A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in
+         *     hours otherwise.
+         */
+        Wait: {
+            /**
+             * Format: int32
+             * @description From 1 to 59 minutes.
+             */
+            minutes: number;
+        } | {
+            /**
+             * Format: int32
+             * @description 1 hour or more.
+             */
+            hours: number;
         };
     };
     responses: never;
@@ -770,7 +914,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member is logged in and `Location` is `/`; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
+            /** @description The Member is logged in and `Location` is `/`, or `/publicar` when the login attempt keeps that destination; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -1005,7 +1149,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or `/publicar` when the Pending login keeps that destination; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -1088,6 +1232,95 @@ export interface operations {
             };
         };
     };
+    postProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ProblemForm"];
+            };
+        };
+        responses: {
+            /** @description The Problem was posted, or the same one was moments before, and `Location` is its page with `aviso=publicado`; or the post was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or the form with an `error`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readPostingState: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the Member may post now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostingState"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listProblemSitemapEntries: {
         parameters: {
             query?: never;
@@ -1138,7 +1371,7 @@ export interface operations {
                     "application/json": components["schemas"]["Problem"];
                 };
             };
-            /** @description No visible Problem has this number, or it is not a number at all */
+            /** @description No Problem the person asking may see has this number, or it is not a number at all */
             404: {
                 headers: {
                     [name: string]: unknown;

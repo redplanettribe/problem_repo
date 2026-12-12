@@ -1,7 +1,7 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them;
-//! the only writes are the commands a maintainer runs to hide one and show it again, which copy
-//! the shape of `members/`: a use case of the `domain` crate with an adapter from
-//! `infrastructure`.
+//! the writes are a **Member** posting one and the commands a maintainer runs to hide one and
+//! show it again, which copy the shape of `members/`: a use case of the `domain` crate with an
+//! adapter from `infrastructure`.
 //!
 //! The reference shape for a feature's reads: `infrastructure` talks to Postgres and `http` talks HTTP.
 //! Each owns its representation, and the only place they meet is a `From` in `http`. Reads skip

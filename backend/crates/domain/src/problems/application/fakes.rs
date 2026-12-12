@@ -3,14 +3,28 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use super::ports::{ProblemRepository, ProblemState};
-use crate::members::application::RepositoryError;
-use crate::problems::Hiding;
+use time::OffsetDateTime;
 
-/// The state of each **Problem**, by number, kept in memory. It can be told to fail.
+use super::ports::{CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState};
+use crate::members::MemberId;
+use crate::members::application::RepositoryError;
+use crate::problems::{CapsInForce, Hiding, Problem};
+
+/// A **Problem** a **Member** posted, as the fake keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Post {
+    pub number: i64,
+    pub problem: Problem,
+    pub posted_by: MemberId,
+}
+
+/// The state of each **Problem**, by number, and the ones **Members** posted, kept in memory.
+/// It can be told to fail, and that a **Member** left the site.
 #[derive(Default)]
 pub struct InMemoryProblems {
     states: RefCell<BTreeMap<i64, ProblemState>>,
+    posts: RefCell<Vec<Post>>,
+    departed: RefCell<Vec<MemberId>>,
     failing: Cell<bool>,
 }
 
@@ -19,6 +33,17 @@ impl InMemoryProblems {
     pub fn with_problem(self, number: i64, state: ProblemState) -> Self {
         self.states.borrow_mut().insert(number, state);
         self
+    }
+
+    /// Forgets the **Member** `member_id`, as leaving the site does.
+    pub fn without_member(self, member_id: MemberId) -> Self {
+        self.departed.borrow_mut().push(member_id);
+        self
+    }
+
+    /// Every **Problem** posted, in the order it was stored.
+    pub fn posts(&self) -> Vec<Post> {
+        self.posts.borrow().clone()
     }
 
     /// Makes every later call fail.
@@ -33,6 +58,24 @@ impl InMemoryProblems {
             .iter()
             .map(|(number, state)| (*number, state.clone()))
             .collect()
+    }
+
+    /// When each **Problem** posted after `after` was posted, across the site and by
+    /// `member_id`.
+    fn counted(&self, member_id: MemberId, after: OffsetDateTime) -> CountedPosts {
+        let posted_at = |by: Option<MemberId>| -> Vec<_> {
+            self.posts
+                .borrow()
+                .iter()
+                .filter(|post| by.is_none_or(|by| post.posted_by == by))
+                .map(|post| post.problem.created_at())
+                .filter(|at| *at > after)
+                .collect()
+        };
+        CountedPosts {
+            across_the_site: posted_at(None),
+            by_the_member: posted_at(Some(member_id)),
+        }
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -72,5 +115,54 @@ impl ProblemRepository for InMemoryProblems {
         self.check()?;
         let hidden = |state: &ProblemState| matches!(state, ProblemState::Hidden(_));
         Ok(self.change(number, hidden, ProblemState::Shown))
+    }
+
+    async fn post(
+        &self,
+        problem: &Problem,
+        posted_by: MemberId,
+        caps: &CapsInForce,
+    ) -> Result<Posting, RepositoryError> {
+        self.check()?;
+        if self.departed.borrow().contains(&posted_by) {
+            return Ok(Posting::NoMember);
+        }
+        let earlier = self.posts.borrow().iter().rev().find_map(|post| {
+            let same = post.posted_by == posted_by
+                && post.problem.title() == problem.title()
+                && post.problem.description() == problem.description();
+            same.then(|| EarlierProblem {
+                number: post.number,
+                posted_at: post.problem.created_at(),
+            })
+        });
+        if let Some(earlier) = earlier {
+            return Ok(Posting::AlreadyPosted(earlier));
+        }
+        let counted = self.counted(posted_by, caps.counted_after());
+        let fills_site_cap = match caps.judge(counted.stored()) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(Posting::CapReached(reached)),
+        };
+        let number = self.states.borrow().keys().max().map_or(1, |last| last + 1);
+        self.states.borrow_mut().insert(number, ProblemState::Shown);
+        self.posts.borrow_mut().push(Post {
+            number,
+            problem: problem.clone(),
+            posted_by,
+        });
+        Ok(Posting::Posted {
+            number,
+            fills_site_cap,
+        })
+    }
+
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        self.check()?;
+        Ok(self.counted(member_id, after))
     }
 }

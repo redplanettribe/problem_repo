@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show one.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide and show one and for a **Member** posting one.
 
 Two paths cross these layers:
 
@@ -52,19 +52,42 @@ Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its
 crates/domain/src/
   lib.rs
   text/                    rules about text that belong to no feature in particular
-    mod.rs                 re-exports slug and excerpt; the folding stays inside the crate
+    mod.rs                 re-exports slug and excerpt; the folding and one_line stay inside
+                           the crate
     folding.rs             the folding of ADR 0013 a Username and a slug share
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
+    one_line.rs            a text read as one line, as a title, a Place and an excerpt are; and
+                           its unit tests
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemError and Hiding
     problem.rs             the Problem entity, its rules (ProblemError) and its unit tests
     hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
                            one of the four reasons of a Report and a note for maintainers
-    application/           the use cases a maintainer's commands run, and the port they need
+    posting_cap.rs         PostingCaps: the caps on posting (ADR 0019), per Member, tighter on
+                           their FIRST_DAY, and across the site, as constants Solutions reuse;
+                           CapsInForce, which judges one more post against the StoredPosts and
+                           answers the site-wide cap it fills or the CapReached and its Wait,
+                           rounded up as the copy says it; and their unit tests
+    application/           the use cases a Member posting and a maintainer's commands run, and
+                           the port they need
       mod.rs               re-exports each use case and the port
       ports.rs             ProblemRepository, which names a Problem by its number and answers
-                           RepositoryError of members/, and ProblemState, Shown or Hidden
+                           RepositoryError of members/; ProblemState, Shown or Hidden;
+                           Posting, what became of a post: Posted (with the site-wide cap it
+                           filled), AlreadyPosted (with the EarlierProblem), CapReached or
+                           NoMember; and CountedPosts, when each Problem the caps count was
+                           posted, read outside a post
+      post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
+                           is current, may_write lets them and the entity's rules hold, and
+                           answered with the latest one when they posted the same Problem
+                           before, as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate
+                           after, then refused when a cap is reached; the one that fills a
+                           site-wide cap emails the Operator; and its unit tests
+      posting_state.rs     posting_state: whether a Member may post now, which the form asks
+                           before they write: Open, Blocked, or the CapReached a post would
+                           meet, from the checks of post_problem that need no text, in its
+                           order; and its unit tests
       hide_problem.rs      hide_problem: takes a shown Problem out of view; and its unit tests
       unhide_problem.rs    unhide_problem: shows a Hidden Problem again, clearing what the hide
                            recorded; and its unit tests
@@ -82,7 +105,10 @@ crates/domain/src/
                            what is stored of it (LoginCodeHash)
     login_attempt.rs       the LoginAttempt entity: its key (LoginAttemptTokenHash), the 10 minutes
                            its Login code lasts, its 5 tries, whether the code can still be
-                           tried, and the hour it is held as a Pending login once verified
+                           tried, the hour it is held as a Pending login once verified, and
+                           where it returns the person to once logged in
+    login_destination.rs   LoginDestination: the fixed list of pages a login may return a person
+                           to, each by its code (`publicar`), so login is no open redirect
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide
     departure.rs           the Departure entity: the record that a Member left the site, the 8
@@ -101,12 +127,15 @@ crates/domain/src/
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
-                           forget_old_departures, reapply_leave, block_member, unblock_member,
-                           unblock_login, lift_lapsed_blocks), each with its unit tests
+                           forget_old_departures, reapply_leave, block_member,
+                           block_member_hiding_posts, unblock_member, unblock_login,
+                           lift_lapsed_blocks), each with its unit tests
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests
-      fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only
+      fakes.rs             the handwritten in-memory fakes of the ports, OperatorEmailSender's
+                           included, compiled for tests only; crate-visible, since other
+                           features' use cases ask may_write and tell the Operator
   reports/                 the Reports feature
     mod.rs                 re-exports Report, its reason (ReportReason), what was typed
                            (TypedReport), its rules (ReportError) and ReportCap
@@ -125,8 +154,7 @@ crates/domain/src/
                            (ReportedProblem names the Problem); and its unit tests
       forget_old_reports.rs  forget_old_reports: clears the client of a Report after 24 hours
                            and deletes the Report after a year; and its unit tests
-      fakes.rs             the handwritten in-memory fakes of the port and of
-                           OperatorEmailSender, compiled for tests only
+      fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
 ```
 
 ### `backend/crates/api`: the adapters
@@ -142,9 +170,10 @@ crates/api/src/
                            `--until`; and reason_names(), the four reasons a refusal lists
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
-    mod.rs                 re-exports the feature's surface: routes(), CurrentMember, clean_up,
-                           the Operator's commands and what the tests need to log a Member in
-                           or stand up a Pending login
+    mod.rs                 re-exports the feature's surface: routes(), CurrentMember,
+                           PgMemberRepository, which a feature that writes asks may_write of,
+                           clean_up, the Operator's commands and what the tests need to log a
+                           Member in or stand up a Pending login
     consent.rs             CONSENT_VERSION, the Privacy notice version a person consents to today;
                            CONTRIBUTING.md says when to bump it
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup
@@ -173,8 +202,9 @@ crates/api/src/
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
       login_outcome.rs     where the browser is sent after asking for a Login code, after
                            typing one, after picking a Username or cancelling, after accepting
-                           a changed Privacy notice and after leaving the site: the 303s and
-                           the outcome codes their query strings carry
+                           a changed Privacy notice and after leaving the site: the 303s, the
+                           outcome codes their query strings carry, and the page each
+                           LoginDestination lands on
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
@@ -191,20 +221,24 @@ crates/api/src/
       sigv4.rs             AWS Signature Version 4, which signs that request
       login_email.rs       the subject and the body of the Login code email, in Spanish
       operator_email.rs    the subject, the body and the Reply-To of each email to the
-                           Operator (the test email and a Report), in Spanish
+                           Operator (the test email, a Report and the warning that the site
+                           reached its posting cap), in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed
                            Privacy notice, the transaction that erases a Member, the one that
                            erases a Member a restored backup brought back, how the records
-                           of departures age, the block on each Login: recorded, cleared,
-                           read and lifted once it lapses, and the block list: carried over
+                           of departures age, the block on each Login: recorded (with every
+                           Problem the Member posted hidden in the same transaction when the
+                           maintainer asks), cleared, read and lifted once it lapses, and the
+                           block list: carried over
                            onto a Login that becomes a Member, taken off and cleaned
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
                            and erase_member_again(), the same after a backup restore; both
-                           list each Blocked Login first
+                           list each Blocked Login first and leave the Problems the Member
+                           posted posted by nobody
       block_list.rs        BlockListKey, BLOCK_LIST_KEY: the one place a Login is hashed for the
                            block list (ADR 0020), an HMAC-SHA-256 of its issuer and subject,
                            each after its length; and the writes that list a departing
@@ -221,21 +255,31 @@ crates/api/src/
                            which run the use cases
     http/
       mod.rs
-      routes.rs            the handlers (list, read, sitemap) and their #[utoipa::path] annotations
+      routes.rs            the handlers (list, post_problem, read, sitemap, posting_state) and
+                           their #[utoipa::path] annotations
+      requests.rs          the request DTO (ProblemForm), what the form at /publicar posts;
+                           private to http
+      posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
+                           outcome codes their query strings carry
       address.rs           a Problem's address: problem_number(), how a request names one, and
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
-                           description, ProblemSitemapEntryResponse for the sitemap), built
-                           with From, which adds the slug and the excerpt of the domain crate's
-                           `text`; private to http
+                           description, ProblemSitemapEntryResponse for the sitemap,
+                           PostingStateResponse for the form's read, with its refusal and wait),
+                           built with From, which adds the slug and the excerpt of the domain
+                           crate's `text`; private to http
     infrastructure/
       mod.rs
       queries.rs           the read queries (list, count, by_number, sitemap) and
                            visible_problems!, the one place that decides which Problems a read
-                           shows: every one not Hidden
+                           shows: every one not Hidden, and to the Member a Hidden one is
+                           posted by, that one too
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
-                           which reads problems directly, since it must find a Hidden one
+                           which reads problems directly, since it must find a Hidden one; a
+                           post is one transaction that locks the Member's row, looks for the
+                           same Problem posted before and inserts; the form's read takes the
+                           same counts without a lock
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemSitemapEntryReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
@@ -260,6 +304,8 @@ crates/api/src/
     client.rs              Client: who a request comes from, the way the login caps count it and
                            a Report records it
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
+    redirect.rs            see_other: the 303 every form is answered with; each feature picks
+                           the page, mostly in its *_outcome.rs
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check
@@ -279,7 +325,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 
 ### `backend/crates/server`: the binaries
 
-`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>]`, `member unblock --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+`src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>] [--hide-posts]`, `member unblock --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]` and `problem unhide --number <n>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
 `server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems** and the **Member** `vecina` of the local stack, and `backend/openapi.json` the generated API contract.
@@ -298,16 +344,28 @@ frontend/
                            site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
-                           anything else with the 404 page, all before it renders; it thanks
-                           the person who reported it and links to its Report form
+                           anything else with the 404 page, all before it renders; it says
+                           the Problem was posted to the Member who just posted it, thanks
+                           the person who reported it and links to its Report form; a Hidden
+                           one, which only its poster reads, is noindex and says it was hidden
+                           instead of linking to the form
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
-                           noindex; its address answers 308 and 404 as the Problem's page does
+                           noindex; its address answers 308 and 404 as the Problem's page does,
+                           and 404 for a Hidden one
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
+    publicar/page.tsx      the form a Member posts a Problem with, a plain form posted to the API,
+                           noindex and wider than the other pages: three numbered questions
+                           and the guidance column (_components/), one summary of why a post
+                           was refused and that Back recovers the text, and in place of the form
+                           the block or the cap the API's posting state names, below that summary
+                           when a refused post came back to it; nobody logged in is sent to the
+                           login page
     normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
                            consents to them
-    entrar/page.tsx        the login page: the form that asks for a Login code
+    entrar/page.tsx        the login page: the form that asks for a Login code, which passes
+                           `destino` on to the API as a code it keeps only when on its list
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
                            consents
@@ -315,14 +373,15 @@ frontend/
     perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm;
                            it is also where "No acepto" of the re-consent page leads
     <route>/_components/   components only that route uses
-  components/              components shared across routes: published-on.tsx, the date line of a
-                           Problem in the list and on its page
+  components/              components shared across routes: posted-by.tsx, who a Problem was
+                           posted by and when, in the list and on its page
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
       problems.ts          the Problems API module: listProblems(), readProblem(),
-                           listProblemSitemapEntries(), their types, and problemPath(), the one
-                           function that builds a Problem's address
+                           listProblemSitemapEntries(), readPostingState(), their types,
+                           POST_PROBLEM_PATH, where the form at /publicar posts, and
+                           problemPath(), the one function that builds a Problem's address
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's
       members.ts           the Members API module: currentMember(), cached for the request being
@@ -357,7 +416,7 @@ frontend/
 | The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
-| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets or is a form route that answers a logged-out browser with a `303`, as leaving the site does; never a cookie or a session |
+| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**; never a cookie or a session |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
@@ -431,11 +490,11 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide` and `problem unhide` refuse a number or a reason they cannot read, that `member block` refuses a reason or a date, and `login unblock` an address, it cannot read | `crates/server/tests/serve.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide` and `problem unhide` refuse a number or a reason they cannot read, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
@@ -456,7 +515,10 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
 Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
-Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one.
+Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, shows its poster a **Hidden** **Problem**, marked `hidden`, and never why.
+The list, its count and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
+Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again.
+Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
 On the frontend, `lib/api/problems.ts` exports `listProblems()` and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`.
@@ -467,6 +529,7 @@ A failed call throws, so the error page renders rather than an empty list.
 ## The write path
 
 Logging out is the reference, in `crates/domain/src/members/` and `crates/api/src/members/`.
+It shows each step's code at its smallest; posting a **Problem** runs every step from a form, and [is the write to copy](#posting-a-problem-the-write-to-copy) for the next one a **Member** makes.
 When the code and this section disagree, fix whichever is wrong in the same pull request.
 
 **1. The entity** enforces the rule.
@@ -556,7 +619,9 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 ```
 
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list.
-The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member`, `unblock_member` and `unblock_login`.
+The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member` (or `block_member_hiding_posts` with `--hide-posts`), `unblock_member` and `unblock_login`.
+A use case may need the ports of two features: `post_problem` takes a `MemberRepository` beside its `ProblemRepository`, to ask `may_write`, and its handler builds `members::PgMemberRepository` from the Members feature's surface.
+A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
@@ -565,17 +630,47 @@ The moderation commands a maintainer runs do the same: `problems::hide_problem_b
 | Nobody is logged in and the route needs a **Member** (`AppError::Unauthorized`, answered by the `CurrentMember` extractor) | **401** | Yes |
 | The repository failed (`RepositoryError`, into `AppError::Repository`) | **500**, generic; the adapter logged the detail | Yes |
 | The body cannot be parsed | **400**, like an invalid query string | Yes, for a form (`From<FormRejection>`); for JSON, with the first route that takes one |
-| The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | With the first use case that can break one |
+| The request is well formed but breaks a domain rule | **422**, with the rule's message as `detail` | No: every rule broken so far comes from a plain HTML form, answered with a `303` (below) |
 
-A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`).
+A use case's refusal is not always an error status: a plain HTML form is answered `303` to the page that shows it, with a short outcome code in the query string, as `send_login_code`, `check_login_code`, `become_member` and `accept_privacy_notice` do (`http/login_outcome.rs`), and as posting a **Problem** does for each rule of the entity it breaks and each cap it meets (`problems/http/posting_outcome.rs`).
 
 A write that spans several tables is one method of one port, which the adapter runs as one transaction: `MemberRepository::create` stores the **Member**, their **Login** and their session and deletes the **Pending login**, all or nothing, and answers `MemberCreation::Refused` when a unique key refuses the **Username** or the **Login**, so the use case never sees a transaction.
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
+So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem** they posted in one transaction.
+So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name.
 
-What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before:
+What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before: an `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
 
-- An `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
-- Who issues a **Problem**'s id.
-  Today the `problems` column defaults issue the id and the timestamps (`DEFAULT uuidv7()`, `DEFAULT now()`), and the doc comment on `Problem::id` says so; the feature that posts a **Problem** decides who issues them and rewords that comment.
-  A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
-  The tables of Member login have no such defaults: the handler that creates a **Member** issues the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and reads the clock, and hands both to the use case, so the `domain` crate draws nothing at random.
+Who issues an id: the handler that writes, never the database.
+The handler that creates a **Member**, and the one that posts a **Problem**, issue the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and read the clock, and hand both to the use case, so the `domain` crate draws nothing at random.
+The `problems` column defaults (`DEFAULT uuidv7()`, `DEFAULT now()`) stay as a backstop no insert relies on.
+A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
+
+### Posting a Problem: the write to copy
+
+A **Member's** next write from a form, such as a **Vote** or a **Solution**, copies posting a **Problem**, in `crates/domain/src/problems/` and `crates/api/src/problems/`:
+
+1. **The entity**: `Problem::new` (`problem.rs`) cleans what was typed and answers a `ProblemError` for each rule it breaks.
+2. **The use case**: `post_problem` (`application/post_problem.rs`) runs the checks in order, and the first that fails answers: the **Member's** consent is to the **Privacy notice** in force, `may_write` lets them, the entity's rules hold, then one call to the port's `post` does the rest.
+3. **The port**: `ProblemRepository::post`, the one transaction described above, which answers what became of the post by name (`Posting`).
+4. **The handler**: `post_problem` in `http/routes.rs` takes an `Option<CurrentMember>`, so a logged-out browser is answered before the body is read; it issues the id, reads the clock, builds `members::PgMemberRepository` beside `PgProblemRepository`, and calls the use case.
+5. **The answer**: `http/posting_outcome.rs` turns each outcome but a failed repository into a `303`: a success to the **Problem's** address with `?aviso=publicado`; a consent to an older **Privacy notice** to the re-consent page, and nobody logged in to the login page, remembering the form; and every other refusal to `/publicar` with an outcome code and, where it helps, the wait or the number of the **Problem** already posted, never what the **Member** typed.
+
+It settles two questions every such write meets:
+
+- **The handler issues the id**, never the database, as the paragraph above on who issues an id says.
+- **A broken rule answers `303`, not an error status**: the form is a plain HTML form ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-frontend.md)), so the page it is sent back to shows why.
+  The `422` and `From<JsonRejection>` above stay unbuilt until a write needs them.
+
+**May this Member write?** `may_write` (`crates/domain/src/members/application/may_write.rs`) is the one place that answers it: not while a block on one of the **Member's** **Logins** is in force ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
+Posting asks it from its use case, through the Members feature's `MemberRepository`, after the consent and before the entity's rules, and so will a **Vote**, a **Solution** and an edit.
+The form's read, `posting_state`, asks it too, so `/publicar` shows the block in place of the form.
+Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **Privacy notice**, sends a **Report** and leaves the site, and `GET /api/v1/me` does not say they are **Blocked**.
+
+**The caps** live beside the entity, in `crates/domain/src/problems/posting_cap.rs` ([ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+`PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
+The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
+The shape is there for later features: a **Solution** will take `PostingCaps::POSTS`, counted apart from **Problems**, and a **Vote** its own numbers in the same `PostingCaps`.
+`posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`.
+
+**The read of one Problem knows who asks**: `read` passes the id of the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

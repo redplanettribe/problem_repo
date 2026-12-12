@@ -1,4 +1,4 @@
-import type { components } from "../api-types";
+import type { components, paths } from "../api-types";
 import { api } from "./client";
 
 export type Problem = components["schemas"]["Problem"];
@@ -6,6 +6,15 @@ export type Problem = components["schemas"]["Problem"];
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
 /** A Problem as the sitemap lists it: its address's parts and when it last changed. */
 export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
+/** Whether the Member asking may post a Problem now, and if not, why and for how long. */
+export type PostingState = components["schemas"]["PostingState"];
+/** A wait rounded up, in minutes under an hour and in hours otherwise. */
+export type Wait = components["schemas"]["Wait"];
+
+// Where the form at /publicar posts. The browser itself makes that request, to a path of the
+// site which Next forwards to the API (ADR 0003), so it is not a call made from here; typing it
+// as a path of the contract makes a renamed route a type error.
+export const POST_PROBLEM_PATH = "/api/v1/problems" satisfies keyof paths;
 
 /**
  * The address of a Problem's page (ADR 0018): its number and the slug of its current title, or
@@ -39,7 +48,9 @@ export async function listProblems(): Promise<ProblemListItem[]> {
 }
 
 /**
- * The Problem with the public `number`, or null when no Problem anyone may see has it.
+ * The Problem with the public `number`, or null when the person whose request is being rendered
+ * may see no Problem with it. A Hidden one is read only by the Member it was posted by, the
+ * API knowing who asks from the cookies the client forwards, and comes marked `hidden`.
  *
  * Only the API's 404 is null; any other failure throws, so the error page renders rather than
  * a 404 that would claim the Problem does not exist.
@@ -70,6 +81,24 @@ export async function listProblemSitemapEntries(): Promise<
     throw new Error(
       `Listing the sitemap's Problems answered ${response.status}`,
     );
+  }
+  return data;
+}
+
+/**
+ * Whether the Member whose request is being rendered may post a Problem now: the API answers
+ * for the Member the forwarded cookies name, from the same checks a post runs, so the form says
+ * so before they write.
+ *
+ * Any failure throws, so the error page renders rather than a form the post would refuse, or no
+ * form when one would be taken.
+ */
+export async function readPostingState(): Promise<PostingState> {
+  const { data, response } = await api.GET("/api/v1/problems/posting", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Reading the posting state answered ${response.status}`);
   }
   return data;
 }

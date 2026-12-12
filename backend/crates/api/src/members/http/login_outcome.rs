@@ -6,14 +6,19 @@
 //! answer that sent nothing, logged nobody in or made nobody a **Member** names why with a
 //! short code in the query string. The page picks the Spanish copy for the code. An email
 //! address never travels in a URL; a refused **Username** does, so its field can be refilled.
+//!
+//! A login on the way somewhere returns the person there instead of the home page, but only
+//! to a page on the fixed list of [`LoginDestination`], so login cannot be used as an open
+//! redirect (spec #202).
 
-use axum::http::{StatusCode, header};
+use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
-use domain::members::UsernameError;
+use domain::members::{LoginDestination, UsernameError};
 use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
 use super::session_cookie::{cleared_session_cookie, session_cookie};
+use crate::http::redirect::see_other;
 use crate::members::infrastructure::{LoginToken, SessionToken};
 
 /// The home page, where a **Member** lands once logged in.
@@ -27,6 +32,9 @@ const CODE_PAGE: &str = "/entrar/codigo";
 
 /// The page where a person who is not a **Member** yet picks a **Username**.
 const USERNAME_PAGE: &str = "/entrar/nombre";
+
+/// The form a **Member** posts a **Problem** with.
+const POSTING_FORM: &str = "/publicar";
 
 /// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
 /// change to it (ADR 0014).
@@ -42,27 +50,29 @@ pub fn code_sent_again(token: &LoginToken) -> Response {
     see_other_with_cookie(format!("{CODE_PAGE}?aviso=reenviado"), token)
 }
 
-/// Back to the form: what was typed is not an email address.
-pub fn invalid_address() -> Response {
-    see_other(format!("{LOGIN_PAGE}?error=correo"))
+/// Back to the form: what was typed is not an email address. The form passes `destination`
+/// on again.
+pub fn invalid_address(destination: Option<LoginDestination>) -> Response {
+    back_to_login_page("correo", destination)
 }
 
 /// Back to the form: a cap on the address or the client is reached for another `wait`, told
-/// in whole minutes, rounded up.
-pub fn too_many(wait: Duration) -> Response {
+/// in whole minutes, rounded up. The form passes `destination` on again.
+pub fn too_many(wait: Duration, destination: Option<LoginDestination>) -> Response {
     let minutes = ((wait.whole_seconds() + 59) / 60).max(1);
-    see_other(format!("{LOGIN_PAGE}?error=limite&minutos={minutes}"))
+    back_to_login_page(&format!("limite&minutos={minutes}"), destination)
 }
 
-/// Back to the form: no code can be sent right now, to anyone.
-pub fn sending_is_closed() -> Response {
-    see_other(format!("{LOGIN_PAGE}?error=cerrado"))
+/// Back to the form: no code can be sent right now, to anyone. The form passes `destination`
+/// on again.
+pub fn sending_is_closed(destination: Option<LoginDestination>) -> Response {
+    back_to_login_page("cerrado", destination)
 }
 
-/// To the home page, logged in: the session cookie takes the place of the login cookie, whose
-/// attempt is gone.
-pub fn logged_in(token: &SessionToken) -> Response {
-    see_other_logged_in(HOME_PAGE.to_owned(), token)
+/// To `destination`, or the home page, logged in: the session cookie takes the place of the
+/// login cookie, whose attempt is gone.
+pub fn logged_in(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
+    see_other_logged_in(landing(destination, HOME_PAGE), token)
 }
 
 /// On to the page that asks for a **Username**: the code is right and the address is no
@@ -70,23 +80,28 @@ pub fn logged_in(token: &SessionToken) -> Response {
 /// is held: without it the browser would drop the cookie before the hold ends, and with it a
 /// person who comes back too late can be told so.
 pub fn pending_login(token: &LoginToken) -> Response {
-    let headers = [
-        (header::LOCATION, USERNAME_PAGE.to_owned()),
-        (header::SET_COOKIE, pending_login_cookie(token)),
-    ];
-    (StatusCode::SEE_OTHER, headers).into_response()
+    let cookie = [(header::SET_COOKIE, pending_login_cookie(token))];
+    (cookie, see_other(USERNAME_PAGE.to_owned())).into_response()
 }
 
-/// To the home page, which welcomes the new **Member** by their **Username**. The session
-/// cookie takes the place of the login cookie, whose **Pending login** is gone.
-pub fn became_member(token: &SessionToken) -> Response {
-    see_other_logged_in(format!("{HOME_PAGE}?aviso=bienvenida"), token)
+/// To `destination`, or else the home page, which welcomes the new **Member** by their
+/// **Username**. The session cookie takes the place of the login cookie, whose **Pending
+/// login** is gone.
+pub fn became_member(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
+    see_other_logged_in(
+        landing(destination, &format!("{HOME_PAGE}?aviso=bienvenida")),
+        token,
+    )
 }
 
-/// To the home page, which says which **Username** the person already had: another browser
-/// made them a **Member** first, and this one is logged in as that Member.
-pub fn already_a_member(token: &SessionToken) -> Response {
-    see_other_logged_in(format!("{HOME_PAGE}?aviso=existente"), token)
+/// To `destination`, or else the home page, which says which **Username** the person already
+/// had: another browser made them a **Member** first, and this one is logged in as that
+/// Member.
+pub fn already_a_member(token: &SessionToken, destination: Option<LoginDestination>) -> Response {
+    see_other_logged_in(
+        landing(destination, &format!("{HOME_PAGE}?aviso=existente")),
+        token,
+    )
 }
 
 /// Back to the form that asks for a code: this browser has no **Pending login**, most likely
@@ -118,23 +133,19 @@ pub fn boxes_not_ticked(typed: &str) -> Response {
 /// To the home page, with nothing kept: the person pressed "Cancelar", so the browser forgets
 /// its login cookie too.
 pub fn cancelled() -> Response {
-    let headers = [
-        (header::LOCATION, HOME_PAGE.to_owned()),
-        (header::SET_COOKIE, cleared_login_cookie()),
-    ];
-    (StatusCode::SEE_OTHER, headers).into_response()
+    let cookie = [(header::SET_COOKIE, cleared_login_cookie())];
+    (cookie, see_other(HOME_PAGE.to_owned())).into_response()
 }
 
 /// To the home page, which says the person left the site: they are nobody's **Member** now,
 /// so the browser forgets its session cookie, and its login cookie with it, since whatever
 /// that named for their address is erased too.
 pub fn left_the_site() -> Response {
-    let headers = AppendHeaders([
-        (header::LOCATION, format!("{HOME_PAGE}?aviso=despedida")),
+    let cookies = AppendHeaders([
         (header::SET_COOKIE, cleared_session_cookie()),
         (header::SET_COOKIE, cleared_login_cookie()),
     ]);
-    (StatusCode::SEE_OTHER, headers).into_response()
+    (cookies, see_other(format!("{HOME_PAGE}?aviso=despedida"))).into_response()
 }
 
 /// To the form that asks for a code: nobody is logged in, so nobody left. The private pages
@@ -191,6 +202,24 @@ pub fn other_browser() -> Response {
     see_other(format!("{CODE_PAGE}?error=navegador"))
 }
 
+/// The page of the site `destination` names, or `otherwise` when there is none.
+fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
+    let page = destination.map_or(otherwise, |destination| match destination {
+        LoginDestination::PostingForm => POSTING_FORM,
+    });
+    page.to_owned()
+}
+
+/// Back to the login page with `why`, the `error` code and any value of its own that follows
+/// it, and with `destination`'s code, so the form passes it on again. The code comes from the
+/// list, so it needs no encoding.
+fn back_to_login_page(why: &str, destination: Option<LoginDestination>) -> Response {
+    let destination = destination.map_or_else(String::new, |destination| {
+        format!("&destino={}", destination.code())
+    });
+    see_other(format!("{LOGIN_PAGE}?error={why}{destination}"))
+}
+
 /// How much of a refused **Username** travels back in the URL. Twice the longest a Username
 /// may be: enough to show the person what they typed, and a bound on the `Location` header.
 const REFILLED_CHARACTERS: usize = 40;
@@ -218,24 +247,16 @@ fn percent_encoded(text: &str) -> String {
 }
 
 fn see_other_logged_in(location: String, token: &SessionToken) -> Response {
-    let headers = AppendHeaders([
-        (header::LOCATION, location),
+    let cookies = AppendHeaders([
         (header::SET_COOKIE, session_cookie(token)),
         (header::SET_COOKIE, cleared_login_cookie()),
     ]);
-    (StatusCode::SEE_OTHER, headers).into_response()
-}
-
-fn see_other(location: String) -> Response {
-    (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
+    (cookies, see_other(location)).into_response()
 }
 
 fn see_other_with_cookie(location: String, token: &LoginToken) -> Response {
-    let headers = [
-        (header::LOCATION, location),
-        (header::SET_COOKIE, login_cookie(token)),
-    ];
-    (StatusCode::SEE_OTHER, headers).into_response()
+    let cookie = [(header::SET_COOKIE, login_cookie(token))];
+    (cookie, see_other(location)).into_response()
 }
 
 #[cfg(test)]
@@ -251,7 +272,7 @@ mod tests {
     #[test]
     fn the_wait_is_told_in_whole_minutes_rounded_up() {
         for (seconds, expected) in [(1, 1), (59, 1), (60, 1), (61, 2), (3_240, 54), (3_241, 55)] {
-            let response = too_many(Duration::seconds(seconds));
+            let response = too_many(Duration::seconds(seconds), None);
 
             assert_eq!(
                 location(&response),
@@ -282,9 +303,28 @@ mod tests {
     }
 
     #[test]
+    fn the_login_page_is_given_the_destination_back_with_why_no_code_was_sent() {
+        let destination = Some(LoginDestination::PostingForm);
+
+        assert_eq!(
+            location(&invalid_address(destination)),
+            "/entrar?error=correo&destino=publicar"
+        );
+        assert_eq!(
+            location(&too_many(Duration::minutes(3), destination)),
+            "/entrar?error=limite&minutos=3&destino=publicar"
+        );
+        assert_eq!(
+            location(&sending_is_closed(destination)),
+            "/entrar?error=cerrado&destino=publicar"
+        );
+        assert_eq!(location(&invalid_address(None)), "/entrar?error=correo");
+    }
+
+    #[test]
     fn a_wait_that_just_ended_is_still_told_as_a_minute() {
         assert_eq!(
-            location(&too_many(Duration::ZERO)),
+            location(&too_many(Duration::ZERO, None)),
             "/entrar?error=limite&minutos=1"
         );
     }

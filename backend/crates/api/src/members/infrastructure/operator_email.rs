@@ -2,8 +2,9 @@
 //! plain text, as the **Login code** email is.
 
 use domain::members::application::OperatorEmail;
+use domain::problems::PostingCap;
 use domain::reports::{Report, ReportCap, ReportReason};
-use time::{OffsetDateTime, UtcOffset};
+use time::{Duration, OffsetDateTime, UtcOffset};
 
 /// An email to the Operator as the adapter writes it.
 pub(super) struct Written {
@@ -39,7 +40,30 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
                 .reply_address()
                 .map(|address| address.as_str().to_owned()),
         },
+        OperatorEmail::PostingCapFilled {
+            cap,
+            problem_number,
+        } => Written {
+            subject: "El sitio llegó a su límite de problemas".to_owned(),
+            body: posting_cap_warning(*cap, *problem_number),
+            reply_to: None,
+        },
     }
+}
+
+/// Tells the Operator that posting is closed for everyone until the window rolls over, and
+/// what they can do if it is abuse.
+fn posting_cap_warning(cap: PostingCap, problem_number: i64) -> String {
+    format!(
+        "AVISO: con el Problema {problem_number} el sitio llegó a su límite de {limit} \
+         problemas {window}. Nadie puede publicar otro problema hasta que pase ese plazo; \
+         leer y reportar siguen abiertos.\n\
+         \n\
+         Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a un \
+         Miembro con `backend member block`.\n",
+        limit = cap.limit(),
+        window = within(cap.window()),
+    )
 }
 
 /// The subject names the **Problem** by its number, and puts the personal data reason first
@@ -83,10 +107,7 @@ fn report_body(report: &Report, problem_number: i64, problem_address: &str) -> S
 /// Heads the email of the **Report** that fills a site-wide cap, the last one emailed until
 /// the window rolls over, so the Operator is warned once and knows where the rest are.
 fn site_cap_warning(cap: ReportCap) -> String {
-    let window = match cap.window().whole_hours() {
-        1 => "en una hora".to_owned(),
-        hours => format!("en {hours} horas"),
-    };
+    let window = within(cap.window());
     format!(
         "AVISO: con este reporte el sitio llegó a su límite de {limit} reportes {window}. \
          Los reportes que lleguen después se guardan, pero no se envían por correo hasta que \
@@ -94,6 +115,14 @@ fn site_cap_warning(cap: ReportCap) -> String {
          \n",
         limit = cap.limit()
     )
+}
+
+/// A cap's window as the warnings say it: "en una hora", "en 24 horas".
+fn within(window: Duration) -> String {
+    match window.whole_hours() {
+        1 => "en una hora".to_owned(),
+        hours => format!("en {hours} horas"),
+    }
 }
 
 /// The reason in the words the **Report** form offers it, so the Operator reads what the
@@ -125,6 +154,7 @@ fn received(at: OffsetDateTime) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use domain::problems::PostingCaps;
     use domain::reports::TypedReport;
     use time::macros::datetime;
     use uuid::Uuid;
@@ -283,6 +313,47 @@ mod tests {
         let written = write(&report_email("spam", "", ""));
 
         assert!(!written.body.contains("AVISO"), "{}", written.body);
+    }
+
+    #[test]
+    fn the_problem_that_fills_the_sites_hourly_posting_cap_warns_that_posting_is_closed() {
+        let [per_hour, _] = PostingCaps::POSTS.site_wide();
+
+        let written = write(&OperatorEmail::PostingCapFilled {
+            cap: per_hour,
+            problem_number: 57,
+        });
+
+        assert_eq!(written.subject, "El sitio llegó a su límite de problemas");
+        assert_eq!(
+            written.body,
+            "AVISO: con el Problema 57 el sitio llegó a su límite de 60 problemas en una hora. \
+             Nadie puede publicar otro problema hasta que pase ese plazo; leer y reportar siguen \
+             abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a \
+             un Miembro con `backend member block`.\n"
+        );
+        assert_eq!(written.reply_to, None);
+    }
+
+    #[test]
+    fn the_problem_that_fills_the_sites_daily_posting_cap_names_its_window_in_hours() {
+        let [_, per_day] = PostingCaps::POSTS.site_wide();
+
+        let written = write(&OperatorEmail::PostingCapFilled {
+            cap: per_day,
+            problem_number: 200,
+        });
+
+        assert!(
+            written.body.starts_with(
+                "AVISO: con el Problema 200 el sitio llegó a su límite de 200 problemas en 24 \
+                 horas."
+            ),
+            "{}",
+            written.body
+        );
     }
 
     #[test]

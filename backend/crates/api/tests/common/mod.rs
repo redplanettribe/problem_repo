@@ -193,6 +193,19 @@ pub async fn pending_login(pool: &PgPool, email: &str) -> String {
     cookie_header(&login_cookie(&token), LOGIN_COOKIE)
 }
 
+/// The `Cookie` header of the session `response` started, as the browser sends it from then
+/// on.
+pub fn session_cookie_from(response: &TestResponse) -> String {
+    let set_cookie = response
+        .headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap())
+        .find(|value| value.starts_with(&format!("{SESSION_COOKIE}=")))
+        .expect("no session cookie");
+    cookie_header(set_cookie, SESSION_COOKIE)
+}
+
 /// The `Cookie` header a browser sends after being answered `set_cookie`, which sets the
 /// cookie called `name`: its name and value, without the attributes.
 fn cookie_header(set_cookie: &str, name: &str) -> String {

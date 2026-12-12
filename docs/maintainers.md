@@ -47,7 +47,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend report list --since <date>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
-| `backend member block --username <name> --reason <category> [--until <date>]` | [Blocks a **Member**](#blocking-a-member) |
+| `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
 
@@ -104,6 +104,13 @@ It prints each **Report** received since the start of that day in UTC, oldest fi
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
 
+### When the site closes posting
+
+The whole site takes 60 **Problems** an hour and 200 a day ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post until the window rolls over, while reading and **Reports** stay open.
+The email is sent once per cap reached, and nothing is lost if it fails.
+If the flood is abuse, hide what should not be there and block who posted it, as below.
+
 ### Hiding a Problem
 
 A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
@@ -118,6 +125,8 @@ The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `othe
 The note is for maintainers; the person who posted the **Problem** sees neither it nor the reason.
 The command records when, why and the note on the **Problem**, and logs the number, the reason and whether a note was given, never the note itself.
 From then on the **Problem** is out of the list, its count and the sitemap, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)); a **Report** sent from a form left open is not stored.
+The one exception is the **Member** it is **posted by**: logged in, they still see it at its address, with a notice that the site's team hid it and the **Operator's** address to write to if they think it a mistake, and no way to report it; nothing is emailed to them.
+If they leave the site, nobody sees it any more.
 Its **Reports** stay in `backend report list`.
 
 To show a **Problem** again when a hide was a mistake:
@@ -137,7 +146,7 @@ A **Member** who abuses the site, such as by posting spam again after a hide, is
 Run this in the production container:
 
 ```sh
-backend member block --username <name> --reason <category> [--until <date>]
+backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]
 ```
 
 The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
@@ -146,7 +155,13 @@ It is recorded on every **Login** the **Member** has, and lasts a year, or until
 Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
 The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
 
-The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**.
+To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's category and no note.
+A **Problem** already **Hidden** keeps its own reason, note and time.
+Either the block and every hide are recorded, or nothing is.
+A **Problem** the **Member** was posting at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
+Unblocking shows none of them again: [unhide](#hiding-a-problem) each one that deserves it, by its number.
+
+The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** it hid, as `problems_hidden`.
 A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report** and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
 
 To lift a block that was a mistake:

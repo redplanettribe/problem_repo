@@ -1,0 +1,66 @@
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { readPostingState } from "@/lib/api/problems";
+import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { PostingClosed } from "./_components/posting-closed";
+import { PostingForm } from "./_components/posting-form";
+import { PostingGuidance } from "./_components/posting-guidance";
+import { PostingRefused, wasRefused } from "./_components/posting-refused";
+
+// Where a person who is not logged in is sent: the login page, told to come back here once
+// logged in. The API sends a logged-out post to the same address.
+const LOG_IN_TO_POST = "/entrar?destino=publicar";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("PostingPage");
+  return {
+    title: t("title"),
+    // A form behind a login, not content: the Problems it posts are the pages to find.
+    robots: { index: false, follow: false },
+  };
+}
+
+// The form a Member posts a Problem with: three numbered questions beside a column that says
+// what a good Problem is and what happens next, which sits above the form on a phone (variant
+// B of the prototype of #166). The page asks the API whether the Member may post before they
+// write, and a block or a cap replaces the form with why; the check of the post stays the
+// backstop, and a refusal comes back here as an outcome code in the query string.
+export default async function PostingPage({
+  searchParams,
+}: PageProps<"/publicar">) {
+  const member = await currentMemberWithCurrentConsent();
+  if (!member) redirect(LOG_IN_TO_POST);
+  const [state, query, t] = await Promise.all([
+    readPostingState(),
+    searchParams,
+    getTranslations("PostingPage"),
+  ]);
+
+  return (
+    <main className="page posting-page">
+      <header className="page-header">
+        <h1>{t("title")}</h1>
+        <p>{t("lead")}</p>
+      </header>
+      <div className="posting-columns">
+        <div>
+          {/* The API's answer of now, not a cap code the query string may carry from a post a
+              while ago: the wait it gives is today's, and a cap that has passed shows the form,
+              with the summary of the refused post either way. */}
+          {state.refusal === null ? (
+            <PostingForm error={query.error} number={query.numero} />
+          ) : (
+            <>
+              {/* A post refused on its way here may have lost a text; a page merely
+                  requested had none. */}
+              {wasRefused(query.error) && <PostingRefused />}
+              <PostingClosed refusal={state.refusal} wait={state.wait} />
+            </>
+          )}
+        </div>
+        <PostingGuidance username={member.username} />
+      </div>
+    </main>
+  );
+}

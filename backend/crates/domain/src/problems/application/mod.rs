@@ -7,8 +7,14 @@
 mod fakes;
 mod hide_problem;
 mod ports;
+mod post_problem;
+mod posting_state;
 mod unhide_problem;
 
 pub use hide_problem::{HideProblemError, hide_problem};
-pub use ports::{ProblemRepository, ProblemState};
+pub use ports::{CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState};
+pub use post_problem::{
+    PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
+};
+pub use posting_state::{PostingState, posting_state};
 pub use unhide_problem::{UnhideProblemError, unhide_problem};

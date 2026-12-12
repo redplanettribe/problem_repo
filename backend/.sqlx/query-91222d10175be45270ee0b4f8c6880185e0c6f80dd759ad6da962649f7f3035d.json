@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at\n             FROM login_attempts WHERE token_hash = $1",
+  "query": "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination\n             FROM login_attempts WHERE token_hash = $1",
   "describe": {
     "columns": [
       {
@@ -57,6 +57,17 @@
             "name": "hold_expires_at"
           }
         }
+      },
+      {
+        "ordinal": 5,
+        "name": "destination",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "login_attempts",
+            "name": "destination"
+          }
+        }
       }
     ],
     "parameters": {
@@ -69,8 +80,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "8482e2cfaccd58aee5a958d3a20152aa1e6b0dd4e60001fd342ad43c3e799669"
+  "hash": "91222d10175be45270ee0b4f8c6880185e0c6f80dd759ad6da962649f7f3035d"
 }

@@ -4,6 +4,7 @@ use crate::members::{
     Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
     SessionTokenHash,
 };
+use crate::problems::{Hiding, PostingCap};
 use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
@@ -246,6 +247,18 @@ pub trait MemberRepository {
     /// none, as when they left the site a moment ago, nothing changes (ADR 0020).
     async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
 
+    /// Records `block` as [`Self::block`] does and, in the same step, `hiding` on every
+    /// **Problem** the **Member** `member_id` posted that is not **Hidden** yet; one already
+    /// Hidden keeps what was recorded then. Answers how many Problems it hid, or `None` when
+    /// the Member has no Login, and then nothing changes. Either all of it happens or none
+    /// of it.
+    async fn block_hiding_posts(
+        &self,
+        member_id: MemberId,
+        block: &Block,
+        hiding: &Hiding,
+    ) -> Result<Option<u64>, RepositoryError>;
+
     /// Clears the block of every **Login** of the **Member** `member_id`, and answers
     /// whether one of them was **Blocked**, lapsed or not.
     async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError>;
@@ -307,6 +320,13 @@ pub enum OperatorEmail {
         /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
         /// until the window rolls over, so this one warns the Operator, once.
         fills_site_cap: Option<ReportCap>,
+    },
+    /// The **Problem** numbered `problem_number` filled the site-wide posting `cap`
+    /// (ADR 0019): nobody can post another until the window rolls over, so the Operator is
+    /// told, once.
+    PostingCapFilled {
+        cap: PostingCap,
+        problem_number: i64,
     },
 }
 

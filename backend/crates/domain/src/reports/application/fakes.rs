@@ -6,9 +6,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{ReportRepository, ReportsCounted};
-use crate::members::application::{
-    OperatorEmail, OperatorEmailSender, RepositoryError, SenderError,
-};
+use crate::members::application::RepositoryError;
 use crate::reports::Report;
 
 /// **Reports** kept in memory. It can be told to fail.
@@ -112,35 +110,6 @@ impl ReportRepository for InMemoryReports {
         self.reports
             .borrow_mut()
             .retain(|report| report.received_at() > received_at_or_before);
-        Ok(())
-    }
-}
-
-/// A sender that keeps what the **Operator** was told. It can be told to fail.
-#[derive(Default)]
-pub struct InMemoryOperator {
-    told: RefCell<Vec<OperatorEmail>>,
-    failing: Cell<bool>,
-}
-
-impl InMemoryOperator {
-    /// Makes every later email fail.
-    pub fn fail(&self) {
-        self.failing.set(true);
-    }
-
-    /// Every email sent to the Operator, oldest first.
-    pub fn told(&self) -> Vec<OperatorEmail> {
-        self.told.borrow().clone()
-    }
-}
-
-impl OperatorEmailSender for InMemoryOperator {
-    async fn tell_operator(&self, email: &OperatorEmail) -> Result<(), SenderError> {
-        if self.failing.get() {
-            return Err(SenderError);
-        }
-        self.told.borrow_mut().push(email.clone());
         Ok(())
     }
 }

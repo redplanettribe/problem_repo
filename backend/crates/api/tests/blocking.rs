@@ -39,6 +39,22 @@ async fn block(
         .map(|_| ())
 }
 
+/// What `backend member block --username <username> --reason <reason> --hide-posts` runs;
+/// answers how many **Problems** it hid.
+async fn block_hiding_posts(
+    pool: &PgPool,
+    username: &str,
+    reason: &str,
+    until: Option<&str>,
+) -> Result<Option<u64>, MemberCommandError> {
+    let member = MemberToBlock::read(username, reason, until)
+        .unwrap()
+        .hiding_posts();
+    block_by_username(pool, &common::block_list_key(), &member)
+        .await
+        .map(|blocked| blocked.problems_hidden)
+}
+
 /// What `backend member unblock --username <username>` runs.
 async fn unblock(pool: &PgPool, username: &str) -> Result<MemberId, MemberCommandError> {
     unblock_by_username(pool, &common::block_list_key(), username).await
@@ -484,4 +500,177 @@ async fn a_login_is_blocked_until_a_date_exactly_when_it_is_blocked_for_a_reason
             "{statement}"
         );
     }
+}
+
+/// Stores a **Problem** titled `title`, **posted by** `poster`, and answers its number.
+async fn posted_by(pool: &PgPool, poster: &LoggedIn, title: &str) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO problems (title, description, posted_by) VALUES ($1, '', $2)
+         RETURNING number",
+    )
+    .bind(title)
+    .bind(poster.member.id().as_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+/// What each **Problem** records of a hide, by its number: when, why and the note.
+async fn hides(
+    pool: &PgPool,
+) -> Vec<(i64, Option<OffsetDateTime>, Option<String>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT number, hidden_at, hidden_reason, hidden_note FROM problems ORDER BY number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// José posted Problems 1 and 3, and Ana Problem 2.
+async fn jose_and_ana_posted(pool: &PgPool) {
+    let jose = logged_in_member(pool, "José").await;
+    let ana = logged_in_member(pool, "Ana").await;
+    posted_by(pool, &jose, "Falta alumbrado").await;
+    posted_by(pool, &ana, "Sin agua").await;
+    posted_by(pool, &jose, "Calle rota").await;
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn hiding_the_posts_hides_every_problem_the_member_posted_for_the_blocks_reason(
+    pool: PgPool,
+) {
+    jose_and_ana_posted(&pool).await;
+    let before = OffsetDateTime::now_utc();
+
+    let hidden = block_hiding_posts(&pool, "jose", "spam", Some("2030-03-01")).await;
+
+    let after = OffsetDateTime::now_utc();
+    assert_eq!(hidden, Ok(Some(2)));
+    let blocks = blocks(&pool).await;
+    assert_eq!(blocks[0], ("ana@example.test".to_owned(), None, None));
+    assert_eq!(
+        blocks[1],
+        (
+            "jose@example.test".to_owned(),
+            Some(start_of(2030, Month::March, 1)),
+            Some("spam".to_owned())
+        )
+    );
+    let hides = hides(&pool).await;
+    for (number, hidden_at, reason, note) in [&hides[0], &hides[2]] {
+        let hidden_at = hidden_at.unwrap();
+        assert!(
+            hidden_at >= before && hidden_at <= after,
+            "{number}: {hidden_at}"
+        );
+        assert_eq!(reason.as_deref(), Some("spam"), "{number}");
+        assert_eq!(*note, None, "{number}");
+    }
+    assert_eq!(hides[1], (2, None, None, None));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_already_hidden_keeps_its_own_reason_note_and_time(pool: PgPool) {
+    jose_and_ana_posted(&pool).await;
+    sqlx::query(
+        "UPDATE problems SET hidden_at = '2026-01-05T10:00:00Z',
+         hidden_reason = 'personal-data', hidden_note = 'Names a neighbour' WHERE number = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let earlier = hides(&pool).await[0].clone();
+
+    let hidden = block_hiding_posts(&pool, "jose", "spam", None).await;
+
+    assert_eq!(hidden, Ok(Some(1)));
+    let hides = hides(&pool).await;
+    assert_eq!(hides[0], earlier);
+    assert_eq!(hides[2].2.as_deref(), Some("spam"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_who_posted_nothing_is_blocked_and_no_problem_is_hidden(pool: PgPool) {
+    jose_and_ana_posted(&pool).await;
+    logged_in_member(&pool, "Carla").await;
+
+    let hidden = block_hiding_posts(&pool, "carla", "other", None).await;
+
+    assert_eq!(hidden, Ok(Some(0)));
+    assert_eq!(blocks(&pool).await[1].2.as_deref(), Some("other"));
+    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn without_hide_posts_the_member_is_blocked_and_no_problem_is_hidden(pool: PgPool) {
+    jose_and_ana_posted(&pool).await;
+
+    let member = MemberToBlock::read("jose", "spam", None).unwrap();
+    let blocked = block_by_username(&pool, &common::block_list_key(), &member)
+        .await
+        .unwrap();
+
+    assert_eq!(blocked.problems_hidden, None);
+    assert_eq!(blocks(&pool).await[1].2.as_deref(), Some("spam"));
+    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_failure_while_hiding_the_posts_hides_nothing_and_blocks_nobody(pool: PgPool) {
+    jose_and_ana_posted(&pool).await;
+    // The hide is the second write of the transaction, so its failing proves the block, the
+    // first, is rolled back with it.
+    sqlx::query(
+        "CREATE FUNCTION refuse_a_hide() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER refuse_a_hide BEFORE UPDATE OF hidden_at ON problems
+         FOR EACH ROW EXECUTE FUNCTION refuse_a_hide()",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let hidden = block_hiding_posts(&pool, "jose", "spam", None).await;
+
+    assert_eq!(hidden, Err(MemberCommandError::Failed));
+    assert!(blocks(&pool).await.iter().all(|block| block.1.is_none()));
+    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_block_refused_hides_nothing(pool: PgPool) {
+    jose_and_ana_posted(&pool).await;
+
+    let passed = block_hiding_posts(&pool, "jose", "spam", Some("2020-01-01")).await;
+    let nobody = block_hiding_posts(&pool, "carla", "spam", None).await;
+
+    assert_eq!(
+        passed,
+        Err(MemberCommandError::UntilHasPassed(
+            Date::from_calendar_date(2020, Month::January, 1).unwrap()
+        ))
+    );
+    assert_eq!(nobody, Err(MemberCommandError::NoMember));
+    assert!(blocks(&pool).await.iter().all(|block| block.1.is_none()));
+    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn unblocking_shows_no_problem_the_block_hid(pool: PgPool) {
+    jose_and_ana_posted(&pool).await;
+    block_hiding_posts(&pool, "jose", "spam", None)
+        .await
+        .unwrap();
+    let hidden = hides(&pool).await;
+
+    unblock(&pool, "jose").await.unwrap();
+
+    assert!(blocks(&pool).await.iter().all(|block| block.1.is_none()));
+    assert_eq!(hides(&pool).await, hidden);
 }

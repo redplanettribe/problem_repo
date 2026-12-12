@@ -44,6 +44,14 @@ export default async function LoginPage({
   // a new code.
   if (attempt?.pendingLogin === "live") redirect("/entrar/nombre");
 
+  // Where to return the person to once logged in, as a code: the form passes it on to the API,
+  // which keeps it only when it is on the list it holds, and ignores it otherwise. It is never
+  // an address, so this page has nothing to check.
+  const destination =
+    typeof query.destino === "string" && query.destino !== ""
+      ? query.destino
+      : undefined;
+
   // The API sends the browser back here with why no code was sent; the copy is chosen here.
   // An outcome this page does not know shows no message.
   let error: string | undefined;
@@ -101,6 +109,9 @@ export default async function LoginPage({
           <p id="login-error" className="form-error" role="alert">
             {error}
           </p>
+        )}
+        {destination && (
+          <input type="hidden" name="destination" value={destination} />
         )}
         <button type="submit">{t("submit")}</button>
       </form>

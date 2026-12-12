@@ -1,11 +1,14 @@
-//! The HTTP adapter: the handlers and the response DTOs they answer with, and a Problem's
-//! address on the site.
+//! The HTTP adapter: the handlers, the request and response DTOs, a Problem's address on the
+//! site, and where the browser is sent after posting one.
 //!
-//! This layer calls `infrastructure`'s read queries and maps their read models with `From`;
-//! nothing flows the other way. `responses` stays private to this module, so `infrastructure`
-//! cannot name a DTO: the compiler keeps that direction.
+//! This layer calls `infrastructure`'s read queries and maps their read models with `From`, and
+//! hands a post to the use case with `infrastructure`'s adapter; nothing flows the other way.
+//! `responses` stays private to this module, so `infrastructure` cannot name a DTO: the
+//! compiler keeps that direction.
 
 mod address;
+mod posting_outcome;
+mod requests;
 mod responses;
 mod routes;
 

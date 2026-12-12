@@ -3,7 +3,8 @@
 //! a handler calls a use case of the `domain` crate with an adapter from `infrastructure`.
 //!
 //! What it re-exports is its surface. Another feature asks a handler for [`CurrentMember`] and
-//! never reads a cookie or a session itself.
+//! never reads a cookie or a session itself, and a feature that writes asks
+//! [`PgMemberRepository`] whether the Member may.
 
 mod cleanup;
 mod consent;
@@ -16,8 +17,8 @@ pub use consent::CONSENT_VERSION;
 pub use http::{CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, login_cookie, routes, session_cookie};
 pub use infrastructure::{
     BlockListKey, EmailToOperator, InvalidSesSettings, LoginToken, NoRandomness,
-    PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SenderAdapter, SessionToken,
-    insert_member,
+    PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository, RecordingSender,
+    SenderAdapter, SessionToken, insert_member,
 };
 pub use operator::{
     LeavesReapplied, LoginToUnblock, MemberBlocked, MemberCommandError, MemberToBlock,

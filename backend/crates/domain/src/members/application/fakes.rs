@@ -6,13 +6,14 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, RepositoryError,
-    SenderError, SendsCounted, SessionRepository,
+    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, OperatorEmail,
+    OperatorEmailSender, RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
     Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash,
     Member, MemberId, Session, SessionTokenHash, Username,
 };
+use crate::problems::Hiding;
 
 /// The moment the tests call "now".
 pub const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -331,7 +332,8 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
             tries_left,
             attempt.code_expires_at(),
             attempt.hold_expires_at(),
-        );
+        )
+        .leading_to(attempt.destination());
         Ok(Some(tries_left))
     }
 
@@ -357,7 +359,8 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
             attempt.tries_left(),
             attempt.code_expires_at(),
             Some(hold_expires_at),
-        );
+        )
+        .leading_to(attempt.destination());
         Ok(true)
     }
 
@@ -405,6 +408,7 @@ pub struct InMemoryMembers {
     logins: RefCell<Vec<(EmailAddress, MemberId)>>,
     blocks: RefCell<Vec<(EmailAddress, Block)>>,
     listed_blocks: RefCell<Vec<(EmailAddress, Block)>>,
+    posts: RefCell<Vec<(MemberId, Option<Hiding>)>>,
     retired_usernames: RefCell<Vec<String>>,
     sessions: RefCell<Vec<Session>>,
     departures: RefCell<Vec<Departure>>,
@@ -443,6 +447,18 @@ impl InMemoryMembers {
                 Some((address.clone(), *block))
             })
             .collect()
+    }
+
+    /// Keeps a **Problem** posted by `member_id`, **Hidden** with `hiding` or shown.
+    pub fn with_post(self, member_id: MemberId, hiding: Option<Hiding>) -> Self {
+        self.posts.borrow_mut().push((member_id, hiding));
+        self
+    }
+
+    /// Who posted each **Problem** kept and what hid it, if anything, in the order they were
+    /// kept.
+    pub fn posts(&self) -> Vec<(MemberId, Option<Hiding>)> {
+        self.posts.borrow().clone()
     }
 
     /// Keeps `block` on the block list for the **Login** `address`, as when someone left the
@@ -740,6 +756,28 @@ impl MemberRepository for InMemoryMembers {
         Ok(!logins.is_empty())
     }
 
+    async fn block_hiding_posts(
+        &self,
+        member_id: MemberId,
+        block: &Block,
+        hiding: &Hiding,
+    ) -> Result<Option<u64>, RepositoryError> {
+        if !self.block(member_id, block).await? {
+            return Ok(None);
+        }
+        let mut hidden = 0;
+        for (_, kept) in self
+            .posts
+            .borrow_mut()
+            .iter_mut()
+            .filter(|(posted_by, kept)| *posted_by == member_id && kept.is_none())
+        {
+            *kept = Some(hiding.clone());
+            hidden += 1;
+        }
+        Ok(Some(hidden))
+    }
+
     async fn unblock(&self, member_id: MemberId) -> Result<bool, RepositoryError> {
         self.working()?;
         let logins = self.logins_of(member_id);
@@ -812,6 +850,35 @@ impl LoginCodeSender for InMemorySender {
         self.sent
             .borrow_mut()
             .push((address.clone(), code.to_string()));
+        Ok(())
+    }
+}
+
+/// A sender that keeps what the **Operator** was told. It can be told to fail.
+#[derive(Default)]
+pub struct InMemoryOperator {
+    told: RefCell<Vec<OperatorEmail>>,
+    failing: Cell<bool>,
+}
+
+impl InMemoryOperator {
+    /// Makes every later email fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+
+    /// Every email sent to the Operator, oldest first.
+    pub fn told(&self) -> Vec<OperatorEmail> {
+        self.told.borrow().clone()
+    }
+}
+
+impl OperatorEmailSender for InMemoryOperator {
+    async fn tell_operator(&self, email: &OperatorEmail) -> Result<(), SenderError> {
+        if self.failing.get() {
+            return Err(SenderError);
+        }
+        self.told.borrow_mut().push(email.clone());
         Ok(())
     }
 }
