@@ -3,7 +3,8 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { POST_PROBLEM_PATH, problemPath } from "@/lib/api/problems";
 
-// The field each question fills, by the name the API takes.
+// The id of each question's field, keyed by the name the API takes; its hint and its limit
+// take the same id with `-hint` and `-limit`.
 const FIELD_IDS = {
   title: "posting-title",
   description: "posting-description",
@@ -92,7 +93,7 @@ export async function PostingForm({
       <ol className="posting-questions">
         <li>
           <label htmlFor={FIELD_IDS.title}>{t("questions.title.label")}</label>
-          <p id="posting-title-hint" className="form-hint">
+          <p id={`${FIELD_IDS.title}-hint`} className="form-hint">
             {t("questions.title.hint")}
           </p>
           <input
@@ -101,9 +102,9 @@ export async function PostingForm({
             required
             maxLength={120}
             aria-invalid={invalid("title")}
-            aria-describedby="posting-title-hint posting-title-limit"
+            aria-describedby={`${FIELD_IDS.title}-hint ${FIELD_IDS.title}-limit`}
           />
-          <p id="posting-title-limit" className="posting-limit">
+          <p id={`${FIELD_IDS.title}-limit`} className="posting-limit">
             {t("questions.title.limit")}
           </p>
         </li>
@@ -111,7 +112,7 @@ export async function PostingForm({
           <label htmlFor={FIELD_IDS.description}>
             {t("questions.description.label")}
           </label>
-          <ul id="posting-description-hint" className="form-hint">
+          <ul id={`${FIELD_IDS.description}-hint`} className="form-hint">
             <li>{t("questions.description.hints.who")}</li>
             <li>{t("questions.description.hints.today")}</li>
             <li>{t("questions.description.hints.change")}</li>
@@ -123,9 +124,9 @@ export async function PostingForm({
             maxLength={5000}
             rows={12}
             aria-invalid={invalid("description")}
-            aria-describedby="posting-description-hint posting-description-limit"
+            aria-describedby={`${FIELD_IDS.description}-hint ${FIELD_IDS.description}-limit`}
           />
-          <p id="posting-description-limit" className="posting-limit">
+          <p id={`${FIELD_IDS.description}-limit`} className="posting-limit">
             {t("questions.description.limit")}
           </p>
         </li>
@@ -137,7 +138,7 @@ export async function PostingForm({
               ),
             })}
           </label>
-          <p id="posting-place-hint" className="form-hint">
+          <p id={`${FIELD_IDS.place}-hint`} className="form-hint">
             {t("questions.place.hint")}
           </p>
           <input
@@ -145,7 +146,7 @@ export async function PostingForm({
             name="place"
             maxLength={80}
             aria-invalid={invalid("place")}
-            aria-describedby="posting-place-hint"
+            aria-describedby={`${FIELD_IDS.place}-hint`}
           />
         </li>
       </ol>

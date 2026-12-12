@@ -62,7 +62,7 @@ impl InMemoryProblems {
 
     /// When each **Problem** posted after `after` was posted, across the site and by
     /// `member_id`.
-    fn posted_after(&self, member_id: MemberId, after: OffsetDateTime) -> CountedPosts {
+    fn counted(&self, member_id: MemberId, after: OffsetDateTime) -> CountedPosts {
         let posted_at = |by: Option<MemberId>| -> Vec<_> {
             self.posts
                 .borrow()
@@ -139,7 +139,7 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(earlier) = earlier {
             return Ok(Posting::AlreadyPosted(earlier));
         }
-        let counted = self.posted_after(posted_by, caps.counted_after());
+        let counted = self.counted(posted_by, caps.counted_after());
         let fills_site_cap = match caps.judge(counted.stored()) {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(Posting::CapReached(reached)),
@@ -163,6 +163,6 @@ impl ProblemRepository for InMemoryProblems {
         after: OffsetDateTime,
     ) -> Result<CountedPosts, RepositoryError> {
         self.check()?;
-        Ok(self.posted_after(member_id, after))
+        Ok(self.counted(member_id, after))
     }
 }

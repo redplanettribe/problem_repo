@@ -740,10 +740,16 @@ export interface components {
          *     hours otherwise.
          */
         Wait: {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description From 1 to 59 minutes.
+             */
             minutes: number;
         } | {
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description 1 hour or more.
+             */
             hours: number;
         };
     };

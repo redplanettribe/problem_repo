@@ -219,7 +219,9 @@ impl From<CapReached> for PostingRefusalResponse {
 #[serde(rename_all = "camelCase")]
 #[schema(as = Wait)]
 pub enum WaitResponse {
+    /// From 1 to 59 minutes.
     Minutes(u32),
+    /// 1 hour or more.
     Hours(u32),
 }
 

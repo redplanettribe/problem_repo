@@ -575,7 +575,6 @@ async fn posting_state_of(pool: &PgPool, member: &LoggedIn) -> TestResponse {
     send(pool, Method::GET, POSTING_STATE, Some(&member.cookie)).await
 }
 
-/// Asserts the form's read answered `refusal` and `wait`.
 fn assert_posting_state(
     response: &TestResponse,
     refusal: &serde_json::Value,
