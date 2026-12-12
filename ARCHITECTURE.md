@@ -330,9 +330,9 @@ frontend/
   app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, not-found.tsx,
                            sitemap.ts, globals.css, icon.svg, ...
     _components/           components only the root route's files use: the home page's
-                           (problem-list.tsx, empty-state.tsx, post-button.tsx), the layout's
-                           and the error boundaries' (request-id.tsx, server-error-page.tsx,
-                           site-header.tsx, site-footer.tsx)
+                           (problem-list.tsx, empty-state.tsx), the layout's and the error
+                           boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
+                           site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
                            anything else with the 404 page, all before it renders; it says

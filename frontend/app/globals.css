@@ -57,8 +57,7 @@ a {
   color: var(--muted);
 }
 
-/* The heading and its "Publicar un Problema" side by side; the button wraps under them on a
-   phone. */
+/* Wraps, so a phone shows the button under the heading rather than squeezing the heading. */
 .list-header {
   display: flex;
   flex-wrap: wrap;
@@ -72,16 +71,11 @@ a {
   margin-bottom: 1rem;
 }
 
-/* A link that reads as the form's main button, as the form at /publicar draws its own. */
+/* A link that leads to a form reads as that form's main button. */
 .button {
   display: inline-block;
-  padding: 0.625rem 1rem;
-  font-weight: 600;
-  color: var(--surface);
   text-decoration: none;
   white-space: nowrap;
-  background: var(--accent);
-  border-radius: 0.5rem;
 }
 
 /* The Place and who posted it, side by side while they fit, one under the other on a phone. */
@@ -158,10 +152,6 @@ a {
 .empty-state p {
   margin: 0;
   color: var(--muted);
-}
-
-.empty-state .button {
-  margin-top: 1.5rem;
 }
 
 .server-error-status {
@@ -475,6 +465,7 @@ a {
   margin: 2rem 0 0 1.75rem;
 }
 
+.button,
 .posting-actions button {
   padding: 0.625rem 1rem;
   font: inherit;

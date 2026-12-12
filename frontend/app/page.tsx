@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { listProblems } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
-import { PostButton } from "./_components/post-button";
 import { ProblemList } from "./_components/problem-list";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -69,7 +69,10 @@ export default async function HomePage({
           <h1>{t("heading")}</h1>
           <p>{t("intro")}</p>
         </div>
-        <PostButton />
+        {/* Also the empty list's call to action, so the empty state needs no button of its own. */}
+        <Link className="button" href="/publicar">
+          {t("post")}
+        </Link>
       </header>
       {problems.length === 0 ? (
         <EmptyState />
