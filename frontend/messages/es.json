@@ -19,7 +19,8 @@
     }
   },
   "Problem": {
-    "publishedOn": "Publicado el {date}"
+    "postedBy": "Publicado por {username} el <time>{date}</time>",
+    "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>"
   },
   "ProblemPage": {
     "back": "← Problemas",

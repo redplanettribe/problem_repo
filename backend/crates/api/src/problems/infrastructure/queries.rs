@@ -28,7 +28,9 @@ pub async fn list(
 ) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
     visible_problems!(query_as!(
         ProblemReadModel,
-        "SELECT id, number, title, description, created_at, updated_at",
+        r#"SELECT id, number, title, description, place,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            created_at, updated_at"#,
         "ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
         limit,
         offset,
@@ -51,7 +53,9 @@ pub async fn by_number(
 ) -> Result<Option<ProblemReadModel>, sqlx::Error> {
     visible_problems!(query_as!(
         ProblemReadModel,
-        "SELECT id, number, title, description, created_at, updated_at",
+        r#"SELECT id, number, title, description, place,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            created_at, updated_at"#,
         "AND number = $1",
         number,
     ))

@@ -144,6 +144,24 @@ async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(po
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    a_problem_posted_by(&pool, &jose).await;
+    let before = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    assert_eq!(before.body["postedBy"], "José");
+
+    leave(&pool, &jose.cookie).await;
+
+    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let listed = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    assert_eq!(read.status, StatusCode::OK);
+    assert_eq!(read.body["postedBy"], serde_json::Value::Null);
+    assert_eq!(read.body["place"], "Chillogallo");
+    assert_eq!(listed.body["items"][0]["postedBy"], serde_json::Value::Null);
+    assert_eq!(listed.body["items"][0]["place"], "Chillogallo");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn leaving_retires_the_folded_username_and_records_the_departure(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 

@@ -135,6 +135,8 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "title": "Niños sin agua, otra vez",
             "slug": "ninos-sin-agua-otra-vez",
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
+            "place": null,
+            "postedBy": null,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })
@@ -374,6 +376,44 @@ async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool
     );
 }
 
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
+    let response = get(pool, "/api/v1/problems").await;
+
+    let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["number"], &item["place"], &item["postedBy"]))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (&json!(4), &Value::Null, &json!("vecina")),
+            (&json!(3), &Value::Null, &json!("vecina")),
+            (&json!(2), &json!("Chillogallo, Quito"), &json!("vecina")),
+            (&json!(1), &json!("Quito"), &json!("vecina")),
+        ]
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
+    let with_a_place = get(pool.clone(), "/api/v1/problems/1").await;
+    let without_one = get(pool, "/api/v1/problems/3").await;
+
+    assert_eq!(with_a_place.body["place"], "Quito");
+    assert_eq!(with_a_place.body["postedBy"], "vecina");
+    assert_eq!(without_one.body["place"], Value::Null);
+    assert_eq!(without_one.body["postedBy"], "vecina");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(pool: PgPool) {
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
@@ -415,6 +455,8 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "slug": "ninos-sin-agua-otra-vez",
             "description": "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
+            "place": null,
+            "postedBy": null,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
         })

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { PublishedOn } from "@/components/published-on";
+import { PostedBy } from "@/components/posted-by";
 import { problemPath } from "@/lib/api/problems";
 import { reportFormPath } from "@/lib/api/reports";
 import { siteOpenGraph } from "@/lib/open-graph";
@@ -31,9 +31,9 @@ export async function generateMetadata({
   };
 }
 
-// One Problem's page: what it has today, a title, a date, a description and the way to report
-// it. What later specs add (Place, Posted by, Images, the Vote box, Solutions) has no
-// placeholder here.
+// One Problem's page: what it has today, a title, its Place, who it was posted by and when, a
+// description and the way to report it. What later specs add (Images, the Vote box,
+// Solutions) has no placeholder here.
 export default async function ProblemPage({
   params,
   searchParams,
@@ -59,8 +59,14 @@ export default async function ProblemPage({
       </p>
       <header className="page-header">
         <h1>{problem.title}</h1>
-        <p>
-          <PublishedOn createdAt={problem.createdAt} />
+        <p className="problem-meta">
+          {problem.place !== null && <span>{problem.place}</span>}
+          <span>
+            <PostedBy
+              postedBy={problem.postedBy}
+              createdAt={problem.createdAt}
+            />
+          </span>
         </p>
       </header>
       <ProblemDescription text={problem.description} />

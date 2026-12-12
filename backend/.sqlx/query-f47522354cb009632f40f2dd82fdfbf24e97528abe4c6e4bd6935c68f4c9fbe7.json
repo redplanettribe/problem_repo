@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, title, description, created_at, updated_at FROM problems WHERE hidden_at IS NULL ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
+  "query": "SELECT id, number, title, description, place,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            created_at, updated_at FROM problems WHERE hidden_at IS NULL AND number = $1",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,23 @@
       },
       {
         "ordinal": 4,
+        "name": "place",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "place"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "posted_by?",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -59,7 +76,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -72,7 +89,6 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
         "Int8"
       ]
     },
@@ -81,9 +97,11 @@
       false,
       false,
       false,
+      true,
+      null,
       false,
       false
     ]
   },
-  "hash": "47f5e4206f9138a4ddaa24e033f5aa9c997cb38453f844b821459391fc70b447"
+  "hash": "f47522354cb009632f40f2dd82fdfbf24e97528abe4c6e4bd6935c68f4c9fbe7"
 }

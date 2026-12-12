@@ -57,6 +57,13 @@ a {
   color: var(--muted);
 }
 
+/* The Place and who posted it, side by side while they fit, one under the other on a phone. */
+.page-header .problem-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
 .problem-list {
   display: grid;
   gap: 1rem;
@@ -85,6 +92,12 @@ a {
 
 .problem p {
   margin: 0;
+}
+
+.problem .problem-place {
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  color: var(--muted);
 }
 
 .problem .problem-date {

@@ -443,6 +443,13 @@ export interface components {
                  *     another Problem (ADR 0018).
                  */
                 number: number;
+                /** @description Where it is, in the poster's words; null when they gave none. */
+                place: string | null;
+                /**
+                 * @description The **Username** of the **Member** it was posted by, as they write it; null once they
+                 *     left the site (ADR 0017).
+                 */
+                postedBy: string | null;
                 /**
                  * @description The decorative part of its address, derived from the current title: lowercase `a` to
                  *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -500,6 +507,13 @@ export interface components {
              *     another Problem (ADR 0018).
              */
             number: number;
+            /** @description Where it is, in the poster's words; null when they gave none. */
+            place: string | null;
+            /**
+             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
+             *     left the site (ADR 0017).
+             */
+            postedBy: string | null;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -550,6 +564,13 @@ export interface components {
              *     another Problem (ADR 0018).
              */
             number: number;
+            /** @description Where it is, in the poster's words; null when they gave none. */
+            place: string | null;
+            /**
+             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
+             *     left the site (ADR 0017).
+             */
+            postedBy: string | null;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves

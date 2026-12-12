@@ -319,8 +319,8 @@ frontend/
     perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm;
                            it is also where "No acepto" of the re-consent page leads
     <route>/_components/   components only that route uses
-  components/              components shared across routes: published-on.tsx, the date line of a
-                           Problem in the list and on its page
+  components/              components shared across routes: posted-by.tsx, who a Problem was
+                           posted by and when, in the list and on its page
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it

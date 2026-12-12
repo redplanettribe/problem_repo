@@ -31,6 +31,14 @@ pub struct ProblemResponse {
     /// The start of the description read as one line: at most 280 characters, ending in "…"
     /// when anything was cut.
     pub excerpt: String,
+    /// Where it is, in the poster's words; null when they gave none.
+    // Sent as null rather than left out, so the contract marks both fields required.
+    #[schema(required = true)]
+    pub place: Option<String>,
+    /// The **Username** of the **Member** it was posted by, as they write it; null once they
+    /// left the site (ADR 0017).
+    #[schema(required = true)]
+    pub posted_by: Option<String>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -48,6 +56,8 @@ impl From<ProblemReadModel> for ProblemResponse {
             title: problem.title,
             excerpt: text::excerpt(&problem.description),
             description: problem.description,
+            place: problem.place,
+            posted_by: problem.posted_by,
             created_at: problem.created_at,
             updated_at: problem.updated_at,
         }
@@ -74,6 +84,14 @@ pub struct ProblemListItemResponse {
     /// The start of the description read as one line: at most 280 characters, ending in "…"
     /// when anything was cut.
     pub excerpt: String,
+    /// Where it is, in the poster's words; null when they gave none.
+    // Sent as null rather than left out, so the contract marks both fields required.
+    #[schema(required = true)]
+    pub place: Option<String>,
+    /// The **Username** of the **Member** it was posted by, as they write it; null once they
+    /// left the site (ADR 0017).
+    #[schema(required = true)]
+    pub posted_by: Option<String>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -90,6 +108,8 @@ impl From<ProblemReadModel> for ProblemListItemResponse {
             slug: text::slug(&problem.title),
             title: problem.title,
             excerpt: text::excerpt(&problem.description),
+            place: problem.place,
+            posted_by: problem.posted_by,
             created_at: problem.created_at,
             updated_at: problem.updated_at,
         }

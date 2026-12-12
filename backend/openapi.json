@@ -985,6 +985,8 @@
                 "title",
                 "slug",
                 "excerpt",
+                "place",
+                "postedBy",
                 "createdAt",
                 "updatedAt"
               ],
@@ -1007,6 +1009,20 @@
                   "type": "integer",
                   "format": "int64",
                   "description": "The public number its address carries, from 1; never changed and never given to\nanother Problem (ADR 0018)."
+                },
+                "place": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Where it is, in the poster's words; null when they gave none."
+                },
+                "postedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The **Username** of the **Member** it was posted by, as they write it; null once they\nleft the site (ADR 0017)."
                 },
                 "slug": {
                   "type": "string",
@@ -1060,6 +1076,8 @@
           "slug",
           "description",
           "excerpt",
+          "place",
+          "postedBy",
           "createdAt",
           "updatedAt"
         ],
@@ -1086,6 +1104,20 @@
             "type": "integer",
             "format": "int64",
             "description": "The public number its address carries, from 1; never changed and never given to\nanother Problem (ADR 0018)."
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it is, in the poster's words; null when they gave none."
+          },
+          "postedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The **Username** of the **Member** it was posted by, as they write it; null once they\nleft the site (ADR 0017)."
           },
           "slug": {
             "type": "string",
@@ -1139,6 +1171,8 @@
           "title",
           "slug",
           "excerpt",
+          "place",
+          "postedBy",
           "createdAt",
           "updatedAt"
         ],
@@ -1161,6 +1195,20 @@
             "type": "integer",
             "format": "int64",
             "description": "The public number its address carries, from 1; never changed and never given to\nanother Problem (ADR 0018)."
+          },
+          "place": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it is, in the poster's words; null when they gave none."
+          },
+          "postedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The **Username** of the **Member** it was posted by, as they write it; null once they\nleft the site (ADR 0017)."
           },
           "slug": {
             "type": "string",
