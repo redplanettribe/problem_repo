@@ -160,10 +160,10 @@ mod tests {
     use super::super::hide_problem::hide_problem;
     use super::*;
     use crate::members::Block;
+    use crate::members::application::fakes::InMemoryOperator;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
     use crate::problems::{Hiding, Wait};
     use crate::reports::ReportReason;
-    use crate::reports::application::fakes::InMemoryOperator;
 
     /// The version of the **Privacy notice** the fake Members consented to.
     const IN_FORCE: u32 = 1;

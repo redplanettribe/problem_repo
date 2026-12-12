@@ -27,8 +27,7 @@ impl PostingCap {
 
     /// The moment the window that ends at `now` started. A post stored at or before it no
     /// longer counts.
-    #[must_use]
-    pub fn window_start(&self, now: OffsetDateTime) -> OffsetDateTime {
+    fn window_start(&self, now: OffsetDateTime) -> OffsetDateTime {
         now - self.window
     }
 
@@ -97,7 +96,8 @@ impl PostingCaps {
     /// first day ends exactly [`FIRST_DAY`] after it.
     #[must_use]
     pub fn in_force(self, consented_at: OffsetDateTime, now: OffsetDateTime) -> CapsInForce {
-        let on_first_day = now - consented_at < FIRST_DAY;
+        let first_day_ends = consented_at + FIRST_DAY;
+        let on_first_day = now < first_day_ends;
         let daily = if on_first_day {
             (MemberCap::FirstDay, self.first_day)
         } else {
@@ -106,6 +106,7 @@ impl PostingCaps {
         CapsInForce {
             site_wide: self.site_wide,
             member: [daily, (MemberCap::PerMinute, self.per_minute)],
+            after_first_day: on_first_day.then_some((first_day_ends, self.per_day)),
             now,
         }
     }
@@ -125,6 +126,8 @@ enum MemberCap {
 pub struct CapsInForce {
     site_wide: [PostingCap; 2],
     member: [(MemberCap, PostingCap); 2],
+    /// On the first day, when it ends and the daily cap that holds after it.
+    after_first_day: Option<(OffsetDateTime, PostingCap)>,
     now: OffsetDateTime,
 }
 
@@ -175,7 +178,14 @@ impl CapsInForce {
         let member_wait = self
             .member
             .iter()
-            .filter_map(|(which, cap)| Some((cap.wait(stored.by_the_member, now)?, *which)))
+            .filter_map(|(which, cap)| {
+                let wait = cap.wait(stored.by_the_member, now)?;
+                let wait = match which {
+                    MemberCap::FirstDay => self.first_day_wait(wait, stored.by_the_member),
+                    MemberCap::PerMinute | MemberCap::PerDay => wait,
+                };
+                Some((wait, *which))
+            })
             .max_by_key(|(wait, _)| *wait);
         if let Some((wait, which)) = member_wait {
             let wait = Wait::rounded_up(wait);
@@ -185,12 +195,28 @@ impl CapsInForce {
                 MemberCap::PerDay => CapReached::PerDay(wait),
             });
         }
+        // Posts other Members land in the same instant may step over the limit together, and
+        // then none fills it exactly and the Operator is not told: the overshoot ADR 0019
+        // accepts.
         Ok(self
             .site_wide
             .iter()
             .filter(|cap| cap.filled_by_one_more(stored.across_the_site, now))
             .max_by_key(|cap| cap.window())
             .copied())
+    }
+
+    /// The wait under the first day's cap, `wait` until a post leaves its window, unless the
+    /// first day ends sooner and the daily cap after it has room by then.
+    fn first_day_wait(&self, wait: Duration, by_the_member: &[OffsetDateTime]) -> Duration {
+        let Some((ends, per_day)) = self.after_first_day else {
+            return wait;
+        };
+        let until_end = ends - self.now;
+        let after_it = per_day
+            .wait(by_the_member, self.now)
+            .map_or(until_end, |per_day_wait| per_day_wait.max(until_end));
+        wait.min(after_it)
     }
 }
 
@@ -375,8 +401,37 @@ mod tests {
 
         let judged = new_member().judge(by_member(&posted));
 
-        // The oldest was posted 30 minutes ago, so the wait is 23 hours 30, told as 24.
-        assert_eq!(judged, Err(CapReached::FirstDay(Wait::Hours(24))));
+        // The oldest was posted 30 minutes ago and leaves the day in 23 hours 30, but the
+        // first day ends sooner, in 23 hours, and the daily cap after it has room.
+        assert_eq!(judged, Err(CapReached::FirstDay(Wait::Hours(23))));
+    }
+
+    #[test]
+    fn a_first_day_cap_waits_no_longer_than_the_first_day_lasts() {
+        let posted = posts(2, Duration::minutes(10), Duration::minutes(20));
+        let consented = later() - FIRST_DAY + Duration::minutes(40);
+
+        let judged = PostingCaps::POSTS
+            .in_force(consented, later())
+            .judge(by_member(&posted));
+
+        assert_eq!(judged, Err(CapReached::FirstDay(Wait::Minutes(40))));
+    }
+
+    #[test]
+    fn a_first_day_cap_waits_for_the_daily_cap_after_it_when_that_is_full_too() {
+        // Five posts in the day, made before the Member consented again to a changed Privacy
+        // notice, which started a first day an hour ago.
+        let posted = posts(5, Duration::hours(2), Duration::hours(1));
+        let consented = later() - Duration::hours(1);
+
+        let judged = PostingCaps::POSTS
+            .in_force(consented, later())
+            .judge(by_member(&posted));
+
+        // The first day ends in 23 hours, but the oldest of the five leaves the day in 18,
+        // and the first day's cap frees in 21: the earliest the Member posts again is in 21.
+        assert_eq!(judged, Err(CapReached::FirstDay(Wait::Hours(21))));
     }
 
     #[test]

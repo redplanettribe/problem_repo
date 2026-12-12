@@ -146,7 +146,8 @@ mod tests {
     use pollster::block_on;
 
     use super::*;
-    use crate::reports::application::fakes::{InMemoryOperator, InMemoryReports};
+    use crate::members::application::fakes::InMemoryOperator;
+    use crate::reports::application::fakes::InMemoryReports;
 
     const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
     const CLIENT: &str = "203.0.113.7";

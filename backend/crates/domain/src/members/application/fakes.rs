@@ -6,8 +6,8 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, RepositoryError,
-    SenderError, SendsCounted, SessionRepository,
+    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, OperatorEmail,
+    OperatorEmailSender, RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
     Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash,
@@ -812,6 +812,35 @@ impl LoginCodeSender for InMemorySender {
         self.sent
             .borrow_mut()
             .push((address.clone(), code.to_string()));
+        Ok(())
+    }
+}
+
+/// A sender that keeps what the **Operator** was told. It can be told to fail.
+#[derive(Default)]
+pub struct InMemoryOperator {
+    told: RefCell<Vec<OperatorEmail>>,
+    failing: Cell<bool>,
+}
+
+impl InMemoryOperator {
+    /// Makes every later email fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+
+    /// Every email sent to the Operator, oldest first.
+    pub fn told(&self) -> Vec<OperatorEmail> {
+        self.told.borrow().clone()
+    }
+}
+
+impl OperatorEmailSender for InMemoryOperator {
+    async fn tell_operator(&self, email: &OperatorEmail) -> Result<(), SenderError> {
+        if self.failing.get() {
+            return Err(SenderError);
+        }
+        self.told.borrow_mut().push(email.clone());
         Ok(())
     }
 }

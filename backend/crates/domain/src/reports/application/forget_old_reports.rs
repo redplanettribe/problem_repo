@@ -28,11 +28,12 @@ mod tests {
     use time::Duration;
     use uuid::Uuid;
 
-    use super::super::fakes::{InMemoryOperator, InMemoryReports};
+    use super::super::fakes::InMemoryReports;
     use super::super::{
         REPEAT_WINDOW, ReportReceived, ReportedProblem, SendReportError, send_report,
     };
     use super::*;
+    use crate::members::application::fakes::InMemoryOperator;
     use crate::reports::{ReportCap, TypedReport};
 
     const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;

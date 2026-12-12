@@ -2,8 +2,8 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
 //! refusal names why with a short code in the query string, for a duplicate the number of the
-//! **Problem** already posted, and for a cap the wait. The page picks the Spanish copy for the code. Nothing the
-//! Member typed travels in a URL, so the form comes back empty.
+//! **Problem** already posted, and for a cap the wait. The page picks the Spanish copy for the
+//! code. Nothing the Member typed travels in a URL, so the form comes back empty.
 
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};

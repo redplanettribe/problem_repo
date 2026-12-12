@@ -124,8 +124,9 @@ crates/domain/src/
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests
-      fakes.rs             the handwritten in-memory fakes of the ports, compiled for tests only;
-                           crate-visible, since another feature's use case asks may_write
+      fakes.rs             the handwritten in-memory fakes of the ports, OperatorEmailSender's
+                           included, compiled for tests only; crate-visible, since other
+                           features' use cases ask may_write and tell the Operator
   reports/                 the Reports feature
     mod.rs                 re-exports Report, its reason (ReportReason), what was typed
                            (TypedReport), its rules (ReportError) and ReportCap
@@ -144,8 +145,7 @@ crates/domain/src/
                            (ReportedProblem names the Problem); and its unit tests
       forget_old_reports.rs  forget_old_reports: clears the client of a Report after 24 hours
                            and deletes the Report after a year; and its unit tests
-      fakes.rs             the handwritten in-memory fakes of the port and of
-                           OperatorEmailSender, compiled for tests only
+      fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
 ```
 
 ### `backend/crates/api`: the adapters
