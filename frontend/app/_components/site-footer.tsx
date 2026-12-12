@@ -8,6 +8,7 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <Link href="/privacidad">{t("privacy")}</Link>
+      <Link href="/normas">{t("postingRules")}</Link>
     </footer>
   );
 }

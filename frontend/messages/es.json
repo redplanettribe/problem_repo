@@ -41,7 +41,8 @@
     "logOut": "Salir"
   },
   "Footer": {
-    "privacy": "Privacidad"
+    "privacy": "Privacidad",
+    "postingRules": "Normas"
   },
   "LoginPage": {
     "title": "Entrar",
@@ -219,6 +220,34 @@
       "automatedDecisions": {
         "title": "Decisiones automatizadas y perfiles",
         "body": "<p>No tomamos decisiones automatizadas sobre ti ni elaboramos perfiles. Las únicas reglas automáticas del sitio son iguales para todas las personas: un límite a cuántos códigos de acceso se envían y las reglas sobre qué nombres de usuario se pueden elegir.</p>"
+      }
+    }
+  },
+  "PostingRules": {
+    "title": "Normas para publicar",
+    "description": "Qué no se puede publicar en Problem Repository y qué pasa si algo incumple estas normas.",
+    "effectiveFrom": "Vigentes desde el {date}",
+    "intro": "Problem Repository es un catálogo público. Todo lo que publicas lo puede leer cualquier persona, desde cualquier país, y los buscadores pueden mostrarlo. Estas normas dicen qué no se puede publicar.",
+    "sections": {
+      "goodProblem": {
+        "title": "Qué es un buen Problema",
+        "body": "<p>Un Problema es una necesidad concreta que tienes tú o tu comunidad. Cuéntalo de forma que lo entienda alguien que no conoce tu barrio, sin nombrar ni señalar a nadie.</p>"
+      },
+      "notAllowed": {
+        "title": "Qué no se puede publicar",
+        "body": "<ul><li>Datos personales de otra persona: nombres completos, teléfonos, correos, direcciones exactas, números de cédula o placas de vehículos.</li><li>Tus propios datos de contacto. Lo que publicas es público y no podemos controlar quién lo lee.</li><li>Datos sensibles de cualquier persona: su salud, su origen étnico, su religión, sus opiniones políticas, su orientación sexual, su situación migratoria o sus antecedentes.</li><li>Fotos en las que se reconozca a una persona, y fotos de documentos, placas o pantallas con datos personales.</li><li>Nada que permita identificar a una niña, un niño o un adolescente.</li><li>Acusaciones contra personas concretas. Este sitio no es un lugar para acusar a nadie: si hubo un delito, acude a las autoridades.</li><li>Insultos, amenazas, acoso o contenido que discrimine.</li><li>Publicidad, spam o cualquier cosa que no sea un Problema de la comunidad o una Solución de código abierto.</li><li>Contenido ilegal.</li></ul>"
+      },
+      "breaches": {
+        "title": "Qué pasa si algo incumple estas normas",
+        "body": "<p>Cualquier persona puede reportar una publicación con el enlace «Reportar» de su página. El equipo del sitio puede ocultarla mientras la revisa y puede eliminarla. Si alguien abusa del sitio, podemos bloquear su acceso para publicar.</p>"
+      },
+      "yourData": {
+        "title": "Si algo publicado aquí tiene datos tuyos",
+        "body": "<p>Repórtalo o escríbenos a <contact>{email}</contact>. Lo ocultamos en 3 días hábiles como máximo mientras lo revisamos y te respondemos en 10 días hábiles como máximo. El <privacy>Aviso de privacidad</privacy> explica el resto.</p>"
+      },
+      "notAccepted": {
+        "title": "Estas normas no se aceptan",
+        "body": "<p>No son un contrato ni algo que tengas que aceptar: son lo que el equipo del sitio aplica al decidir qué se oculta o se elimina. Pueden cambiar, y esta página muestra siempre las vigentes.</p>"
       }
     }
   }
