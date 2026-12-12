@@ -623,7 +623,7 @@ async fn a_report_from_a_client_is_stored_once_its_daily_window_has_rolled_over(
             .await;
         received_earlier(&pool, "2 hours").await;
     }
-    // The first is now 24 hours old.
+    // Only the first leaves the daily window, which a Report exactly 24 hours old has left.
     received_earlier(&pool, "4 hours").await;
 
     let response = Post::form(SPAM).of_number("11").send(&pool).await;

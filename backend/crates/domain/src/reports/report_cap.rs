@@ -21,7 +21,8 @@ impl ReportCap {
         Self::new(10, Duration::days(1)),
     ];
 
-    /// The caps on the **Reports** the whole site emails: 30 an hour and 100 a day.
+    /// The caps on the **Reports** the whole site stores before it stops emailing them: 30 an
+    /// hour and 100 a day. Every stored **Report** counts, emailed or not.
     pub const SITE_WIDE: [Self; 2] = [
         Self::new(30, Duration::hours(1)),
         Self::new(100, Duration::days(1)),
