@@ -105,7 +105,10 @@ crates/domain/src/
                            what is stored of it (LoginCodeHash)
     login_attempt.rs       the LoginAttempt entity: its key (LoginAttemptTokenHash), the 10 minutes
                            its Login code lasts, its 5 tries, whether the code can still be
-                           tried, and the hour it is held as a Pending login once verified
+                           tried, the hour it is held as a Pending login once verified, and
+                           where it returns the person to once logged in
+    login_destination.rs   LoginDestination: the fixed list of pages a login may return a person
+                           to, each by its code (`publicar`), so login is no open redirect
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide
     departure.rs           the Departure entity: the record that a Member left the site, the 8
@@ -199,8 +202,9 @@ crates/api/src/
       login_cookie.rs      the `__Host-login` cookie, which names a browser's login attempt
       login_outcome.rs     where the browser is sent after asking for a Login code, after
                            typing one, after picking a Username or cancelling, after accepting
-                           a changed Privacy notice and after leaving the site: the 303s and
-                           the outcome codes their query strings carry
+                           a changed Privacy notice and after leaving the site: the 303s, the
+                           outcome codes their query strings carry, and the page each
+                           LoginDestination lands on
       errors.rs            the mapping from the use cases' errors into AppError
     infrastructure/
       session_repository.rs  PgSessionRepository, the sqlx implementation of SessionRepository
@@ -356,7 +360,8 @@ frontend/
                            posting state names; nobody logged in is sent to the login page
     normas/page.tsx        the Posting rules; their text is in messages/es.json, and no Member
                            consents to them
-    entrar/page.tsx        the login page: the form that asks for a Login code
+    entrar/page.tsx        the login page: the form that asks for a Login code, which passes
+                           `destino` on to the API as a code it keeps only when on its list
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
                            consents
@@ -481,7 +486,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check | `crates/api/tests/schema.rs`, `logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |

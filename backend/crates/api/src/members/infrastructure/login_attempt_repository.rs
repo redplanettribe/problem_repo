@@ -1,5 +1,7 @@
 use domain::members::application::{LoginAttemptRepository, RepositoryError, SendsCounted};
-use domain::members::{EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCodeHash};
+use domain::members::{
+    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCodeHash, LoginDestination,
+};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
@@ -89,7 +91,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
         token_hash: LoginAttemptTokenHash,
     ) -> Result<Option<LoginAttempt>, RepositoryError> {
         let row = sqlx::query!(
-            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at
+            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
              FROM login_attempts WHERE token_hash = $1",
             token_hash.as_bytes().as_slice(),
         )
@@ -103,14 +105,17 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
             tracing::error!("the login attempt's code hash is not a SHA-256 hash");
             RepositoryError
         })?;
-        Ok(Some(LoginAttempt::from_storage(
-            token_hash,
-            EmailAddress::from_storage(row.address),
-            LoginCodeHash::new(code_hash),
-            tries_left_from_storage(row.tries_left)?,
-            row.code_expires_at,
-            row.hold_expires_at,
-        )))
+        Ok(Some(
+            LoginAttempt::from_storage(
+                token_hash,
+                EmailAddress::from_storage(row.address),
+                LoginCodeHash::new(code_hash),
+                tries_left_from_storage(row.tries_left)?,
+                row.code_expires_at,
+                row.hold_expires_at,
+            )
+            .leading_to(destination_from_storage(row.destination.as_deref())?),
+        ))
     }
 
     async fn spend_try(
@@ -191,6 +196,20 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
     }
 }
 
+/// The destination a stored code names; the schema holds the code to the list.
+fn destination_from_storage(
+    stored: Option<&str>,
+) -> Result<Option<LoginDestination>, RepositoryError> {
+    stored
+        .map(|code| {
+            LoginDestination::from_code(code).ok_or_else(|| {
+                tracing::error!(code, "the login attempt's destination is not on the list");
+                RepositoryError
+            })
+        })
+        .transpose()
+}
+
 /// The tries left as the entity counts them; the schema keeps them from being negative.
 fn tries_left_from_storage(stored: i64) -> Result<u32, RepositoryError> {
     u32::try_from(stored).map_err(|error| {
@@ -206,13 +225,15 @@ async fn insert_attempt(
     let token_hash = attempt.token_hash();
     let code_hash = attempt.code_hash();
     sqlx::query!(
-        "INSERT INTO login_attempts (token_hash, address, code_hash, tries_left, code_expires_at)
-         VALUES ($1, $2, $3, $4, $5)",
+        "INSERT INTO login_attempts
+             (token_hash, address, code_hash, tries_left, code_expires_at, destination)
+         VALUES ($1, $2, $3, $4, $5, $6)",
         token_hash.as_bytes().as_slice(),
         attempt.address().as_str(),
         code_hash.as_bytes().as_slice(),
         i64::from(attempt.tries_left()),
         attempt.code_expires_at(),
+        attempt.destination().map(LoginDestination::code),
     )
     .execute(connection)
     .await

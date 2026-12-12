@@ -2,7 +2,8 @@ use time::{Duration, OffsetDateTime};
 
 use super::ports::{LoginAttemptRepository, LoginCodeSender, RepositoryError, SendsCounted};
 use crate::members::{
-    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, SendCap,
+    EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash, LoginDestination,
+    SendCap,
 };
 
 /// What "send me a code" asks for: a **Login code** for an address, for one browser.
@@ -24,6 +25,8 @@ pub struct LoginCodeRequest<'a> {
     /// The key of the attempt this browser already had, if its cookie named one. Its code is
     /// void once the new one is sent.
     pub voids: Option<LoginAttemptTokenHash>,
+    /// Where to return the person to once they are logged in, or `None` for the home page.
+    pub destination: Option<LoginDestination>,
 }
 
 /// A **Login code** was sent.
@@ -92,7 +95,8 @@ pub async fn send_login_code<R: LoginAttemptRepository, S: LoginCodeSender>(
         return Err(SendLoginCodeError::TooMany { wait });
     }
 
-    let attempt = LoginAttempt::start(request.token_hash, request.address, request.code_hash, now);
+    let attempt = LoginAttempt::start(request.token_hash, request.address, request.code_hash, now)
+        .leading_to(request.destination);
     // Stored and counted before it is sent, so a sender that keeps failing still meets the caps.
     attempts.start(&attempt, request.client, now).await?;
     sender
@@ -150,6 +154,7 @@ mod tests {
             code: LoginCode::new(123_456).unwrap(),
             code_hash: LoginCodeHash::new([seed; 32]),
             voids: None,
+            destination: None,
         }
     }
 
@@ -202,6 +207,21 @@ mod tests {
         assert_eq!(attempt.code_hash(), LoginCodeHash::new([1; 32]));
         assert_eq!(attempt.code_expires_at(), NOW + Duration::minutes(10));
         assert_eq!(attempts.send_times(), [NOW]);
+    }
+
+    #[test]
+    fn the_attempt_keeps_where_to_return_the_person_to() {
+        let attempts = InMemoryLoginAttempts::default();
+        let sender = InMemorySender::default();
+        let on_the_way = LoginCodeRequest {
+            destination: Some(LoginDestination::PostingForm),
+            ..request("ana", 1)
+        };
+
+        send(&attempts, &sender, on_the_way).unwrap();
+
+        let attempt = attempts.attempt(attempt_key(1)).unwrap();
+        assert_eq!(attempt.destination(), Some(LoginDestination::PostingForm));
     }
 
     #[test]

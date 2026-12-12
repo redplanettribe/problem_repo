@@ -7,9 +7,8 @@ import { PostingClosed } from "./_components/posting-closed";
 import { PostingForm } from "./_components/posting-form";
 import { PostingGuidance } from "./_components/posting-guidance";
 
-// Where a person who is not logged in is sent: the login page, told to come back here. Honouring
-// `destino` after the login is a later ticket of spec #202; the API sends a logged-out post to
-// the same address.
+// Where a person who is not logged in is sent: the login page, told to come back here once
+// logged in. The API sends a logged-out post to the same address.
 const LOG_IN_TO_POST = "/entrar?destino=publicar";
 
 export async function generateMetadata(): Promise<Metadata> {

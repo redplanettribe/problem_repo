@@ -8,6 +8,10 @@ pub struct LoginCodeForm {
     /// the field is answered like one whose address is not valid.
     #[serde(default)]
     pub email: String,
+    /// Where to return the person to once they are logged in, as the code the login page was
+    /// given: `publicar`, the form a Member posts a Problem with. It is a code, never an
+    /// address. Any other value, and none, leads to the home page; neither is refused.
+    pub destination: Option<String>,
 }
 
 /// What the form on `/entrar/codigo` posts to log in with a Login code.

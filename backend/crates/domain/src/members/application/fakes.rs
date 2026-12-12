@@ -332,7 +332,8 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
             tries_left,
             attempt.code_expires_at(),
             attempt.hold_expires_at(),
-        );
+        )
+        .leading_to(attempt.destination());
         Ok(Some(tries_left))
     }
 
@@ -358,7 +359,8 @@ impl LoginAttemptRepository for InMemoryLoginAttempts {
             attempt.tries_left(),
             attempt.code_expires_at(),
             Some(hold_expires_at),
-        );
+        )
+        .leading_to(attempt.destination());
         Ok(true)
     }
 

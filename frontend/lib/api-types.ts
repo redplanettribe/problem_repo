@@ -88,7 +88,8 @@ export interface paths {
         put?: never;
         /**
          * Checks the Login code a person typed and, when it is right and its address is a Member's
-         *     Login, logs that Member in and sends the browser to the home page.
+         *     Login, logs that Member in and sends the browser to the home page, or to the destination
+         *     the login attempt keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. A code works once, from the browser that asked for it, for 10 minutes and 5 tries.
          *     When nobody is logged in, `Location` is `/entrar/codigo` with why in the query string:
@@ -125,7 +126,9 @@ export interface paths {
          *     is sent, `Location` is `/entrar` with why in the query string: `error=correo` (not an email
          *     address), `error=limite&minutos=N` (too many codes for the address or the client; another
          *     may be asked for in N minutes) or `error=cerrado` (no code can be sent to anyone right
-         *     now).
+         *     now), then `&destino=` and the destination when the form gave one on the list, so the form
+         *     passes it on again. A destination on the list is kept with the login attempt, and the
+         *     person is returned to it once logged in; any other is ignored.
          */
         post: operations["sendLoginCode"];
         delete?: never;
@@ -215,7 +218,8 @@ export interface paths {
         put?: never;
         /**
          * Turns this browser's Pending login into a Member, with the Username the person picked,
-         *     logs them in and sends the browser to the home page.
+         *     logs them in and sends the browser to the home page, or to the destination the Pending
+         *     login keeps.
          * @description A plain HTML form posts here, so every answer but a malformed or cross-site request is a
          *     `303`. The Member, their Login, their consent to the Privacy notice in force and their
          *     session are stored together, and the Pending login is deleted with them. When nobody
@@ -224,7 +228,8 @@ export interface paths {
          *     Username breaks), `ocupado` (it is not available) or `casillas` (a box is not ticked). With
          *     no live Pending login, `Location` is `/entrar?error=caducado`. When the address became a
          *     Member's Login meanwhile, from another browser, what was typed is ignored: the browser is
-         *     logged in as that Member and `Location` is `/?aviso=existente`.
+         *     logged in as that Member and `Location` is `/?aviso=existente`. When the Pending login
+         *     keeps a destination, either one is logged in and `Location` is that destination instead.
          */
         post: operations["becomeMember"];
         delete?: never;
@@ -458,6 +463,12 @@ export interface components {
         };
         /** @description What the form on `/entrar` posts to ask for a Login code. */
         LoginCodeForm: {
+            /**
+             * @description Where to return the person to once they are logged in, as the code the login page was
+             *     given: `publicar`, the form a Member posts a Problem with. It is a code, never an
+             *     address. Any other value, and none, leads to the home page; neither is refused.
+             */
+            destination?: string | null;
             /**
              * @description The email address to send the Login code to, as the person typed it. A form without
              *     the field is answered like one whose address is not valid.
@@ -901,7 +912,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member is logged in and `Location` is `/`; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
+            /** @description The Member is logged in and `Location` is `/`, or `/publicar` when the login attempt keeps that destination; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -1136,7 +1147,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or `/publicar` when the Pending login keeps that destination; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

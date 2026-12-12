@@ -3,7 +3,8 @@ use time::OffsetDateTime;
 use super::ports::{LoginAttemptRepository, MemberRepository, RepositoryError, SessionRepository};
 use super::start_session::start_session;
 use crate::members::{
-    LoginAttempt, LoginAttemptTokenHash, LoginCodeHash, MemberId, SessionTokenHash,
+    LoginAttempt, LoginAttemptTokenHash, LoginCodeHash, LoginDestination, MemberId,
+    SessionTokenHash,
 };
 
 /// What a browser hands over to log in: the **Login code** a person typed, for its own login
@@ -28,7 +29,12 @@ pub struct CodeCheck {
 pub enum CodeChecked {
     /// The code is right and its address is the **Login** of this **Member**, who now has a
     /// session. The attempt is gone, so the code cannot be used again.
-    LoggedIn(MemberId),
+    LoggedIn {
+        /// The **Member** who is logged in.
+        member_id: MemberId,
+        /// Where the attempt said to return them to, or `None` for the home page.
+        destination: Option<LoginDestination>,
+    },
     /// The code is right, and its address is no **Member**'s **Login**. No session started:
     /// the attempt is held as a **Pending login** until the person picks a **Username** and
     /// consents, for an hour at most. Typing a code again while it is held answers the same.
@@ -106,7 +112,10 @@ where
         return Ok(CodeChecked::Void);
     }
     start_session(sessions, check.session_token_hash, member_id, now).await?;
-    Ok(CodeChecked::LoggedIn(member_id))
+    Ok(CodeChecked::LoggedIn {
+        member_id,
+        destination: attempt.destination(),
+    })
 }
 
 #[cfg(test)]
@@ -179,8 +188,25 @@ mod tests {
             ))
         }
 
+        fn with_a_code_sent_to_ana_on_the_way_to(destination: LoginDestination) -> Self {
+            let attempt = LoginAttempt::start(attempt_key(1), address("ana"), RIGHT, NOW)
+                .leading_to(Some(destination));
+            Self {
+                attempts: InMemoryLoginAttempts::default().with_attempt(attempt),
+                ..Self::with_a_code_sent_to_ana()
+            }
+        }
+
         fn tries_left(&self) -> u32 {
             self.attempts.attempt(attempt_key(1)).unwrap().tries_left()
+        }
+    }
+
+    /// What a right code answers for `member_id` when the attempt has no destination.
+    const fn logged_in_as(member_id: MemberId) -> CodeChecked {
+        CodeChecked::LoggedIn {
+            member_id,
+            destination: None,
         }
     }
 
@@ -191,11 +217,39 @@ mod tests {
         let checked = site.check(RIGHT, Duration::minutes(1)).unwrap();
 
         let ana = member(1, "ana").id();
-        assert_eq!(checked, CodeChecked::LoggedIn(ana));
+        assert_eq!(checked, logged_in_as(ana));
         let session = site.sessions.session(key(1)).unwrap();
         assert_eq!(session.member_id(), ana);
         assert_eq!(session.created_at(), NOW + Duration::minutes(1));
         assert_eq!(site.attempts.keys(), []);
+    }
+
+    #[test]
+    fn the_member_is_returned_to_where_the_attempt_was_leading() {
+        let site = Site::with_a_code_sent_to_ana_on_the_way_to(LoginDestination::PostingForm);
+
+        let checked = site.check(RIGHT, Duration::ZERO).unwrap();
+
+        assert_eq!(
+            checked,
+            CodeChecked::LoggedIn {
+                member_id: member(1, "ana").id(),
+                destination: Some(LoginDestination::PostingForm),
+            }
+        );
+    }
+
+    #[test]
+    fn a_pending_login_keeps_where_the_attempt_was_leading() {
+        let site = Site {
+            members: InMemoryMembers::default(),
+            ..Site::with_a_code_sent_to_ana_on_the_way_to(LoginDestination::PostingForm)
+        };
+
+        site.check(RIGHT, Duration::ZERO).unwrap();
+
+        let held = site.attempts.attempt(attempt_key(1)).unwrap();
+        assert_eq!(held.destination(), Some(LoginDestination::PostingForm));
     }
 
     #[test]
@@ -230,7 +284,7 @@ mod tests {
 
         let checked = site.check(RIGHT, Duration::ZERO).unwrap();
 
-        assert_eq!(checked, CodeChecked::LoggedIn(member(1, "ana").id()));
+        assert_eq!(checked, logged_in_as(member(1, "ana").id()));
     }
 
     #[test]
@@ -264,7 +318,7 @@ mod tests {
 
         let checked = site.check(RIGHT, Duration::minutes(10) - Duration::SECOND);
 
-        assert_eq!(checked, Ok(CodeChecked::LoggedIn(member(1, "ana").id())));
+        assert_eq!(checked, Ok(logged_in_as(member(1, "ana").id())));
     }
 
     #[test]

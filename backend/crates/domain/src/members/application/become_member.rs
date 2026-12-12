@@ -5,7 +5,8 @@ use super::ports::{
 };
 use super::start_session::start_session;
 use crate::members::{
-    LoginAttemptTokenHash, Member, MemberId, Session, SessionTokenHash, Username, UsernameError,
+    LoginAttemptTokenHash, LoginDestination, Member, MemberId, Session, SessionTokenHash, Username,
+    UsernameError,
 };
 
 /// What the form on the **Username** page hands over, for the browser's **Pending login**.
@@ -32,14 +33,25 @@ pub struct MembershipRequest<'a> {
 }
 
 /// Who the person behind a **Pending login** is from now on. They are logged in either way,
-/// and the **Pending login** is gone.
+/// and the **Pending login** is gone. Each carries where the **Pending login** said to return
+/// them to, or `None` for the home page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BecameMember {
     /// A new **Member**, with the **Username** they typed and their consent recorded.
-    New(MemberId),
+    New {
+        /// The new **Member**.
+        member_id: MemberId,
+        /// Where to return them to.
+        destination: Option<LoginDestination>,
+    },
     /// The **Member** their address already was the **Login** of: another browser finished
     /// first. What they typed and ticked here was ignored.
-    Existing(MemberId),
+    Existing {
+        /// That **Member**.
+        member_id: MemberId,
+        /// Where to return them to.
+        destination: Option<LoginDestination>,
+    },
 }
 
 /// Why nobody became a **Member**. Nothing was stored, and the **Pending login** is as it was.
@@ -95,8 +107,14 @@ where
         .filter(|attempt| attempt.is_pending_login(now))
         .ok_or(BecomeMemberError::NoPendingLogin)?;
     let address = pending_login.address();
+    let destination = pending_login.destination();
     if let Some(existing) = members.find_by_email_login(address).await? {
-        return log_in_existing(attempts, sessions, &request, existing, now).await;
+        return log_in_existing(attempts, sessions, &request, existing, now)
+            .await
+            .map(|member_id| BecameMember::Existing {
+                member_id,
+                destination,
+            });
     }
 
     let username = Username::new(request.typed_username)?;
@@ -109,14 +127,22 @@ where
         .create(&member, address, &session, request.pending_login)
         .await?;
     match creation {
-        MemberCreation::Created => Ok(BecameMember::New(member.id())),
+        MemberCreation::Created => Ok(BecameMember::New {
+            member_id: member.id(),
+            destination,
+        }),
         MemberCreation::NoPendingLogin => Err(BecomeMemberError::NoPendingLogin),
         // Storage refuses a taken Username and a taken Login alike, and two browsers that
         // race with the same Username are refused for the Username. So the Login is looked up
         // again: taken a moment ago, the other browser finished first, which logs this one
         // in; still free, it was the Username.
         MemberCreation::Refused => match members.find_by_email_login(address).await? {
-            Some(existing) => log_in_existing(attempts, sessions, &request, existing, now).await,
+            Some(existing) => log_in_existing(attempts, sessions, &request, existing, now)
+                .await
+                .map(|member_id| BecameMember::Existing {
+                    member_id,
+                    destination,
+                }),
             None => Err(UsernameError::NotAvailable.into()),
         },
     }
@@ -130,10 +156,10 @@ async fn log_in_existing<A: LoginAttemptRepository, S: SessionRepository>(
     request: &MembershipRequest<'_>,
     existing: MemberId,
     now: OffsetDateTime,
-) -> Result<BecameMember, BecomeMemberError> {
+) -> Result<MemberId, BecomeMemberError> {
     attempts.void(request.pending_login).await?;
     start_session(sessions, request.session_token_hash, existing, now).await?;
-    Ok(BecameMember::Existing(existing))
+    Ok(existing)
 }
 
 #[cfg(test)]
@@ -217,13 +243,73 @@ mod tests {
         }
     }
 
+    /// What becoming a new **Member** answers when the **Pending login** has no destination.
+    const fn new_member(member_id: MemberId) -> BecameMember {
+        BecameMember::New {
+            member_id,
+            destination: None,
+        }
+    }
+
+    /// What logging in as an existing **Member** answers when the **Pending login** has no
+    /// destination.
+    const fn existing_member(member_id: MemberId) -> BecameMember {
+        BecameMember::Existing {
+            member_id,
+            destination: None,
+        }
+    }
+
+    /// ana's **Pending login** of [`Site::with_a_pending_login_for_ana`], on the way to the
+    /// posting form.
+    fn on_the_way_to_the_posting_form() -> InMemoryLoginAttempts {
+        let held = pending_login(1, "ana", NOW).leading_to(Some(LoginDestination::PostingForm));
+        InMemoryLoginAttempts::default().with_attempt(held)
+    }
+
+    #[test]
+    fn a_new_member_is_returned_to_where_the_pending_login_was_leading() {
+        let site = Site {
+            attempts: on_the_way_to_the_posting_form(),
+            ..Site::with_a_pending_login_for_ana()
+        };
+
+        let became = site.pick("ana");
+
+        assert_eq!(
+            became,
+            Ok(BecameMember::New {
+                member_id: NEW_ID,
+                destination: Some(LoginDestination::PostingForm),
+            })
+        );
+    }
+
+    #[test]
+    fn a_member_another_browser_made_first_is_returned_to_where_this_one_was_leading() {
+        let site = Site {
+            attempts: on_the_way_to_the_posting_form(),
+            ..after_the_other_browser_finished_first()
+        };
+
+        let became = site.pick("ana");
+
+        assert_eq!(
+            became,
+            Ok(BecameMember::Existing {
+                member_id: member(1, "Ana").id(),
+                destination: Some(LoginDestination::PostingForm),
+            })
+        );
+    }
+
     #[test]
     fn a_person_who_picks_a_username_and_ticks_both_boxes_becomes_a_member() {
         let site = Site::with_a_pending_login_for_ana();
 
         let became = site.submit(form("Ana_María"), Duration::minutes(5));
 
-        assert_eq!(became, Ok(BecameMember::New(NEW_ID)));
+        assert_eq!(became, Ok(new_member(NEW_ID)));
         let [ana] = site.members.members().try_into().unwrap();
         assert_eq!(ana.id(), NEW_ID);
         assert_eq!(ana.username().as_typed(), "Ana_María");
@@ -394,7 +480,7 @@ mod tests {
         let became = just_in_time.submit(form("ana"), Duration::hours(1) - Duration::SECOND);
         let refused = too_late.submit(form("ana"), Duration::hours(1));
 
-        assert_eq!(became, Ok(BecameMember::New(NEW_ID)));
+        assert_eq!(became, Ok(new_member(NEW_ID)));
         assert_eq!(refused, Err(BecomeMemberError::NoPendingLogin));
         assert!(too_late.members.members().is_empty());
         assert!(too_late.nothing_was_stored());
@@ -414,7 +500,7 @@ mod tests {
         let became = site.pick("otro_nombre");
 
         let ana = member(1, "Ana").id();
-        assert_eq!(became, Ok(BecameMember::Existing(ana)));
+        assert_eq!(became, Ok(existing_member(ana)));
         assert_eq!(site.members.members(), [member(1, "Ana")]);
         let session = site.sessions.session(key(1)).unwrap();
         assert_eq!(session.member_id(), ana);
@@ -432,7 +518,7 @@ mod tests {
 
         let became = site.submit(request, Duration::ZERO);
 
-        assert_eq!(became, Ok(BecameMember::Existing(member(1, "Ana").id())));
+        assert_eq!(became, Ok(existing_member(member(1, "Ana").id())));
     }
 
     #[test]
@@ -454,7 +540,7 @@ mod tests {
         let became = site.pick("ana");
 
         let ana = member(1, "Ana").id();
-        assert_eq!(became, Ok(BecameMember::Existing(ana)));
+        assert_eq!(became, Ok(existing_member(ana)));
         assert_eq!(site.members.members(), [member(1, "Ana")]);
         assert_eq!(site.sessions.session(key(1)).unwrap().member_id(), ana);
         assert_eq!(site.attempts.keys(), []);
