@@ -525,6 +525,7 @@ A failed call throws, so the error page renders rather than an empty list.
 ## The write path
 
 Logging out is the reference, in `crates/domain/src/members/` and `crates/api/src/members/`.
+Posting a **Problem** runs every step of it from a form, and [is the write to copy](#posting-a-problem-the-write-to-copy) for the next one a **Member** makes.
 When the code and this section disagree, fix whichever is wrong in the same pull request.
 
 **1. The entity** enforces the rule.
@@ -640,3 +641,31 @@ Who issues an id: the handler that writes, never the database.
 The handler that creates a **Member**, and the one that posts a **Problem**, issue the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and read the clock, and hand both to the use case, so the `domain` crate draws nothing at random.
 The `problems` column defaults (`DEFAULT uuidv7()`, `DEFAULT now()`) stay as a backstop no insert relies on.
 A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
+
+### Posting a Problem: the write to copy
+
+A **Member's** next write from a form, such as a **Vote** or a **Solution**, copies posting a **Problem**, in `crates/domain/src/problems/` and `crates/api/src/problems/`:
+
+1. **The entity**: `Problem::new` (`problem.rs`) cleans what was typed and answers a `ProblemError` for each rule it breaks.
+2. **The use case**: `post_problem` (`application/post_problem.rs`) runs the checks in order, and the first that fails answers: the **Member's** consent is to the **Privacy notice** in force, `may_write` lets them, the entity's rules hold, then the port's one method does the rest.
+3. **The port**: `ProblemRepository::post`, one transaction per post, serialised per **Member**, which answers what became of it by name (`Posting`), as a write over several tables does above.
+4. **The handler**: `post_problem` in `http/routes.rs` takes an `Option<CurrentMember>`, so a logged-out browser is answered before the body is read; it issues the id, reads the clock, builds `members::PgMemberRepository` beside `PgProblemRepository`, and calls the use case.
+5. **The answer**: `http/posting_outcome.rs` turns each outcome into a `303`: a success to the **Problem's** address with `?aviso=publicado`, a refusal to `/publicar` with an outcome code and, where it helps, the wait or the number of the **Problem** already posted, never what the **Member** typed.
+
+It settles two questions every such write meets:
+
+- **The handler issues the id**, never the database, as the paragraph above on who issues an id says: `Uuid::now_v7()` and the clock, handed to the use case; the column defaults are a backstop no insert relies on.
+- **A broken rule answers `303`, not an error status**: the form is a plain HTML form ([ADR 0001](docs/adr/0001-nextjs-as-thin-ssr-frontend.md)), so the page it is sent back to shows why.
+  The `422` and `From<JsonRejection>` above stay unbuilt until a write takes a JSON body.
+
+**May this Member write?** `may_write` (`crates/domain/src/members/application/may_write.rs`) is the one place that answers it: not while a block on one of the **Member's** **Logins** is in force ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
+Every write a **Member** makes asks it from its use case, through the Members feature's `MemberRepository`, after their consent and before its own rules, and so will a **Vote**, a **Solution** and an edit; nothing else asks, so `GET /api/v1/me` does not say a **Member** is **Blocked**.
+`posting_state`, the form's read, asks it too, so `/publicar` shows the block in place of the form.
+
+**The caps** live beside the entity, in `crates/domain/src/problems/posting_cap.rs` ([ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+`PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
+The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
+A **Solution** reuses `PostingCaps::POSTS`, its adapter counting its own rows apart from **Problems**; a **Vote** declares its own constant of `PostingCaps` beside `POSTS`.
+`posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`.
+
+**The read of one Problem knows who asks**: `read` passes the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

@@ -13,25 +13,25 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
   Anyone can read the **Problems** on the site, newest first ([spec #31](https://github.com/redplanettribe/problem_repo/issues/31)).
 - **Member login.**
   A person logs in with a **Login code** sent to their email, picks a **Username** and becomes a **Member**; they can log out and leave the site ([spec #120](https://github.com/redplanettribe/problem_repo/issues/120)).
+- **A Member posts a Problem.**
+  A **Member** posts a **Problem** from the form at `/publicar`, and it shows who it was **posted by**.
+  The site opens with the least moderation it can: anyone can report a post to the **Operator**, and a maintainer can hide it and block whoever posted it ([spec #202](https://github.com/redplanettribe/problem_repo/issues/202)).
 
 ## Now: open for posting
 
-Today nobody can post anything, so the site has no **Problems** yet.
-These six entries, built in this order, make the site usable by the community.
+A **Member** can post a **Problem** today, but nobody can yet vote for one, post a **Solution** that **addresses** it, or search for it.
+These entries, built in this order, make the site usable by the community.
 When the last one ships, the site is announced in Quito.
 
 1. **Each Problem has its own page.**
    A **Problem** gets an address that can be shared and found by search engines ([spec #188](https://github.com/redplanettribe/problem_repo/issues/188)).
-2. **A Member posts a Problem.**
-   The **Problem** shows who it was **posted by**.
-   Because every merge deploys to production, this entry also brings the least moderation the site can open with: anyone can report a post to the **Operator**, and a maintainer can hide it ([spec #202](https://github.com/redplanettribe/problem_repo/issues/202)).
-3. **A Member votes for a Problem.**
+2. **A Member votes for a Problem.**
    A **Vote** says the **Problem** deserves a **Solution**, and the list can be ordered by **Votes**, so people who build know where the need is greatest.
-4. **A Member posts a Solution.**
+3. **A Member posts a Solution.**
    A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
-5. **A Member edits or removes what they posted.**
+4. **A Member edits or removes what they posted.**
    A **Member's** **Public page** lists what they posted.
-6. **Anyone searches Problems and Solutions by keyword.**
+5. **Anyone searches Problems and Solutions by keyword.**
 
 ## Next
 

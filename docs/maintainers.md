@@ -158,6 +158,7 @@ The hourly cleanup lifts a block once its date has passed, and from that moment 
 To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's category and no note.
 A **Problem** already **Hidden** keeps its own reason, note and time.
 Either the block and every hide are recorded, or nothing is.
+A **Problem** the **Member** was posting at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
 Unblocking shows none of them again: [unhide](#hiding-a-problem) each one that deserves it, by its number.
 
 The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** it hid, as `problems_hidden`.
