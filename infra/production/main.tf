@@ -45,12 +45,12 @@ locals {
   mail_domain      = "login.${local.domain}"
   mail_from_domain = "bounce.${local.mail_domain}"
   login_email_from = "codigo@${local.mail_domain}"
-  # Reports and warnings to the Operator come from the same identity, under an address of their
-  # own (spec #202).
+  # Reports and warnings reach the Operator's mailbox from the same identity, under an address
+  # of their own (spec #202).
+  operator_email_to   = "privacidad@${local.zone}"
   operator_email_from = "avisos@${local.mail_domain}"
-  # The sending user may send from these addresses and no other.
-  sending_addresses = [local.login_email_from, local.operator_email_from]
-  configuration_set = "problem-repo-login"
+  sending_addresses   = [local.login_email_from, local.operator_email_from]
+  configuration_set   = "problem-repo-login"
 
   # The records SES and receivers need on the zone (ADR 0016): the three Easy DKIM CNAMEs, the
   # custom MAIL FROM's MX and SPF, and DMARC for the mail domain alone.
@@ -84,9 +84,8 @@ locals {
     AWS_ACCESS_KEY_ID     = aws_iam_access_key.ses_sender.id
     LOGIN_EMAIL_FROM      = local.login_email_from
     SES_CONFIGURATION_SET = aws_sesv2_configuration_set.login.configuration_set_name
-    # Where Reports and warnings reach the Operator, and the address they come from (spec #202).
-    # They go out the way LOGIN_CODE_SENDER says Login codes do.
-    OPERATOR_EMAIL_TO   = "privacidad@${local.zone}"
+    # The Operator's email goes out the way LOGIN_CODE_SENDER says Login codes do (spec #202).
+    OPERATOR_EMAIL_TO   = local.operator_email_to
     OPERATOR_EMAIL_FROM = local.operator_email_from
     # The Rust API inside the same container (ADR 0003).
     API_INTERNAL_URL = "http://127.0.0.1:8081"

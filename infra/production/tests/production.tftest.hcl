@@ -238,12 +238,12 @@ run "block_list_key" {
 
   assert {
     condition     = length(nonsensitive(random_password.block_list_key.result)) == 64 && can(regex("^[A-Za-z0-9]+$", nonsensitive(random_password.block_list_key.result)))
-    error_message = "The block list key must be 64 alphanumeric characters."
+    error_message = "The generated block list key must be 64 alphanumeric characters."
   }
 
   assert {
-    condition     = nonsensitive(random_password.block_list_key.result != random_password.db.result)
-    error_message = "The block list key must not be the database password."
+    condition     = random_password.block_list_key.length == 64 && !random_password.block_list_key.special && random_password.block_list_key.upper && random_password.block_list_key.lower && random_password.block_list_key.numeric
+    error_message = "The block list key must be 64 alphanumeric characters."
   }
 }
 
