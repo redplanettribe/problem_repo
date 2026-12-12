@@ -9,7 +9,8 @@ use super::block_list::{BlockListKey, list_blocks_of};
 /// whether there was such a Member (ADR 0017).
 ///
 /// Every row that names the Member or the address of their email **Login** is deleted, each
-/// **Problem** they posted is kept as **posted by** nobody, the folded form of their **Username** joins the retired ones and the departure is recorded.
+/// **Problem** they posted is kept as **posted by** nobody, the folded form of their
+/// **Username** joins the retired ones and the departure is recorded.
 /// Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
 /// (ADR 0020).
 /// It takes a connection so that the caller makes all of it one transaction, as
@@ -68,9 +69,9 @@ pub async fn erase_member_again(
 }
 
 /// Deletes every row that names the **Member** `member_id` or the address of their email
-/// **Login**, keeps each **Problem** they posted as posted by nobody, lists each Login **Blocked** at `departed_at` and retires the folded form of
-/// their **Username**. Answers whether there was such a Member; when there was none, nothing
-/// changes.
+/// **Login**, keeps each **Problem** they posted as posted by nobody, lists each Login
+/// **Blocked** at `departed_at` and retires the folded form of their **Username**. Answers
+/// whether there was such a Member; when there was none, nothing changes.
 async fn erase_what_is_kept_of(
     connection: &mut PgConnection,
     key: &BlockListKey,
@@ -99,7 +100,8 @@ async fn erase_what_is_kept_of(
     sqlx::query!("DELETE FROM logins WHERE member_id = $1", id)
         .execute(&mut *connection)
         .await?;
-    // The Problems stay on the site, posted by nobody (ADR 0017).
+    // What a Member posted belongs to the community and stays, posted by nobody (ADR 0017).
+    // Done here rather than by ON DELETE SET NULL, as for every other reference to a Member.
     sqlx::query!(
         "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
         id

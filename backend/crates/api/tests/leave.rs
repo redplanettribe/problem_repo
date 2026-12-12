@@ -104,7 +104,7 @@ async fn leaving_removes_every_row_that_names_the_member_or_their_address(pool: 
 
 /// A **Problem** **posted by** the **Member** `member`, which nothing can post through the
 /// site yet. Answers its id.
-async fn posted_by(pool: &PgPool, member: &LoggedIn) -> Uuid {
+async fn a_problem_posted_by(pool: &PgPool, member: &LoggedIn) -> Uuid {
     sqlx::query_scalar(
         "INSERT INTO problems (title, description, posted_by, place)
          VALUES ('Sin agua', 'El barrio no tiene agua los fines de semana.', $1, 'Chillogallo')
@@ -128,9 +128,9 @@ async fn posters(pool: &PgPool) -> Vec<(Uuid, Option<Uuid>)> {
 async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     let bea = logged_in_member(&pool, "bea").await;
-    let first = posted_by(&pool, &jose).await;
-    let second = posted_by(&pool, &jose).await;
-    let beas = posted_by(&pool, &bea).await;
+    let first = a_problem_posted_by(&pool, &jose).await;
+    let second = a_problem_posted_by(&pool, &jose).await;
+    let beas = a_problem_posted_by(&pool, &bea).await;
 
     leave(&pool, &jose.cookie).await;
 
@@ -565,8 +565,8 @@ async fn reapplying_a_leave_to_a_restored_backup_leaves_the_problems_posted_by_n
 ) {
     let jose = logged_in_member(&pool, "José").await;
     let bea = logged_in_member(&pool, "bea").await;
-    let joses = posted_by(&pool, &jose).await;
-    posted_by(&pool, &bea).await;
+    let joses = a_problem_posted_by(&pool, &jose).await;
+    a_problem_posted_by(&pool, &bea).await;
     let backup = back_up(&pool).await;
     leave(&pool, &jose.cookie).await;
     let after_the_leave = posters(&pool).await;

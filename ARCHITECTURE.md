@@ -204,7 +204,8 @@ crates/api/src/
                            that transaction runs it, and the tests' helper calls it directly
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
                            and erase_member_again(), the same after a backup restore; both
-                           list each Blocked Login first
+                           list each Blocked Login first and leave the Problems the Member
+                           posted posted by nobody
       block_list.rs        BlockListKey, BLOCK_LIST_KEY: the one place a Login is hashed for the
                            block list (ADR 0020), an HMAC-SHA-256 of its issuer and subject,
                            each after its length; and the writes that list a departing
