@@ -11,13 +11,14 @@
 //! to a page on the fixed list of [`LoginDestination`], so login cannot be used as an open
 //! redirect (spec #202).
 
-use axum::http::{StatusCode, header};
+use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use domain::members::{LoginDestination, UsernameError};
 use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
 use super::session_cookie::{cleared_session_cookie, session_cookie};
+use crate::http::redirect::see_other;
 use crate::members::infrastructure::{LoginToken, SessionToken};
 
 /// The home page, where a **Member** lands once logged in.
@@ -79,11 +80,8 @@ pub fn logged_in(token: &SessionToken, destination: Option<LoginDestination>) ->
 /// is held: without it the browser would drop the cookie before the hold ends, and with it a
 /// person who comes back too late can be told so.
 pub fn pending_login(token: &LoginToken) -> Response {
-    let headers = [
-        (header::LOCATION, USERNAME_PAGE.to_owned()),
-        (header::SET_COOKIE, pending_login_cookie(token)),
-    ];
-    (StatusCode::SEE_OTHER, headers).into_response()
+    let cookie = [(header::SET_COOKIE, pending_login_cookie(token))];
+    (cookie, see_other(USERNAME_PAGE.to_owned())).into_response()
 }
 
 /// To `destination`, or else the home page, which welcomes the new **Member** by their
@@ -135,23 +133,19 @@ pub fn boxes_not_ticked(typed: &str) -> Response {
 /// To the home page, with nothing kept: the person pressed "Cancelar", so the browser forgets
 /// its login cookie too.
 pub fn cancelled() -> Response {
-    let headers = [
-        (header::LOCATION, HOME_PAGE.to_owned()),
-        (header::SET_COOKIE, cleared_login_cookie()),
-    ];
-    (StatusCode::SEE_OTHER, headers).into_response()
+    let cookie = [(header::SET_COOKIE, cleared_login_cookie())];
+    (cookie, see_other(HOME_PAGE.to_owned())).into_response()
 }
 
 /// To the home page, which says the person left the site: they are nobody's **Member** now,
 /// so the browser forgets its session cookie, and its login cookie with it, since whatever
 /// that named for their address is erased too.
 pub fn left_the_site() -> Response {
-    let headers = AppendHeaders([
-        (header::LOCATION, format!("{HOME_PAGE}?aviso=despedida")),
+    let cookies = AppendHeaders([
         (header::SET_COOKIE, cleared_session_cookie()),
         (header::SET_COOKIE, cleared_login_cookie()),
     ]);
-    (StatusCode::SEE_OTHER, headers).into_response()
+    (cookies, see_other(format!("{HOME_PAGE}?aviso=despedida"))).into_response()
 }
 
 /// To the form that asks for a code: nobody is logged in, so nobody left. The private pages
@@ -253,24 +247,16 @@ fn percent_encoded(text: &str) -> String {
 }
 
 fn see_other_logged_in(location: String, token: &SessionToken) -> Response {
-    let headers = AppendHeaders([
-        (header::LOCATION, location),
+    let cookies = AppendHeaders([
         (header::SET_COOKIE, session_cookie(token)),
         (header::SET_COOKIE, cleared_login_cookie()),
     ]);
-    (StatusCode::SEE_OTHER, headers).into_response()
-}
-
-fn see_other(location: String) -> Response {
-    (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
+    (cookies, see_other(location)).into_response()
 }
 
 fn see_other_with_cookie(location: String, token: &LoginToken) -> Response {
-    let headers = [
-        (header::LOCATION, location),
-        (header::SET_COOKIE, login_cookie(token)),
-    ];
-    (StatusCode::SEE_OTHER, headers).into_response()
+    let cookie = [(header::SET_COOKIE, login_cookie(token))];
+    (cookie, see_other(location)).into_response()
 }
 
 #[cfg(test)]

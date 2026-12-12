@@ -5,12 +5,12 @@
 //! **Problem** already posted, and for a cap the wait. The page picks the Spanish copy for the
 //! code. Nothing the Member typed travels in a URL, so the form comes back empty.
 
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use domain::problems::application::PostedProblem;
 use domain::problems::{CapReached, ProblemError, Wait};
 
 use super::address::problem_path;
+use crate::http::redirect::see_other;
 
 /// The form that posts a **Problem**.
 const POSTING_PAGE: &str = "/publicar";
@@ -81,8 +81,4 @@ pub fn cap_reached(reached: CapReached) -> Response {
 
 fn back_to_posting_page(outcome: &str) -> Response {
     see_other(format!("{POSTING_PAGE}?error={outcome}"))
-}
-
-fn see_other(location: String) -> Response {
-    (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
 }
