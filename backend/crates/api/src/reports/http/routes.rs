@@ -111,7 +111,7 @@ async fn send_report(
     };
     let client = Client::resolve(peer.ip(), &headers).to_string();
     let reports = PgReportRepository::new(&state.pool);
-    let about = application::ReportedProblem {
+    let reported_problem = application::ReportedProblem {
         id: problem.id,
         number: problem.number,
         address: format!(
@@ -121,7 +121,15 @@ async fn send_report(
         ),
     };
     let now = OffsetDateTime::now_utc();
-    match application::send_report(&reports, &state.email_sender, &about, typed, &client, now).await
+    match application::send_report(
+        &reports,
+        &state.email_sender,
+        &reported_problem,
+        typed,
+        &client,
+        now,
+    )
+    .await
     {
         Ok(ReportReceived::Stored) => {
             tracing::info!(number, "a Report was stored");

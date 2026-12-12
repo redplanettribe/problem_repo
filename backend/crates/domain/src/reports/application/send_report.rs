@@ -46,7 +46,7 @@ pub struct ReportedProblem {
 /// [`REPEAT_WINDOW`].
 ///
 /// The **Report** is stored whether or not the email goes out: the sender has logged why it
-/// did not, and the Operator can still read the Report with `backend report list`.
+/// did not, and the Report stays where the Operator can read it later.
 ///
 /// # Errors
 ///
