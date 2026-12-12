@@ -13,8 +13,8 @@
 mod common;
 
 use api::{
-    LoginToUnblock, MemberCommandError, MemberToBlock, SESSION_COOKIE, UnreadableMemberCommand,
-    block_by_username, unblock_login_by_email,
+    LoginToUnblock, MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
+    unblock_login_by_email,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use common::{
     NODE_PEER, Site, block_list_key, from_the_site, logged_in_member, pending_login, send,
+    session_cookie_from,
 };
 
 /// What `backend member block --username <username> --reason <reason>` runs.
@@ -62,14 +63,7 @@ async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
     let became = Site::new(pool).send_from(NODE_PEER, request).await;
     assert_eq!(became.status, StatusCode::SEE_OTHER);
     assert_eq!(became.header(header::LOCATION), "/?aviso=bienvenida");
-    became
-        .headers
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .map(|value| value.to_str().unwrap().split(';').next().unwrap())
-        .find(|pair| pair.starts_with(&format!("{SESSION_COOKIE}=")))
-        .expect("no session cookie")
-        .to_owned()
+    session_cookie_from(&became)
 }
 
 /// The **Member** logged in with `cookie` posts a **Problem** from the form at `/publicar`;
@@ -88,7 +82,7 @@ async fn post_a_problem(pool: &PgPool, cookie: &str) -> String {
 }
 
 /// Every stored **Problem**: its title and the **Member** who posted it.
-async fn problems(pool: &PgPool) -> Vec<(String, Option<Uuid>)> {
+async fn stored_problems(pool: &PgPool) -> Vec<(String, Option<Uuid>)> {
     sqlx::query_as("SELECT title, posted_by FROM problems ORDER BY number")
         .fetch_all(pool)
         .await
@@ -210,7 +204,7 @@ async fn someone_who_leaves_blocked_and_becomes_a_member_again_through_the_same_
     let sent_to = post_a_problem(&pool, &cookie).await;
 
     assert_eq!(sent_to, "/publicar?error=bloqueado");
-    assert_eq!(problems(&pool).await, []);
+    assert_eq!(stored_problems(&pool).await, []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -227,7 +221,7 @@ async fn someone_who_leaves_blocked_and_becomes_a_member_again_through_another_a
         "/problemas/1-falta-alumbrado-en-el-parque?aviso=publicado"
     );
     assert_eq!(
-        problems(&pool).await,
+        stored_problems(&pool).await,
         [(
             "Falta alumbrado en el parque".to_owned(),
             Some(member_called(&pool, "pepe").await)
