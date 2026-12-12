@@ -112,8 +112,9 @@ export default async function PrivacyNoticePage() {
           ))}
         </ol>
       </section>
-      {/* After the seventeen points, outside their numbering, which the copy cites as "punto
-          14": it speaks to someone who sends a Report or is named in what a Member posted. */}
+      {/* After the law's points, outside their numbering, which the copy cites ("punto 14",
+          "punto 16"): it speaks to someone who sends a Report or is named in what a Member
+          posted. */}
       <section aria-labelledby="privacy-not-a-member-title">
         <h2 id="privacy-not-a-member-title">{t("notAMember.title")}</h2>
         {t.rich("notAMember.body", richText)}
