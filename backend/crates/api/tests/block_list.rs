@@ -1,6 +1,7 @@
 //! The block list (ADR 0020), on a freshly migrated Postgres per test: a **Blocked** **Member**
 //! who leaves the site through the router is listed under the keyed hash of their **Login**,
-//! and is Blocked again when they come back through it; `backend login unblock --email`,
+//! and is Blocked again when they come back through it, so their first post is refused, while
+//! one who comes back through another address posts; `backend login unblock --email`,
 //! called as the binary calls it; how the cleanup deletes a lapsed entry; and what the schema
 //! holds of one.
 //!
@@ -12,14 +13,15 @@
 mod common;
 
 use api::{
-    LoginToUnblock, MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
-    unblock_login_by_email,
+    LoginToUnblock, MemberCommandError, MemberToBlock, SESSION_COOKIE, UnreadableMemberCommand,
+    block_by_username, unblock_login_by_email,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use common::{
     NODE_PEER, Site, block_list_key, from_the_site, logged_in_member, pending_login, send,
@@ -46,8 +48,9 @@ async fn leave(pool: &PgPool, cookie: &str) {
 }
 
 /// Someone who proved just now that they control `email` picks the **Username** `username`
-/// and consents, through the router, as anyone becoming a **Member** does.
-async fn come_back(pool: &PgPool, email: &str, username: &str) {
+/// and consents, through the router, as anyone becoming a **Member** does. Answers the
+/// `Cookie` header their browser sends from then on.
+async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
     let cookie = pending_login(pool, email).await;
     let request = from_the_site(Method::POST, "/api/v1/members")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -59,6 +62,46 @@ async fn come_back(pool: &PgPool, email: &str, username: &str) {
     let became = Site::new(pool).send_from(NODE_PEER, request).await;
     assert_eq!(became.status, StatusCode::SEE_OTHER);
     assert_eq!(became.header(header::LOCATION), "/?aviso=bienvenida");
+    became
+        .headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap().split(';').next().unwrap())
+        .find(|pair| pair.starts_with(&format!("{SESSION_COOKIE}=")))
+        .expect("no session cookie")
+        .to_owned()
+}
+
+/// The **Member** logged in with `cookie` posts a **Problem** from the form at `/publicar`;
+/// answers where their browser is sent.
+async fn post_a_problem(pool: &PgPool, cookie: &str) -> String {
+    let request = from_the_site(Method::POST, "/api/v1/problems")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::COOKIE, cookie)
+        .body(Body::from(
+            "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.",
+        ))
+        .unwrap();
+    let posted = Site::new(pool).send_from(NODE_PEER, request).await;
+    assert_eq!(posted.status, StatusCode::SEE_OTHER);
+    posted.header(header::LOCATION).to_owned()
+}
+
+/// Every stored **Problem**: its title and the **Member** who posted it.
+async fn problems(pool: &PgPool) -> Vec<(String, Option<Uuid>)> {
+    sqlx::query_as("SELECT title, posted_by FROM problems ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// The **Member** whose **Username** is `username`.
+async fn member_called(pool: &PgPool, username: &str) -> Uuid {
+    sqlx::query_scalar("SELECT id FROM members WHERE username = $1")
+        .bind(username)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 /// The block on the **Login** `email`: until when, and why; `None` when it carries none.
@@ -155,6 +198,41 @@ async fn someone_who_leaves_blocked_and_comes_back_through_another_address_is_no
     assert_eq!(block_on(&pool, "jose.otra@example.test").await, None);
     assert_eq!(listed(&pool).await.len(), 1);
     assert_eq!(listed(&pool).await[0].0, hash_of(&email));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn someone_who_leaves_blocked_and_becomes_a_member_again_through_the_same_login_is_refused_on_their_first_post(
+    pool: PgPool,
+) {
+    let (email, _) = jose_leaves_blocked(&pool).await;
+    let cookie = come_back(&pool, &email, "pepe").await;
+
+    let sent_to = post_a_problem(&pool, &cookie).await;
+
+    assert_eq!(sent_to, "/publicar?error=bloqueado");
+    assert_eq!(problems(&pool).await, []);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn someone_who_leaves_blocked_and_becomes_a_member_again_through_another_address_posts_a_problem(
+    pool: PgPool,
+) {
+    jose_leaves_blocked(&pool).await;
+    let cookie = come_back(&pool, "jose.otra@example.test", "pepe").await;
+
+    let sent_to = post_a_problem(&pool, &cookie).await;
+
+    assert_eq!(
+        sent_to,
+        "/problemas/1-falta-alumbrado-en-el-parque?aviso=publicado"
+    );
+    assert_eq!(
+        problems(&pool).await,
+        [(
+            "Falta alumbrado en el parque".to_owned(),
+            Some(member_called(&pool, "pepe").await)
+        )]
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
