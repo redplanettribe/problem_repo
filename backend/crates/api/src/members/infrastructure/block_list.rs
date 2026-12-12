@@ -2,7 +2,7 @@ use domain::members::{Block, EmailAddress, MemberId};
 use domain::reports::ReportReason;
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use sha2::Sha256;
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 
 use super::EMAIL_ISSUER;
@@ -67,16 +67,24 @@ pub(super) async fn list_blocks_of(
     member_id: MemberId,
     departed_at: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let blocked = sqlx::query!(
-        r#"SELECT issuer, subject, blocked_until AS "blocked_until!",
-                  blocked_reason AS "blocked_reason!"
-           FROM logins WHERE member_id = $1 AND blocked_until > $2"#,
+    // Every Login of the Member, locked, and filtered here rather than in SQL: a `member
+    // block` that commits while this runs must either be seen, its row re-read once the lock
+    // is had, or wait and then find no Login, and a WHERE on `blocked_until` would skip a
+    // row the snapshot shows unblocked and so lose the block.
+    let logins = sqlx::query!(
+        "SELECT issuer, subject, blocked_until, blocked_reason
+         FROM logins WHERE member_id = $1 FOR UPDATE",
         member_id.as_uuid(),
-        departed_at,
     )
     .fetch_all(&mut *connection)
     .await?;
-    for login in blocked {
+    for login in logins {
+        let (Some(until), Some(reason)) = (login.blocked_until, login.blocked_reason) else {
+            continue;
+        };
+        if until <= departed_at {
+            continue;
+        }
         let login_hash = key.login_hash(&login.issuer, &login.subject);
         sqlx::query!(
             "INSERT INTO block_list (login_hash, blocked_reason, blocked_until)
@@ -84,8 +92,8 @@ pub(super) async fn list_blocks_of(
              ON CONFLICT (login_hash) DO UPDATE
              SET blocked_reason = excluded.blocked_reason, blocked_until = excluded.blocked_until",
             login_hash.as_slice(),
-            login.blocked_reason,
-            login.blocked_until,
+            reason,
+            until,
         )
         .execute(&mut *connection)
         .await?;
@@ -96,7 +104,7 @@ pub(super) async fn list_blocks_of(
 /// Takes the entry of the email **Login** `address` off the block list and answers its block,
 /// lapsed or not, or `None` when the list holds none.
 pub(super) async fn take_listed_block(
-    connection: &mut PgConnection,
+    executor: impl PgExecutor<'_>,
     key: &BlockListKey,
     address: &EmailAddress,
 ) -> Result<Option<Block>, sqlx::Error> {
@@ -105,7 +113,7 @@ pub(super) async fn take_listed_block(
         "DELETE FROM block_list WHERE login_hash = $1 RETURNING blocked_reason, blocked_until",
         login_hash.as_slice(),
     )
-    .fetch_optional(connection)
+    .fetch_optional(executor)
     .await?;
     let Some(listed) = listed else {
         return Ok(None);
@@ -114,6 +122,21 @@ pub(super) async fn take_listed_block(
     let reason = ReportReason::from_name(&listed.blocked_reason)
         .ok_or_else(|| sqlx::Error::Decode("a listed block has no reason the site knows".into()))?;
     Ok(Some(Block::from_storage(reason, listed.blocked_until)))
+}
+
+/// Deletes every entry of the block list whose block lapses at or before
+/// `until_at_or_before`.
+pub(super) async fn delete_lapsed_entries(
+    executor: impl PgExecutor<'_>,
+    until_at_or_before: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM block_list WHERE blocked_until <= $1",
+        until_at_or_before,
+    )
+    .execute(executor)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -116,6 +116,7 @@ backend member unblock --username <name>
 The name is matched as the site matches one, so its capitals and accents do not matter.
 Each command exits with a failure that says so when no **Member** has that **Username**, and `unblock` when the **Member** is not **Blocked**, and then changes nothing; a category or a date it cannot read is refused before it connects to the database.
 A database backup restored later loses the blocks made after it was taken: block those **Members** again.
+It also undoes the unblocks made after it, by **Username** or by address, since the backup still holds those blocks and re-applying a leave lists a **Blocked** **Login** again: run those unblocks again.
 
 ### When a Blocked Member leaves the site
 

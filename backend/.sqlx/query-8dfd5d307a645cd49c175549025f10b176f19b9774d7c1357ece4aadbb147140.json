@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT issuer, subject, blocked_until AS \"blocked_until!\",\n                  blocked_reason AS \"blocked_reason!\"\n           FROM logins WHERE member_id = $1 AND blocked_until > $2",
+  "query": "SELECT issuer, subject, blocked_until, blocked_reason\n         FROM logins WHERE member_id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -27,7 +27,7 @@
       },
       {
         "ordinal": 2,
-        "name": "blocked_until!",
+        "name": "blocked_until",
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
@@ -38,7 +38,7 @@
       },
       {
         "ordinal": 3,
-        "name": "blocked_reason!",
+        "name": "blocked_reason",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -50,8 +50,7 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Timestamptz"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -61,5 +60,5 @@
       true
     ]
   },
-  "hash": "14284e84f1578d1e740c8b899357d577c65e4f8795794560d919840141fa9bed"
+  "hash": "8dfd5d307a645cd49c175549025f10b176f19b9774d7c1357ece4aadbb147140"
 }

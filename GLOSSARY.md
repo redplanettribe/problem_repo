@@ -116,3 +116,7 @@ _Avoid_: Account deletion, unsubscribing, deactivation, darse de baja
 **Blocked**:
 Said of a Login whose Member can read the site, remove what they posted and leave it, but cannot post, vote or edit; a block outlives Leaving the site, so someone who comes back with a blocked Login is a blocked Member.
 _Avoid_: Banned, suspended, disabled
+
+**Block list**:
+What outlives a Blocked Member who leaves the site: for each of their Blocked Logins, a keyed hash of the Login with the block's reason and review date, and nothing that names the person; someone who comes back through a listed Login starts Blocked.
+_Avoid_: Ban list, blacklist

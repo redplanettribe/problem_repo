@@ -6,7 +6,7 @@ use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
-use super::block_list::{BlockListKey, take_listed_block};
+use super::block_list::{BlockListKey, delete_lapsed_entries, take_listed_block};
 use super::member_erasure::{erase_member, erase_member_again};
 use super::member_store::insert_member;
 use super::session_repository::insert_session;
@@ -232,29 +232,19 @@ impl MemberRepository for PgMemberRepository<'_> {
     }
 
     async fn unlist_block(&self, address: &EmailAddress) -> Result<bool, RepositoryError> {
-        let login_hash = self.block_list_key.email_login_hash(address);
-        let unlisted = sqlx::query!(
-            "DELETE FROM block_list WHERE login_hash = $1",
-            login_hash.as_slice(),
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("take the Login off the block list"))?;
-        Ok(unlisted.rows_affected() > 0)
+        let unlisted = take_listed_block(self.pool, self.block_list_key, address)
+            .await
+            .map_err(failed("take the Login off the block list"))?;
+        Ok(unlisted.is_some())
     }
 
     async fn delete_listed_blocks(
         &self,
         until_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError> {
-        sqlx::query!(
-            "DELETE FROM block_list WHERE blocked_until <= $1",
-            until_at_or_before,
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("delete the lapsed entries of the block list"))?;
-        Ok(())
+        delete_lapsed_entries(self.pool, until_at_or_before)
+            .await
+            .map_err(failed("delete the lapsed entries of the block list"))
     }
 }
 
@@ -268,7 +258,7 @@ async fn carry_over_listed_block(
     member: &Member,
     address: &EmailAddress,
 ) -> Result<(), sqlx::Error> {
-    let Some(block) = take_listed_block(connection, key, address).await? else {
+    let Some(block) = take_listed_block(&mut *connection, key, address).await? else {
         return Ok(());
     };
     if !block.is_in_force_at(member.consented_at()) {
