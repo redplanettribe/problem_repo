@@ -131,6 +131,41 @@ async fn a_person_another_browser_made_a_member_first_lands_on_the_posting_form(
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn asking_for_the_code_again_from_the_same_browser_keeps_the_destination(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let first = ask_for_code(&site, &vecina.email, "&destination=publicar").await;
+    let_time_pass_for_the_caps(&pool).await;
+    // The code page's "send it again" posts the address alone, with the browser's cookie.
+    let body = format!("email={}", vecina.email.replace('@', "%40"));
+    let again = post(&site, SEND, Some(&first), body).await;
+    let second = again.header(header::SET_COOKIE).split(';').next().unwrap();
+
+    let response = type_the_code(&site, second, &vecina.email).await;
+
+    assert_logged_in_at(&response, "/publicar");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_stored_destination_this_version_does_not_know_lands_home(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let cookie = ask_for_code(&site, &vecina.email, "&destination=publicar").await;
+    // As a newer version, rolled back from, may have left it.
+    sqlx::raw_sql(
+        "ALTER TABLE login_attempts DROP CONSTRAINT login_attempts_destination_is_known;
+         UPDATE login_attempts SET destination = 'perfil';",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+    assert_logged_in_at(&response, "/");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_login_with_no_destination_lands_on_the_home_page_as_before(pool: PgPool) {
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "Vecina").await;

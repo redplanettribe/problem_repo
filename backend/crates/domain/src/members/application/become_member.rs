@@ -109,12 +109,7 @@ where
     let address = pending_login.address();
     let destination = pending_login.destination();
     if let Some(existing) = members.find_by_email_login(address).await? {
-        return log_in_existing(attempts, sessions, &request, existing, now)
-            .await
-            .map(|member_id| BecameMember::Existing {
-                member_id,
-                destination,
-            });
+        return log_in_existing(attempts, sessions, &request, existing, destination, now).await;
     }
 
     let username = Username::new(request.typed_username)?;
@@ -137,29 +132,30 @@ where
         // again: taken a moment ago, the other browser finished first, which logs this one
         // in; still free, it was the Username.
         MemberCreation::Refused => match members.find_by_email_login(address).await? {
-            Some(existing) => log_in_existing(attempts, sessions, &request, existing, now)
-                .await
-                .map(|member_id| BecameMember::Existing {
-                    member_id,
-                    destination,
-                }),
+            Some(existing) => {
+                log_in_existing(attempts, sessions, &request, existing, destination, now).await
+            }
             None => Err(UsernameError::NotAvailable.into()),
         },
     }
 }
 
 /// Discards the **Pending login** and logs the browser in as `existing`, the **Member** its
-/// address already belongs to.
+/// address already belongs to, on the way to `destination`.
 async fn log_in_existing<A: LoginAttemptRepository, S: SessionRepository>(
     attempts: &A,
     sessions: &S,
     request: &MembershipRequest<'_>,
     existing: MemberId,
+    destination: Option<LoginDestination>,
     now: OffsetDateTime,
-) -> Result<MemberId, BecomeMemberError> {
+) -> Result<BecameMember, BecomeMemberError> {
     attempts.void(request.pending_login).await?;
     start_session(sessions, request.session_token_hash, existing, now).await?;
-    Ok(existing)
+    Ok(BecameMember::Existing {
+        member_id: existing,
+        destination,
+    })
 }
 
 #[cfg(test)]

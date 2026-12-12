@@ -1061,7 +1061,7 @@
               "string",
               "null"
             ],
-            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with. It is a code, never an\naddress. Any other value, and none, leads to the home page; neither is refused."
+            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with. It is a code, never an\naddress. Any other value is ignored, never refused. Without one on the list, the\ndestination of the login attempt this browser's code replaces is kept, else the home\npage."
           },
           "email": {
             "type": "string",

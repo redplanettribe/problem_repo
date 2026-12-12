@@ -25,7 +25,9 @@ pub struct LoginCodeRequest<'a> {
     /// The key of the attempt this browser already had, if its cookie named one. Its code is
     /// void once the new one is sent.
     pub voids: Option<LoginAttemptTokenHash>,
-    /// Where to return the person to once they are logged in, or `None` for the home page.
+    /// Where to return the person to once they are logged in. With `None`, it is where the
+    /// attempt this voids was leading, so asking for the code again, or for another address,
+    /// from the same browser does not drop it; with none either, the home page.
     pub destination: Option<LoginDestination>,
 }
 
@@ -95,8 +97,15 @@ pub async fn send_login_code<R: LoginAttemptRepository, S: LoginCodeSender>(
         return Err(SendLoginCodeError::TooMany { wait });
     }
 
+    let destination = match (request.destination, request.voids) {
+        (None, Some(earlier)) => attempts
+            .find(earlier)
+            .await?
+            .and_then(|earlier| earlier.destination()),
+        (destination, _) => destination,
+    };
     let attempt = LoginAttempt::start(request.token_hash, request.address, request.code_hash, now)
-        .leading_to(request.destination);
+        .leading_to(destination);
     // Stored and counted before it is sent, so a sender that keeps failing still meets the caps.
     attempts.start(&attempt, request.client, now).await?;
     sender
@@ -222,6 +231,56 @@ mod tests {
 
         let attempt = attempts.attempt(attempt_key(1)).unwrap();
         assert_eq!(attempt.destination(), Some(LoginDestination::PostingForm));
+    }
+
+    #[test]
+    fn a_new_code_for_the_same_browser_keeps_where_its_earlier_attempt_was_leading() {
+        let attempts = InMemoryLoginAttempts::default();
+        let sender = InMemorySender::default();
+        let on_the_way = LoginCodeRequest {
+            destination: Some(LoginDestination::PostingForm),
+            ..request("ana", 1)
+        };
+        block_on(send_login_code(
+            &attempts,
+            &sender,
+            on_the_way,
+            NOW - Duration::minutes(1),
+        ))
+        .unwrap();
+
+        let again = LoginCodeRequest {
+            voids: Some(attempt_key(1)),
+            ..request("bea", 2)
+        };
+        send(&attempts, &sender, again).unwrap();
+
+        let attempt = attempts.attempt(attempt_key(2)).unwrap();
+        assert_eq!(attempt.destination(), Some(LoginDestination::PostingForm));
+    }
+
+    #[test]
+    fn a_new_code_for_another_browser_does_not_take_an_attempts_destination() {
+        let attempts = InMemoryLoginAttempts::default();
+        let sender = InMemorySender::default();
+        let on_the_way = LoginCodeRequest {
+            destination: Some(LoginDestination::PostingForm),
+            ..request("ana", 1)
+        };
+        block_on(send_login_code(
+            &attempts,
+            &sender,
+            on_the_way,
+            NOW - Duration::minutes(1),
+        ))
+        .unwrap();
+
+        send(&attempts, &sender, request("ana", 2)).unwrap();
+
+        assert_eq!(
+            attempts.attempt(attempt_key(2)).unwrap().destination(),
+            None
+        );
     }
 
     #[test]

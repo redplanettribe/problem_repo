@@ -114,7 +114,7 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
                 row.code_expires_at,
                 row.hold_expires_at,
             )
-            .leading_to(destination_from_storage(row.destination.as_deref())?),
+            .leading_to(destination_from_storage(row.destination.as_deref())),
         ))
     }
 
@@ -196,18 +196,19 @@ impl LoginAttemptRepository for PgLoginAttemptRepository<'_> {
     }
 }
 
-/// The destination a stored code names; the schema holds the code to the list.
-fn destination_from_storage(
-    stored: Option<&str>,
-) -> Result<Option<LoginDestination>, RepositoryError> {
-    stored
-        .map(|code| {
-            LoginDestination::from_code(code).ok_or_else(|| {
-                tracing::error!(code, "the login attempt's destination is not on the list");
-                RepositoryError
-            })
-        })
-        .transpose()
+/// The destination a stored code names. A code this version does not know, which a newer
+/// one rolled back from may have stored, is ignored as the login form ignores one: the person
+/// still logs in, and lands home.
+fn destination_from_storage(stored: Option<&str>) -> Option<LoginDestination> {
+    let code = stored?;
+    let destination = LoginDestination::from_code(code);
+    if destination.is_none() {
+        tracing::warn!(
+            code,
+            "the login attempt's destination is not on the list; ignored"
+        );
+    }
+    destination
 }
 
 /// The tries left as the entity counts them; the schema keeps them from being negative.

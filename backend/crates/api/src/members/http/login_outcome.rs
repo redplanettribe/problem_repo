@@ -216,13 +216,14 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
     page.to_owned()
 }
 
-/// Back to the login page with `outcome`, and with `destination`'s code, so the form passes
-/// it on again. The code comes from the list, so it needs no encoding.
-fn back_to_login_page(outcome: &str, destination: Option<LoginDestination>) -> Response {
+/// Back to the login page with `why`, the `error` code and any value of its own that follows
+/// it, and with `destination`'s code, so the form passes it on again. The code comes from the
+/// list, so it needs no encoding.
+fn back_to_login_page(why: &str, destination: Option<LoginDestination>) -> Response {
     let destination = destination.map_or_else(String::new, |destination| {
         format!("&destino={}", destination.code())
     });
-    see_other(format!("{LOGIN_PAGE}?error={outcome}{destination}"))
+    see_other(format!("{LOGIN_PAGE}?error={why}{destination}"))
 }
 
 /// How much of a refused **Username** travels back in the URL. Twice the longest a Username

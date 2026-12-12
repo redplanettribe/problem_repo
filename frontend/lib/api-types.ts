@@ -466,7 +466,9 @@ export interface components {
             /**
              * @description Where to return the person to once they are logged in, as the code the login page was
              *     given: `publicar`, the form a Member posts a Problem with. It is a code, never an
-             *     address. Any other value, and none, leads to the home page; neither is refused.
+             *     address. Any other value is ignored, never refused. Without one on the list, the
+             *     destination of the login attempt this browser's code replaces is kept, else the home
+             *     page.
              */
             destination?: string | null;
             /**
