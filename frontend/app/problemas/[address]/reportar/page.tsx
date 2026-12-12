@@ -94,13 +94,12 @@ export default async function ReportPage({
           </p>
         )}
         <label htmlFor="report-text">{t("textLabel")}</label>
-        {/* The API refuses more than 1,000 characters all the same; the cap here stops a
-            person typing text the refusal would throw away. */}
+        {/* No maxLength: a browser counts a line break as one character but sends it as two,
+            so a cap here would let through text the API refuses all the same. */}
         <textarea
           id="report-text"
           name="text"
           rows={5}
-          maxLength={1000}
           aria-invalid={textError ? true : undefined}
           aria-describedby={textError ? "report-text-error" : undefined}
         />
@@ -136,7 +135,8 @@ export default async function ReportPage({
         )}
         {/* The honeypot: `hidden` keeps it out of sight, out of the keyboard's reach and out
             of what a screen reader reads, even without the site's styles; a script that fills
-            every field fills it, and the API discards what it sends. */}
+            every field fills it, and the API discards what it sends. Its label is for scripts
+            only, so it is not Spanish copy. */}
         <div hidden>
           <label htmlFor="report-website">Website</label>
           <input

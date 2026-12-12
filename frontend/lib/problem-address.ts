@@ -7,8 +7,8 @@ const NUMBER = /^[1-9][0-9]*$/;
 
 /**
  * The Problem an address segment names, read once per request for the metadata and the page.
- * `pageOf` builds the address of the page being rendered from the Problem: its own page by
- * default, or one that hangs from it, such as its Report form.
+ * `currentPathOf` builds the current address of the page being rendered from the Problem: its
+ * own page by default, or one that hangs from it, such as its Report form.
  *
  * The number is everything before the first hyphen; the rest is a slug only there to be read
  * (ADR 0018). The current address renders; the right number with any other slug, or none,
@@ -20,7 +20,7 @@ const NUMBER = /^[1-9][0-9]*$/;
 export const problemAt = cache(
   async (
     segment: string,
-    pageOf: (problem: Problem) => string = problemPath,
+    currentPathOf: (problem: Problem) => string = problemPath,
   ): Promise<Problem> => {
     const hyphen = segment.indexOf("-");
     const digits = hyphen === -1 ? segment : segment.slice(0, hyphen);
@@ -30,7 +30,7 @@ export const problemAt = cache(
     const problem = await readProblem(number);
     if (!problem) notFound();
     if (`/problemas/${segment}` !== problemPath(problem)) {
-      permanentRedirect(pageOf(problem));
+      permanentRedirect(currentPathOf(problem));
     }
     return problem;
   },
