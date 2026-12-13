@@ -254,7 +254,7 @@ impl ProblemRepository for InMemoryProblems {
             .find(|post| post.number == number)
             .cloned();
         let posted_by = post.as_ref().map(|post| post.posted_by);
-        if let Remover::Poster(member_id) = remover {
+        if let Some(member_id) = remover.poster() {
             if self.departed.borrow().contains(&member_id) {
                 return Ok(Removing::NoMember);
             }

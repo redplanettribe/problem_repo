@@ -21,6 +21,17 @@ pub enum Remover {
     Maintainer(ReportReason),
 }
 
+impl Remover {
+    /// The **Member** removing, when it is the poster; a maintainer is none.
+    #[must_use]
+    pub const fn poster(self) -> Option<MemberId> {
+        match self {
+            Self::Poster(member_id) => Some(member_id),
+            Self::Maintainer(_) => None,
+        }
+    }
+}
+
 /// The hide of a **Problem** that was **Hidden** when it was removed, as the record keeps it:
 /// when and why, never the maintainer's note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

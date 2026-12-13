@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note FROM problems\n         WHERE number = $1 AND ($2::uuid IS NULL OR posted_by = $2)\n         FOR UPDATE",
+  "query": "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note\n                 FROM problems\n                 WHERE number = $1 AND ($2::uuid IS NULL OR posted_by = $2)\n                 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -85,5 +85,5 @@
       true
     ]
   },
-  "hash": "ae5ef74084b3533f3f1d496601e0176f62d954e17f373035d71086769c9eabbd"
+  "hash": "df08fab454011ee7324d8f37ee1d178d23313f2f8a23b996122aa2f09958bd77"
 }

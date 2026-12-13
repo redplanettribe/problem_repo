@@ -8,6 +8,7 @@ use domain::problems::{CapsInForce, Hiding, Problem, RemovalRecord, Remover, Sto
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -134,10 +135,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
     ) -> Result<Removing, RepositoryError> {
         let remove = async {
             let mut transaction = self.pool.begin().await?;
-            let poster = match remover {
-                Remover::Poster(member_id) => Some(member_id),
-                Remover::Maintainer(_) => None,
-            };
+            let poster = remover.poster();
             if let Some(member_id) = poster {
                 // Locking the Member's row waits for a departure under way, as a post does,
                 // so a Member who just left is answered as one, and not as someone else.
@@ -148,7 +146,20 @@ impl ProblemRepository for PgProblemRepository<'_> {
                     return Ok(Removing::AlreadyRemoved);
                 }
             }
-            let Some(problem) = lock_problem(&mut transaction, number, poster).await? else {
+            // Locking the Problem's row makes a Vote, a Report or a hide wait for the removal,
+            // and a departure too, which clears `posted_by` before it deletes the Member's row,
+            // so the record never names a Member who is gone. With a poster, only theirs.
+            let problem = sqlx::query!(
+                "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note
+                 FROM problems
+                 WHERE number = $1 AND ($2::uuid IS NULL OR posted_by = $2)
+                 FOR UPDATE",
+                number,
+                poster.map(|poster| poster.as_uuid()),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem) = problem else {
                 return Ok(Removing::NoProblem);
             };
             let hiding = stored_hiding(
@@ -171,36 +182,6 @@ impl ProblemRepository for PgProblemRepository<'_> {
         };
         remove.await.map_err(failed("remove the Problem"))
     }
-}
-
-/// The row of a **Problem** about to be removed, as far as its record needs it.
-struct ProblemToRemove {
-    id: uuid::Uuid,
-    created_at: OffsetDateTime,
-    posted_by: Option<uuid::Uuid>,
-    hidden_at: Option<OffsetDateTime>,
-    hidden_reason: Option<String>,
-    hidden_note: Option<String>,
-}
-
-/// Locks the row of the **Problem** numbered `number` until the transaction ends, so a
-/// **Vote**, a **Report** or a hide waits for the removal, and answers it; with `poster`,
-/// only if they posted it.
-async fn lock_problem(
-    connection: &mut PgConnection,
-    number: i64,
-    poster: Option<MemberId>,
-) -> Result<Option<ProblemToRemove>, sqlx::Error> {
-    sqlx::query_as!(
-        ProblemToRemove,
-        "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note FROM problems
-         WHERE number = $1 AND ($2::uuid IS NULL OR posted_by = $2)
-         FOR UPDATE",
-        number,
-        poster.map(|poster| poster.as_uuid()),
-    )
-    .fetch_optional(connection)
-    .await
 }
 
 /// Whether the record of the **Problem** numbered `number` still names `member_id` as its
@@ -226,7 +207,7 @@ async fn removed_by(
 /// **Member** handles every reference itself; then stores `record`. Answers what went.
 async fn erase(
     connection: &mut PgConnection,
-    problem_id: uuid::Uuid,
+    problem_id: Uuid,
     record: &RemovalRecord,
 ) -> Result<RemovedProblem, sqlx::Error> {
     let votes = sqlx::query!("DELETE FROM votes WHERE problem_id = $1", problem_id)

@@ -3,8 +3,8 @@
 //!
 //! This layer calls `infrastructure`'s read queries and maps their read models with `From`, and
 //! hands a post, a **Vote** or a removal to its use case with `infrastructure`'s adapters;
-//! nothing flows the other way. `responses` stays private to this module, so `infrastructure` cannot name a
-//! DTO: the compiler keeps that direction.
+//! nothing flows the other way. `responses` stays private to this module, so `infrastructure`
+//! cannot name a DTO: the compiler keeps that direction.
 
 mod address;
 mod posting_outcome;
