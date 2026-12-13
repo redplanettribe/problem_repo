@@ -157,23 +157,25 @@ open_page() {
     fail "${1} still redirects after $((hops + 1)) redirects"
 }
 
-# Reads the first form of the page in E2E_BODY that has a field named $1: its action, and each
-# field with the value the page rendered (a ticked box only when it is `checked`).
+# Reads the first form of the page in E2E_BODY that has a field named $1, or with no $1 the
+# first form, such as one with no field that `look_within` narrowed the page to: its action, and
+# each field with the value the page rendered (a ticked box only when it is `checked`).
 read_form() {
-    local field="$1" rest="${E2E_BODY}" form
+    local field="${1:-}" rest="${E2E_BODY}" form
+    local which="the form${field:+ with the field ${field}}"
     while [[ "${rest}" == *"<form"* ]]; do
         rest="${rest#*<form}"
         form="<form${rest%%</form>*}"
         read_fields "${form}"
-        if form_has "${field}"; then
+        if [[ -z "${field}" ]] || form_has "${field}"; then
             E2E_FORM_ACTION="$(attribute "${form%%>*}>" action)"
-            [[ -n "${E2E_FORM_ACTION}" ]] || fail "the form with the field ${field} on ${E2E_PAGE} has no action"
+            [[ -n "${E2E_FORM_ACTION}" ]] || fail "${which} on ${E2E_PAGE} has no action"
             [[ "$(attribute "${form%%>*}>" method)" == post ]] ||
-                fail "the form with the field ${field} on ${E2E_PAGE} is not a POST"
+                fail "${which} on ${E2E_PAGE} is not a POST"
             return
         fi
     done
-    fail "${E2E_PAGE} has no form with a field named ${field}"
+    fail "${E2E_PAGE} has no form${field:+ with a field named ${field}}"
 }
 
 # The fields of one form's markup: its <input>s and <textarea>s that have a name. A button's
@@ -261,6 +263,21 @@ press() {
     [[ -n "${E2E_LOCATION}" ]] || fail "POST ${E2E_FORM_ACTION} answered 303 with no Location"
 }
 
+# Presses the form read last as a browser whose session ended while the page was open does: with
+# no cookie at all. The cookies come back afterwards, for the checks that follow.
+press_without_cookies() {
+    local -A kept=()
+    local name
+    for name in "${!E2E_COOKIES[@]}"; do
+        kept["${name}"]="${E2E_COOKIES[${name}]}"
+    done
+    E2E_COOKIES=()
+    press
+    for name in "${!kept[@]}"; do
+        E2E_COOKIES["${name}"]="${kept[${name}]}"
+    done
+}
+
 # Follows the 303 just answered: fetches the page its Location names, as open_page does.
 follow() {
     # A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on
@@ -307,13 +324,14 @@ login_code_for() {
     fail "the prod container's log has no Login code for ${email}"
 }
 
-# Logs in a new Member through the site, as a person does: asks /entrar for a Login code for
-# $1, reads it from the container's log, sends it, and picks the Username $2 with both boxes
-# ticked. One Login code per call, so a run stays under the login limits (ADR 0015). Lands on
-# the page the login returns to, in E2E_PAGE and E2E_BODY.
+# Logs in a new Member through the site, as a person does: opens the login page at $3 (/entrar
+# unless given, such as the address a pill links to), asks it for a Login code for $1, reads it
+# from the container's log, sends it, and picks the Username $2 with both boxes ticked. One Login
+# code per call, so a run stays under the login limits (ADR 0015). Lands on the page the login
+# returns to, in E2E_PAGE and E2E_BODY.
 log_in_new_member() {
-    local email="$1" username="$2" code
-    open_page /entrar
+    local email="$1" username="$2" start="${3:-/entrar}" code
+    open_page "${start}"
     read_form email
     fill email "${email}"
     press

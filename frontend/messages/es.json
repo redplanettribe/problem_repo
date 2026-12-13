@@ -33,7 +33,10 @@
     "withdraw": "Quitar mi voto",
     "castLabel": "Votar ({count, plural, one {# voto} other {# votos}})",
     "withdrawLabel": "Quitar mi voto ({count, plural, one {# voto} other {# votos}})",
-    "blocked": "No se contó tu voto: tu acceso para publicar y votar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error."
+    "blocked": "No se contó tu voto: tu acceso para publicar y votar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+    "invite": "¿También te pasa? Vota para que se note.",
+    "inviteFirst": "¿También te pasa? Sé la primera persona en votar.",
+    "voted": "Votaste por este Problema."
   },
   "ProblemPage": {
     "back": "← Problemas",

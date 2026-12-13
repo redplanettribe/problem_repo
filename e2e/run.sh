@@ -11,9 +11,10 @@
 # the rendered page (read_form, fill, press) and follows the 303 (follow). The helpers are in
 # e2e/lib.sh.
 #
-# The checks of the list's pill read the sample Problems the seed posts before any Member logs
-# in, and the Member this run logs in is Blocked at its end, with `backend member block` run in
-# the `prod` container.
+# The logged-out checks of the pill read the sample Problems and Votes the seed adds, before any
+# Member logs in, and the run logs in through the pill of the seed's most voted Problem. The
+# Member this run logs in is Blocked near its end, with `backend member block` run in the `prod`
+# container, and the Problem it posted is then Hidden with `backend problem hide`.
 #
 # Usage: e2e/run.sh <url> <Compose command that reaches the prod container...>
 set -euo pipefail
@@ -42,15 +43,46 @@ request GET /api/health/ready
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
 
+# How many pills the page fetched last shows, in E2E_PILLS.
+count_pills() {
+    E2E_PILLS="$({ grep -oE 'class="vote-pill( vote-pill-spelled)?( vote-pill-voted)?"' <<<"${E2E_BODY}" || true; } | wc -l)"
+}
+
 # Every pill on the page fetched last is a link to login at $1: none is a form, and none leads
 # elsewhere.
 every_pill_links_to() {
-    local pills links
-    pills="$(grep -oE 'class="vote-pill( vote-pill-voted)?"' <<<"${E2E_BODY}" | wc -l)"
-    links="$(grep -oE '<a class="vote-pill"[^>]*>' <<<"${E2E_BODY}" | grep -cF " href=\"$1\"" || true)"
-    [[ "${pills}" -gt 0 ]] || fail "${E2E_PAGE} shows no pill; seed the stack with 'just prod-local --seed'"
-    [[ "${links}" == "${pills}" ]] || fail "${links} of the ${pills} pills on ${E2E_PAGE} link to $1"
+    local links
+    count_pills
+    links="$(grep -oE '<a class="vote-pill( vote-pill-spelled)?"[^>]*>' <<<"${E2E_BODY}" | grep -cF " href=\"$1\"" || true)"
+    [[ "${E2E_PILLS}" -gt 0 ]] || fail "${E2E_PAGE} shows no pill; seed the stack with 'just prod-local --seed'"
+    [[ "${links}" == "${E2E_PILLS}" ]] || fail "${links} of the ${E2E_PILLS} pills on ${E2E_PAGE} link to $1"
 }
+
+# "1 voto" or "<n> votos", as the pill's accessible name counts.
+votes_of() {
+    if [[ "$1" == 1 ]]; then printf '1 voto'; else printf '%s votos' "$1"; fi
+}
+
+# On a Problem's page fetched last, both pills, beside the title and under the description, are
+# buttons in the state $1 names, "Votar" or "Quitar mi voto", for the count $2, and the line
+# under the description reads $3.
+expect_problem_pills() {
+    local body="${E2E_BODY}" class="vote-pill vote-pill-spelled" votes pill
+    [[ "$1" == "Quitar mi voto" ]] && class+=" vote-pill-voted"
+    votes="$(votes_of "$2")"
+    pill="<button type=\"submit\" class=\"${class}\" aria-label=\"$1 (${votes})\">"
+    look_within '<header class="page-header">' '</header>' "heading of the Problem"
+    expect_page "${pill}" "pill beside the title, ${pill}"
+    E2E_BODY="${body}"
+    look_within '<div class="vote-line">' '</div>' "line under the description"
+    expect_page "${pill}" "pill under the description, ${pill}"
+    expect_page "<p>$3</p>" "line \"$3\""
+    E2E_BODY="${body}"
+}
+
+INVITE="¿También te pasa? Vota para que se note."
+INVITE_FIRST="¿También te pasa? Sé la primera persona en votar."
+VOTED="Votaste por este Problema."
 
 check "logged out, every pill on the list newest first links to /entrar"
 open_page /
@@ -73,11 +105,33 @@ open_page "/?orden=otra"
 expect_page '<a aria-current="page" href="/">Más recientes</a>' '"Más recientes" marked current for an unknown order'
 pass
 
-check "a new Member logs in through /entrar with a Login code read from the log"
-log_in_new_member "${email}" "${username}"
-[[ "${E2E_PAGE}" == "/?aviso=bienvenida" ]] ||
-    fail "becoming a Member landed on ${E2E_PAGE}, not on the welcome at /?aviso=bienvenida"
+# The seed's most voted Problem, the first card of the list by Votes.
+open_page "/?orden=votos"
+[[ "${E2E_BODY}" =~ id=\"problema-([1-9][0-9]*)\" ]] ||
+    fail "the list by Votes shows no Problem; seed the stack with 'just prod-local --seed'"
+seeded="${BASH_REMATCH[1]}"
+seeded_login="/entrar?destino=problema-${seeded}"
+
+check "logged out, both pills on a Problem's page link to ${seeded_login}"
+open_page "/problemas/${seeded}"
+seeded_page="${E2E_PAGE}"
+every_pill_links_to "${seeded_login}"
+[[ "${E2E_PILLS}" == 2 ]] || fail "${seeded_page} shows ${E2E_PILLS} pills, not 2"
+[[ "${E2E_BODY}" =~ aria-label=\"Votar\ \(([0-9]+)\ votos?\)\" ]] || fail "${seeded_page}'s pill names no count"
+seeded_votes="${BASH_REMATCH[1]}"
+[[ "${seeded_votes}" -gt 0 ]] || fail "the most voted Problem has no Vote; seed the stack with 'just prod-local --seed'"
+look_within '<div class="vote-line">' '</div>' "line under the description"
+expect_page "<p>${INVITE}</p>" "line \"${INVITE}\""
+pass
+
+# A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
+# tests check; this run spends its one Login code on the way back from a pill.
+check "a new Member logs in through the pill on a Problem's page and lands back on it, having cast nothing"
+log_in_new_member "${email}" "${username}" "${seeded_login}"
+[[ "${E2E_PAGE}" == "${seeded_page}" ]] ||
+    fail "logging in from ${seeded_login} landed on ${E2E_PAGE}, not on ${seeded_page}"
 expect_page "<a href=\"/perfil\">${username}</a>" "link to /perfil named ${username}"
+expect_problem_pills Votar "${seeded_votes}" "${INVITE}"
 pass
 
 check "a Member posts a Problem from the form on /publicar and lands on its page"
@@ -143,6 +197,58 @@ for page in / "/?orden=votos"; do
     pass
 done
 
+# Presses the pill of the Problem this run posted from its page, the one in the part of the page
+# from $1 to $2, which $3 describes, and expects to land back on that page.
+press_problem_pill() {
+    look_within "$1" "$2" "$3"
+    read_form
+    press
+    expect_location "^${problem}\$"
+    follow
+}
+
+HEADING=('<header class="page-header">' '</header>' "heading of the Problem")
+LINE=('<div class="vote-line">' '</div>' "line under the description")
+
+check "the pills on the page of a Problem nobody voted for invite the first Vote"
+open_page "${problem}"
+expect_problem_pills Votar 0 "${INVITE_FIRST}"
+pass
+
+check "a press of a pill whose session ended answers 303 to /entrar?destino=problema-${number}"
+look_within "${HEADING[@]}"
+read_form
+press_without_cookies
+expect_location "^/entrar\\?destino=problema-${number}\$"
+pass
+
+check "a Member casts a Vote from the pill beside a Problem's title and lands back on its page, filled"
+open_page "${problem}"
+press_problem_pill "${HEADING[@]}"
+expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
+pass
+
+check "the page's description and Open Graph tags do not carry the count"
+expect_page '<meta name="description" content="' "description"
+if grep -oE '<meta (name|property)="(description|og:[a-z:]+)" content="[^"]*"' <<<"${E2E_BODY}" | grep -qiE 'voto|▲'; then
+    fail "the description or an Open Graph tag of ${problem} names the Votes"
+fi
+pass
+
+check "a Member withdraws the Vote from the pill under a Problem's description and lands back on its page, outlined"
+open_page "${problem}"
+press_problem_pill "${LINE[@]}"
+expect_problem_pills Votar 0 "${INVITE_FIRST}"
+pass
+
+check "a Member casts a Vote from the pill under a Problem's description and withdraws it from the one beside the title"
+open_page "${problem}"
+press_problem_pill "${LINE[@]}"
+expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
+press_problem_pill "${HEADING[@]}"
+expect_problem_pills Votar 0 "${INVITE_FIRST}"
+pass
+
 check "a Blocked Member's press of a pill on the list is refused, and the list says so"
 "${E2E_COMPOSE[@]}" exec -T prod backend member block --username "${username}" --reason spam >/dev/null ||
     fail "'backend member block' failed in the prod container"
@@ -154,6 +260,31 @@ expect_location "^/\\?error=voto-bloqueado#problema-${number}\$"
 follow
 expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
 expect_pill Votar "Votar (0 votos)"
+pass
+
+check "a Blocked Member's press of a pill on a Problem's page is refused, and the page says so above the back link"
+open_page "${problem}"
+look_within "${HEADING[@]}"
+read_form
+press
+expect_location "^${problem}\\?error=voto-bloqueado\$"
+follow
+before_back_link="${E2E_BODY%%<p class=\"back-link\">*}"
+[[ "${before_back_link}" == *"No se contó tu voto: tu acceso para publicar y votar está bloqueado."* ]] ||
+    fail "${E2E_PAGE} shows no notice that the Vote was not counted above the back link"
+grep -oE '<link rel="canonical" href="[^"]*"' <<<"${E2E_BODY}" | grep -qE "${problem}\"\$" ||
+    fail "${E2E_PAGE}'s canonical link is not ${problem}, with no outcome code"
+expect_problem_pills Votar 0 "${INVITE_FIRST}"
+pass
+
+check "a Hidden Problem's page, read by its poster, shows no pill and no line"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number "${number}" --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
+open_page "${problem}"
+expect_page "Este problema fue ocultado por el equipo del sitio." "notice that the Problem is Hidden"
+count_pills
+[[ "${E2E_PILLS}" == 0 ]] || fail "${problem}, Hidden, shows ${E2E_PILLS} pills"
+[[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
 pass
 
 echo "e2e: every check passed"

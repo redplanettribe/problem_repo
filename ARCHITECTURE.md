@@ -383,9 +383,12 @@ frontend/
                            answers the current address, redirects any other slug with a 308 and
                            anything else with the 404 page, all before it renders; it says
                            the Problem was posted to the Member who just posted it, thanks
-                           the person who reported it and links to its Report form; a Hidden
-                           one, which only its poster reads, is noindex and says it was hidden
-                           instead of linking to the form
+                           the person who reported it and links to its Report form; it shows
+                           the Vote pill, words spelled out, beside the title and again under
+                           the description with a line inviting the reader to vote, sending no
+                           `desde`, and a Blocked Member's refused Vote above the back link; a
+                           Hidden one, which only its poster reads, is noindex and says it was
+                           hidden instead of showing the pills and linking to the form
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -414,7 +417,8 @@ frontend/
                            posted by and when, in the list and on its page; vote-pill.tsx, a
                            Problem's count of Votes, which for a Member is a plain form posted
                            to the API to cast a Vote or withdraw it, with `desde` naming where
-                           it was pressed, and for anybody else a link to the login page
+                           it was pressed, and for anybody else a link to the login page; with
+                           `spelled` it shows "Votar" or "Quitar mi voto" beside the count
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
@@ -540,7 +544,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, and the **Blocked** case blocks that **Member** at the end with `backend member block`, run in the `prod` container. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the **Blocked** case blocks that **Member** near the end with `backend member block`, and the last check hides the run's **Problem** with `backend problem hide`, both run in the `prod` container. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 

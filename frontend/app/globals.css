@@ -167,6 +167,51 @@ a {
   background: var(--accent);
 }
 
+/* On a Problem's page the pill spells out what pressing it does, "▲ 12 | Votar". */
+.vote-pill-spelled {
+  padding: 0.4rem 1rem;
+  font-size: 1rem;
+}
+
+.vote-pill-words {
+  padding-left: 0.6rem;
+  font-weight: 600;
+  border-left: 1px solid currentColor;
+}
+
+/* The pill sits beside the title while the title keeps a readable width, and goes under it on a
+   phone, where its words leave the title too little room. */
+.problem-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.page-header .problem-title h1 {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+/* The pill again under the description, with the line that invites the reader to vote. */
+.vote-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1.5rem 0;
+  font-size: 0.925rem;
+  color: var(--muted);
+}
+
+.vote-line p {
+  margin: 0;
+}
+
 /* The title is the card's link; the accent colour would make every heading in the list red. */
 .problem h2 a {
   color: inherit;
