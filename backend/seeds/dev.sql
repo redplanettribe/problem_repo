@@ -1,7 +1,8 @@
 -- Sample Problems, Members and Votes for local development only; production gets no seed data
 -- (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`. Idempotent: every row has a
 -- fixed key, fixed timestamps and, for a Problem, a fixed number, so running it again leaves the
--- same rows.
+-- same rows. It never updates a row, so a database seeded by an older version of this file
+-- keeps the old rows; `just db-reset` loads these.
 
 -- One Member to log in as on the local stack: ask for a Login code for vecina@example.test at
 -- /entrar and read it in the backend's logs (`LOGIN_CODE_SENDER=log`). She consented to the
@@ -30,7 +31,8 @@ ON CONFLICT (issuer, subject) DO NOTHING;
 -- Every state of vecina's Public page shows locally (spec #249): 2 was edited after it was
 -- posted, so its page says "Editado el", and 3 is Hidden, so logged in as her, her page marks it
 -- "Oculto" and its notice has its second line; nobody else sees 3. 3 is the one with no Vote,
--- so no count the checks read changes, and the site check hides a Problem of its own run. A
+-- so no count the checks read changes, and the site check (`just e2e`) hides a Problem of its
+-- own run, never this one. A
 -- saved edit sets `edited_at` and `updated_at` to the same instant, as here.
 INSERT INTO problems (
     id, number, title, description, place, posted_by, created_at, updated_at, edited_at,

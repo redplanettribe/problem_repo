@@ -136,6 +136,7 @@ Run `just db-reset` once: it erases the local database server with all its data,
 
 The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
 Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el"; `tendera` posted one; `ciclista` posted none.
+A database seeded before these states were added keeps its old rows, since the seed never updates one: run `just db-reset` to see them.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.

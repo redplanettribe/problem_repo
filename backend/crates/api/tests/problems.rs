@@ -344,7 +344,7 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
         sqlx::query_as(
             "SELECT id::text, number, title,
                     concat_ws(' ', created_at, updated_at, edited_at, posted_by, place,
-                              hidden_at, hidden_reason)
+                              hidden_at, hidden_reason, hidden_note)
              FROM problems ORDER BY id",
         )
         .fetch_all(pool)
@@ -446,14 +446,10 @@ async fn the_seeded_problems_are_posted_by_vecina_and_tendera_some_with_a_place(
     );
 }
 
-/// **Posted by** of the dev seed's Problems 1 to 5: `vecina`, whose Username folds to itself.
-fn vecina() -> Value {
-    json!({ "username": "vecina", "usernameFolded": "vecina" })
-}
-
-/// **Posted by** of the dev seed's Problem 6.
-fn tendera() -> Value {
-    json!({ "username": "tendera", "usernameFolded": "tendera" })
+/// **Posted by** of a dev seed's Problem: `vecina` (1 to 5) or `tendera` (6), whose Usernames
+/// fold to themselves.
+fn posted_by(username: &str) -> Value {
+    json!({ "username": username, "usernameFolded": username })
 }
 
 #[sqlx::test(
@@ -462,6 +458,7 @@ fn tendera() -> Value {
 )]
 async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
     let response = get(pool, "/api/v1/problems").await;
+    let (vecina, tendera) = (posted_by("vecina"), posted_by("tendera"));
 
     let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
         .as_array()
@@ -472,11 +469,11 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
     assert_eq!(
         shown,
         [
-            (&json!(6), &json!("Guayaquil"), &tendera()),
-            (&json!(5), &json!("Cuenca"), &vecina()),
-            (&json!(4), &Value::Null, &vecina()),
-            (&json!(2), &json!("Chillogallo, Quito"), &vecina()),
-            (&json!(1), &json!("Quito"), &vecina()),
+            (&json!(6), &json!("Guayaquil"), &tendera),
+            (&json!(5), &json!("Cuenca"), &vecina),
+            (&json!(4), &Value::Null, &vecina),
+            (&json!(2), &json!("Chillogallo, Quito"), &vecina),
+            (&json!(1), &json!("Quito"), &vecina),
         ]
     );
 }
@@ -490,9 +487,9 @@ async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool
     let without_one = get(pool, "/api/v1/problems/4").await;
 
     assert_eq!(with_a_place.body["place"], "Quito");
-    assert_eq!(with_a_place.body["postedBy"], vecina());
+    assert_eq!(with_a_place.body["postedBy"], posted_by("vecina"));
     assert_eq!(without_one.body["place"], Value::Null);
-    assert_eq!(without_one.body["postedBy"], vecina());
+    assert_eq!(without_one.body["postedBy"], posted_by("vecina"));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

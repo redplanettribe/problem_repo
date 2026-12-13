@@ -357,16 +357,21 @@ async fn the_read_says_nothing_else_about_the_member(pool: PgPool) {
     assert_eq!(fields, ["isMe", "problems", "username", "usernameFolded"]);
 }
 
-/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device: the `Cookie`
-/// header her browser sends.
-async fn seeded_vecina(pool: &PgPool) -> String {
-    let vecina = Member::new(
+/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is
+/// read back; the seed already stored her.
+async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
+    let member = Member::new(
         MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
         Username::new("vecina").unwrap(),
         CONSENT_VERSION,
         OffsetDateTime::now_utc(),
     );
-    log_in(pool, &vecina).await
+    let cookie = log_in(pool, &member).await;
+    LoggedIn {
+        member,
+        email: "vecina@example.test".to_owned(),
+        cookie,
+    }
 }
 
 #[sqlx::test(
@@ -374,20 +379,14 @@ async fn seeded_vecina(pool: &PgPool) -> String {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn the_dev_seed_shows_every_state_of_the_public_page(pool: PgPool) {
-    let cookie = seeded_vecina(&pool).await;
-    let to_vecina = send(
-        &pool,
-        Method::GET,
-        "/api/v1/members/vecina/problems",
-        Some(&cookie),
-    )
-    .await
-    .body;
+    let vecina = seeded_vecina(&pool).await;
+    let to_vecina = public_page(&pool, "vecina", Some(&vecina)).await;
     let to_nobody = public_page(&pool, "vecina", None).await;
     let tendera = public_page(&pool, "tendera", None).await;
     let ciclista = public_page(&pool, "ciclista", None).await;
 
-    // Her own page: the owner's notice, with its second line, and one Problem marked "Oculto".
+    // isMe and a Hidden Problem of hers are what the page needs for the owner's notice with
+    // its second line and an "Oculto" badge.
     assert_eq!(to_vecina["isMe"], true);
     let hidden: Vec<(&Value, &Value)> = to_vecina["problems"]["items"]
         .as_array()
@@ -416,7 +415,6 @@ async fn the_dev_seed_shows_every_state_of_the_public_page(pool: PgPool) {
         ]
     );
     assert_eq!(to_nobody["problems"]["total"], 4);
-    // Another Member's list, and the empty state.
     assert_eq!(titles(&tendera), ["Agua potable cortada sin aviso"]);
     assert_eq!(tendera["problems"]["total"], 1);
     assert_eq!(ciclista["problems"]["items"], json!([]));
@@ -428,10 +426,16 @@ async fn the_dev_seed_shows_every_state_of_the_public_page(pool: PgPool) {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn the_dev_seeds_hidden_problem_is_read_by_vecina_alone(pool: PgPool) {
-    let cookie = seeded_vecina(&pool).await;
+    let vecina = seeded_vecina(&pool).await;
     let other = logged_in_member(&pool, "Otra").await;
 
-    let to_vecina = send(&pool, Method::GET, "/api/v1/problems/3", Some(&cookie)).await;
+    let to_vecina = send(
+        &pool,
+        Method::GET,
+        "/api/v1/problems/3",
+        Some(&vecina.cookie),
+    )
+    .await;
 
     assert_eq!(to_vecina.status, StatusCode::OK, "{}", to_vecina.body);
     assert_eq!(to_vecina.body["hidden"], true);
