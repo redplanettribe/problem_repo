@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import { PostedBy } from "@/components/posted-by";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
-import { editFormPath, problemPath } from "@/lib/api/problems";
+import {
+  editFormPath,
+  logInToProblemPath,
+  problemPath,
+} from "@/lib/api/problems";
 import { reportFormPath } from "@/lib/api/reports";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
@@ -84,7 +88,7 @@ export default async function ProblemPage({
     <VotePill
       problem={problem}
       loggedIn={member !== null}
-      loginPath={`/entrar?destino=problema-${problem.number}`}
+      loginPath={logInToProblemPath(problem.number)}
       spelled
     />
   );

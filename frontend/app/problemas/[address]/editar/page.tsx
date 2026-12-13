@@ -11,9 +11,10 @@ import { PostingGuidance } from "@/components/problem-form/posting-guidance";
 import { ProblemForm } from "@/components/problem-form/problem-form";
 import {
   editFormPath,
-  editProblemPath,
+  logInToProblemPath,
   problemPath,
   readPostingState,
+  saveEditPath,
 } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
@@ -29,7 +30,7 @@ async function editableAt(segment: string) {
     problemAt(segment, editFormPath),
     currentMemberWithCurrentConsent(),
   ]);
-  if (!member) redirect(`/entrar?destino=problema-${problem.number}`);
+  if (!member) redirect(logInToProblemPath(problem.number));
   if (!problem.postedByMe || problem.hidden) notFound();
   return { problem, member };
 }
@@ -102,7 +103,7 @@ export default async function EditPage({
           ) : (
             <ProblemForm
               purpose="edit"
-              action={editProblemPath(problem.number)}
+              action={saveEditPath(problem.number)}
               cancelHref={problemPath(problem)}
               values={{
                 title: problem.title,

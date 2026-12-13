@@ -97,7 +97,7 @@ export async function ProblemForm({
 
   return (
     <form className="posting-form" method="post" action={action}>
-      {reason && <FormRefused purpose={purpose} reason={reason} />}
+      {reason && <FormRefused purpose={purpose} reason={reason} aboveForm />}
       <ol className="posting-questions">
         <li>
           <label htmlFor={FIELD_IDS.title}>{t("questions.title.label")}</label>

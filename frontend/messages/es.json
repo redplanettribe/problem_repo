@@ -146,7 +146,8 @@
     "back": "Volver al Problema",
     "refused": {
       "heading": "No se guardaron tus cambios",
-      "recover": "El formulario muestra el texto guardado. Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
+      "stored": "El formulario muestra el texto guardado.",
+      "recover": "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
       "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
     }
   },

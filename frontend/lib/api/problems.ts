@@ -38,7 +38,7 @@ const EDIT_PROBLEM_PATH =
   "/api/v1/problems/{number}/edit" satisfies keyof paths;
 
 /** Where the edit form of the Problem with the public `number` posts. */
-export function editProblemPath(number: number): string {
+export function saveEditPath(number: number): string {
   return EDIT_PROBLEM_PATH.replace("{number}", String(number));
 }
 
@@ -48,6 +48,14 @@ export function editProblemPath(number: number): string {
  */
 export function editFormPath(problem: { number: number; slug: string }) {
   return `${problemPath(problem)}/editar`;
+}
+
+/**
+ * The login page, told to come back to the Problem with the public `number` once logged in: a
+ * destination the API keeps, and the one it sends a logged-out Vote or edit to.
+ */
+export function logInToProblemPath(number: number): string {
+  return `/entrar?destino=problema-${number}`;
 }
 
 /** The orders of the list: newest first, or by Votes, most first, ties newest first. */
