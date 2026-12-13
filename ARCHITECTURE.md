@@ -399,7 +399,9 @@ crates/api/src/
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check
-    telemetry.rs           logging, the request id and the request log
+    telemetry.rs           logging, the request id and the request log: method, path, request
+                           id and client_ip, and never the query string, for every route, since a
+                           search's words travel in it (spec #268)
 crates/api/tests/          one file per feature or contract, driving the router
   common/mod.rs            what the files share: a request as a browser on the site makes it,
                            logged_in_member(), which hands a test a logged-in Member's cookie,
@@ -552,7 +554,8 @@ frontend/
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
-  proxy.ts                 gives every request its request id
+  proxy.ts                 gives every request its request id and logs it, with its method and
+                           path and never its query string, as telemetry.rs does
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
 

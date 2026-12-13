@@ -49,6 +49,26 @@ request GET /api/health/ready
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
 
+# A search carries the words searched in its query string, so both request logs record the path
+# alone, for every route (spec #268). The request id, unique to the run, picks this request's
+# lines out of the `prod` container's log, Node's and Rust's alike.
+check "the request log holds the path of a request and never its query string"
+log_id="e2e-${run}-path"
+request GET "/entrar?destino=mas-votados" -H "x-request-id: ${log_id}"
+[[ "${E2E_STATUS}" == 200 ]] || fail "/entrar?destino=mas-votados answered ${E2E_STATUS}"
+received=""
+for _ in $(seq 10); do
+    lines="$("${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "\"request_id\":\"${log_id}\"" || true)"
+    received="$(grep -F '"message":"request received"' <<<"${lines}" || true)"
+    [[ -n "${received}" ]] && break
+    sleep 1
+done
+[[ -n "${received}" ]] || fail "the prod container's log has no \"request received\" line for request ${log_id}"
+[[ "${received}" == *'"uri":"/entrar"'* ]] || fail "the request log does not hold the path /entrar: ${received}"
+[[ "${lines}" != *destino* && "${lines}" != *mas-votados* ]] ||
+    fail "a line of the prod container's log holds the query string: ${lines}"
+pass
+
 # How many pills the page fetched last shows, in E2E_PILLS.
 count_pills() {
     E2E_PILLS="$({ grep -oE 'class="vote-pill( vote-pill-spelled)?( vote-pill-voted)?"' <<<"${E2E_BODY}" || true; } | wc -l)"
