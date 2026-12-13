@@ -1,7 +1,9 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// A Problem as a read query returns it: the columns of its row, with no rule checked.
+/// A Problem as a read query returns it: the columns of its row, with no rule checked. The list
+/// and the read of one share it, so the list reads `posted_by_me` and `edited_at` too, which
+/// only the read of one sends.
 #[derive(Debug)]
 pub struct ProblemReadModel {
     pub id: Uuid,

@@ -1,7 +1,7 @@
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
-import type { PostedBy as Poster } from "@/lib/api/problems";
+import type { PostedBy as PostedByMember } from "@/lib/api/problems";
 
 // One component, so the list and a Problem's page never word the line differently. The
 // Username is plain text until the Public page exists to link to.
@@ -9,7 +9,7 @@ export async function PostedBy({
   postedBy,
   createdAt,
 }: {
-  postedBy: Poster | null;
+  postedBy: PostedByMember | null;
   createdAt: string;
 }) {
   const [t, format] = await Promise.all([

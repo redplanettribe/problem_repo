@@ -293,9 +293,10 @@ crates/api/src/
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
                            description, ProblemSitemapEntryResponse for the sitemap,
-                           PostingStateResponse for the form's read, with its refusal and wait),
-                           built with From, which adds the slug and the excerpt of the domain
-                           crate's `text`; private to http
+                           PostingStateResponse for the form's read, with its refusal and wait,
+                           PostedByResponse for Posted by), built with From, which adds the slug
+                           and the excerpt of the domain crate's `text` and the folded Username;
+                           private to http
     infrastructure/
       mod.rs
       queries.rs           the read queries (list, in its ListOrder, count, by_number, sitemap)

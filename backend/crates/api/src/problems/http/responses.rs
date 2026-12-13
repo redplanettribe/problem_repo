@@ -1,5 +1,5 @@
-//! The Problems' response DTOs. The slug and the excerpt are rules of the `domain` crate, applied
-//! in each `From` here because a read skips the domain otherwise.
+//! The Problems' response DTOs. The slug, the excerpt and the folded **Username** are rules of the
+//! `domain` crate, applied in each `From` here because a read skips the domain otherwise.
 
 use serde::Serialize;
 use time::OffsetDateTime;
