@@ -1,12 +1,17 @@
 //! The schema check `backend serve` runs at startup (ADR 0007): every migration embedded in the
 //! binary must be applied, while migrations the binary does not know (applied by a newer
 //! release before a rollback) are tolerated. Also what the migrations leave behind that no
-//! query reads yet.
+//! query reads yet, and what a search finds among the rows an older release writes.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod common;
+
 use api::{MIGRATOR, SchemaError, check_schema};
+use axum::http::{Method, StatusCode};
 use sqlx::PgPool;
+
+use common::send;
 
 fn embedded_versions() -> Vec<i64> {
     MIGRATOR
@@ -400,6 +405,33 @@ async fn a_problem_posted_without_naming_its_search_text_has_it_filled_in(pool: 
             "{expected:?} in {words:?}"
         );
     }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_posted_by_the_release_before_search_is_found_by_a_word_typed_without_its_accent(
+    pool: PgPool,
+) {
+    // The release before search posts with this statement, which never names `search`; it still
+    // serves while the migration runs, and again after a rollback (ADR 0007). What it posts
+    // must be found by the search of the release that added the column.
+    sqlx::query(
+        "INSERT INTO problems (id, title, description, place, posted_by, created_at, updated_at)
+         VALUES (gen_random_uuid(), 'Organización del JARDÍN', 'Faltan árboles', 'Barrio Niño',
+                 NULL, now(), now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let response = send(&pool, Method::GET, "/api/v1/problems/search?q=jardin", None).await;
+
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_eq!(response.body["similar"], false);
+    assert_eq!(response.body["total"], 1);
+    assert_eq!(
+        response.body["items"][0]["title"],
+        "Organización del JARDÍN"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
