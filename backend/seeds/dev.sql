@@ -1,28 +1,30 @@
--- Sample Problems and one Member for local development only; production gets no seed data (ADR 0007).
--- Applied by `just dev`, `just db-reset` and `just seed`. Idempotent: every row has a fixed id,
--- fixed timestamps and, for a Problem, a fixed number, so running it again leaves the same rows.
+-- Sample Problems, Members and Votes for local development only; production gets no seed data
+-- (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`. Idempotent: every row has a
+-- fixed key, fixed timestamps and, for a Problem, a fixed number, so running it again leaves the
+-- same rows.
 
 -- One Member to log in as on the local stack: ask for a Login code for vecina@example.test at
 -- /entrar and read it in the backend's logs (`LOGIN_CODE_SENDER=log`). She consented to the
 -- Privacy notice version in force, `CONSENT_VERSION` in the `api` crate; a test holds the two
 -- together.
+-- `tendera` and `ciclista` are there to cast Votes beside hers, and log in the same way.
 INSERT INTO members (id, username, username_folded, consented_at, consent_version)
-VALUES (
-    '019af5a0-6c00-7000-8000-0000000000a1',
-    'vecina',
-    'vecina',
-    '2026-12-01 09:00:00-05',
-    2
-)
+VALUES
+    ('019af5a0-6c00-7000-8000-0000000000a1', 'vecina', 'vecina', '2026-12-01 09:00:00-05', 2),
+    ('019af5a0-6c00-7000-8000-0000000000a2', 'tendera', 'tendera', '2026-12-02 10:00:00-05', 2),
+    ('019af5a0-6c00-7000-8000-0000000000a3', 'ciclista', 'ciclista', '2026-12-03 11:00:00-05', 2)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO logins (issuer, subject, member_id)
-VALUES ('email', 'vecina@example.test', '019af5a0-6c00-7000-8000-0000000000a1')
+VALUES
+    ('email', 'vecina@example.test', '019af5a0-6c00-7000-8000-0000000000a1'),
+    ('email', 'tendera@example.test', '019af5a0-6c00-7000-8000-0000000000a2'),
+    ('email', 'ciclista@example.test', '019af5a0-6c00-7000-8000-0000000000a3')
 ON CONFLICT (issuer, subject) DO NOTHING;
 
 -- The sample Problems keep the same numbers on every machine, 1 upward in order of creation, so
--- a local address works for everyone (ADR 0018). vecina posted them all; two have a Place and two
--- do not.
+-- a local address works for everyone (ADR 0018). vecina posted them all; three have a Place and
+-- two do not.
 INSERT INTO problems (id, number, title, description, place, posted_by, created_at, updated_at)
 VALUES
     (
@@ -64,6 +66,16 @@ VALUES
         '019af5a0-6c00-7000-8000-0000000000a1',
         '2026-12-01 19:45:00-05',
         '2026-12-01 19:45:00-05'
+    ),
+    (
+        '019af5a0-6c00-7000-8000-000000000005',
+        5,
+        'Cuidado de niños entre vecinos',
+        'Madres y padres que trabajan por turnos no encuentran quién cuide a sus hijos unas horas, aunque haya vecinos dispuestos a ayudar.',
+        'Cuenca',
+        '019af5a0-6c00-7000-8000-0000000000a1',
+        '2026-12-05 11:20:00-05',
+        '2026-12-05 11:20:00-05'
     )
 ON CONFLICT (id) DO NOTHING;
 
@@ -72,3 +84,18 @@ SELECT setval(
     'problems_number_seq',
     greatest((SELECT max(number) FROM problems), (SELECT last_value FROM problems_number_seq))
 );
+
+-- Votes that give the sample Problems different counts, so both orders of the list show
+-- something locally: 1 has 3, 2 and 4 tie at 2 (4, the newer, comes first), 5 has 1 and 3 has
+-- none. vecina voted for 1 and 4 and not for the others, so her login shows both kinds of pill.
+INSERT INTO votes (problem_id, member_id, cast_at)
+VALUES
+    ('019af5a0-6c00-7000-8000-000000000001', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-06 08:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000001', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-06 09:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000001', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-06 10:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000002', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-07 08:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000002', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-07 09:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000004', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-08 08:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000004', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-08 09:00:00-05'),
+    ('019af5a0-6c00-7000-8000-000000000005', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-09 08:00:00-05')
+ON CONFLICT (problem_id, member_id) DO NOTHING;

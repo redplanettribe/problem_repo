@@ -104,13 +104,14 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     assert_eq!(
         titles(&response.body),
         [
+            "Cuidado de niños entre vecinos",
             "Reportar baches y luminarias dañadas",
             "Inventario compartido de la feria",
             "Turnos en centros de salud del barrio",
             "Horarios de buses en tiempo real",
         ]
     );
-    assert_eq!(response.body["total"], 4);
+    assert_eq!(response.body["total"], 5);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -330,7 +331,45 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     let twice = snapshot(&pool).await;
 
-    assert_eq!(once.len(), 4);
+    assert_eq!(once.len(), 5);
+    assert_eq!(once, twice);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool: PgPool) {
+    // Both orders of the list and the tiebreak show something locally, and vecina holds some
+    // Votes and not others (spec #237).
+    async fn votes(pool: &PgPool) -> Vec<(i64, i64, Vec<String>)> {
+        sqlx::query_as(
+            "SELECT p.number, count(v.member_id),
+                    coalesce(array_agg(m.username ORDER BY m.username)
+                             FILTER (WHERE m.username IS NOT NULL), '{}')
+             FROM problems AS p
+             LEFT JOIN votes AS v ON v.problem_id = p.id
+             LEFT JOIN members AS m ON m.id = v.member_id
+             GROUP BY p.number ORDER BY p.number",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    let once = votes(&pool).await;
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    let twice = votes(&pool).await;
+
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(
+        once,
+        [
+            (1, 3, names(&["ciclista", "tendera", "vecina"])),
+            (2, 2, names(&["ciclista", "tendera"])),
+            (3, 0, names(&[])),
+            (4, 2, names(&["tendera", "vecina"])),
+            (5, 1, names(&["ciclista"])),
+        ]
+    );
     assert_eq!(once, twice);
 }
 
@@ -346,6 +385,7 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
             (2, "Turnos en centros de salud del barrio".to_owned()),
             (3, "Inventario compartido de la feria".to_owned()),
             (4, "Reportar baches y luminarias dañadas".to_owned()),
+            (5, "Cuidado de niños entre vecinos".to_owned()),
         ]
     );
 }
@@ -372,6 +412,7 @@ async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool
             (2, vecina(), Some("Chillogallo, Quito".to_owned())),
             (3, vecina(), None),
             (4, vecina(), None),
+            (5, vecina(), Some("Cuenca".to_owned())),
         ]
     );
 }
@@ -392,6 +433,7 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
     assert_eq!(
         shown,
         [
+            (&json!(5), &json!("Cuenca"), &json!("vecina")),
             (&json!(4), &Value::Null, &json!("vecina")),
             (&json!(3), &Value::Null, &json!("vecina")),
             (&json!(2), &json!("Chillogallo, Quito"), &json!("vecina")),
@@ -426,7 +468,7 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
 
     assert_eq!(
         numbered(&pool).await.last().unwrap(),
-        &(5, "After the seed".to_owned())
+        &(6, "After the seed".to_owned())
     );
 }
 
@@ -470,7 +512,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
 )]
 async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
     for number in [
-        "5",
+        "6",
         "0",
         "-1",
         "+1",

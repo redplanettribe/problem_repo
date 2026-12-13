@@ -136,7 +136,7 @@ prod-local *flags: _env
     if [[ "${seed}" == true ]]; then
         prod exec -T prod-db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo \
             < backend/seeds/dev.sql
-        echo "Seeded the sample Problems and the Member vecina."
+        echo "Seeded the sample Problems, Members and Votes."
     fi
     prod up --detach --wait --no-build prod
     url="http://localhost:$(prod port prod 8080 | cut -d: -f2)"
@@ -394,10 +394,10 @@ gen-frontend: _mountpoints
     {{ frontend }} pnpm install --frozen-lockfile
     {{ frontend }} pnpm gen:api
 
-# Load the idempotent dev seed, sample Problems and the Member vecina, into the migrated local database
+# Load the idempotent dev seed, sample Problems, Members and Votes, into the migrated local database
 seed:
     {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
-    @echo "Seeded the sample Problems and the Member vecina."
+    @echo "Seeded the sample Problems, Members and Votes."
 
 # The whole volume and not only the database, so that the server is initialised again with
 # compose.yaml's current POSTGRES_INITDB_ARGS: a database created on an old server takes the old

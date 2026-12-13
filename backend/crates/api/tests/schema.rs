@@ -128,3 +128,31 @@ async fn problems_that_predate_their_numbers_are_numbered_in_order_of_creation(p
         ]
     );
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_vote_by_the_same_member_on_the_same_problem_is_refused(pool: PgPool) {
+    // One Vote per Member per Problem is a rule the schema itself holds (spec #237).
+    sqlx::query(
+        "INSERT INTO members (id, username, username_folded, consented_at, consent_version)
+         VALUES ('019af5a0-6c00-7000-8000-0000000000a1', 'vecina', 'vecina', now(), 2)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO problems (id, title, description)
+         VALUES ('019af5a0-6c00-7000-8000-000000000001', 'Sin agua', '')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let cast = "INSERT INTO votes (problem_id, member_id, cast_at)
+                VALUES ('019af5a0-6c00-7000-8000-000000000001',
+                        '019af5a0-6c00-7000-8000-0000000000a1', now())";
+    sqlx::query(cast).execute(&pool).await.unwrap();
+
+    let second = sqlx::query(cast).execute(&pool).await.unwrap_err();
+
+    let refusal = second.as_database_error().unwrap();
+    assert_eq!(refusal.constraint(), Some("votes_pkey"));
+}
