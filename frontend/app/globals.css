@@ -347,7 +347,8 @@ a {
   }
 }
 
-/* Read by screen readers, never drawn: the search box's label, whose placeholder says the same. */
+/* Read by screen readers, never drawn: a label whose field already shows what it is for, such as
+   the search box with its placeholder. */
 .visually-hidden {
   position: absolute;
   width: 1px;
