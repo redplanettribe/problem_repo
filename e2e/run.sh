@@ -164,6 +164,9 @@ number="${problem#/problemas/}"
 number="${number%%-*}"
 card="id=\"problema-${number}\""
 
+# The card of the Problem this run posted, on a list, as `look_within` takes it.
+CARD=("${card}" '</article>' "card of Problem ${number}")
+
 # The poster's Public page: the Username this run picked is already in its folded form.
 public_page="/miembros/${username}"
 OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'
@@ -171,21 +174,21 @@ OWN_HIDDEN='<p>Las publicaciones marcadas «Oculto» solo las ves tú.</p>'
 
 check "the Username on a card of the list and on a Problem's page links to its poster's Public page"
 open_page /
-look_within "${card}" '</article>' "card of Problem ${number}"
+look_within "${CARD[@]}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to ${public_page}"
 open_page "${problem}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to ${public_page}"
 pass
 
-check "a Public page lists its Member's Problem and its count, is noindex, and shows its owner the notice"
+check "a Public page lists its Member's Problem and its count, is noindex, and shows its own Member the notice"
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
 expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
 expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
-expect_page "${OWN_NOTICE}" "owner's notice"
+expect_page "${OWN_NOTICE}" "notice to its own Member"
 [[ "${E2E_BODY}" != *"${OWN_HIDDEN}"* ]] || fail "${public_page} explains the mark \"Oculto\" with nothing Hidden"
-look_within "${card}" '</article>' "card of Problem ${number}"
+look_within "${CARD[@]}"
 expect_page ">${title}</a>" "title of Problem ${number}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to the page it is on"
 pass
@@ -283,11 +286,11 @@ for page in "${edit_page}" "${removal_page}"; do
 done
 pass
 
-check "nobody logged in sees the Public page without the owner's notice, and its pill links to /entrar?destino=problema-${number}"
+check "nobody logged in sees the Public page without the notice to its own Member, and its pill links to /entrar?destino=problema-${number}"
 open_page "${public_page}"
-[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the owner's notice"
+[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the notice to its own Member"
 expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
-look_within "${card}" '</article>' "card of Problem ${number}"
+look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
 
@@ -302,7 +305,7 @@ for page in "${edit_page}" "${removal_page}"; do
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
 done
 open_page "${public_page}"
-[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows another Member the owner's notice"
+[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows another Member the notice to its own Member"
 expect_page "${card}" "card of Problem ${number}"
 # Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
 # a count of 0 are done.
@@ -410,7 +413,7 @@ check "a Blocked Member's press of a pill on the list is refused, and the list s
 "${E2E_COMPOSE[@]}" exec -T prod backend member block --username "${username}" --reason spam >/dev/null ||
     fail "'backend member block' failed in the prod container"
 open_page /
-look_within "${card}" '</article>' "card of Problem ${number}"
+look_within "${CARD[@]}"
 read_form desde
 press
 expect_location "^/\\?error=voto-bloqueado#problema-${number}\$"
@@ -444,7 +447,7 @@ check "another Member casts a Vote from the card on its poster's Public page and
 put_session_aside
 browse_as other
 open_page "${public_page}"
-look_within "${card}" '</article>' "card of Problem ${number}"
+look_within "${CARD[@]}"
 read_form
 ! form_has desde || fail "the pill on ${public_page} sends desde=${E2E_FORM_VALUES[${E2E_FIELD}]}"
 press
@@ -465,11 +468,11 @@ count_pills
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
 pass
 
-check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's Public page, and absent from another reader's"
+check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"
 open_page "${public_page}"
 expect_page "${OWN_HIDDEN}" "line explaining the mark \"Oculto\""
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)" to its owner'
-look_within "${card}" '</article>' "card of Problem ${number}"
+expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)" to its own Member'
+look_within "${CARD[@]}"
 expect_page '<span class="hidden-badge">Oculto</span>' 'badge "Oculto"'
 count_pills
 [[ "${E2E_PILLS}" == 0 ]] || fail "the Hidden card on ${public_page} shows ${E2E_PILLS} pills"

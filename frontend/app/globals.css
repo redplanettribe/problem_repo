@@ -697,7 +697,7 @@ a {
   font-size: 0.875rem;
 }
 
-/* A Member's Public page: their own notice, then the Username, then the line of counts. */
+/* A Member's Public page: the notice to its own Member stands apart from the Username under it. */
 .public-page-own {
   margin: 0 0 2rem;
 }

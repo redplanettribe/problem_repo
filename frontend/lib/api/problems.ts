@@ -8,8 +8,6 @@ export type ProblemListItem = components["schemas"]["ProblemListItem"];
 export type PostedBy = components["schemas"]["PostedBy"];
 /** What a Member's Public page shows: their Username and one page of the Problems they posted. */
 export type PublicPage = components["schemas"]["PublicPage"];
-/** A Problem as a Public page lists it: as the list does, and whether it is Hidden. */
-export type PublicPageProblem = PublicPage["problems"]["items"][number];
 /** A Problem as the sitemap lists it: its address's parts and when it last changed. */
 export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
 /** Whether the Member asking may post a Problem now, and if not, why and for how long. */
