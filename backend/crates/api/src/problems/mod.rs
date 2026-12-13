@@ -9,14 +9,15 @@
 //!
 //! What it re-exports beside its routes is for a feature that hangs from a **Problem**, as a
 //! **Report** does: how a request names one, the read that finds it among those anyone may
-//! see, and its address on the site.
+//! see, and its address on the site; and where **Votes** are kept, for the Members feature's
+//! command that removes a **Blocked** **Member's** Votes.
 
 mod http;
 mod infrastructure;
 mod operator;
 
 pub use http::{problem_number, problem_number_path, problem_path, routes};
-pub use infrastructure::by_number;
+pub use infrastructure::{PgVoteRepository, by_number};
 pub use operator::{
     ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
     problem_number_given, unhide_problem_by_number,

@@ -56,6 +56,13 @@ impl InMemoryProblems {
         self
     }
 
+    /// Keeps a **Vote** by `member_id` on the **Problem** numbered `number`, whatever its
+    /// state.
+    pub fn with_vote(self, number: i64, member_id: MemberId) -> Self {
+        self.votes.borrow_mut().push((number, member_id));
+        self
+    }
+
     /// Every **Problem** posted, in the order it was stored.
     pub fn posts(&self) -> Vec<Post> {
         self.posts.borrow().clone()
@@ -236,6 +243,14 @@ impl VoteRepository for InMemoryProblems {
             .borrow_mut()
             .retain(|vote| *vote != (number, member_id));
         Ok(Voting::Done(problem))
+    }
+
+    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError> {
+        self.check()?;
+        let mut votes = self.votes.borrow_mut();
+        let before = votes.len();
+        votes.retain(|(_, voter)| *voter != member_id);
+        Ok(u64::try_from(before - votes.len()).unwrap())
     }
 }
 

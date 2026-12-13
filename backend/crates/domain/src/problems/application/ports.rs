@@ -153,4 +153,8 @@ pub trait VoteRepository {
     /// Deletes the **Vote** of the **Member** `member_id` on the **Problem** numbered
     /// `number`, if they hold one.
     async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError>;
+
+    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem**,
+    /// **Hidden** ones included, in one step, and answers how many it deleted.
+    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError>;
 }

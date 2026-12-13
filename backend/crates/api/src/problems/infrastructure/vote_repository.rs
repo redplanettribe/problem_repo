@@ -4,9 +4,10 @@ use domain::problems::application::{VoteRepository, VotedProblem, Voting};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-/// The **Votes** in Postgres. Each write is one statement that finds the **Problem** among
-/// those anyone can see, as `visible_problems!` decides for the reads, so a **Hidden** one is
-/// no **Problem** here, even to the **Member** it is **posted by**.
+/// The **Votes** in Postgres. Each write is one statement. A **Member's** cast and withdraw
+/// find the **Problem** among those anyone can see, as `visible_problems!` decides for the
+/// reads, so a **Hidden** one is no **Problem** here, even to the **Member** it is
+/// **posted by**; the maintainer's removal reaches every Problem.
 pub struct PgVoteRepository<'a> {
     pool: &'a PgPool,
 }
@@ -96,6 +97,18 @@ impl VoteRepository for PgVoteRepository<'_> {
         .await
         .map_err(failed("withdraw the Vote"))?;
         Ok(found.voting(number))
+    }
+
+    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError> {
+        // One statement, so one transaction: every Vote goes, on a Hidden Problem too, or none.
+        let removed = sqlx::query!(
+            "DELETE FROM votes WHERE member_id = $1",
+            member_id.as_uuid()
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("remove the Member's Votes"))?;
+        Ok(removed.rows_affected())
     }
 }
 

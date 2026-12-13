@@ -1,6 +1,7 @@
 //! A **Member** casting and withdrawing a **Vote**, on a freshly migrated Postgres per test: the
 //! two form routes, where they send the browser, and what the `votes` table keeps; then what
-//! the reads say of **Votes**, and the list ordered by them.
+//! the reads say of **Votes**, and the list ordered by them; then the Operator's command that
+//! removes a **Blocked** **Member's** **Votes**.
 //!
 //! The casting tests read the table itself, for who holds each **Vote**, which no read shows.
 //! What a **Vote** leaves in the logs is in `vote_logging.rs`.
@@ -10,8 +11,8 @@
 mod common;
 
 use api::{
-    MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number, problem_number_given,
-    unhide_problem_by_number,
+    MemberCommandError, MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number,
+    problem_number_given, remove_votes_by_username, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -699,4 +700,111 @@ async fn after_a_member_who_voted_leaves_the_site_the_counts_drop(pool: PgPool) 
         [(4, 1, false), (3, 1, true), (1, 1, false), (2, 0, false)]
     );
     assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
+}
+
+// Removing a **Blocked** **Member's** **Votes**: the Operator's command, called through the
+// function the `backend` binary calls.
+
+/// Every **Vote**, as the number of its **Problem** and who holds it, in that order.
+async fn every_vote(pool: &PgPool) -> Vec<(i64, Uuid)> {
+    sqlx::query_as(
+        "SELECT number, member_id FROM votes JOIN problems ON problems.id = problem_id
+         ORDER BY number, member_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn remove_votes_of(pool: &PgPool, username: &str) -> Result<u64, MemberCommandError> {
+    remove_votes_by_username(pool, &common::block_list_key(), username).await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_included(
+    pool: PgPool,
+) {
+    let [ana, jose, bea] = four_problems_with_votes(&pool).await;
+    let problem = ProblemToHide::read("3", "spam", None).unwrap();
+    hide_problem_by_number(&pool, &problem).await.unwrap();
+    block(&pool, "jose").await;
+
+    let removed = remove_votes_of(&pool, "JOSÉ").await;
+
+    assert_eq!(removed, Ok(2));
+    let mut expected = vec![(1, id_of(&bea)), (3, id_of(&ana)), (4, id_of(&bea))];
+    expected.sort_unstable();
+    assert_eq!(every_vote(&pool).await, expected);
+    unhide_problem_by_number(&pool, 3).await.unwrap();
+    assert_eq!(
+        listed(&list_as(&pool, "?order=votes", Some(&jose.cookie)).await),
+        [(4, 1, false), (3, 1, false), (1, 1, false), (2, 0, false)]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_member_with_no_votes_has_none_removed_and_nothing_changes(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+    logged_in_member(&pool, "Carla").await;
+    block(&pool, "carla").await;
+    let before = every_vote(&pool).await;
+
+    let removed = remove_votes_of(&pool, "carla").await;
+
+    assert_eq!(removed, Ok(0));
+    assert_eq!(every_vote(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_the_votes_of_a_member_who_is_not_blocked_says_so_and_changes_nothing(
+    pool: PgPool,
+) {
+    four_problems_with_votes(&pool).await;
+    let before = every_vote(&pool).await;
+
+    let removed = remove_votes_of(&pool, "jose").await;
+
+    assert_eq!(removed, Err(MemberCommandError::MayWrite));
+    let said = MemberCommandError::MayWrite.to_string();
+    assert!(
+        said.contains("not Blocked") && said.ends_with("nothing changed"),
+        "{said}"
+    );
+    assert_eq!(every_vote(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_the_votes_of_a_member_whose_block_has_lapsed_but_is_not_lifted_changes_nothing(
+    pool: PgPool,
+) {
+    four_problems_with_votes(&pool).await;
+    block(&pool, "jose").await;
+    sqlx::query(
+        "UPDATE logins SET blocked_until = now() - interval '1 minute'
+         WHERE blocked_until IS NOT NULL",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before = every_vote(&pool).await;
+
+    let removed = remove_votes_of(&pool, "jose").await;
+
+    assert_eq!(removed, Err(MemberCommandError::MayWrite));
+    assert_eq!(every_vote(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_the_votes_of_a_username_nobody_has_says_so_and_changes_nothing(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+    let before = every_vote(&pool).await;
+
+    let removed = remove_votes_of(&pool, "nadie").await;
+
+    assert_eq!(removed, Err(MemberCommandError::NoMember));
+    assert_eq!(
+        MemberCommandError::NoMember.to_string(),
+        "no Member has that Username; nothing changed"
+    );
+    assert_eq!(every_vote(&pool).await, before);
 }
