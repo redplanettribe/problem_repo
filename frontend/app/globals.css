@@ -312,6 +312,51 @@ a {
   cursor: pointer;
 }
 
+/* The search box sits in the header's row, after the site's name, which pushes it right. */
+.site-header-search {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.site-header-search input {
+  width: 9.5rem;
+  min-width: 0;
+  padding: 0.25rem 0.6rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+/* On a phone the name, the links and the box each take a line, the box at full width. */
+@media (max-width: 40rem) {
+  .site-header .site-name {
+    flex-basis: 100%;
+  }
+
+  .site-header-search {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .site-header-search input {
+    flex: 1;
+    width: auto;
+  }
+}
+
+/* Read by screen readers, never drawn: the search box's label, whose placeholder says the same. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .site-footer {
   display: flex;
   flex-wrap: wrap;

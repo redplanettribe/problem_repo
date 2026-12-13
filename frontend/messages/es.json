@@ -187,6 +187,9 @@
     "home": "Ver los Problemas"
   },
   "Header": {
+    "searchLabel": "Buscar Problemas",
+    "searchPlaceholder": "Buscar…",
+    "search": "Buscar",
     "post": "Publicar un Problema",
     "logIn": "Entrar",
     "logOut": "Salir"

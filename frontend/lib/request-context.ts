@@ -1,6 +1,10 @@
 import { cookies, headers } from "next/headers";
 
 import { REQUEST_ID_HEADER } from "./request-id";
+import {
+  SEARCHED_WORDS_HEADER,
+  searchedWordsFromHeader,
+} from "./searched-words";
 
 // The id proxy.ts gave the request being rendered, or undefined outside a request (headers()
 // throws there), so an API call made outside a render still works, just without an id.
@@ -9,6 +13,18 @@ export async function currentRequestId(): Promise<string | undefined> {
     return (await headers()).get(REQUEST_ID_HEADER) ?? undefined;
   } catch {
     return undefined;
+  }
+}
+
+// The words proxy.ts found in a request to /buscar, for the header's search box; an empty string
+// on any other page, and outside a request.
+export async function currentSearchedWords(): Promise<string> {
+  try {
+    return searchedWordsFromHeader(
+      (await headers()).get(SEARCHED_WORDS_HEADER),
+    );
+  } catch {
+    return "";
   }
 }
 

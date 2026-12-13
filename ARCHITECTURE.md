@@ -557,8 +557,10 @@ frontend/
       members.ts           the Members API module: currentMember(), cached for the request being
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
-    *.ts                   helpers with no UI: the logger, the request id and the cookies an API
-                           call forwards (request-context.ts), the site and API URLs,
+    *.ts                   helpers with no UI: the logger, the request id, the cookies an API
+                           call forwards and the words the header's search box holds
+                           (request-context.ts), where the box searches and how its words travel
+                           from proxy.ts (searched-words.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Problem
                            an address segment names, or its 308 or 404 (problem-address.ts),
                            the Public page an address segment and a `pagina` name, or its 308
@@ -570,7 +572,8 @@ frontend/
   messages/es.json         the Spanish copy
   public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
   proxy.ts                 gives every request its request id and logs it, with its method and
-                           path and never its query string, as telemetry.rs does
+                           path and never its query string, as telemetry.rs does; on /buscar it
+                           hands the words searched on to the header's search box
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
 
