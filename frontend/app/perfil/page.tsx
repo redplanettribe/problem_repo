@@ -19,7 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ProfilePage() {
   const member = await currentMemberWithCurrentConsent();
   if (!member) redirect("/entrar");
-  const [t, format, posted] = await Promise.all([
+  const [t, format, problemsPosted] = await Promise.all([
     getTranslations("ProfilePage"),
     getFormatter(),
     countOwnProblems(member.usernameFolded),
@@ -70,11 +70,11 @@ export default async function ProfilePage() {
       </p>
       <section className="profile-section">
         <h2>{t("posted.title")}</h2>
-        {posted > 0 ? (
+        {problemsPosted > 0 ? (
           <>
             <p>
               {t.rich("posted.problems", {
-                count: posted,
+                count: problemsPosted,
                 page: (chunks: ReactNode) => (
                   <Link href={publicPage}>{chunks}</Link>
                 ),

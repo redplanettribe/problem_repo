@@ -11,19 +11,18 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  * their consent is to the Privacy notice in force: a Member whose consent is to an older version
  * is sent to the re-consent page and this never answers.
  *
- * Every page that renders for a logged-in Member asks through this, except the three a Member
- * must reach before accepting: the re-consent page itself, the Privacy notice they are asked to
- * accept, and the leave confirmation, which is how they decline; and the confirmation of
- * removing a Problem, since erasing what they posted never depends on consenting to more. The
- * Member's own Public page and the page of a Problem they posted ask through
- * `requireCurrentConsentUnlessTheirs` instead, as they are the way from the leave confirmation
- * to that confirmation. A
- * check in the root layout would not do: it cannot tell those pages apart, and a layout does
- * not render again when the Member follows a link from one of them.
+ * Every page that renders for a logged-in Member asks through this, except those a Member on
+ * an older consent must still reach: the re-consent page itself, the Privacy notice they are
+ * asked to accept, and the leave confirmation, which is how they decline; the confirmation of
+ * removing a Problem, since erasing what they posted never depends on consenting to more; and
+ * their own Public page and the page of a Problem they posted, which ask through
+ * `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
+ * removal. A check in the root layout would not do: it cannot tell those pages apart, and a
+ * layout does not render again when the Member follows a link from one of them.
  */
 export async function currentMemberWithCurrentConsent(): Promise<CurrentMember | null> {
   const member = await currentMember();
-  if (member && !member.consentIsCurrent) redirect(RECONSENT_PAGE);
+  requireCurrentConsentUnlessTheirs(member, false);
   return member;
 }
 
@@ -33,9 +32,8 @@ export async function currentMemberWithCurrentConsent(): Promise<CurrentMember |
  *
  * Declining the new notice must still let a Member remove what they posted before leaving
  * (spec #249): the leave confirmation links to their Public page, whose cards lead to each
- * Problem's page and its "Eliminar". Only reading those pages is let through; every write from
- * them but a removal, a Vote or an edit, is still sent to the re-consent page by the API or the
- * edit page.
+ * Problem's page and its "Eliminar". Only reading those pages is let through; a Vote or an edit
+ * pressed from them still lands on the re-consent page, sent there by the API or the edit page.
  */
 export function requireCurrentConsentUnlessTheirs(
   member: CurrentMember | null,

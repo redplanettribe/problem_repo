@@ -28,7 +28,7 @@ const CONSEQUENCES = [
 export default async function LeavePage() {
   const member = await currentMember();
   if (!member) redirect("/entrar");
-  const [t, posted] = await Promise.all([
+  const [t, problemsPosted] = await Promise.all([
     getTranslations("LeavePage"),
     countOwnProblems(member.usernameFolded),
   ]);
@@ -47,12 +47,12 @@ export default async function LeavePage() {
       <ul className="consequences">
         {CONSEQUENCES.map((consequence) => (
           <li key={consequence}>
-            {consequence === "posts" && posted > 0
+            {consequence === "posts" && problemsPosted > 0
               ? // Once gone, nobody but a maintainer can remove what they posted, so a Member
                 // with something still on the site, Hidden or not, is told so and how much,
                 // with a link to where they can remove it first (spec #249).
                 t.rich("consequences.postsToRemove", {
-                  count: posted,
+                  count: problemsPosted,
                   page: (chunks: ReactNode) => (
                     <Link href={publicPagePath(member.usernameFolded)}>
                       {chunks}
