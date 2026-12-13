@@ -86,6 +86,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/reports",
+            "/api/v1/problems/{number}/vote",
+            "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
         ]
     );
@@ -203,6 +205,31 @@ fn sending_a_report_takes_a_form_with_no_cookie_and_answers_with_a_redirect() {
     // Anyone may report, and nothing stored names a logged-in reporter, so no cookie is read.
     assert!(send["security"].is_null());
     assert!(send["responses"]["303"].is_object());
+}
+
+#[test]
+fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_with_a_redirect() {
+    let document = document();
+    for path in [
+        "/api/v1/problems/{number}/vote",
+        "/api/v1/problems/{number}/vote/withdraw",
+    ] {
+        let vote = &document["paths"][path]["post"];
+
+        assert_eq!(
+            vote["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+            "#/components/schemas/VoteForm",
+            "{path}"
+        );
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(
+            vote["security"],
+            json!([{}, { "sessionCookie": [] }]),
+            "{path}"
+        );
+        assert!(vote["responses"]["303"].is_object(), "{path}");
+        assert!(vote["responses"]["404"].is_object(), "{path}");
+    }
 }
 
 #[test]

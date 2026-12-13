@@ -3,7 +3,9 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::MemberId;
-use domain::problems::application::{self, PostProblemError, PostingRequest, ProblemPosted};
+use domain::problems::application::{
+    self, PostProblemError, PostingRequest, ProblemPosted, VoteError, VoteRequest, VotedProblem,
+};
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -11,15 +13,16 @@ use uuid::Uuid;
 
 use super::address::problem_number;
 use super::posting_outcome;
-use super::requests::ProblemForm;
+use super::requests::{ProblemForm, VoteForm};
 use super::responses::{
     PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse,
 };
+use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
-use crate::problems::infrastructure::{self, PgProblemRepository};
+use crate::problems::infrastructure::{self, PgProblemRepository, PgVoteRepository};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -28,6 +31,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read))
         .routes(routes!(sitemap))
         .routes(routes!(posting_state))
+        .routes(routes!(cast_vote))
+        .routes(routes!(withdraw_vote))
 }
 
 /// One page of Problems, newest first, each with its excerpt rather than its whole description.
@@ -324,4 +329,214 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
         PostProblemError::NoMember => Ok(posting_outcome::log_in_first()),
         PostProblemError::Repository(error) => Err(error.into()),
     }
+}
+
+/// A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill
+/// was pressed.
+///
+/// The pill is a plain HTML form that posts here, so every answer but a malformed or
+/// cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
+/// it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
+/// the list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the
+/// Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
+/// Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
+/// vote for a Problem they posted, and the Problem's last change does not move. The checks run
+/// in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
+/// logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
+/// older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
+/// pill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see
+/// has the number, as when it is Hidden, even to the Member who posted it: it is
+/// `/problemas/<number>`, which renders the `404` page.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote",
+    tag = "problems",
+    operation_id = "castVote",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    request_body(content = VoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was cast, or already was, and `Location` is where the pill \
+                           was pressed; or it was refused and `Location` is the login page, the \
+                           page that asks to accept the Privacy notice, where the pill was \
+                           pressed with an `error`, or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn cast_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<VoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, Vote::Cast, member, number, form).await
+}
+
+/// A logged-in Member withdraws their Vote on a Problem, then the browser is sent back where
+/// the pill was pressed.
+///
+/// It answers as casting a Vote does, from the same checks in the same order, with the same
+/// `desde` and the same addresses. A Member who holds no Vote on the Problem is answered the
+/// same as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's
+/// Vote stays. A Vote on a Hidden Problem stays, and counts again once it is shown.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote/withdraw",
+    tag = "problems",
+    operation_id = "withdrawVote",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    request_body(content = VoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was withdrawn, or there was none, and `Location` is where \
+                           the pill was pressed; or it was refused and `Location` is the login \
+                           page, the page that asks to accept the Privacy notice, where the \
+                           pill was pressed with an `error`, or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn withdraw_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<VoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, Vote::Withdraw, member, number, form).await
+}
+
+/// Which of the pill's two forms was posted. Two actions, not a toggle, so a request sent
+/// twice never flips a **Vote** the **Member** did not mean to flip.
+#[derive(Debug, Clone, Copy)]
+enum Vote {
+    Cast,
+    Withdraw,
+}
+
+/// Hands a **Vote** to its use case and answers where the browser goes next.
+///
+/// Neither the **Vote** nor its withdrawal is logged with the **Member's** id: only the count
+/// is public, and a log line naming who voted for which **Problem** would be a list of voters
+/// kept where leaving the site cannot erase it (spec #237). A **Blocked** Member's refusal is
+/// logged with their id, as for posting.
+async fn vote(
+    state: &AppState,
+    vote: Vote,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<VoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| problem_number(&number))
+        .ok_or(AppError::NoProblem)?;
+    // Nobody logged in answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return Ok(vote_outcome::log_in_first(number));
+    };
+    let Form(form) = form?;
+    let from = VotedFrom::from_desde(&form.desde);
+    let request = VoteRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        number,
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let votes = PgVoteRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let voted = match vote {
+        Vote::Cast => application::cast_vote(&members, &votes, request, now).await,
+        Vote::Withdraw => application::withdraw_vote(&members, &votes, request, now).await,
+    };
+    match voted {
+        Ok(VotedProblem { number, title }) => {
+            let problem = VotedOn {
+                number,
+                title: Some(&title),
+            };
+            Ok(vote_outcome::voted(from, &problem))
+        }
+        Err(VoteError::ConsentNotCurrent) => Ok(vote_outcome::accept_privacy_notice_first()),
+        Err(VoteError::Blocked) => {
+            tracing::info!(member_id = %member.id(), number, "a Blocked Member's Vote was refused");
+            blocked(state, from, number).await
+        }
+        Err(VoteError::NoProblem) => Ok(vote_outcome::no_problem(number)),
+        Err(VoteError::NoMember) => Ok(vote_outcome::log_in_first(number)),
+        Err(VoteError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// Back where a **Blocked** **Member** pressed the pill. The refusal came before the
+/// **Problem** was looked for, so its page's address is read here, as anyone sees it; with no
+/// such **Problem**, it is the bare number, which renders the `404` page.
+async fn blocked(state: &AppState, from: VotedFrom, number: i64) -> Result<Response, AppError> {
+    if from != VotedFrom::ProblemPage {
+        let problem = VotedOn {
+            number,
+            title: None,
+        };
+        return Ok(vote_outcome::blocked(from, &problem));
+    }
+    let Some(problem) = infrastructure::by_number(&state.pool, number, None).await? else {
+        return Ok(vote_outcome::no_problem(number));
+    };
+    let problem = VotedOn {
+        number,
+        title: Some(&problem.title),
+    };
+    Ok(vote_outcome::blocked(from, &problem))
 }

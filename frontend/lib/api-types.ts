@@ -387,6 +387,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill
+         *     was pressed.
+         * @description The pill is a plain HTML form that posts here, so every answer but a malformed or
+         *     cross-site request, or a number that is not one, is a `303`. The form's `desde` names where
+         *     it was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,
+         *     the list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the
+         *     Problem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the
+         *     Problem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may
+         *     vote for a Problem they posted, and the Problem's last change does not move. The checks run
+         *     in this order, and the first that fails answers; nothing changes on any refusal. Nobody is
+         *     logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an
+         *     older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the
+         *     pill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see
+         *     has the number, as when it is Hidden, even to the Member who posted it: it is
+         *     `/problemas/<number>`, which renders the `404` page.
+         */
+        post: operations["castVote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/vote/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member withdraws their Vote on a Problem, then the browser is sent back where
+         *     the pill was pressed.
+         * @description It answers as casting a Vote does, from the same checks in the same order, with the same
+         *     `desde` and the same addresses. A Member who holds no Vote on the Problem is answered the
+         *     same as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's
+         *     Vote stays. A Vote on a Hidden Problem stays, and counts again once it is shown.
+         */
+        post: operations["withdrawVote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/session/logout": {
         parameters: {
             query?: never;
@@ -747,6 +804,15 @@ export interface components {
              *     whose code is not 6 digits.
              */
             code?: string;
+        };
+        /** @description What the pill of a **Problem** posts, to cast a **Vote** or withdraw one. */
+        VoteForm: {
+            /**
+             * @description Where the pill was pressed, which the browser is sent back to: `lista` (the list,
+             *     newest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the
+             *     **Problem's** own page.
+             */
+            desde?: string;
         };
         /**
          * @description A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in
@@ -1408,6 +1474,132 @@ export interface operations {
         };
         responses: {
             /** @description The Report was received and `Location` is the Problem's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Problem has the number and `Location` is `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    castVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["VoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was cast, or already was, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    withdrawVote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["VoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was withdrawn, or there was none, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/problemas/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

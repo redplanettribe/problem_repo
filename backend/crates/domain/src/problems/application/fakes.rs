@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 
 use time::OffsetDateTime;
 
-use super::ports::{CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState};
+use super::ports::{
+    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, VoteRepository,
+    VotedProblem, Voting,
+};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{CapsInForce, Hiding, Problem};
@@ -18,12 +21,13 @@ pub struct Post {
     pub posted_by: MemberId,
 }
 
-/// The state of each **Problem**, by number, and the ones **Members** posted, kept in memory.
-/// It can be told to fail, and that a **Member** left the site.
+/// The state of each **Problem**, by number, the ones **Members** posted and the **Votes** on
+/// them, kept in memory. It can be told to fail, and that a **Member** left the site.
 #[derive(Default)]
 pub struct InMemoryProblems {
     states: RefCell<BTreeMap<i64, ProblemState>>,
     posts: RefCell<Vec<Post>>,
+    votes: RefCell<Vec<(i64, MemberId)>>,
     departed: RefCell<Vec<MemberId>>,
     failing: Cell<bool>,
 }
@@ -44,6 +48,12 @@ impl InMemoryProblems {
     /// Every **Problem** posted, in the order it was stored.
     pub fn posts(&self) -> Vec<Post> {
         self.posts.borrow().clone()
+    }
+
+    /// Every **Vote**, as the number of the **Problem** and the **Member** who holds it, in the
+    /// order it was cast.
+    pub fn votes(&self) -> Vec<(i64, MemberId)> {
+        self.votes.borrow().clone()
     }
 
     /// Makes every later call fail.
@@ -76,6 +86,25 @@ impl InMemoryProblems {
             across_the_site: posted_at(None),
             by_the_member: posted_at(Some(member_id)),
         }
+    }
+
+    /// The **Problem** numbered `number` if anyone can see it, or why a **Vote** on it by
+    /// `member_id` changes nothing.
+    fn votable(&self, number: i64, member_id: MemberId) -> Result<VotedProblem, Voting> {
+        if self.departed.borrow().contains(&member_id) {
+            return Err(Voting::NoMember);
+        }
+        if self.states.borrow().get(&number) != Some(&ProblemState::Shown) {
+            return Err(Voting::NoProblem);
+        }
+        let title = self
+            .posts
+            .borrow()
+            .iter()
+            .find(|post| post.number == number)
+            .map(|post| post.problem.title().to_owned())
+            .unwrap_or_default();
+        Ok(VotedProblem { number, title })
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -164,5 +193,37 @@ impl ProblemRepository for InMemoryProblems {
     ) -> Result<CountedPosts, RepositoryError> {
         self.check()?;
         Ok(self.counted(member_id, after))
+    }
+}
+
+impl VoteRepository for InMemoryProblems {
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        _cast_at: OffsetDateTime,
+    ) -> Result<Voting, RepositoryError> {
+        self.check()?;
+        let problem = match self.votable(number, member_id) {
+            Ok(problem) => problem,
+            Err(unchanged) => return Ok(unchanged),
+        };
+        let vote = (number, member_id);
+        if !self.votes.borrow().contains(&vote) {
+            self.votes.borrow_mut().push(vote);
+        }
+        Ok(Voting::Done(problem))
+    }
+
+    async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError> {
+        self.check()?;
+        let problem = match self.votable(number, member_id) {
+            Ok(problem) => problem,
+            Err(unchanged) => return Ok(unchanged),
+        };
+        self.votes
+            .borrow_mut()
+            .retain(|vote| *vote != (number, member_id));
+        Ok(Voting::Done(problem))
     }
 }

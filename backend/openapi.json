@@ -910,6 +910,188 @@
         }
       }
     },
+    "/api/v1/problems/{number}/vote": {
+      "post": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill\nwas pressed.",
+        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,\nthe list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the\nProblem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the\nProblem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may\nvote for a Problem they posted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
+        "operationId": "castVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was cast, or already was, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/problems/{number}/vote/withdraw": {
+      "post": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "A logged-in Member withdraws their Vote on a Problem, then the browser is sent back where\nthe pill was pressed.",
+        "description": "It answers as casting a Vote does, from the same checks in the same order, with the same\n`desde` and the same addresses. A Member who holds no Vote on the Problem is answered the\nsame as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's\nVote stays. A Vote on a Hidden Problem stays, and counts again once it is shown.",
+        "operationId": "withdrawVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was withdrawn, or there was none, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/session/logout": {
       "post": {
         "tags": [
@@ -1491,6 +1673,16 @@
           "code": {
             "type": "string",
             "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
+          }
+        }
+      },
+      "VoteForm": {
+        "type": "object",
+        "description": "What the pill of a **Problem** posts, to cast a **Vote** or withdraw one.",
+        "properties": {
+          "desde": {
+            "type": "string",
+            "description": "Where the pill was pressed, which the browser is sent back to: `lista` (the list,\nnewest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the\n**Problem's** own page."
           }
         }
       },

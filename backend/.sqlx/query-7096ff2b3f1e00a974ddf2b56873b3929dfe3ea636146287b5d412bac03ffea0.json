@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH problem AS (\n                   SELECT id, title FROM problems WHERE number = $1 AND hidden_at IS NULL\n               ), withdrawn AS (\n                   DELETE FROM votes USING problem\n                   WHERE votes.problem_id = problem.id AND votes.member_id = $2\n               )\n               SELECT (SELECT title FROM problem) AS title,\n                      EXISTS (SELECT 1 FROM members WHERE id = $2) AS \"member!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "member!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "7096ff2b3f1e00a974ddf2b56873b3929dfe3ea636146287b5d412bac03ffea0"
+}
