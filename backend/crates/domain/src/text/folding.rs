@@ -1,10 +1,12 @@
 //! The folding of ADR 0013: lowercased, accents removed, ñ read as n.
 //!
 //! A **Username** is unique on its folded form, and a slug starts from the folded title (ADR
-//! 0018), so both share this one definition rather than two that could drift apart.
+//! 0018), so both share this one definition rather than two that could drift apart. Search
+//! folds in the database, with `search_fold`, and a test holds that function to this one.
 
 /// The folded form of `text`, character by character.
-pub(crate) fn fold_all(text: &str) -> String {
+#[must_use]
+pub fn fold_all(text: &str) -> String {
     text.chars().map(fold).collect()
 }
 

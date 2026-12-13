@@ -276,3 +276,27 @@ impl Buffer {
             .collect()
     }
 }
+
+/// Puts back into `table` the rows of `rows`, a JSON array of `to_jsonb` rows, as a restore of a
+/// backup does. Generated columns, such as a Problem's `search`, are left for the database to
+/// compute, as `pg_restore` leaves them.
+pub async fn restore_rows(pool: &PgPool, table: &str, rows: &str) {
+    let columns: String = sqlx::query_scalar(
+        "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute
+         WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+           AND attgenerated = ''",
+    )
+    .bind(table)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let sql = format!(
+        "INSERT INTO {table} ({columns})
+         SELECT {columns} FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(rows)
+        .execute(pool)
+        .await
+        .unwrap();
+}

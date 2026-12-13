@@ -52,9 +52,9 @@ Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its
 crates/domain/src/
   lib.rs
   text/                    rules about text that belong to no feature in particular
-    mod.rs                 re-exports slug and excerpt; the folding and one_line stay inside
-                           the crate
-    folding.rs             the folding of ADR 0013 a Username and a slug share
+    mod.rs                 re-exports slug, excerpt and fold_all, which the api crate's tests
+                           hold the database's search_fold to; one_line stays inside the crate
+    folding.rs             the folding of ADR 0013 a Username, a slug and a search share
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
     one_line.rs            a text read as one line, as a title, a Place and an excerpt are; and
