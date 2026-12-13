@@ -240,17 +240,23 @@ async fn search(
     let reader = member.map(|CurrentMember(member)| member.id());
     // An empty query matches nothing, so words that clean to nothing never reach the database.
     let found = if query.is_empty() {
-        ProblemSearchReadModel {
+        ProblemSearchReadModel::Matched {
             problems: Vec::new(),
             total: 0,
-            fell_back: false,
         }
     } else {
         infrastructure::search(&state.pool, &query, page.limit(), page.offset(), reader).await?
     };
-    let similar = found.fell_back && found.total > 0;
-    let matched = if found.fell_back { 0 } else { found.total };
-    tracing::info!(matched, fell_back = found.fell_back, "a search ran");
+    let (problems, total, fell_back) = match found {
+        ProblemSearchReadModel::Matched { problems, total } => (problems, total, false),
+        ProblemSearchReadModel::Similar(problems) => {
+            let listed = i64::try_from(problems.len()).unwrap_or(i64::MAX);
+            (problems, listed, true)
+        }
+    };
+    let matched = if fell_back { 0 } else { total };
+    tracing::info!(matched, fell_back, "a search ran");
+    let similar = fell_back && total > 0;
     // Similar Problems are one page, whatever page was asked for.
     let page = if similar {
         PageRequest {
@@ -260,13 +266,12 @@ async fn search(
     } else {
         page
     };
-    let items = found
-        .problems
+    let items = problems
         .into_iter()
         .map(ProblemListItemResponse::from)
         .collect();
     Ok(Json(ProblemSearchResultsResponse {
-        page: Page::new(page, items, found.total),
+        page: Page::new(page, items, total),
         query,
         similar,
     }))

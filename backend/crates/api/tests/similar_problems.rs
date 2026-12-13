@@ -91,7 +91,7 @@ const FOUND: [(&str, &str); 38] = [
     ("contaminasion", "Contaminación del río Machángara"),
     ("machangra", "Contaminación del río Machángara"),
     ("pabimentar", "Calle de tierra sin pavimentar"),
-    // 0.55: lost at the spec's starting value of 0.55.
+    // 0.545: lost at the spec's starting value of 0.55.
     ("pavimetnar", "Calle de tierra sin pavimentar"),
     ("bendedores", "Aceras invadidas por vendedores"),
     ("selular", "Señal de celular débil en el barrio"),

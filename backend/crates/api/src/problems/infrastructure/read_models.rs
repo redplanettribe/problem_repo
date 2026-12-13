@@ -50,12 +50,16 @@ pub struct PostedByMemberCountReadModel {
     pub any_hidden: bool,
 }
 
-/// What a search found: one page of the Problems that match, best first, and how many match
-/// across every page; or, when it fell back, the similar Problems and how many are listed.
+/// What a search found.
 #[derive(Debug)]
-pub struct ProblemSearchReadModel {
-    pub problems: Vec<ProblemReadModel>,
-    pub total: i64,
-    /// Whether nothing matched and the search looked for similar Problems, found or not.
-    pub fell_back: bool,
+pub enum ProblemSearchReadModel {
+    /// One page of the Problems that match, best first, and how many match across every page;
+    /// none at all when nothing matched and nothing was left to compare for similar ones.
+    Matched {
+        problems: Vec<ProblemReadModel>,
+        total: i64,
+    },
+    /// Nothing matched: the Problems similar to the words instead, most similar first, at most
+    /// one page of them and perhaps none.
+    Similar(Vec<ProblemReadModel>),
 }

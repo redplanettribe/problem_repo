@@ -298,7 +298,7 @@ async fn organizaciones_finds_organizacion(pool: PgPool) {
 /// A known miss, accepted in #164 (spec #268, "Known misses"): a test so that a change that
 /// fixes or worsens it is seen. The exact search misses it, so it comes back only as similar.
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn organizacion_does_not_find_organizaciones(pool: PgPool) {
+async fn organizacion_finds_organizaciones_only_as_similar(pool: PgPool) {
     Stored::titled("Organizaciones del barrio")
         .store(&pool)
         .await;
@@ -855,4 +855,26 @@ async fn a_similar_problem_is_what_the_list_sends_of_it(pool: PgPool) {
     let list = send(&pool, Method::GET, "/api/v1/problems", None).await;
 
     assert_eq!(similar.body["items"], list.body["items"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn words_left_out_with_a_minus_are_similar_to_nothing(pool: PgPool) {
+    Stored::titled("Basura en la esquina").store(&pool).await;
+
+    for words in ["-basura", "-\"basura en la esquina\""] {
+        let response = search(&pool, words).await;
+
+        assert_eq!(response.status, StatusCode::OK, "{words}");
+        assert_eq!(response.body, nothing_found(words), "{words}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_typo_beside_a_word_left_out_is_compared_without_it(pool: PgPool) {
+    Stored::titled("Semáforo dañado").store(&pool).await;
+
+    let response = search(&pool, "semafaro -xilofono").await;
+
+    assert_eq!(titles(&response), ["Semáforo dañado"]);
+    assert_eq!(response.body["similar"], true);
 }

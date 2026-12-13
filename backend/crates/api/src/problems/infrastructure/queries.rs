@@ -3,6 +3,7 @@ use domain::problems::ListedRemoval;
 use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::read_models::{
     PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
@@ -112,14 +113,14 @@ const SEARCH_STATEMENT_TIMEOUT: &str = "2s";
 /// allows. Scores are shares of a word's trigrams, so they fall on fractions: every word there
 /// that must find nothing scores at most one half (`perro` against "perdido", `playa` against
 /// "Plaga"), and typos of long words score just above it (`medizinas` 0.54 and `pavimetnar`
-/// 0.55, which the starting value of 0.55 lost). So the line sits just above one half.
+/// 0.545, which the starting value of 0.55 lost). So the line sits just above one half.
 ///
 /// The misses it accepts: a typo that keeps only half of a word's trigrams, or fewer. A swapped
 /// pair or a changed first letter does that to most short words: `bisicleta` (0.46),
 /// `arvoles` (0.45), `ranpas` (0.40), `cunbaya` (0.45), `fubtol` (0.29), `trasnporte` (0.47),
 /// `ilimunacion` (0.42), and `mazcotas`, `refujio`, `escuala`, `dicoteca` and `cayejeros`
 /// (0.50 each). A word related to a title, not a typo of it, can pass: `futbolista` finds
-/// "fútbol" (0.55) and `electricidad` finds "eléctricos" (0.62).
+/// "fútbol" (0.545) and `electricidad` finds "eléctricos" (0.62).
 pub const SIMILAR_PROBLEMS_THRESHOLD: f32 = 0.52;
 
 /// The most similar Problems a search offers, on one page: a hint, not a list to page through.
@@ -139,8 +140,10 @@ pub const SIMILAR_PROBLEMS_MAX: u32 = 20;
 /// A Problem matching either query is found, so `-palabra` typed with an accent leaves out
 /// only the Problems that wrote it with one: `agua -árbol` still finds "arbol" written bare.
 ///
-/// When nothing matches and the words are not all filler, the search falls back to
-/// [`similar`] Problems instead, whatever `limit` and `offset` say.
+/// When nothing matches, the search falls back to [`similar`] Problems instead, whatever
+/// `limit` and `offset` say, compared with the words left out by a minus removed, since a
+/// Problem similar to `-basura` is one the person excluded. When what is left is nothing, or
+/// only filler words, it does not fall back.
 ///
 /// Every statement runs in one transaction under [`SEARCH_STATEMENT_TIMEOUT`], set for it
 /// alone, the fallback included.
@@ -151,7 +154,7 @@ pub async fn search(
     offset: i64,
     reader: Option<MemberId>,
 ) -> Result<ProblemSearchReadModel, sqlx::Error> {
-    let reader_id = reader.map(|member| member.as_uuid());
+    let reader = reader.map(|member| member.as_uuid());
     let mut transaction = pool.begin().await?;
     // `set_config` with `true` is `SET LOCAL`, which takes no parameter.
     sqlx::query_scalar!(
@@ -178,7 +181,7 @@ pub async fn search(
          LIMIT $1 OFFSET $2",
         limit,
         offset,
-        reader_id,
+        reader,
         words,
     ))
     .fetch_all(&mut *transaction)
@@ -191,23 +194,41 @@ pub async fn search(
     ))
     .fetch_one(&mut *transaction)
     .await?;
-    let found = if total == 0 && !all_filler(&mut transaction, words).await? {
-        let problems = similar(&mut transaction, words, reader).await?;
-        let total = i64::try_from(problems.len()).unwrap_or(i64::MAX);
-        ProblemSearchReadModel {
-            problems,
-            total,
-            fell_back: true,
-        }
+    let found = if total > 0 {
+        ProblemSearchReadModel::Matched { problems, total }
     } else {
-        ProblemSearchReadModel {
-            problems,
-            total,
-            fell_back: false,
+        let kept = without_words_left_out(words);
+        if kept.is_empty() || all_filler(&mut transaction, &kept).await? {
+            ProblemSearchReadModel::Matched { problems, total }
+        } else {
+            ProblemSearchReadModel::Similar(similar(&mut transaction, &kept, reader).await?)
         }
     };
     transaction.commit().await?;
     Ok(found)
+}
+
+/// `words` without those `websearch_to_tsquery` reads as left out: a word or a quoted phrase
+/// right after a minus that opens a word, as in `vidrio -plaza` and `-"vidrio roto"`.
+fn without_words_left_out(words: &str) -> String {
+    let mut kept = String::with_capacity(words.len());
+    let mut rest = words;
+    while let Some(start) = rest.find(|c: char| !c.is_whitespace()) {
+        rest = &rest[start..];
+        let end = match rest.strip_prefix("-\"") {
+            Some(phrase) => phrase.find('"').map_or(rest.len(), |close| close + 3),
+            None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
+        };
+        let (word, after) = rest.split_at(end);
+        if !word.starts_with('-') || word == "-" {
+            if !kept.is_empty() {
+                kept.push(' ');
+            }
+            kept.push_str(word);
+        }
+        rest = after;
+    }
+    kept
 }
 
 /// Whether both of the queries [`search`] builds from `words` are empty, as filler words
@@ -239,9 +260,8 @@ async fn all_filler(
 async fn similar(
     transaction: &mut sqlx::PgTransaction<'_>,
     words: &str,
-    reader: Option<MemberId>,
+    reader: Option<Uuid>,
 ) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
-    let reader = reader.map(|member| member.as_uuid());
     // `greatest` skips the null that a Problem with no Place scores against it.
     visible_problems!(query_as!(
         ProblemReadModel,
