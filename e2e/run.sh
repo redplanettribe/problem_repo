@@ -122,6 +122,11 @@ open_page /
 home_canonical="$(canonical)"
 [[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
 
+# The page fetched last, /buscar or a Public page, shows the count "Problemas ($1)" in its line of counts.
+expect_problems_count() {
+    expect_page "<strong>Problemas ($1)</strong>" "count \"Problemas ($1)\""
+}
+
 # The numbers of the Problems whose cards the page fetched last shows, one per line, in order.
 card_numbers() {
     grep -oE 'id="problema-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' || true
@@ -143,24 +148,25 @@ pass
 
 # A result's pill sends no `desde` (spec #268): the Vote returns to the Problem's page.
 check "logged out, a result's pill links to the login that comes back to its Problem"
-before_title="${E2E_BODY%%>Árboles caídos que nadie retira</a>*}"
-before_title="${before_title##*id=\"problema-}"
-look_within "id=\"problema-${before_title%%\"*}\"" '</article>' 'card of "Árboles caídos que nadie retira"'
-every_pill_links_to "/entrar?destino=problema-${before_title%%\"*}"
+card_number="${E2E_BODY%%>Árboles caídos que nadie retira</a>*}"
+card_number="${card_number##*id=\"problema-}"
+card_number="${card_number%%\"*}"
+look_within "id=\"problema-${card_number}\"" '</article>' 'card of "Árboles caídos que nadie retira"'
+every_pill_links_to "/entrar?destino=problema-${card_number}"
 pass
 
 check "a typo shows similar Problems under their line, with a count of 0 and no page links"
 open_page "/buscar?q=semafaro"
 expect_page '<p class="search-similar">No encontramos «semafaro». Resultados parecidos:</p>' 'line "Resultados parecidos"'
 expect_page '>Semáforo apagado en la avenida principal</a>' 'card of "Semáforo apagado en la avenida principal"'
-expect_page '<strong>Problemas (0)</strong>' 'count "Problemas (0)"'
+expect_problems_count 0
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Problems"
 expect_search_metadata
 pass
 
 check "a word nothing holds shows the fruitless sentence and a link to /publicar"
 open_page "/buscar?q=xilofono"
-expect_page '<strong>Problemas (0)</strong>' 'count "Problemas (0)"'
+expect_problems_count 0
 look_within '<div class="search-nothing">' '</div>' 'fruitless search'
 expect_page 'No encontramos nada con «xilofono».' 'sentence "No encontramos nada con «xilofono»."'
 expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
@@ -221,8 +227,10 @@ for _ in $(seq 10); do
 done
 [[ -n "${received}" ]] || fail "the prod container's log has no \"request received\" line for request ${log_id}"
 [[ "${received}" == *'"uri":"/buscar"'* ]] || fail "the request log does not hold the path /buscar: ${received}"
+# A result's slug holds words of its title, so a browser that opens or prefetches it logs them
+# in a Problem's path; that path is left out, and the word anywhere else fails the check.
 for word in "${SEARCHED[@]}"; do
-    lines="$(prod_log_lines "${word}")"
+    lines="$(prod_log_lines "${word}" | sed -E 's#"uri":"/problemas/[1-9][0-9]*-[a-z0-9-]*"##' | grep -F "${word}" || true)"
     [[ -z "${lines}" ]] || fail "the prod container's log holds the word searched ${word}: ${lines}"
 done
 pass
@@ -348,7 +356,7 @@ check "a Public page lists its Member's Problem and its count, is noindex, and s
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
 expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+expect_problems_count 1
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 expect_page "${OWN_NOTICE}" "notice to its own Member"
 [[ "${E2E_BODY}" != *"${OWN_HIDDEN}"* ]] || fail "${public_page} explains the mark \"Oculto\" with nothing Hidden"
@@ -480,7 +488,7 @@ pass
 check "nobody logged in sees the Public page without the notice to its own Member, and its pill links to /entrar?destino=problema-${number}"
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the notice to its own Member"
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+expect_problems_count 1
 look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
@@ -656,7 +664,7 @@ pass
 # The run's number is a word of the title it posted, and of no other Problem's.
 check "its poster finds the Problem they posted by a word of its title, and its pill there sends no desde"
 open_page "/buscar?q=${run}"
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+expect_problems_count 1
 look_within "${CARD[@]}"
 expect_page ">${edited_title}</a>" "title of Problem ${number}"
 read_form
@@ -676,7 +684,7 @@ pass
 check "a Hidden Problem is found by no search, its poster's included"
 open_page "/buscar?q=${run}"
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "${E2E_PAGE} shows its poster the Hidden Problem ${number}"
-expect_page '<strong>Problemas (0)</strong>' 'count "Problemas (0)"'
+expect_problems_count 0
 pass
 
 check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"

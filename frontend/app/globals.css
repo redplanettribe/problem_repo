@@ -618,7 +618,8 @@ a {
 }
 
 .button,
-.posting-actions button {
+.posting-actions button,
+.search-page-form button {
   padding: 0.625rem 1rem;
   font: inherit;
   font-weight: 600;
@@ -761,7 +762,8 @@ a {
   overflow-wrap: anywhere;
 }
 
-.public-page-counts {
+/* The line of counts of a Public page and of /buscar. */
+.list-counts {
   margin: 0 0 1.5rem;
 }
 
@@ -778,7 +780,8 @@ a {
   overflow-wrap: anywhere;
 }
 
-/* /buscar with no words: a box of the page's width with the site's filled button beside it. */
+/* /buscar with no words: a box of the page's width with the site's filled button beside it, whose
+   look is the `.button` rule's. */
 .search-page-form {
   display: flex;
   gap: 0.5rem;
@@ -793,17 +796,6 @@ a {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 0.5rem;
-}
-
-.search-page-form button {
-  padding: 0.625rem 1rem;
-  font: inherit;
-  font-weight: 600;
-  color: var(--surface);
-  background: var(--accent);
-  border: 0;
-  border-radius: 0.5rem;
-  cursor: pointer;
 }
 
 /* Between the count and the cards, quiet: these are a hint, not matches. */

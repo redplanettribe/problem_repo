@@ -118,7 +118,7 @@ export default async function SearchPage({
       </header>
       {/* One entry while only Problems can be found; "Soluciones (N)" joins it when they can,
           and the two become links to each other. Similar Problems are not matches: 0. */}
-      <p className="public-page-counts">
+      <p className="list-counts">
         <strong>{t("problems", { count: similar ? 0 : results.total })}</strong>
       </p>
       {items.length === 0 ? (

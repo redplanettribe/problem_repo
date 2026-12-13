@@ -67,7 +67,7 @@ export default async function PublicPage({
       </header>
       {/* One entry while the site has only Problems; "Soluciones (N)" joins it when they exist,
           and the two become links to each other. */}
-      <p className="public-page-counts">
+      <p className="list-counts">
         <strong>{t("problems", { count: problems.total })}</strong>
       </p>
       {problems.items.length === 0 ? (
