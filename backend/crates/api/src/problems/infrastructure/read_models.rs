@@ -1,7 +1,9 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-/// A Problem as a read query returns it: the columns of its row, with no rule checked.
+/// A Problem as a read query returns it: the columns of its row, with no rule checked. The list
+/// and the read of one share it, so the list reads `posted_by_me` and `edited_at` too, which
+/// only the read of one sends.
 #[derive(Debug)]
 pub struct ProblemReadModel {
     pub id: Uuid,
@@ -14,11 +16,16 @@ pub struct ProblemReadModel {
     /// The **Username** of the **Member** it was posted by; `None` once they left the site
     /// (ADR 0017).
     pub posted_by: Option<String>,
+    /// Whether the **Member** reading posted it; false for nobody, and for everyone once its
+    /// poster left the site.
+    pub posted_by_me: bool,
     /// Whether a maintainer hid it, which only its poster's read of it can show; never true in
     /// the list. Why it was hidden is never read.
     pub hidden: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+    /// When its poster last edited it; `None` when they never did.
+    pub edited_at: Option<OffsetDateTime>,
     /// How many **Votes** it holds, a **Blocked** **Member's** included, counted from their rows.
     pub votes: i64,
     /// Whether the **Member** reading holds one of them; false for nobody.
@@ -32,4 +39,13 @@ pub struct ProblemSitemapEntryReadModel {
     /// The slug is derived from it; the sitemap shows no title.
     pub title: String,
     pub updated_at: OffsetDateTime,
+}
+
+/// What a **Public page** counts of the Problems a Member posted, across every page.
+#[derive(Debug)]
+pub struct PostedByMemberCountReadModel {
+    /// How many of them the reader sees.
+    pub total: i64,
+    /// Whether any of those is **Hidden**, which only the Member they were posted by sees.
+    pub any_hidden: bool,
 }

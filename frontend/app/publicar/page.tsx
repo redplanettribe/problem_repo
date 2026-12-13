@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import { readPostingState } from "@/lib/api/problems";
+import {
+  FormRefused,
+  wasRefused,
+} from "@/components/problem-form/form-refused";
+import { PostingGuidance } from "@/components/problem-form/posting-guidance";
+import { ProblemForm } from "@/components/problem-form/problem-form";
+import { POST_PROBLEM_PATH, readPostingState } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { PostingClosed } from "./_components/posting-closed";
-import { PostingForm } from "./_components/posting-form";
-import { PostingGuidance } from "./_components/posting-guidance";
-import { PostingRefused, wasRefused } from "./_components/posting-refused";
 
 // Where a person who is not logged in is sent: the login page, told to come back here once
 // logged in. The API sends a logged-out post to the same address.
@@ -49,12 +52,20 @@ export default async function PostingPage({
               while ago: the wait it gives is today's, and a cap that has passed shows the form,
               with the summary of the refused post either way. */}
           {state.refusal === null ? (
-            <PostingForm error={query.error} number={query.numero} />
+            <ProblemForm
+              purpose="post"
+              action={POST_PROBLEM_PATH}
+              cancelHref="/"
+              error={query.error}
+              number={query.numero}
+            />
           ) : (
             <>
               {/* A post refused on its way here may have lost a text; a page merely
                   requested had none. */}
-              {wasRefused(query.error) && <PostingRefused />}
+              {wasRefused("post", query.error) && (
+                <FormRefused purpose="post" />
+              )}
               <PostingClosed refusal={state.refusal} wait={state.wait} />
             </>
           )}

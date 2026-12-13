@@ -40,7 +40,9 @@ pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
 pub use problems::{
-    ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
-    problem_number_given, unhide_problem_by_number,
+    ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
+    RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,
+    problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
+    unhide_problem_by_number,
 };
 pub use reports::{ListReportsError, list_reports, report_list_since};

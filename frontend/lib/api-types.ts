@@ -238,6 +238,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/members/{username}/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a **Member's** **Public page** shows, by their **Username** in any capitals and
+         *     accents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is
+         *     that Member, and one page of the Problems they posted, newest first, each as the list shows
+         *     it with whether it is **Hidden**.
+         * @description Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
+         *     posted nothing has an empty page. Nothing else about the Member is sent. Paging is the
+         *     list's, by offset.
+         */
+        get: operations["readPublicPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems": {
         parameters: {
             query?: never;
@@ -351,6 +376,77 @@ export interface paths {
         get: operations["readProblem"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member edits the title, description and Place of a Problem they posted, then
+         *     the browser is sent back to its page.
+         * @description The edit form is a plain HTML form that posts the posting form's three fields here, so
+         *     every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
+         *     The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
+         *     text, keeps no earlier version, marks the Problem edited and moves its last change; there is
+         *     no time window, no lock once it has Votes and no cap, and the last save wins. The checks run
+         *     in this order, and the first that fails answers; nothing is written on any refusal. Nobody
+         *     is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to
+         *     an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit page,
+         *     `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
+         *     Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
+         *     anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
+         *     `error=edicion-oculto`. What was typed breaks a rule: the edit page with the posting form's
+         *     `error` (`titulo`, `titulo-largo`, `descripcion`, `descripcion-larga` or `lugar-largo`). The
+         *     Member posted another Problem with the same title and description, as stored, that is still
+         *     on the site, a Hidden one included, whatever its Place: the edit page with
+         *     `error=duplicado&numero=<number>`. Saved, or the text once cleaned is exactly what is stored,
+         *     which writes nothing and marks nothing: the Problem's page, its slug from the title now
+         *     stored, with `aviso=editado`.
+         */
+        post: operations["editProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member removes a Problem they posted, which is erased at once, then the
+         *     browser is sent to the list.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
+         *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
+         *     The Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes
+         *     it has and whether or not it is Hidden, and a record with none of its text is kept, so its
+         *     number is never given again; its address answers the `404` of a number never assigned from
+         *     then on. Neither consent to the Privacy notice in force nor the absence of a block is
+         *     asked: a Blocked Member and one on an older consent remove too. The Problem was removed,
+         *     or this Member removed it a moment before, as when the button is pressed twice: `Location`
+         *     is `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.
+         *     No Problem this Member posted has the number, as when someone else posted it or it was
+         *     removed long enough ago that its record no longer names them: `/problemas/<number>`, which
+         *     shows the Problem if anyone may see it and renders the `404` page otherwise. Nothing
+         *     changes on any refusal.
+         */
+        post: operations["removeProblem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -499,6 +595,11 @@ export interface components {
             email: string;
             /** @description The Username, exactly as the Member typed it. */
             username: string;
+            /**
+             * @description The Username's folded form, which the address of the Member's **Public page** spells:
+             *     lowercased, accents removed, ñ read as n (ADR 0013, ADR 0021).
+             */
+            usernameFolded: string;
         };
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
@@ -582,11 +683,7 @@ export interface components {
                 number: number;
                 /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
                 place: string | null;
-                /**
-                 * @description The **Username** of the **Member** it was posted by, as they write it; null once they
-                 *     left the site (ADR 0017).
-                 */
-                postedBy: string | null;
+                postedBy: components["schemas"]["PostedBy"] | null;
                 /**
                  * @description The decorative part of its address, derived from the current title: lowercase `a` to
                  *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -623,12 +720,43 @@ export interface components {
              */
             total: number;
         };
+        Page_PublicPageProblem: {
+            items: (components["schemas"]["ProblemListItem"] & {
+                /**
+                 * @description Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
+                 *     Problem, so only they are ever sent `true`; why it was hidden is never sent.
+                 */
+                hidden: boolean;
+            })[];
+            /** Format: int32 */
+            page: number;
+            /**
+             * Format: int32
+             * @description The page size actually used, after the cap.
+             */
+            perPage: number;
+            /**
+             * Format: int64
+             * @description The number of items across every page.
+             */
+            total: number;
+        };
         /**
          * @description Whether a login attempt is a Pending login: its Login code was verified for an address
          *     that is no Member's Login, and the person has yet to pick a Username and consent.
          * @enum {string}
          */
         PendingLogin: "none" | "live" | "expired";
+        /**
+         * @description The **Member** a Problem is **posted by**, as the site names them and as the address of their
+         *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+         */
+        PostedBy: {
+            /** @description The **Username**, exactly as the Member typed it, which is how the site shows it. */
+            username: string;
+            /** @description The **Username's** folded form: lowercased, accents removed, ñ read as n. */
+            usernameFolded: string;
+        };
         /**
          * @description Why a post would be refused now. A block is answered before any cap, as the post checks
          *     it first, and the whole site's cap before the Member's.
@@ -653,6 +781,12 @@ export interface components {
             /** @description The whole text, line breaks included. */
             description: string;
             /**
+             * Format: date-time
+             * @description When its poster last edited it, RFC 3339; null when they never did. An edit keeps no
+             *     earlier version, only this date.
+             */
+            editedAt: string | null;
+            /**
              * @description The start of the description read as one line: at most 280 characters, ending in "…"
              *     when anything was cut.
              */
@@ -675,11 +809,12 @@ export interface components {
             number: number;
             /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
             place: string | null;
+            postedBy: components["schemas"]["PostedBy"] | null;
             /**
-             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
-             *     left the site (ADR 0017).
+             * @description Whether the logged-in **Member** asking posted it, so the page offers them "Editar" and
+             *     "Eliminar"; false when nobody is logged in.
              */
-            postedBy: string | null;
+            postedByMe: boolean;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -757,11 +892,7 @@ export interface components {
             number: number;
             /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
             place: string | null;
-            /**
-             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
-             *     left the site (ADR 0017).
-             */
-            postedBy: string | null;
+            postedBy: components["schemas"]["PostedBy"] | null;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -807,6 +938,35 @@ export interface components {
              * @description RFC 3339.
              */
             updatedAt: string;
+        };
+        /**
+         * @description What a **Member's** **Public page** shows: their **Username** and one page of the Problems
+         *     they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
+         *     block (ADR 0021).
+         */
+        PublicPage: {
+            /**
+             * @description Whether any of the Problems they posted is **Hidden**, on whatever page is asked: always
+             *     false unless `isMe`, as only they are told of their **Hidden** Problems.
+             */
+            anyHidden: boolean;
+            /**
+             * @description Whether the logged-in **Member** asking is the one the page is of, who alone is sent
+             *     their **Hidden** Problems; false when nobody is logged in.
+             */
+            isMe: boolean;
+            /**
+             * @description One page of the Problems they posted, newest first. `total` counts what the asker sees,
+             *     so the Member's own **Hidden** ones only to them.
+             */
+            problems: components["schemas"]["Page_PublicPageProblem"];
+            /** @description The **Username**, exactly as the Member typed it, which is how the page shows it. */
+            username: string;
+            /**
+             * @description The **Username's** folded form, which is the page's address: lowercased, accents
+             *     removed, ñ read as n.
+             */
+            usernameFolded: string;
         };
         Ready: {
             status: components["schemas"]["ReadyStatus"];
@@ -1293,6 +1453,61 @@ export interface operations {
             };
         };
     };
+    readPublicPage: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Member's Username, in any capitals and accents */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Member's Public page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Member has this Username, as once they left the site, or it could not be one */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     listProblems: {
         parameters: {
             query?: {
@@ -1478,6 +1693,119 @@ export interface operations {
                 };
             };
             /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    editProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ProblemForm"];
+            };
+        };
+        responses: {
+            /** @description The edit was saved, or changed nothing, and `Location` is the Problem's page with `aviso=editado`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Problem's page with an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Problem was removed, or already was by this Member, and `Location` is the list with `aviso=problema-eliminado`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
             404: {
                 headers: {
                     [name: string]: unknown;

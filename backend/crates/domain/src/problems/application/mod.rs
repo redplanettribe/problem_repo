@@ -4,27 +4,35 @@
 //! knows nothing of cookies, HTTP or the clock.
 
 mod cast_vote;
+mod edit_problem;
 #[cfg(test)]
 mod fakes;
+mod forget_old_posters;
 mod hide_problem;
 mod ports;
 mod post_problem;
 mod posting_state;
+mod reapply_removals;
+mod remove_problem;
 mod remove_votes;
 mod unhide_problem;
 mod vote_request;
 mod withdraw_vote;
 
 pub use cast_vote::cast_vote;
+pub use edit_problem::{EditProblemError, EditRequest, EditedProblem, ProblemEdited, edit_problem};
+pub use forget_old_posters::forget_old_posters;
 pub use hide_problem::{HideProblemError, hide_problem};
 pub use ports::{
-    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, VoteRepository,
-    VotedProblem, Voting,
+    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
+    RemovedProblem, Removing, VoteRepository, VotedProblem, Voting,
 };
 pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
 };
 pub use posting_state::{PostingState, posting_state};
+pub use reapply_removals::reapply_removals;
+pub use remove_problem::{ProblemRemoved, RemoveProblemError, remove_problem};
 pub use remove_votes::{RemoveVotesError, remove_votes};
 pub use unhide_problem::{UnhideProblemError, unhide_problem};
 pub use vote_request::{VoteError, VoteRequest};

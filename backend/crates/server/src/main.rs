@@ -11,7 +11,9 @@
 //! writing, hiding what they posted when asked, and let them write again, and
 //! `backend login unblock` lifts the block of someone who left the site while **Blocked**
 //! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
-//! **Member** (spec #237).
+//! **Member** (spec #237), and `backend problem remove` erases any **Problem** (spec #249), and
+//! `backend problem removals` and `backend problem reapply-removals` are the two the Operator
+//! runs around the restore of a database backup so that it brings no erased Problem back.
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -21,10 +23,11 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AppState, BlockListKey, Config, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR,
-    MemberToBlock, ProblemToHide, SenderAdapter, block_by_username, check_schema, clean_up,
-    hide_problem_by_number, init_logging, leave_by_username, list_departures, list_reports,
-    problem_number_given, reapply_leaves, remove_votes_by_username, report_list_since, router,
-    send_operator_email_test, unblock_by_username, unblock_login_by_email,
+    MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter, block_by_username, check_schema,
+    clean_up, hide_problem_by_number, init_logging, leave_by_username, list_departures,
+    list_removals, list_reports, problem_number_given, problem_removals_since, reapply_leaves,
+    reapply_removals, remove_problem_by_number, remove_votes_by_username, report_list_since,
+    router, send_operator_email_test, unblock_by_username, unblock_login_by_email,
     unhide_problem_by_number,
 };
 use sqlx::PgPool;
@@ -37,7 +40,9 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |member unblock --username <name>|member remove-votes --username <name>\
     |login unblock --email <address>\
     |operator email-test|report list --since <date>\
-    |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
+    |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>\
+    |problem remove --number <n> --reason <category>\
+    |problem removals --since <date>|problem reapply-removals>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -90,6 +95,11 @@ async fn main() -> anyhow::Result<ExitCode> {
             note,
         ] => problem_hide(number, reason, Some(note)).await,
         ["problem", "unhide", "--number", number] => problem_unhide(number).await,
+        ["problem", "remove", "--number", number, "--reason", reason] => {
+            problem_remove(number, reason).await
+        }
+        ["problem", "removals", "--since", since] => problem_removals(since).await,
+        ["problem", "reapply-removals"] => problem_reapply_removals().await,
         ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
@@ -296,6 +306,58 @@ async fn problem_unhide(number: &str) -> anyhow::Result<()> {
     let shown = unhide_problem_by_number(&pool, number).await;
     pool.close().await;
     tracing::info!(number, hidden_for = shown?, "the Problem is shown again");
+    Ok(())
+}
+
+/// Erases a **Problem**, **Hidden** or not, posted by a **Member** or by nobody, then exits:
+/// what a maintainer runs on a data request or plainly illegal content (spec #249). What it
+/// was given is read before it connects, so an unknown reason changes nothing. It asks for no
+/// confirmation, as no command does; a maintainer who is unsure hides first.
+///
+/// The log line, written by `api::remove_problem_by_number`, is its output: the number, the
+/// reason and how many **Votes** and **Reports** went, never the text.
+async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
+    let problem = ProblemToRemove::read(number, reason)?;
+    let (pool, _) = operator_pool().await?;
+    let removed = remove_problem_by_number(&pool, &problem).await;
+    pool.close().await;
+    removed?;
+    Ok(())
+}
+
+/// Writes the list of removals since the start of the day `since`, in UTC, to standard output,
+/// then exits: what the Operator saves before restoring a database backup, for
+/// `backend problem reapply-removals` to read afterwards. A date it cannot read is refused
+/// before it connects.
+///
+/// On success it logs nothing, so the output is the list and nothing else.
+async fn problem_removals(since: &str) -> anyhow::Result<()> {
+    let since = problem_removals_since(since)?;
+    let (pool, _) = operator_pool().await?;
+    let removals = list_removals(&pool, since).await;
+    pool.close().await;
+    std::io::stdout()
+        .write_all(removals?.as_bytes())
+        .context("cannot write the list of removals")
+}
+
+/// Applies again every removal of the list on standard input, then exits: what the Operator
+/// runs after restoring a database backup, and after re-applying the leaves, so that it brings
+/// no erased **Problem** back and hands no **Removed** Problem's number to a new one.
+///
+/// The log line counts: how many removals were listed and how many Problems were erased again.
+async fn problem_reapply_removals() -> anyhow::Result<()> {
+    let removals = std::io::read_to_string(std::io::stdin())
+        .context("cannot read the list of removals from standard input")?;
+    let (pool, _) = operator_pool().await?;
+    let reapplied = reapply_removals(&pool, &removals).await;
+    pool.close().await;
+    let reapplied = reapplied?;
+    tracing::info!(
+        listed = reapplied.listed,
+        removed_again = reapplied.removed_again,
+        "the removals are applied again"
+    );
     Ok(())
 }
 

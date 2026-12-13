@@ -13,25 +13,29 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
   Anyone can read the **Problems** on the site, newest first ([spec #31](https://github.com/redplanettribe/problem_repo/issues/31)).
 - **Member login.**
   A person logs in with a **Login code** sent to their email, picks a **Username** and becomes a **Member**; they can log out and leave the site ([spec #120](https://github.com/redplanettribe/problem_repo/issues/120)).
+- **Each Problem has its own page.**
+  A **Problem** gets an address that can be shared and found by search engines ([spec #188](https://github.com/redplanettribe/problem_repo/issues/188)).
 - **A Member posts a Problem.**
   A **Member** posts a **Problem** from the form at `/publicar`, and it shows who it was **posted by**.
   The site opens with the least moderation it can: anyone can report a post to the **Operator**, and a maintainer can hide it and block whoever posted it ([spec #202](https://github.com/redplanettribe/problem_repo/issues/202)).
 - **A Member votes for a Problem.**
   A **Vote** says the **Problem** deserves a **Solution**: every **Problem** shows its count of **Votes**, a **Member** casts and withdraws theirs from the list and from the **Problem's** page, and the list can be ordered by **Votes**, so people who build know where the need is greatest ([spec #237](https://github.com/redplanettribe/problem_repo/issues/237)).
+- **A Member edits or removes what they posted.**
+  A **Member** edits the **Problems** they posted and removes them, which erases them at once; a maintainer can remove any **Problem** from the command line.
+  A **Member's** **Public page** lists the **Problems** they posted, and every **Username** shown beside a **Problem** links to it ([spec #249](https://github.com/redplanettribe/problem_repo/issues/249)).
 
 ## Now: open for posting
 
-A **Member** can post a **Problem** and vote for one today, but nobody can yet post a **Solution** that **addresses** it, or search for it.
+A **Member** can post a **Problem**, vote for one, and edit or remove what they posted today, but nobody can yet post a **Solution** that **addresses** a **Problem**, or search for one.
 These entries, built in this order, make the site usable by the community.
 When the last one ships, the site is announced in Quito.
 
-1. **Each Problem has its own page.**
-   A **Problem** gets an address that can be shared and found by search engines ([spec #188](https://github.com/redplanettribe/problem_repo/issues/188)).
-2. **A Member posts a Solution.**
+Editing and removing were built before **Solutions**, against the order first planned, so what they mean for a **Solution** waits for it.
+
+1. **A Member posts a Solution.**
    A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
-3. **A Member edits or removes what they posted.**
-   A **Member's** **Public page** lists what they posted.
-4. **Anyone searches Problems and Solutions by keyword.**
+   Editing and removing a **Solution**, and the **Public page's** list of **Solutions**, arrive with **Solutions**.
+2. **Anyone searches Problems and Solutions by keyword.**
 
 ## Next
 

@@ -100,13 +100,14 @@ async fn an_empty_table_lists_no_problems(pool: PgPool) {
 async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     let response = get(pool, "/api/v1/problems").await;
 
+    // Four of vecina's and tendera's one; vecina's Hidden 3 is not listed.
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
         titles(&response.body),
         [
+            "Agua potable cortada sin aviso",
             "Cuidado de niños entre vecinos",
             "Reportar baches y luminarias dañadas",
-            "Inventario compartido de la feria",
             "Turnos en centros de salud del barrio",
             "Horarios de buses en tiempo real",
         ]
@@ -133,7 +134,7 @@ async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first
             )
         })
         .collect();
-    assert_eq!(listed, [(1, 3), (4, 2), (2, 2), (5, 1), (3, 0)]);
+    assert_eq!(listed, [(1, 3), (4, 2), (2, 2), (5, 1), (6, 0)]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -342,7 +343,8 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
     async fn snapshot(pool: &PgPool) -> Vec<(String, i64, String, String)> {
         sqlx::query_as(
             "SELECT id::text, number, title,
-                    concat_ws(' ', created_at, updated_at, posted_by, place)
+                    concat_ws(' ', created_at, updated_at, edited_at, posted_by, place,
+                              hidden_at, hidden_reason, hidden_note)
              FROM problems ORDER BY id",
         )
         .fetch_all(pool)
@@ -355,7 +357,7 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     let twice = snapshot(&pool).await;
 
-    assert_eq!(once.len(), 5);
+    assert_eq!(once.len(), 6);
     assert_eq!(once, twice);
 }
 
@@ -392,6 +394,7 @@ async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool
             (3, 0, names(&[])),
             (4, 2, names(&["tendera", "vecina"])),
             (5, 1, names(&["ciclista"])),
+            (6, 0, names(&[])),
         ]
     );
     assert_eq!(once, twice);
@@ -410,6 +413,7 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
             (3, "Inventario compartido de la feria".to_owned()),
             (4, "Reportar baches y luminarias dañadas".to_owned()),
             (5, "Cuidado de niños entre vecinos".to_owned()),
+            (6, "Agua potable cortada sin aviso".to_owned()),
         ]
     );
 }
@@ -418,7 +422,7 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool) {
+async fn the_seeded_problems_are_posted_by_vecina_and_tendera_some_with_a_place(pool: PgPool) {
     let seeded: Vec<(i64, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT p.number, m.username, p.place
          FROM problems AS p LEFT JOIN members AS m ON m.id = p.posted_by
@@ -437,8 +441,15 @@ async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool
             (3, vecina(), None),
             (4, vecina(), None),
             (5, vecina(), Some("Cuenca".to_owned())),
+            (6, Some("tendera".to_owned()), Some("Guayaquil".to_owned())),
         ]
     );
+}
+
+/// **Posted by** of a dev seed's Problem: `vecina` (1 to 5) or `tendera` (6), whose Usernames
+/// fold to themselves.
+fn posted_by(username: &str) -> Value {
+    json!({ "username": username, "usernameFolded": username })
 }
 
 #[sqlx::test(
@@ -447,6 +458,7 @@ async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool
 )]
 async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
     let response = get(pool, "/api/v1/problems").await;
+    let (vecina, tendera) = (posted_by("vecina"), posted_by("tendera"));
 
     let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
         .as_array()
@@ -457,11 +469,11 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
     assert_eq!(
         shown,
         [
-            (&json!(5), &json!("Cuenca"), &json!("vecina")),
-            (&json!(4), &Value::Null, &json!("vecina")),
-            (&json!(3), &Value::Null, &json!("vecina")),
-            (&json!(2), &json!("Chillogallo, Quito"), &json!("vecina")),
-            (&json!(1), &json!("Quito"), &json!("vecina")),
+            (&json!(6), &json!("Guayaquil"), &tendera),
+            (&json!(5), &json!("Cuenca"), &vecina),
+            (&json!(4), &Value::Null, &vecina),
+            (&json!(2), &json!("Chillogallo, Quito"), &vecina),
+            (&json!(1), &json!("Quito"), &vecina),
         ]
     );
 }
@@ -472,12 +484,12 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
 )]
 async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
     let with_a_place = get(pool.clone(), "/api/v1/problems/1").await;
-    let without_one = get(pool, "/api/v1/problems/3").await;
+    let without_one = get(pool, "/api/v1/problems/4").await;
 
     assert_eq!(with_a_place.body["place"], "Quito");
-    assert_eq!(with_a_place.body["postedBy"], "vecina");
+    assert_eq!(with_a_place.body["postedBy"], posted_by("vecina"));
     assert_eq!(without_one.body["place"], Value::Null);
-    assert_eq!(without_one.body["postedBy"], "vecina");
+    assert_eq!(without_one.body["postedBy"], posted_by("vecina"));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -492,7 +504,7 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
 
     assert_eq!(
         numbered(&pool).await.last().unwrap(),
-        &(6, "After the seed".to_owned())
+        &(7, "After the seed".to_owned())
     );
 }
 
@@ -523,9 +535,11 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
             "place": null,
             "postedBy": null,
+            "postedByMe": false,
             "hidden": false,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
+            "editedAt": null,
             "votes": 0,
             "votedByMe": false,
         })
@@ -538,7 +552,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
 )]
 async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
     for number in [
-        "6",
+        "7",
         "0",
         "-1",
         "+1",

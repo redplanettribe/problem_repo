@@ -4,6 +4,10 @@ import { api } from "./client";
 export type Problem = components["schemas"]["Problem"];
 /** A Problem as the list shows it: its excerpt, not its whole description. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
+/** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
+export type PostedBy = components["schemas"]["PostedBy"];
+/** What a Member's Public page shows: their Username and one page of the Problems they posted. */
+export type PublicPage = components["schemas"]["PublicPage"];
 /** A Problem as the sitemap lists it: its address's parts and when it last changed. */
 export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
 /** Whether the Member asking may post a Problem now, and if not, why and for how long. */
@@ -29,6 +33,59 @@ export function problemPath({
   slug: string;
 }): string {
   return slug ? `/problemas/${number}-${slug}` : `/problemas/${number}`;
+}
+
+// Where the edit form posts, which the browser itself requests as it does the posting form.
+const EDIT_PROBLEM_PATH =
+  "/api/v1/problems/{number}/edit" satisfies keyof paths;
+
+/** Where the edit form of the Problem with the public `number` posts. */
+export function saveEditPath(number: number): string {
+  return EDIT_PROBLEM_PATH.replace("{number}", String(number));
+}
+
+/**
+ * The address of a Problem's edit page, which hangs from the address of its page; the API
+ * sends a refused edit back to the same address, built from the title as stored.
+ */
+export function editFormPath(problem: { number: number; slug: string }) {
+  return `${problemPath(problem)}/editar`;
+}
+
+// Where the confirmation page's "Sí, eliminar" posts, which the browser itself requests as it
+// does the edit form.
+const REMOVE_PROBLEM_PATH =
+  "/api/v1/problems/{number}/remove" satisfies keyof paths;
+
+/** Where the confirmation of removing the Problem with the public `number` posts. */
+export function confirmRemovalPath(number: number): string {
+  return REMOVE_PROBLEM_PATH.replace("{number}", String(number));
+}
+
+/**
+ * The address of the page where a Problem's poster confirms removing it, which hangs from the
+ * address of its page as the edit page does.
+ */
+export function removalFormPath(problem: { number: number; slug: string }) {
+  return `${problemPath(problem)}/eliminar`;
+}
+
+/**
+ * The login page, told to come back to the Problem with the public `number` once logged in: a
+ * destination the API keeps, and the one it sends a logged-out Vote, edit or removal to.
+ */
+export function logInToProblemPath(number: number): string {
+  return `/entrar?destino=problema-${number}`;
+}
+
+/**
+ * The address of a Member's Public page (ADR 0021): their folded Username, which the API
+ * answers beside the Username as typed, so no page folds one itself. Page 1 is the bare
+ * address; any later one adds `?pagina=N`.
+ */
+export function publicPagePath(usernameFolded: string, page = 1): string {
+  const path = `/miembros/${encodeURIComponent(usernameFolded)}`;
+  return page === 1 ? path : `${path}?pagina=${page}`;
 }
 
 /** The orders of the list: newest first, or by Votes, most first, ties newest first. */
@@ -73,6 +130,62 @@ export async function readProblem(number: number): Promise<Problem | null> {
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Reading Problem ${number} answered ${response.status}`);
+}
+
+/**
+ * Page `page` of the Public page of the Member whose Username is `username` in any spelling,
+ * 20 Problems to a page, newest first, or null when no Member has that Username: nobody picked
+ * it, the Member left the site, or the text could not be one. The API knows who asks from the
+ * cookies the client forwards, and lists and counts their Hidden Problems only to themselves.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than
+ * a 404 that would claim the Member does not exist.
+ */
+export async function readPublicPage(
+  username: string,
+  page: number,
+): Promise<PublicPage | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/members/{username}/problems",
+    {
+      params: { path: { username }, query: { page } },
+      cache: "no-store",
+    },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading a Public page answered ${response.status}`);
+}
+
+/**
+ * How many Problems the Member who is logged in posted that are still on the site, their
+ * Hidden ones included, as `/perfil` and the leave confirmation count them. It is the total of
+ * their own Public page, read as them, so the three numbers cannot disagree (spec #249);
+ * `usernameFolded` is theirs, from `/api/v1/me`. One item is asked for, as only the total is
+ * read.
+ *
+ * Any failure throws, as does an answer that is not the Member's own page, so the error page
+ * renders rather than a count that leaves out their Hidden Problems.
+ */
+export async function countOwnProblems(
+  usernameFolded: string,
+): Promise<number> {
+  const { data, response } = await api.GET(
+    "/api/v1/members/{username}/problems",
+    {
+      params: { path: { username: usernameFolded }, query: { perPage: 1 } },
+      cache: "no-store",
+    },
+  );
+  if (!data) {
+    throw new Error(
+      `Reading the Member's own Public page answered ${response.status}`,
+    );
+  }
+  if (!data.isMe) {
+    throw new Error("The Member's own Public page was not read as theirs");
+  }
+  return data.problems.total;
 }
 
 /**

@@ -278,6 +278,45 @@ press_without_cookies() {
     done
 }
 
+# Sessions kept by `keep_session`, by the name it was given: each as the `Cookie` header that
+# carries it, "name=value; name=value", since a cookie's value holds no `;`.
+declare -A E2E_KEPT=()
+
+# Keeps the browser's cookies under the name $1, so a later check can browse as that Member
+# again with `browse_as $1`, with no second Login code.
+keep_session() {
+    local cookie="" name
+    for name in "${!E2E_COOKIES[@]}"; do
+        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
+    done
+    E2E_KEPT["$1"]="${cookie}"
+}
+
+# Replaces the browser's cookies with those `keep_session` kept under the name $1.
+browse_as() {
+    [[ -v "E2E_KEPT[$1]" ]] || fail "no session was kept as $1"
+    local pair
+    local -a pairs=()
+    E2E_COOKIES=()
+    [[ -n "${E2E_KEPT[$1]}" ]] && IFS=';' read -ra pairs <<<"${E2E_KEPT[$1]}"
+    for pair in "${pairs[@]}"; do
+        pair="${pair# }"
+        E2E_COOKIES["${pair%%=*}"]="${pair#*=}"
+    done
+}
+
+# Sets the browser's cookies aside, so the checks that follow run as nobody, or as another Member
+# who logs in, until `take_session_back` restores them. One session aside at a time.
+put_session_aside() {
+    keep_session aside
+    E2E_COOKIES=()
+}
+
+take_session_back() {
+    browse_as aside
+    unset 'E2E_KEPT[aside]'
+}
+
 # Follows the 303 just answered: fetches the page its Location names, as open_page does.
 follow() {
     # A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on

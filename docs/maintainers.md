@@ -47,6 +47,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend report list --since <date>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
+| `backend problem remove --number <n> --reason <category>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
 | `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
 | `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
@@ -55,30 +56,35 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
-A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves are applied again as [the restore](#restoring-a-database-backup) describes.
+A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves and the removals are applied again as [the restore](#restoring-a-database-backup) describes.
 
 ### A request to remove a Problem
 
-Until the edit and remove spec brings `problem remove` ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), nobody can remove a **Problem** through the site, and a maintainer has no command for it.
-A request to remove one, such as from a person whose data it holds, is answered in two steps:
+A **Member** removes a **Problem** they posted themselves, from its page; once they have left the site, nothing they posted is theirs to remove, and they ask the **Operator** by email.
+A request to remove one, from them or from a person whose data it holds, or a **Problem** that is plainly illegal, is answered in two steps:
 
-1. Hide it at once, with `backend problem hide` and the reason the request gives, so it is out of view within the legal clock whatever the second step takes.
-2. Erase its row by hand in the production database's SQL studio in Sevalla.
-   Its **Reports** reference it, so they go first, in the same transaction:
+1. Hide it at once, with `backend problem hide` and the reason the request gives, so it is out of view within [the legal clock](#moderation) while the request is checked.
+   Hiding can be undone; removing cannot.
+2. Once the request holds, remove it, in the production container:
 
-   ```sql
-   BEGIN;
-   DELETE FROM reports WHERE problem_id = (SELECT id FROM problems WHERE number = <n>);
-   DELETE FROM problems WHERE number = <n>;
-   COMMIT;
+   ```sh
+   backend problem remove --number <n> --reason <category>
    ```
 
-   Read its **Reports** with `backend report list` first when they are still needed: they go with it.
-   Its **Votes** go with it too, deleted with its row by their reference.
-   Its number is never given again, since it comes from a sequence, and its address answers the same `404` it answered while **Hidden**.
-   Unlike the removal ADR 0022 decides, this leaves no record of the **Problem**: it is a stopgap the edit and remove spec replaces, not **Removed**.
+   The category is one of the four a hide takes.
+   It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
-A database backup restored later brings the erased row back, **Hidden** or not, as the backup holds it: hide it and erase it again.
+The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes** and its **Reports** with it, in one transaction.
+Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
+It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
+What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason category given, and, when it was **Hidden**, the date and reason category of the hide, never its note.
+The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, leaving the site clears it at once, and a **Problem** posted longer ago than that is recorded with no poster at all.
+The number is never given again, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)).
+
+The command's log line is its output: the number, the reason and how many **Votes** and **Reports** went with it, never the text.
+It exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already **Removed**, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
+
+A database backup restored later brings back the **Problems** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
 ### Proving that the site's email reaches the Operator
 
@@ -105,6 +111,7 @@ backend report list --since <YYYY-MM-DD>
 It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, the **Problem's** number, the reason, the reply address and the text.
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
+The **Reports** about a **Removed** **Problem** are deleted with it.
 
 ### When the site closes posting
 
@@ -129,7 +136,7 @@ The command records when, why and the note on the **Problem**, and logs the numb
 From then on the **Problem** is out of the list, its count and the sitemap, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)); a **Report** sent from a form left open is not stored.
 The one exception is the **Member** it is **posted by**: logged in, they still see it at its address, with a notice that the site's team hid it and the **Operator's** address to write to if they think it a mistake, and no way to report it; nothing is emailed to them.
 If they leave the site, nobody sees it any more.
-Its **Reports** stay in `backend report list`.
+Its **Reports** stay in `backend report list`, until it is removed.
 
 To show a **Problem** again when a hide was a mistake:
 
@@ -235,14 +242,14 @@ Record the request in the Operator's log with the date received, the right asked
 
 ## Restoring a database backup
 
-A backup holds every **Member** who left the site after it was taken, as they were before they left.
-Restoring it must not bring any of them back ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)), so every leave is applied again afterwards.
-The restored database cannot say which leaves those are: its own record of departures is as old as the backup.
-The list is therefore saved from the database that is about to be replaced.
+A backup holds every **Member** who left the site after it was taken, as they were before they left, and every **Problem** removed after it was taken, as it was before it was removed.
+Restoring it must bring back neither ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md), [ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), so every leave and every removal is applied again afterwards.
+The restored database cannot say which those are: its own records of departures and removals are as old as the backup.
+Both lists are therefore saved from the database that is about to be replaced: save both, restore, apply the leaves again, then apply the removals again.
 
 Every command below runs in the production container, like the one above.
 
-1. Save the departures list, as the last thing before the restore:
+1. Save the departures list; this step and the next are the last things done before the restore:
 
    ```sh
    backend member departures
@@ -252,12 +259,23 @@ Every command below runs in the production container, like the one above.
    Copy the output to a file outside the database and outside the container, which a restart empties.
    The logs share that output, so check that every line of the file is an id and a time and remove any that is not.
    A Member who leaves between this step and the restore is not in the list, and the restore brings them back.
-   An empty output means nobody left in the last 8 days, and then steps 4 and 5 have nothing to do.
-2. Restore the backup in Sevalla.
+   An empty output means nobody left in the last 8 days, and then steps 5 and 6 have nothing to do.
+2. Save the removals list, from the day the backup was taken or any day before it:
+
+   ```sh
+   backend problem removals --since <YYYY-MM-DD>
+   ```
+
+   It prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason category.
+   It logs nothing when it succeeds, so the output is the list alone; copy it to a second file, as for the departures.
+   The records of removals are never deleted, so a day before the backup only lists more: a removal the backup already holds is skipped in step 7.
+   The list holds no **Member** and no text.
+   A **Problem** removed between this step and the restore is not in the list, and the restore brings it back: remove it again with `backend problem remove`.
+3. Restore the backup in Sevalla.
    A restore replaces all the data, so whoever became a Member after the backup is gone and logs in as a new person.
-3. If a migration was deployed after the backup was taken, the restored schema is older than the release, and the next command refuses to run against it.
+4. If a migration was deployed after the backup was taken, the restored schema is older than the release, and the next commands refuse to run against it.
    Run `backend migrate` first, as every deploy does.
-4. Apply the leaves again, at once, by handing the saved list to the command on its standard input:
+5. Apply the leaves again, at once, by handing the saved list to the command on its standard input:
 
    ```sh
    backend member reapply-leaves < departures.txt
@@ -268,19 +286,36 @@ Every command below runs in the production container, like the one above.
    The log line says how many departures were listed and how many Members were erased again.
    A line that is not an id and a time stops the command before it changes anything, and the error names the line.
    Until it has run, a Member the backup brought back can use the site again with the sessions it also brought back.
-5. Run step 4 a second time and check that it reports no Member erased again.
+6. Run step 5 a second time and check that it reports no Member erased again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
-6. Delete the saved list: it holds the ids of people who left.
+7. Apply the removals again, after the leaves, so that no record written again names a **Member** who left:
+
+   ```sh
+   backend problem reapply-removals < removals.txt
+   ```
+
+   It is fed as step 5 is, Ctrl-D included.
+   First it keeps every number up to the highest listed taken, so a new **Problem** cannot be given a **Removed** one's number.
+   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes** and **Reports**, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
+   The log line says how many removals were listed and how many **Problems** were removed again.
+   A line it cannot read stops the command before it changes anything, and the error names the line.
+8. Run step 7 a second time and check that it reports no **Problem** removed again.
+   Running it twice changes nothing more, so it is also what to do when the first run failed half way.
+9. Delete both saved lists: the departures list holds the ids of people who left.
 
 What this cannot repair:
 
-- If the database could not be read before the restore, there is no list.
-  Write one by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`.
+- If the database could not be read before the restore, there are no lists.
+  Write the departures list by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`.
   List no leave older than 8 days: the backup already holds it, and its departure, which has forgotten the id, would be recorded a second time.
   A leave made with the "Sí, dejar el sitio" button since the backup is then not applied again, and the Member is back until they leave once more.
+  Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove` each one the Operator knows of, such as those answering an emailed request.
 - A Member who both joined and left after the backup has their departure recorded again, but not their **Username** retired again: the list holds no names.
 - A departure forgets its Member id after 8 days, a day more than the 7 days Sevalla keeps a backup.
   Keeping backups longer means lengthening that window first.
+- A **Problem** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
+  Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` then answers that no **Problem** has its number rather than that it is already **Removed**.
+- A **Problem** posted after the backup and never removed is lost with the restore, and its number can be given again.
 
 ## Adding a maintainer
 

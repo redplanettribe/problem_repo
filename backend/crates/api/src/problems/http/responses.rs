@@ -1,15 +1,17 @@
-//! The Problems' response DTOs. The slug and the excerpt are rules of the `domain` crate, applied
-//! in each `From` here because a read skips the domain otherwise.
+//! The Problems' response DTOs. The slug, the excerpt and the folded **Username** are rules of the
+//! `domain` crate, applied in each `From` here because a read skips the domain otherwise.
 
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use domain::members::Username;
 use domain::problems::application::PostingState;
 use domain::problems::{CapReached, Wait};
 use domain::text;
 
+use crate::http::pagination::Page;
 use crate::problems::infrastructure::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
@@ -37,10 +39,12 @@ pub struct ProblemResponse {
     // Sent as null rather than left out, so the contract marks it required, as `posted_by`.
     #[schema(required = true)]
     pub place: Option<String>,
-    /// The **Username** of the **Member** it was posted by, as they write it; null once they
-    /// left the site (ADR 0017).
+    /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
-    pub posted_by: Option<String>,
+    pub posted_by: Option<PostedByResponse>,
+    /// Whether the logged-in **Member** asking posted it, so the page offers them "Editar" and
+    /// "Eliminar"; false when nobody is logged in.
+    pub posted_by_me: bool,
     /// Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**
     /// Problem, so only they are ever sent `true`; why it was hidden is never sent.
     pub hidden: bool,
@@ -50,6 +54,11 @@ pub struct ProblemResponse {
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    /// When its poster last edited it, RFC 3339; null when they never did. An edit keeps no
+    /// earlier version, only this date.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub edited_at: Option<OffsetDateTime>,
     /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
     #[schema(minimum = 0)]
     pub votes: i64,
@@ -68,12 +77,38 @@ impl From<ProblemReadModel> for ProblemResponse {
             excerpt: text::excerpt(&problem.description),
             description: problem.description,
             place: problem.place,
-            posted_by: problem.posted_by,
+            posted_by: problem.posted_by.map(PostedByResponse::from),
+            posted_by_me: problem.posted_by_me,
             hidden: problem.hidden,
             created_at: problem.created_at,
             updated_at: problem.updated_at,
+            edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+        }
+    }
+}
+
+/// The **Member** a Problem is **posted by**, as the site names them and as the address of their
+/// **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+// Named `PostedBy` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PostedBy)]
+pub struct PostedByResponse {
+    /// The **Username**, exactly as the Member typed it, which is how the site shows it.
+    pub username: String,
+    /// The **Username's** folded form: lowercased, accents removed, ñ read as n.
+    pub username_folded: String,
+}
+
+impl From<String> for PostedByResponse {
+    /// The folding is the `domain` crate's, applied again to the stored name.
+    fn from(username: String) -> Self {
+        let username = Username::from_storage(username);
+        Self {
+            username_folded: username.folded().to_owned(),
+            username: username.as_typed().to_owned(),
         }
     }
 }
@@ -102,10 +137,9 @@ pub struct ProblemListItemResponse {
     // Sent as null rather than left out, so the contract marks it required, as `posted_by`.
     #[schema(required = true)]
     pub place: Option<String>,
-    /// The **Username** of the **Member** it was posted by, as they write it; null once they
-    /// left the site (ADR 0017).
+    /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
-    pub posted_by: Option<String>,
+    pub posted_by: Option<PostedByResponse>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -129,7 +163,7 @@ impl From<ProblemReadModel> for ProblemListItemResponse {
             title: problem.title,
             excerpt: text::excerpt(&problem.description),
             place: problem.place,
-            posted_by: problem.posted_by,
+            posted_by: problem.posted_by.map(PostedByResponse::from),
             created_at: problem.created_at,
             updated_at: problem.updated_at,
             votes: problem.votes,
@@ -246,6 +280,70 @@ impl From<Wait> for WaitResponse {
         match wait {
             Wait::Minutes(minutes) => Self::Minutes(minutes),
             Wait::Hours(hours) => Self::Hours(hours),
+        }
+    }
+}
+
+/// What a **Member's** **Public page** shows: their **Username** and one page of the Problems
+/// they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
+/// block (ADR 0021).
+// Named `PublicPage` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PublicPage)]
+pub struct PublicPageResponse {
+    /// The **Username**, exactly as the Member typed it, which is how the page shows it.
+    pub username: String,
+    /// The **Username's** folded form, which is the page's address: lowercased, accents
+    /// removed, ñ read as n.
+    pub username_folded: String,
+    /// Whether the logged-in **Member** asking is the one the page is of, who alone is sent
+    /// their **Hidden** Problems; false when nobody is logged in.
+    pub is_me: bool,
+    /// Whether any of the Problems they posted is **Hidden**, on whatever page is asked: always
+    /// false unless `isMe`, as only they are told of their **Hidden** Problems.
+    pub any_hidden: bool,
+    /// One page of the Problems they posted, newest first. `total` counts what the asker sees,
+    /// so the Member's own **Hidden** ones only to them.
+    pub problems: Page<PublicPageProblemResponse>,
+}
+
+impl PublicPageResponse {
+    pub fn new(
+        username: &Username,
+        is_me: bool,
+        any_hidden: bool,
+        problems: Page<PublicPageProblemResponse>,
+    ) -> Self {
+        Self {
+            username: username.as_typed().to_owned(),
+            username_folded: username.folded().to_owned(),
+            is_me,
+            any_hidden,
+            problems,
+        }
+    }
+}
+
+/// A Problem as a **Public page** lists it: as the list shows it, and whether a maintainer hid
+/// it.
+// Named `PublicPageProblem` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PublicPageProblem)]
+pub struct PublicPageProblemResponse {
+    #[serde(flatten)]
+    pub item: ProblemListItemResponse,
+    /// Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
+    /// Problem, so only they are ever sent `true`; why it was hidden is never sent.
+    pub hidden: bool,
+}
+
+impl From<ProblemReadModel> for PublicPageProblemResponse {
+    fn from(problem: ProblemReadModel) -> Self {
+        Self {
+            hidden: problem.hidden,
+            item: ProblemListItemResponse::from(problem),
         }
     }
 }

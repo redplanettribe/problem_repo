@@ -2,7 +2,10 @@ use time::OffsetDateTime;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem, StoredPosts};
+use crate::problems::{
+    CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Problem, ProblemError, ProblemText,
+    Remover, StoredPosts,
+};
 
 /// Whether a stored **Problem** is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,9 +48,10 @@ pub struct EarlierProblem {
 /// When each **Problem** the posting caps count was posted, as storage answers it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CountedPosts {
-    /// Every **Problem** on the site, a **Hidden** one included.
+    /// Every **Problem** posted on the site, a **Hidden** one and a **Removed** one included.
     pub across_the_site: Vec<OffsetDateTime>,
-    /// The **Problems** of one **Member**, a **Hidden** one included.
+    /// The **Problems** one **Member** posted, a **Hidden** one and a **Removed** one whose
+    /// record still names them included.
     pub by_the_member: Vec<OffsetDateTime>,
 }
 
@@ -60,6 +64,49 @@ impl CountedPosts {
             by_the_member: &self.by_the_member,
         }
     }
+}
+
+/// What went with a **Problem** that was removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedProblem {
+    /// How many **Votes** it held, deleted with it.
+    pub votes: u64,
+    /// How many **Reports** were about it, deleted with it.
+    pub reports: u64,
+}
+
+/// What became of a removal handed to [`ProblemRepository::remove`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removing {
+    /// The **Problem** was deleted with its **Votes** and **Reports**, and its record stored.
+    Removed(RemovedProblem),
+    /// Nothing changed: the **Member** removing already removed it, and its record still names
+    /// them, as when "Sí, eliminar" is pressed twice.
+    AlreadyRemoved,
+    /// Nothing changed: no **Problem** this remover may remove has the number.
+    NoProblem,
+    /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
+    NoMember,
+}
+
+/// What became of an edit handed to [`ProblemRepository::edit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Editing {
+    /// The text was written over the stored one, and the **Problem** marked edited.
+    Edited,
+    /// Nothing was written: the text is exactly what is stored.
+    Unchanged,
+    /// Nothing was written: the text breaks this rule of the entity.
+    Refused(ProblemError),
+    /// Nothing was written: the **Member** posted another **Problem**, still on the site, with
+    /// the same title and description; this is its number.
+    Duplicate(i64),
+    /// Nothing was written: the **Problem** is **Hidden**.
+    Hidden,
+    /// Nothing was written: no **Problem** the **Member** posted has the number.
+    NoProblem,
+    /// Nothing was written: no **Member** has the id, as when they left the site a moment ago.
+    NoMember,
 }
 
 /// Where **Problems** are kept. A **Problem** is named by its public number (ADR 0018), as
@@ -86,9 +133,10 @@ pub trait ProblemRepository {
     /// included; the **Place** is not compared. When there are several, the latest is
     /// answered.
     ///
-    /// When there is none, `caps` judge the post against every **Problem** stored after
-    /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones
-    /// included (ADR 0019); a refused post stores nothing.
+    /// When there is none, `caps` judge the post against every **Problem** posted after
+    /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones and
+    /// the records of **Removed** ones included (ADR 0019, ADR 0022); a refused post stores
+    /// nothing. A Removed Problem is no duplicate: only one still on the site is compared.
     ///
     /// The duplicate check, the counts and the insert are one step, serialised per **Member**,
     /// so two posts of the same **Problem** at once store one and a Member never exceeds their
@@ -101,14 +149,68 @@ pub trait ProblemRepository {
         caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError>;
 
-    /// When each **Problem** stored after `after` was posted, across the site and by the
-    /// **Member** `member_id`, **Hidden** ones included: what the posting caps count, read
-    /// outside a post, so it locks nothing.
+    /// When each **Problem** posted after `after` was posted, across the site and by the
+    /// **Member** `member_id`, **Hidden** ones and the records of **Removed** ones included:
+    /// what the posting caps count, read outside a post, so it locks nothing.
     async fn counted_posts(
         &self,
         member_id: MemberId,
         after: OffsetDateTime,
     ) -> Result<CountedPosts, RepositoryError>;
+
+    /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
+    /// (ADR 0022): its row, its **Votes** and its **Reports** are deleted and its record, as
+    /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
+    /// step, so the number is never reused and nothing of its text is left.
+    ///
+    /// A **Member** may remove only a **Problem** they posted, **Hidden** or not; a number
+    /// whose record still names them answers [`Removing::AlreadyRemoved`]. A maintainer may
+    /// remove any **Problem**, posted by a Member or by nobody.
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<Removing, RepositoryError>;
+
+    /// Writes `text` over the title, description and **Place** of the **Problem** numbered
+    /// `number`, and marks it edited at `edited_at`, moving its last change too (ADR 0022). No
+    /// earlier version is kept.
+    ///
+    /// `text` is the entity's verdict on what was typed. The checks run in this order, in one
+    /// step that locks the **Problem**, and the first that fails answers: the **Member**
+    /// `edited_by` posted it; it is not **Hidden**; `text` keeps the entity's rules; it changes
+    /// something; and no other **Problem** they posted that is still on the site, a **Hidden**
+    /// one included, has the same title and description. The **Place** is not compared for a
+    /// duplicate, and the Problem edited is not its own.
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Result<&ProblemText, ProblemError>,
+        edited_at: OffsetDateTime,
+    ) -> Result<Editing, RepositoryError>;
+
+    /// Clears the poster on the record of every **Removed** **Problem** posted before
+    /// `posted_before`. The records themselves stay: each
+    /// keeps its number taken (ADR 0018) and is what the **Operator** shows of a removal.
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
+    /// Erases again the **Problem** `removal` names, which a restored database backup holds
+    /// although it was removed after the backup was taken (ADR 0017): its row, its **Votes**
+    /// and its **Reports** are deleted and its record, as
+    /// [`RemovalRecord::again`](crate::problems::RemovalRecord::again) builds it, stored, in
+    /// one step. A number already recorded, and one no **Problem** has, are left alone.
+    /// Answers whether the Problem was erased again.
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError>;
+
+    /// Keeps every number up to `number` taken, so the next **Problem** posted takes a later
+    /// one even when the database was restored from a backup that never held them (ADR 0018).
+    /// Numbers already handed out past it are left as they are.
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
 }
 
 /// The **Problem** a **Vote** was cast on or withdrawn from.

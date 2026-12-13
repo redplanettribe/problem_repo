@@ -682,8 +682,12 @@ a {
   margin-top: 0.5rem;
 }
 
-/* At the foot of a Problem's page, small: few readers need it. */
-.report-link {
+/* At the foot of a Problem's page, small: few readers need them. The Report, and for its poster
+   the edit and the removal, side by side while they fit. */
+.problem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
   margin-top: 2.5rem;
   font-size: 0.875rem;
 }
@@ -691,4 +695,67 @@ a {
 .back-link {
   margin: 0 0 1.5rem;
   font-size: 0.875rem;
+}
+
+/* A Member's Public page: the notice to its own Member stands apart from the Username under it. */
+.public-page-own {
+  margin: 0 0 2rem;
+}
+
+.public-page-own p {
+  margin: 0;
+}
+
+.public-page-own p + p {
+  margin-top: 0.25rem;
+}
+
+/* A Username is one word of up to 20 characters, which a phone may still not fit. */
+.public-page-username {
+  overflow-wrap: anywhere;
+}
+
+.public-page-counts {
+  margin: 0 0 1.5rem;
+}
+
+.public-page-empty {
+  color: var(--muted);
+}
+
+.public-page-empty p {
+  margin: 0 0 0.5rem;
+}
+
+/* Beside a card's title, quiet: only the poster sees it, and the card reads as any other. */
+.hidden-badge {
+  display: inline-block;
+  margin-left: 0.6rem;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.5;
+  vertical-align: middle;
+  color: var(--muted);
+  border: 1px solid var(--muted);
+  border-radius: 0.3rem;
+}
+
+/* Under a list: the current page centred between its neighbours, which keep their sides even
+   when one of them is missing. */
+.page-links {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 2rem;
+  font-size: 0.925rem;
+}
+
+.page-links [aria-current] {
+  color: var(--muted);
+}
+
+.page-links-next {
+  justify-self: end;
 }

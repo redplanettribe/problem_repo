@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
 import { LEAVE_THE_SITE_PATH, currentMember } from "@/lib/api/members";
+import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
 import { RECONSENT_PAGE } from "@/lib/consent";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,7 +28,10 @@ const CONSEQUENCES = [
 export default async function LeavePage() {
   const member = await currentMember();
   if (!member) redirect("/entrar");
-  const t = await getTranslations("LeavePage");
+  const [t, problemsPosted] = await Promise.all([
+    getTranslations("LeavePage"),
+    countOwnProblems(member.usernameFolded),
+  ]);
   // A Member whose consent is to an older Privacy notice can only be here because they do not
   // accept the one in force: every other page sends them to the re-consent page, whose "No
   // acepto" leads here. So the API's answer chooses this copy, not the URL.
@@ -42,7 +47,21 @@ export default async function LeavePage() {
       <ul className="consequences">
         {CONSEQUENCES.map((consequence) => (
           <li key={consequence}>
-            {t(`consequences.${consequence}`, { username: member.username })}
+            {consequence === "posts" && problemsPosted > 0
+              ? // Once gone, nobody but a maintainer can remove what they posted, so a Member
+                // with something still on the site, Hidden or not, is told so and how much,
+                // with a link to where they can remove it first (spec #249).
+                t.rich("consequences.postsToRemove", {
+                  count: problemsPosted,
+                  page: (chunks: ReactNode) => (
+                    <Link href={publicPagePath(member.usernameFolded)}>
+                      {chunks}
+                    </Link>
+                  ),
+                })
+              : t(`consequences.${consequence}`, {
+                  username: member.username,
+                })}
           </li>
         ))}
       </ul>

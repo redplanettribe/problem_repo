@@ -156,3 +156,139 @@ async fn a_second_vote_by_the_same_member_on_the_same_problem_is_refused(pool: P
     let refusal = second.as_database_error().unwrap();
     assert_eq!(refusal.constraint(), Some("votes_pkey"));
 }
+
+/// The Member the tests below post, vote and remove as.
+const MEMBER: &str = "019af5a0-6c00-7000-8000-0000000000a1";
+/// The Problem the tests below vote on, report and delete.
+const PROBLEM: &str = "019af5a0-6c00-7000-8000-000000000001";
+
+async fn insert_member(pool: &PgPool) {
+    sqlx::query(
+        "INSERT INTO members (id, username, username_folded, consented_at, consent_version)
+         VALUES ($1::uuid, 'vecina', 'vecina', now(), 2)",
+    )
+    .bind(MEMBER)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Records a Removed post of `kind` and `number`, posted by the Member above.
+async fn record_removal(pool: &PgPool, kind: &str, number: i64) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
+         VALUES ($1, $2, now() - interval '1 hour', now(), $3::uuid)",
+    )
+    .bind(kind)
+    .bind(number)
+    .bind(MEMBER)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_record_of_the_same_removed_post_is_refused(pool: PgPool) {
+    // A kind and number name at most one Removed post (spec #249, ADR 0018).
+    insert_member(&pool).await;
+    record_removal(&pool, "problem", 7).await.unwrap();
+
+    let second = record_removal(&pool, "problem", 7).await.unwrap_err();
+
+    let refusal = second.as_database_error().unwrap();
+    assert_eq!(refusal.constraint(), Some("removed_posts_pkey"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_problem_and_a_removed_solution_may_share_a_number(pool: PgPool) {
+    insert_member(&pool).await;
+    record_removal(&pool, "problem", 7).await.unwrap();
+
+    record_removal(&pool, "solution", 7).await.unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_record_of_an_unknown_kind_is_refused(pool: PgPool) {
+    insert_member(&pool).await;
+
+    let refusal = record_removal(&pool, "comment", 7).await.unwrap_err();
+
+    assert_eq!(
+        refusal.as_database_error().unwrap().constraint(),
+        Some("removed_posts_kind_is_known")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_member_row_clears_them_from_their_records_and_keeps_the_records(pool: PgPool) {
+    // After a rollback, a release older than removing deletes a leaving Member's row (ADR 0007).
+    insert_member(&pool).await;
+    record_removal(&pool, "problem", 7).await.unwrap();
+
+    sqlx::query("DELETE FROM members WHERE id = $1::uuid")
+        .bind(MEMBER)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let posters: Vec<Option<uuid::Uuid>> =
+        sqlx::query_scalar("SELECT posted_by FROM removed_posts WHERE number = 7")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(posters, [None]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_problem_row_deletes_its_reports_and_votes(pool: PgPool) {
+    // Removing a Problem erases what is attached to it (ADR 0022, spec #249).
+    insert_member(&pool).await;
+    sqlx::query("INSERT INTO problems (id, title, description) VALUES ($1::uuid, 'Sin agua', '')")
+        .bind(PROBLEM)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO votes (problem_id, member_id, cast_at) VALUES ($1::uuid, $2::uuid, now())",
+    )
+    .bind(PROBLEM)
+    .bind(MEMBER)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO reports (problem_id, reason, text, received_at)
+         VALUES ($1::uuid, 'spam', 'Publicidad', now())",
+    )
+    .bind(PROBLEM)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query("DELETE FROM problems")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let left: (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM votes), (SELECT count(*) FROM reports)")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(left, (0, 0));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_has_no_edit_date_until_it_is_edited(pool: PgPool) {
+    // A Problem the release before editing posts, naming its columns, is not edited (spec #249).
+    sqlx::query("INSERT INTO problems (title, description) VALUES ('Sin agua', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let edited: Option<time::OffsetDateTime> = sqlx::query_scalar("SELECT edited_at FROM problems")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(edited, None);
+}

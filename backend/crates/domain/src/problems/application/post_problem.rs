@@ -158,11 +158,12 @@ mod tests {
 
     use super::super::fakes::{InMemoryProblems, Post};
     use super::super::hide_problem::hide_problem;
+    use super::super::remove_problem::remove_problem;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::InMemoryOperator;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
-    use crate::problems::{Hiding, Wait};
+    use crate::problems::{Hiding, Remover, Wait};
     use crate::reports::ReportReason;
 
     /// The version of the **Privacy notice** the fake Members consented to.
@@ -555,6 +556,73 @@ mod tests {
             matches!(second, Err(PostProblemError::CapReached(_))),
             "{second:?}"
         );
+    }
+
+    /// Removes the **Problem** numbered 1 as `remover`, at `now`.
+    fn remove_the_first(problems: &InMemoryProblems, remover: Remover, now: OffsetDateTime) {
+        block_on(remove_problem(problems, 1, remover, now)).unwrap();
+    }
+
+    #[test]
+    fn a_removed_problem_still_counts_toward_its_posters_caps() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        remove_the_first(&problems, Remover::Poster(ana.id()), NOW);
+
+        let second = post(
+            &site(),
+            &problems,
+            another(&ana, 2, "No bus after ten"),
+            NOW + Duration::seconds(30),
+        );
+
+        assert_eq!(
+            second,
+            Err(PostProblemError::CapReached(CapReached::PerMinute(
+                Wait::Minutes(1)
+            )))
+        );
+        assert!(problems.posts().is_empty());
+    }
+
+    #[test]
+    fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        let second = another(&ana, 2, "No bus after ten");
+        post(&site(), &problems, second, NOW + Duration::hours(1)).unwrap();
+        let maintainer = Remover::Maintainer(ReportReason::SpamOrAdvertising);
+        remove_the_first(&problems, maintainer, NOW + Duration::hours(1));
+
+        let third = post(
+            &site(),
+            &problems,
+            another(&ana, 3, "No clinic on Saturdays"),
+            NOW + Duration::hours(2),
+        );
+
+        assert_eq!(
+            third,
+            Err(PostProblemError::CapReached(CapReached::FirstDay(
+                Wait::Hours(22)
+            )))
+        );
+    }
+
+    #[test]
+    fn a_removed_problem_is_no_duplicate_and_the_same_text_is_posted_again() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW);
+        remove_the_first(&problems, Remover::Poster(ana.id()), NOW);
+
+        let again = post(
+            &site(),
+            &problems,
+            request(&ana, 2),
+            NOW + Duration::hours(1),
+        );
+
+        assert_eq!(again, Ok(stored(2, TITLE)));
     }
 
     #[test]

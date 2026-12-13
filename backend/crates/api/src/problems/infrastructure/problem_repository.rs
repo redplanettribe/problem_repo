@@ -1,12 +1,19 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{
-    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState,
+    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
+    RemovedProblem, Removing,
 };
-use domain::problems::{CapsInForce, Hiding, Problem, StoredPosts};
+use domain::problems::{
+    CapsInForce, Hiding, ListedRemoval, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
+    StoredPosts,
+};
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::queries::removed;
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -35,23 +42,11 @@ impl ProblemRepository for PgProblemRepository<'_> {
         let Some(row) = row else {
             return Ok(None);
         };
-        let Some(hidden_at) = row.hidden_at else {
-            return Ok(Some(ProblemState::Shown));
-        };
-        // The schema holds a reason on every Hidden Problem, and only one of the four.
-        let reason = row
-            .hidden_reason
-            .as_deref()
-            .and_then(ReportReason::from_name)
-            .ok_or_else(|| {
-                tracing::error!(number, "a Hidden Problem has no reason the site knows");
-                RepositoryError
-            })?;
-        Ok(Some(ProblemState::Hidden(Hiding::from_storage(
-            reason,
-            row.hidden_note,
-            hidden_at,
-        ))))
+        let hiding = stored_hiding(row.hidden_at, row.hidden_reason, row.hidden_note)
+            .map_err(failed("read whether the Problem is Hidden"))?;
+        Ok(Some(
+            hiding.map_or(ProblemState::Shown, ProblemState::Hidden),
+        ))
     }
 
     async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
@@ -96,7 +91,15 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if !lock_member(&mut transaction, posted_by).await? {
                 return Ok(Posting::NoMember);
             }
-            if let Some(earlier) = earlier_post(&mut transaction, problem, posted_by).await? {
+            let earlier = earlier_post(
+                &mut transaction,
+                posted_by,
+                problem.title(),
+                problem.description(),
+                None,
+            )
+            .await?;
+            if let Some(earlier) = earlier {
                 return Ok(Posting::AlreadyPosted(earlier));
             }
             let counted_after = caps.counted_after();
@@ -136,6 +139,288 @@ impl ProblemRepository for PgProblemRepository<'_> {
         read.await
             .map_err(failed("read when the Problems the caps count were posted"))
     }
+
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<Removing, RepositoryError> {
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            let poster = remover.poster();
+            if let Some(member_id) = poster {
+                // Locking the Member's row waits for a departure under way, as a post does,
+                // so a Member who just left is answered as one, and not as someone else.
+                if !lock_member(&mut transaction, member_id).await? {
+                    return Ok(Removing::NoMember);
+                }
+                if removed_by(&mut transaction, number, member_id).await? {
+                    return Ok(Removing::AlreadyRemoved);
+                }
+            }
+            // Locking the Problem's row makes a Vote, a Report or a hide wait for the removal,
+            // and a departure too, which clears `posted_by` before it deletes the Member's row,
+            // so the record never names a Member who is gone. With a poster, only theirs.
+            let problem = sqlx::query!(
+                "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note
+                 FROM problems
+                 WHERE number = $1 AND ($2::uuid IS NULL OR posted_by = $2)
+                 FOR UPDATE",
+                number,
+                poster.map(|poster| poster.as_uuid()),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem) = problem else {
+                return Ok(Removing::NoProblem);
+            };
+            let hiding = stored_hiding(
+                problem.hidden_at,
+                problem.hidden_reason,
+                problem.hidden_note,
+            )?;
+            let posted_by = problem.posted_by.map(MemberId::new);
+            let record = RemovalRecord::new(
+                number,
+                problem.created_at,
+                posted_by,
+                hiding.as_ref(),
+                remover,
+                removed_at,
+            );
+            let removed = erase(&mut transaction, problem.id, &record).await?;
+            transaction.commit().await?;
+            Ok(Removing::Removed(removed))
+        };
+        remove.await.map_err(failed("remove the Problem"))
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Result<&ProblemText, ProblemError>,
+        edited_at: OffsetDateTime,
+    ) -> Result<Editing, RepositoryError> {
+        let edit = async {
+            let mut transaction = self.pool.begin().await?;
+            // Locking the Member's row serialises their edits with their posts, so two of them
+            // at once cannot both make the same Problem twice; a Member who just left is
+            // answered as one, and not as someone else.
+            if !lock_member(&mut transaction, edited_by).await? {
+                return Ok(Editing::NoMember);
+            }
+            // Locking the Problem's row makes a hide or a removal wait for the edit, so a
+            // Problem is never edited once it is Hidden. Someone else's is not locked: it is
+            // answered as no Problem, whoever can see it.
+            let problem = sqlx::query!(
+                r#"SELECT id, title, description, place, hidden_at IS NOT NULL AS "hidden!"
+                   FROM problems
+                   WHERE number = $1 AND posted_by = $2
+                   FOR UPDATE"#,
+                number,
+                edited_by.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem) = problem else {
+                return Ok(Editing::NoProblem);
+            };
+            if problem.hidden {
+                return Ok(Editing::Hidden);
+            }
+            let text = match text {
+                Ok(text) => text,
+                Err(error) => return Ok(Editing::Refused(error)),
+            };
+            if text.is_stored_as(
+                &problem.title,
+                &problem.description,
+                problem.place.as_deref(),
+            ) {
+                return Ok(Editing::Unchanged);
+            }
+            let duplicate = earlier_post(
+                &mut transaction,
+                edited_by,
+                text.title(),
+                text.description(),
+                Some(number),
+            )
+            .await?;
+            if let Some(duplicate) = duplicate {
+                return Ok(Editing::Duplicate(duplicate.number));
+            }
+            sqlx::query!(
+                "UPDATE problems
+                 SET title = $2, description = $3, place = $4, edited_at = $5, updated_at = $5
+                 WHERE id = $1",
+                problem.id,
+                text.title(),
+                text.description(),
+                text.place(),
+                edited_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(Editing::Edited)
+        };
+        edit.await.map_err(failed("edit the Problem"))
+    }
+
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "UPDATE removed_posts SET posted_by = NULL
+             WHERE kind = 'problem' AND posted_by IS NOT NULL AND posted_at < $1",
+            posted_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("forget the posters of Removed Problems"))?;
+        Ok(())
+    }
+
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            if removed(&mut *transaction, removal.number).await? {
+                return Ok(false);
+            }
+            // Locking the Problem's row orders this with a removal, a Vote, a Report or a hide
+            // under way, as a removal does.
+            let problem = sqlx::query!(
+                "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note
+                 FROM problems
+                 WHERE number = $1
+                 FOR UPDATE",
+                removal.number,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem) = problem else {
+                return Ok(false);
+            };
+            let hiding = stored_hiding(
+                problem.hidden_at,
+                problem.hidden_reason,
+                problem.hidden_note,
+            )?;
+            let record = RemovalRecord::again(
+                problem.created_at,
+                problem.posted_by.map(MemberId::new),
+                hiding.as_ref(),
+                removal,
+            );
+            erase(&mut transaction, problem.id, &record).await?;
+            transaction.commit().await?;
+            Ok(true)
+        };
+        remove.await.map_err(failed("remove the Problem again"))
+    }
+
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError> {
+        let keep = async {
+            let mut transaction = self.pool.begin().await?;
+            // A post takes its number while it holds a lock this one waits for, so no number
+            // is handed out between reading the sequence and moving it, and the sequence never
+            // moves back over one.
+            sqlx::query!("LOCK TABLE problems IN SHARE MODE")
+                .execute(&mut *transaction)
+                .await?;
+            sqlx::query!(
+                "SELECT setval('problems_number_seq', $1)
+                 FROM problems_number_seq
+                 WHERE $1 > CASE WHEN is_called THEN last_value ELSE last_value - 1 END",
+                number,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            transaction.commit().await
+        };
+        keep.await
+            .map_err(failed("keep the numbers of Removed Problems taken"))
+    }
+}
+
+/// Whether the record of the **Problem** numbered `number` still names `member_id` as its
+/// poster: they removed it themselves, or a maintainer did, while a cap may still count it.
+async fn removed_by(
+    connection: &mut PgConnection,
+    number: i64,
+    member_id: MemberId,
+) -> Result<bool, sqlx::Error> {
+    let recorded = sqlx::query_scalar!(
+        r#"SELECT 1 AS "recorded!" FROM removed_posts
+           WHERE kind = 'problem' AND number = $1 AND posted_by = $2"#,
+        number,
+        member_id.as_uuid(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(recorded.is_some())
+}
+
+/// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes** and its
+/// **Reports** first, by themselves rather than through the references, as the erase of a
+/// **Member** handles every reference itself; then stores `record`. Answers what went.
+async fn erase(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+    record: &RemovalRecord,
+) -> Result<RemovedProblem, sqlx::Error> {
+    let votes = sqlx::query!("DELETE FROM votes WHERE problem_id = $1", problem_id)
+        .execute(&mut *connection)
+        .await?
+        .rows_affected();
+    let reports = sqlx::query!("DELETE FROM reports WHERE problem_id = $1", problem_id)
+        .execute(&mut *connection)
+        .await?
+        .rows_affected();
+    sqlx::query!("DELETE FROM problems WHERE id = $1", problem_id)
+        .execute(&mut *connection)
+        .await?;
+    let hide = record.hide();
+    sqlx::query!(
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', $1, $2, $3, $4, $5, $6, $7)",
+        record.number(),
+        record.posted_at(),
+        record.removed_at(),
+        record.posted_by().map(|poster| poster.as_uuid()),
+        record.removed_reason().map(ReportReason::name),
+        hide.map(|hide| hide.hidden_at),
+        hide.map(|hide| hide.reason.name()),
+    )
+    .execute(connection)
+    .await?;
+    Ok(RemovedProblem { votes, reports })
+}
+
+/// What was recorded when a **Problem** was hidden, from its columns, or `None` when it is
+/// not **Hidden**.
+fn stored_hiding(
+    hidden_at: Option<OffsetDateTime>,
+    reason: Option<String>,
+    note: Option<String>,
+) -> Result<Option<Hiding>, sqlx::Error> {
+    let Some(hidden_at) = hidden_at else {
+        return Ok(None);
+    };
+    // The schema holds a reason on every Hidden Problem, and only one of the four.
+    let reason = reason
+        .as_deref()
+        .and_then(ReportReason::from_name)
+        .ok_or_else(|| {
+            sqlx::Error::Decode("a Hidden Problem has no reason the site knows".into())
+        })?;
+    Ok(Some(Hiding::from_storage(reason, note, hidden_at)))
 }
 
 /// Locks the row of the **Member** `member_id` until the transaction ends, and answers whether
@@ -153,22 +438,26 @@ async fn lock_member(
     Ok(locked.is_some())
 }
 
-/// The latest **Problem** `posted_by` posted with the same title and description as
-/// `problem`, as stored, a **Hidden** one included: every stored Problem is still on the site,
-/// until a **Removed** one is not (ADR 0022).
+/// The latest **Problem** `posted_by` posted with `title` and `description`, as stored, a
+/// **Hidden** one included, other than the one numbered `except`: every stored Problem is still
+/// on the site, and a **Removed** one has no row (ADR 0022).
 async fn earlier_post(
     connection: &mut PgConnection,
-    problem: &Problem,
     posted_by: MemberId,
+    title: &str,
+    description: &str,
+    except: Option<i64>,
 ) -> Result<Option<EarlierProblem>, sqlx::Error> {
     let earlier = sqlx::query!(
         "SELECT number, created_at FROM problems
          WHERE posted_by = $1 AND title = $2 AND description = $3
+           AND ($4::bigint IS NULL OR number <> $4)
          ORDER BY created_at DESC, id DESC
          LIMIT 1",
         posted_by.as_uuid(),
-        problem.title(),
-        problem.description(),
+        title,
+        description,
+        except,
     )
     .fetch_optional(connection)
     .await?;
@@ -178,29 +467,36 @@ async fn earlier_post(
     }))
 }
 
-/// When each **Problem** stored after `after` was posted, a **Hidden** one included: what
-/// the site-wide caps count (ADR 0019).
+/// When each **Problem** posted after `after` was posted, a **Hidden** one and a **Removed**
+/// one included: what the site-wide caps count (ADR 0019, ADR 0022).
 async fn posted_after(
     connection: &mut PgConnection,
     after: OffsetDateTime,
 ) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
     sqlx::query_scalar!(
-        "SELECT created_at FROM problems WHERE created_at > $1",
+        r#"SELECT created_at AS "posted_at!" FROM problems WHERE created_at > $1
+           UNION ALL
+           SELECT posted_at FROM removed_posts WHERE kind = 'problem' AND posted_at > $1"#,
         after,
     )
     .fetch_all(connection)
     .await
 }
 
-/// When each **Problem** `posted_by` posted after `after` was posted, a **Hidden** one
-/// included: what the **Member's** caps count (ADR 0019).
+/// When each **Problem** `posted_by` posted after `after` was posted, a **Hidden** one and a
+/// **Removed** one whose record still names them included: what the **Member's** caps count
+/// (ADR 0019, ADR 0022). A maintainer's removal counts as the poster's own does.
 async fn posted_by_member_after(
     connection: &mut PgConnection,
     posted_by: MemberId,
     after: OffsetDateTime,
 ) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
     sqlx::query_scalar!(
-        "SELECT created_at FROM problems WHERE posted_by = $1 AND created_at > $2",
+        r#"SELECT created_at AS "posted_at!" FROM problems
+           WHERE posted_by = $1 AND created_at > $2
+           UNION ALL
+           SELECT posted_at FROM removed_posts
+           WHERE kind = 'problem' AND posted_by = $1 AND posted_at > $2"#,
         posted_by.as_uuid(),
         after,
     )

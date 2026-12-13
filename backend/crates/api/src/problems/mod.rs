@@ -1,7 +1,8 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them;
-//! the writes are a **Member** posting one and the commands a maintainer runs to hide one and
-//! show it again, which copy the shape of `members/`: a use case of the `domain` crate with an
-//! adapter from `infrastructure`.
+//! the writes are a **Member** posting one, the commands a maintainer runs to hide one and
+//! show it again, and the hourly cleanup's step that lets the records of **Removed** ones
+//! forget their posters, which copy the shape of `members/`: a use case of the `domain` crate
+//! with an adapter from `infrastructure`.
 //!
 //! The reference shape for a feature's reads: `infrastructure` talks to Postgres and `http` talks HTTP.
 //! Each owns its representation, and the only place they meet is a `From` in `http`. Reads skip
@@ -12,13 +13,17 @@
 //! see, and its address on the site; and where **Votes** are kept, for the Members feature's
 //! command that removes a **Blocked** **Member's** Votes.
 
+mod cleanup;
 mod http;
 mod infrastructure;
 mod operator;
 
-pub use http::{problem_number, problem_number_path, problem_path, routes};
+pub use cleanup::clean_up;
+pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
 pub use infrastructure::{PgVoteRepository, by_number};
 pub use operator::{
-    ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
-    problem_number_given, unhide_problem_by_number,
+    ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
+    RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,
+    problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
+    unhide_problem_by_number,
 };

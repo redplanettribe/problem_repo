@@ -27,6 +27,7 @@ Art. 15 LOPDP accepts either deleting data or making it permanently unrecognisab
 - A `departures` table records each leave in the same transaction, with `member_id` and `departed_at`.
   The hourly cleanup task clears `member_id` once it is older than the longest database backup retention plus a day (8 days, against Sevalla's daily dump kept 7 days), and deletes the row after 5 years.
   Restoring a backup is followed by re-applying the leave to every `member_id` still listed, so lengthening backup retention means lengthening that window.
+  Amended 2026-12-13: the removals made since the backup are applied again after the leaves ([ADR 0022](0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 - The `departures` row is the record of a self-service leave that art. 15 RGLOPDP requires.
   The Operator's log of emailed requests keeps the date received, the right asked for, the date answered, the outcome and the Member's id, never the email address or the username.
 - A Member who cannot log in asks by email, and the Operator runs `backend member leave --username <name>`, which calls the same use case as the button.

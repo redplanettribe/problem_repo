@@ -81,10 +81,13 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
+            "/api/v1/members/{username}/problems",
             "/api/v1/problems",
             "/api/v1/problems/posting",
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
+            "/api/v1/problems/{number}/edit",
+            "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
@@ -233,6 +236,36 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
 }
 
 #[test]
+fn editing_a_problem_takes_the_posting_form_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let edit = &document["paths"]["/api/v1/problems/{number}/edit"]["post"];
+
+    assert_eq!(
+        edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
+        json!({ "$ref": "#/components/schemas/ProblemForm" })
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(edit["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let remove = &document["paths"]["/api/v1/problems/{number}/remove"]["post"];
+
+    // "Sí, eliminar" posts a form with no fields, so no body is read, as for leaving the site.
+    assert!(remove["requestBody"].is_null());
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(remove["responses"]["303"].is_object());
+    assert!(remove["responses"]["403"].is_object());
+    assert!(remove["responses"]["404"].is_object());
+}
+
+#[test]
 fn the_list_takes_an_order_and_the_session_cookie_without_needing_one() {
     let document = document();
     let list = &document["paths"]["/api/v1/problems"]["get"];
@@ -272,6 +305,115 @@ fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() 
         assert!(required.contains(&json!("votes")), "{schema}");
         assert!(required.contains(&json!("votedByMe")), "{schema}");
     }
+}
+
+#[test]
+fn every_read_of_a_problem_carries_who_posted_it_as_typed_and_folded_or_null() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for schema in ["Problem", "ProblemListItem"] {
+        let posted_by = &schemas[schema]["properties"]["postedBy"]["oneOf"];
+
+        assert_eq!(
+            posted_by[0]["$ref"], "#/components/schemas/PostedBy",
+            "{schema}"
+        );
+        assert_eq!(posted_by[1]["type"], "null", "{schema}");
+        let required = schemas[schema]["required"].as_array().unwrap();
+        assert!(required.contains(&json!("postedBy")), "{schema}");
+    }
+    assert_eq!(
+        schemas["PostedBy"]["required"],
+        json!(["username", "usernameFolded"])
+    );
+}
+
+#[test]
+fn the_read_of_one_problem_says_whether_the_reader_posted_it_and_when_it_was_edited() {
+    let document = document();
+    let problem = &document["components"]["schemas"]["Problem"];
+    let required = problem["required"].as_array().unwrap();
+
+    assert_eq!(problem["properties"]["postedByMe"]["type"], "boolean");
+    assert_eq!(
+        problem["properties"]["editedAt"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(problem["properties"]["editedAt"]["format"], "date-time");
+    assert!(required.contains(&json!("postedByMe")));
+    assert!(required.contains(&json!("editedAt")));
+}
+
+#[test]
+fn the_public_pages_read_takes_a_username_and_a_page_and_the_session_cookie_without_needing_one() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/members/{username}/problems"]["get"];
+    let parameters: Vec<(&str, &str)> = read["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        parameters,
+        [
+            ("username", "path"),
+            ("page", "query"),
+            ("perPage", "query")
+        ]
+    );
+    assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(read["responses"]["400"].is_object());
+    assert!(read["responses"]["404"].is_object());
+}
+
+#[test]
+fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_and_a_page() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let page = &schemas["PublicPage"];
+
+    assert_eq!(
+        page["required"],
+        json!([
+            "username",
+            "usernameFolded",
+            "isMe",
+            "anyHidden",
+            "problems"
+        ])
+    );
+    assert_eq!(page["properties"]["isMe"]["type"], "boolean");
+    assert_eq!(page["properties"]["anyHidden"]["type"], "boolean");
+    let problems = &schemas["Page_PublicPageProblem"];
+    assert_eq!(
+        problems["required"],
+        json!(["items", "page", "perPage", "total"])
+    );
+    let item = &problems["properties"]["items"]["items"]["allOf"];
+    assert_eq!(item[0]["$ref"], "#/components/schemas/ProblemListItem");
+    assert_eq!(item[1]["properties"]["hidden"]["type"], "boolean");
+    assert_eq!(item[1]["required"], json!(["hidden"]));
+}
+
+#[test]
+fn the_current_member_carries_the_folded_username() {
+    let document = document();
+    let member = &document["components"]["schemas"]["CurrentMember"];
+
+    assert_eq!(member["properties"]["usernameFolded"]["type"], "string");
+    assert!(
+        member["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("usernameFolded"))
+    );
 }
 
 #[test]

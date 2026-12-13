@@ -51,11 +51,32 @@ pub async fn member_with_username(
     pool: &PgPool,
     username: &Username,
 ) -> Result<Option<MemberId>, sqlx::Error> {
-    let member_id = sqlx::query_scalar!(
-        "SELECT id FROM members WHERE username_folded = $1",
+    Ok(member_named(pool, username)
+        .await?
+        .map(|(member_id, _)| member_id))
+}
+
+/// The **Member** known by `username`, on its folded form as [`member_with_username`] finds
+/// them, with their **Username** as they typed it; `None` when it is no Member's, as once they
+/// left the site.
+///
+/// # Errors
+///
+/// The database's failure.
+pub async fn member_named(
+    pool: &PgPool,
+    username: &Username,
+) -> Result<Option<(MemberId, Username)>, sqlx::Error> {
+    let member = sqlx::query!(
+        "SELECT id, username FROM members WHERE username_folded = $1",
         username.folded(),
     )
     .fetch_optional(pool)
     .await?;
-    Ok(member_id.map(MemberId::new))
+    Ok(member.map(|member| {
+        (
+            MemberId::new(member.id),
+            Username::from_storage(member.username),
+        )
+    }))
 }

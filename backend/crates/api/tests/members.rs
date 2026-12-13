@@ -374,6 +374,7 @@ async fn me_answers_the_member_who_is_logged_in(pool: PgPool) {
         response.body,
         json!({
             "username": "Vecina",
+            "usernameFolded": "vecina",
             "email": "vecina@example.test",
             "consentedAt": vecina.member.consented_at().format(&Rfc3339).unwrap(),
             "consentIsCurrent": true,
@@ -388,6 +389,16 @@ async fn me_answers_each_member_as_themselves(pool: PgPool) {
 
     assert_eq!(me(&pool, Some(&ana.cookie)).await.body["username"], "ana");
     assert_eq!(me(&pool, Some(&bea.cookie)).await.body["username"], "bea");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_carries_the_username_as_typed_and_folded(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José_Peña").await;
+
+    let response = me(&pool, Some(&jose.cookie)).await;
+
+    assert_eq!(response.body["username"], "José_Peña");
+    assert_eq!(response.body["usernameFolded"], "jose_pena");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

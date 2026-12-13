@@ -246,12 +246,74 @@ async fn a_release_that_predates_votes_can_still_erase_a_member_who_voted(pool: 
     assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
 }
 
+/// `member` removes the **Problem** numbered `number`, which they posted.
+async fn removes(pool: &PgPool, member: &LoggedIn, number: i64) {
+    let uri = format!("/api/v1/problems/{number}/remove");
+    let response = post_form(pool, &uri, Some(&member.cookie), "").await;
+    assert_eq!(
+        response.header(header::LOCATION),
+        "/?aviso=problema-eliminado"
+    );
+}
+
+/// Who posted each **Removed** **Problem**, as its record says, by number.
+async fn removal_posters(pool: &PgPool) -> Vec<(i64, Option<Uuid>)> {
+    sqlx::query_as("SELECT number, posted_by FROM removed_posts ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// José and Bea, each with a **Problem** they posted and removed: José's numbered 1, Bea's 2.
+async fn removals_by_both(pool: &PgPool) -> (LoggedIn, LoggedIn) {
+    let jose = logged_in_member(pool, "José").await;
+    let bea = logged_in_member(pool, "bea").await;
+    a_problem_posted_by(pool, &jose).await;
+    a_problem_posted_by(pool, &bea).await;
+    removes(pool, &jose, 1).await;
+    removes(pool, &bea, 2).await;
+    (jose, bea)
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_with_a_removal_record_leaves_and_no_record_names_them(pool: PgPool) {
+    let (jose, bea) = removals_by_both(&pool).await;
+
+    leave(&pool, &jose.cookie).await;
+
+    let bea_id = bea.member.id().as_uuid();
+    assert_eq!(removal_posters(&pool).await, [(1, None), (2, Some(bea_id))]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_release_that_predates_removing_can_still_erase_a_member_who_removed(pool: PgPool) {
+    // After a rollback, the older release's leave deletes the Member's row without knowing
+    // `removed_posts` (ADR 0007); the reference clears the record's poster by itself.
+    let (jose, _) = removals_by_both(&pool).await;
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM sessions WHERE member_id = $1",
+        "DELETE FROM logins WHERE member_id = $1",
+        "DELETE FROM members WHERE id = $1",
+    ] {
+        sqlx::query(older_write)
+            .bind(jose.member.id().as_uuid())
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(removal_posters(&pool).await[0], (1, None));
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     a_problem_posted_by(&pool, &jose).await;
     let before = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
-    assert_eq!(before.body["postedBy"], "José");
+    assert_eq!(before.body["postedBy"]["username"], "José");
 
     leave(&pool, &jose.cookie).await;
 
@@ -588,9 +650,9 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 }
 
 /// The tables of Member login, in an order in which a restore can fill them, with the block
-/// list, the **Problems**, which name who posted them, and the **Votes**; the departures come
-/// last.
-const TABLES: [&str; 10] = [
+/// list, the **Problems**, which name who posted them, the **Votes** and the records of
+/// **Removed** Problems, which name who posted them too; the departures come last.
+const TABLES: [&str; 11] = [
     "members",
     "logins",
     "sessions",
@@ -600,6 +662,7 @@ const TABLES: [&str; 10] = [
     "block_list",
     "problems",
     "votes",
+    "removed_posts",
     "departures",
 ];
 
@@ -707,6 +770,29 @@ async fn reapplying_a_leave_to_a_restored_backup_leaves_the_problems_posted_by_n
 
     assert!(after_the_leave.contains(&(joses, None)));
     assert_eq!(posters(&pool).await, after_the_leave);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_a_leave_to_a_restored_backup_clears_the_member_from_the_records_again(
+    pool: PgPool,
+) {
+    let (jose, _) = removals_by_both(&pool).await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let after_the_leave = removal_posters(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    assert_eq!(
+        removal_posters(&pool).await[0],
+        (1, Some(jose.member.id().as_uuid()))
+    );
+
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
+
+    assert_eq!(after_the_leave[0], (1, None));
+    assert_eq!(removal_posters(&pool).await, after_the_leave);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

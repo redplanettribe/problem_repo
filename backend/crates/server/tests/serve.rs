@@ -1,7 +1,8 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
 //! `operator email-test` does without SES, the `report` command a date it cannot read, the
-//! `problem` commands a number or a reason they cannot read, the `member block` command a
-//! reason or a date it cannot read, and the `login unblock` command an address it cannot read.
+//! `problem` commands a number or a reason they cannot read and `problem remove` no reason,
+//! the `member block` command a reason or a date it cannot read, and the `login unblock`
+//! command an address it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -286,6 +287,7 @@ fn problem_commands_refuse_a_number_they_cannot_read_before_they_connect_to_anyt
     for arguments in [
         &["problem", "hide", "--number", "03", "--reason", "spam"][..],
         &["problem", "unhide", "--number", "03"][..],
+        &["problem", "remove", "--number", "03", "--reason", "spam"][..],
     ] {
         let output = backend(arguments, &[]);
 
@@ -299,12 +301,78 @@ fn problem_commands_refuse_a_number_they_cannot_read_before_they_connect_to_anyt
 }
 
 #[test]
-fn a_problem_command_it_does_not_know_is_refused() {
-    let output = backend(&["problem", "hide", "--number", "3"], &[]);
+fn a_problem_command_it_does_not_know_is_refused_with_the_usage_line() {
+    for arguments in [
+        &["problem", "hide", "--number", "3"][..],
+        &["problem", "erase", "--number", "3", "--reason", "spam"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `problem` command"), "{log}");
+        assert!(
+            log.contains("|problem remove --number <n> --reason <category>"),
+            "{log}"
+        );
+        assert!(
+            log.contains("|problem removals --since <date>|problem reapply-removals"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn problem_removals_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(&["problem", "removals", "--since", "01/12/2026"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/12/2026` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn problem_removals_without_a_date_is_refused_with_the_usage_line() {
+    let output = backend(&["problem", "removals"], &[]);
 
     assert!(!output.status.success());
     let log = log_of(&output);
     assert!(log.contains("unknown `problem` command"), "{log}");
+}
+
+#[test]
+fn problem_remove_without_a_reason_is_refused_before_it_connects_to_anything() {
+    for arguments in [
+        &["problem", "remove", "--number", "3"][..],
+        &["problem", "remove", "--number", "3", "--reason"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `problem` command"), "{log}");
+    }
+}
+
+#[test]
+fn problem_remove_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["problem", "remove", "--number", "3", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to remove a Problem; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
 }
 
 #[test]

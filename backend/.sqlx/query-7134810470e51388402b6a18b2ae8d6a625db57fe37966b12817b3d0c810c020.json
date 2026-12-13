@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT number, created_at FROM problems\n         WHERE posted_by = $1 AND title = $2 AND description = $3\n         ORDER BY created_at DESC, id DESC\n         LIMIT 1",
+  "query": "SELECT number, created_at FROM problems\n         WHERE posted_by = $1 AND title = $2 AND description = $3\n           AND ($4::bigint IS NULL OR number <> $4)\n         ORDER BY created_at DESC, id DESC\n         LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -30,7 +30,8 @@
       "Left": [
         "Uuid",
         "Text",
-        "Text"
+        "Text",
+        "Int8"
       ]
     },
     "nullable": [
@@ -38,5 +39,5 @@
       false
     ]
   },
-  "hash": "e932d63ea7d0aaadc2940cbb6a63c9b7708b0e08910c2315b18f7708319b4c2a"
+  "hash": "7134810470e51388402b6a18b2ae8d6a625db57fe37966b12817b3d0c810c020"
 }

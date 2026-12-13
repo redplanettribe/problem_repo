@@ -68,6 +68,7 @@ dev: _env _mountpoints
     just seed
     @echo "Ready: http://localhost:$({{ compose }} port frontend 3000 | cut -d: -f2)"
     @echo "Log in as vecina@example.test: the Login code appears in the backend's logs ('just logs backend')."
+    @echo "Her Public page, /miembros/vecina, shows her Hidden and edited Problems; tendera has one, ciclista none."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":

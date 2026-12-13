@@ -69,9 +69,10 @@ pub async fn erase_member_again(
 }
 
 /// Deletes every row that names the **Member** `member_id` or the address of their email
-/// **Login**, keeps each **Problem** they posted as posted by nobody, lists each Login
-/// **Blocked** at `departed_at` and retires the folded form of their **Username**. Answers
-/// whether there was such a Member; when there was none, nothing changes.
+/// **Login**, keeps each **Problem** they posted, and the record of each **Removed** one, as
+/// posted by nobody, lists each Login **Blocked** at `departed_at` and retires the folded form
+/// of their **Username**. Answers whether there was such a Member; when there was none,
+/// nothing changes.
 async fn erase_what_is_kept_of(
     connection: &mut PgConnection,
     key: &BlockListKey,
@@ -105,6 +106,15 @@ async fn erase_what_is_kept_of(
     // is for an older release after a rollback, which does not know `posted_by`.
     sqlx::query!(
         "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
+        id
+    )
+    .execute(&mut *connection)
+    .await?;
+    // The record of a Removed post forgets its poster too, so it no longer counts toward
+    // anyone's caps and names nobody (ADR 0022). The reference's ON DELETE SET NULL is, again,
+    // for an older release, which does not know `removed_posts`.
+    sqlx::query!(
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1",
         id
     )
     .execute(&mut *connection)

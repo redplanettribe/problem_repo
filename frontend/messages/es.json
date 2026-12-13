@@ -21,12 +21,14 @@
     "notices": {
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
       "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
-      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo."
+      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo.",
+      "removed": "Tu problema fue eliminado."
     }
   },
   "Problem": {
-    "postedBy": "Publicado por {username} el <time>{date}</time>",
-    "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>"
+    "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
+    "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
+    "hidden": "Oculto"
   },
   "Vote": {
     "cast": "Votar",
@@ -42,8 +44,13 @@
     "back": "← Problemas",
     "reported": "Gracias. Recibimos tu reporte.",
     "posted": "Tu Problema fue publicado.",
+    "edited": "Tus cambios fueron guardados.",
+    "editHidden": "Un problema oculto no se puede editar.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
-    "report": "Reportar este Problema"
+    "report": "Reportar este Problema",
+    "edit": "Editar",
+    "remove": "Eliminar",
+    "editedOn": "Editado el <time>{date}</time>"
   },
   "ReportPage": {
     "title": "Reportar «{title}»",
@@ -134,6 +141,39 @@
       "toList": "Volver a los Problemas"
     }
   },
+  "EditPage": {
+    "title": "Editar tu Problema",
+    "submit": "Guardar cambios",
+    "cancel": "Cancelar",
+    "blocked": "No puedes editar: tu acceso para publicar, votar y editar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+    "back": "Volver al Problema",
+    "refused": {
+      "heading": "No se guardaron tus cambios",
+      "stored": "El formulario muestra el texto guardado.",
+      "recover": "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
+      "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
+    }
+  },
+  "RemovalPage": {
+    "title": "Eliminar «{title}»",
+    "question": "¿Eliminar este problema? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}No se puede deshacer.",
+    "confirm": "Sí, eliminar",
+    "cancel": "Cancelar"
+  },
+  "PublicPage": {
+    "own": "Esta es tu página pública. <profile>Tu perfil</profile>",
+    "ownHidden": "Las publicaciones marcadas «Oculto» solo las ves tú.",
+    "problems": "Problemas ({count})",
+    "empty": "Todavía no ha publicado nada.",
+    "emptyOwn": "Todavía no has publicado nada.",
+    "post": "Publicar un Problema"
+  },
+  "PageLinks": {
+    "label": "Páginas",
+    "previous": "← Anterior",
+    "current": "Página {page} de {last}",
+    "next": "Siguiente →"
+  },
   "ServerError": {
     "status": "Error 500",
     "title": "Algo salió mal",
@@ -219,6 +259,13 @@
     },
     "consented": "Aceptaste el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>.",
     "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo.",
+    "posted": {
+      "title": "Lo que publicaste",
+      "problems": "<page>{count, plural, one {# problema} other {# problemas}}</page>.",
+      "hint": "Para editar o eliminar algo, ábrelo desde tu página pública.",
+      "nothing": "Todavía no has publicado nada.",
+      "link": "Ver mi página pública"
+    },
     "leave": {
       "title": "Dejar el sitio",
       "body": "Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento.",
@@ -233,6 +280,7 @@
       "sessions": "Cerramos tu sesión en todos tus dispositivos.",
       "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
       "posts": "Lo que hayas publicado se queda en el sitio, sin tu nombre.",
+      "postsToRemove": "Lo que publicaste seguirá en el sitio sin tu nombre y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, hazlo antes de dejar el sitio. <page>Publicaste {count, plural, one {# problema} other {# problemas}}</page>.",
       "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
     },
     "confirm": "Sí, dejar el sitio",

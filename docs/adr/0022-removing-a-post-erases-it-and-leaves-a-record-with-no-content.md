@@ -27,3 +27,8 @@ For the same reason an edit overwrites: no earlier version of a post is kept.
 - An edit is marked with the date of the last one and nothing more.
   A report about what a post used to say cannot be checked against the site.
 - A removed post answers the plain 404 of ADR 0018, like a number never assigned.
+- Amended 2026-12-13, by [spec #249](https://github.com/redplanettribe/problem_repo/issues/249), for **Problems**:
+  - The record is a row of its own, in `removed_posts`, keyed by the post's kind and number, and the post's own row is deleted in the same transaction, so no read has to skip an emptied post.
+  - "After 24 hours" counts from when the post was posted, so the link to who posted it lasts exactly as long as a posting cap can read it; a post removed later than that is recorded with no poster at all.
+  - A removed Problem's **Reports** are deleted with it, since their text may quote what was erased; the Operator keeps the email each Report sent.
+  - A restored database backup brings back what was removed after it was taken, so the removals are listed before the restore and applied again after it, as leaves are ([ADR 0017](0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)); applying them again also keeps their numbers taken.
