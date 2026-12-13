@@ -19,9 +19,9 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  * `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
  * removal; and the home list with `aviso=problema-eliminado`, where the API lands them once the
  * removal is done, so they are told "Tu problema fue eliminado." rather than sent on to accept
- * the new notice (spec #249, stories 25, 31 and 67); without that notice the list still sends
- * them to the re-consent page. A check in the root layout would not do: it cannot tell those pages apart, and a
- * layout does not render again when the Member follows a link from one of them.
+ * the new notice; without that outcome the list still sends them to the re-consent page. A
+ * check in the root layout would not do: it cannot tell those pages apart, and a layout does
+ * not render again when the Member follows a link from one of them.
  */
 export async function currentMemberWithCurrentConsent(): Promise<CurrentMember | null> {
   const member = await currentMember();

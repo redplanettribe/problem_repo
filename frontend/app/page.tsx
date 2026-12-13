@@ -50,12 +50,12 @@ export default async function HomePage({
     getTranslations("HomePage"),
   ]);
   // Where the API lands a Member who just removed a Problem they posted, consent or not: the
-  // notice that it worked is theirs to read, so a Member on an older consent is let through on
-  // this one outcome, and sent to the re-consent page on any other visit (lib/consent.ts).
-  requireCurrentConsentUnlessTheirs(
-    member,
-    query.aviso === "problema-eliminado",
-  );
+  // notice that it worked is theirs to read, so a Member on an older consent is let through with
+  // this outcome and sent to the re-consent page without it (lib/consent.ts). Typed by hand, the
+  // address lets them read the list and no more, as their own Public page does: a Vote pressed
+  // from it still lands on the re-consent page.
+  const removed = query.aviso === "problema-eliminado";
+  requireCurrentConsentUnlessTheirs(member, removed);
 
   // The API sends a person here just after they became a Member, naming which of the two ways
   // it happened, just after they removed a Problem they posted, and just after they left the
@@ -66,7 +66,7 @@ export default async function HomePage({
     notice = t("notices.welcome", { username: member.username });
   } else if (member && query.aviso === "existente") {
     notice = t("notices.alreadyMember", { username: member.username });
-  } else if (member && query.aviso === "problema-eliminado") {
+  } else if (member && removed) {
     notice = t("notices.removed");
   } else if (!member && query.aviso === "despedida") {
     notice = t("notices.left");

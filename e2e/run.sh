@@ -20,11 +20,11 @@
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
 # back to an older Privacy notice in the `prod-db` container for that removal.
 #
-# Usage: e2e/run.sh <url> <Compose command that reaches the prod container...>
+# Usage: e2e/run.sh <url> <Compose command that reaches the prod and prod-db containers...>
 set -euo pipefail
 
 [[ $# -ge 2 ]] || {
-    echo "usage: e2e/run.sh <url> <Compose command that reaches the prod container...>" >&2
+    echo "usage: e2e/run.sh <url> <Compose command that reaches the prod and prod-db containers...>" >&2
     exit 2
 }
 
