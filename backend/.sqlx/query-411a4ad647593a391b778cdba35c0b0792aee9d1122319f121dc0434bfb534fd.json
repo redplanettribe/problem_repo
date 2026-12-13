@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH problem AS (\n                   SELECT id, title FROM problems WHERE number = $1 AND hidden_at IS NULL\n               ), member AS (\n                   SELECT id FROM members WHERE id = $2\n               ), cast_vote AS (\n                   INSERT INTO votes (problem_id, member_id, cast_at)\n                   SELECT problem.id, member.id, $3 FROM problem, member\n                   ON CONFLICT (problem_id, member_id) DO NOTHING\n               )\n               SELECT (SELECT title FROM problem) AS title,\n                      EXISTS (SELECT 1 FROM member) AS \"member_exists!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "member_exists!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "411a4ad647593a391b778cdba35c0b0792aee9d1122319f121dc0434bfb534fd"
+}

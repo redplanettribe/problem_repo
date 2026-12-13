@@ -4,6 +4,7 @@ use domain::members::application::{
     unblock_login, unblock_member,
 };
 use domain::members::{EmailAddress, MemberId, Username};
+use domain::problems::application::{RemoveVotesError, remove_votes};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::format_description::well_known::Rfc3339;
@@ -15,6 +16,7 @@ use super::infrastructure::{
     member_with_username,
 };
 use crate::operator_arguments::{NotADate, date_given, reason_names};
+use crate::problems::PgVoteRepository;
 
 /// The Operator's command could not finish. What failed is already in the log. The one thing
 /// the command was doing did not happen: a **Member** who was leaving is as they were, and a
@@ -144,7 +146,8 @@ impl MemberToBlock {
     }
 }
 
-/// Why `backend member block` or `backend member unblock` changed nothing.
+/// Why `backend member block`, `backend member unblock` or `backend member remove-votes`
+/// changed nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MemberCommandError {
     /// No **Member** has the **Username**, in any capitals or accents.
@@ -156,6 +159,13 @@ pub enum MemberCommandError {
     /// The **Member** was not **Blocked**.
     #[error("that Member is not Blocked; nothing changed")]
     NotBlocked,
+    /// The **Member** may write, so their **Votes** are not removed: they are not **Blocked**
+    /// now, or their block has lapsed and the hourly cleanup has not lifted it yet.
+    #[error(
+        "that Member may write, as they are not Blocked now; block them first with \
+         `backend member block`; nothing changed"
+    )]
+    MayWrite,
     /// The block list holds no entry for the address: nobody left the site while **Blocked**
     /// with it as their **Login**, their block lapsed, or they came back as a **Member**.
     #[error(
@@ -261,6 +271,46 @@ pub async fn unblock_by_username(
             UnblockMemberError::Repository(_) => MemberCommandError::Failed,
         })?;
     Ok(member_id)
+}
+
+/// Removes every **Vote** of the **Member** known by `username`, in any capitals or accents,
+/// on every **Problem**, **Hidden** ones included, in one transaction: what a maintainer runs
+/// on a **Blocked** Member whose Votes were the abuse (spec #237). Answers how many were
+/// removed, 0 when they held none.
+///
+/// It refuses a Member who may write, so a mistyped **Username** cannot erase an honest
+/// Member's Votes: a maintainer blocks first, then removes. A command of its own rather than
+/// an option of `backend member block`, since blocking again would renew the block.
+///
+/// It logs the Member's id and how many Votes were removed, and never the name, as the other
+/// commands on a Member do; a refusal is logged by the binary with the error alone.
+///
+/// # Errors
+///
+/// [`MemberCommandError`] when no **Member** has the **Username**, they may write, or the
+/// database refused.
+pub async fn remove_votes_by_username(
+    pool: &PgPool,
+    block_list_key: &BlockListKey,
+    username: &str,
+) -> Result<u64, MemberCommandError> {
+    let member_id = member_known_as(pool, username)
+        .await?
+        .ok_or(MemberCommandError::NoMember)?;
+    let members = PgMemberRepository::new(pool, block_list_key);
+    let votes = PgVoteRepository::new(pool);
+    let removed = remove_votes(&members, &votes, member_id, OffsetDateTime::now_utc())
+        .await
+        .map_err(|error| match error {
+            RemoveVotesError::MayWrite => MemberCommandError::MayWrite,
+            RemoveVotesError::Repository(_) => MemberCommandError::Failed,
+        })?;
+    if removed == 0 {
+        tracing::info!(%member_id, votes_removed = removed, "the Member held no Votes; nothing changed");
+    } else {
+        tracing::info!(%member_id, votes_removed = removed, "the Member's Votes are removed");
+    }
+    Ok(removed)
 }
 
 /// What `backend login unblock --email <address>` asks for: the email **Login** of someone

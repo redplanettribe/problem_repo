@@ -168,6 +168,84 @@ async fn a_release_that_predates_posting_can_still_erase_a_member_who_posted(poo
     assert_eq!(posters(&pool).await, [(problem, None)]);
 }
 
+/// A **Vote** by the **Member** `member` on the **Problem** `problem`, which nothing can cast
+/// through the site yet.
+async fn a_vote(pool: &PgPool, member: &LoggedIn, problem: Uuid) {
+    sqlx::query("INSERT INTO votes (problem_id, member_id, cast_at) VALUES ($1, $2, now())")
+        .bind(problem)
+        .bind(member.member.id().as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Who holds each **Vote**, as (**Problem**, **Member**).
+async fn votes(pool: &PgPool) -> Vec<(Uuid, Uuid)> {
+    sqlx::query_as("SELECT problem_id, member_id FROM votes ORDER BY problem_id, member_id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Two **Problems**, each with a **Vote** by `jose` and one by `bea`. Answers the Problems.
+async fn votes_by_both(pool: &PgPool, jose: &LoggedIn, bea: &LoggedIn) -> [Uuid; 2] {
+    let first = a_problem_posted_by(pool, bea).await;
+    let second = a_problem_posted_by(pool, jose).await;
+    for problem in [first, second] {
+        a_vote(pool, jose, problem).await;
+        a_vote(pool, bea, problem).await;
+    }
+    [first, second]
+}
+
+/// The **Votes** of `bea` alone on `problems`, as [`votes`] reads them.
+fn beas_votes(bea: &LoggedIn, problems: [Uuid; 2]) -> Vec<(Uuid, Uuid)> {
+    let mut expected: Vec<_> = problems
+        .into_iter()
+        .map(|problem| (problem, bea.member.id().as_uuid()))
+        .collect();
+    expected.sort();
+    expected
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_who_voted_leaves_and_no_vote_names_them(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let bea = logged_in_member(&pool, "bea").await;
+    let problems = votes_by_both(&pool, &jose, &bea).await;
+
+    leave(&pool, &jose.cookie).await;
+
+    assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_release_that_predates_votes_can_still_erase_a_member_who_voted(pool: PgPool) {
+    // After a rollback, the older release's leave deletes the `members` row without knowing
+    // `votes` (ADR 0007); the reference takes the Votes with it.
+    let jose = logged_in_member(&pool, "José").await;
+    let bea = logged_in_member(&pool, "bea").await;
+    let problems = votes_by_both(&pool, &jose, &bea).await;
+    let id = jose.member.id().as_uuid();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM sessions WHERE member_id = $1",
+        "DELETE FROM logins WHERE member_id = $1",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
+        "DELETE FROM members WHERE id = $1",
+    ] {
+        sqlx::query(older_write)
+            .bind(id)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
@@ -510,8 +588,9 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 }
 
 /// The tables of Member login, in an order in which a restore can fill them, with the block
-/// list and the **Problems**, which name who posted them; the departures come last.
-const TABLES: [&str; 9] = [
+/// list, the **Problems**, which name who posted them, and the **Votes**; the departures come
+/// last.
+const TABLES: [&str; 10] = [
     "members",
     "logins",
     "sessions",
@@ -520,6 +599,7 @@ const TABLES: [&str; 9] = [
     "retired_usernames",
     "block_list",
     "problems",
+    "votes",
     "departures",
 ];
 
@@ -627,6 +707,24 @@ async fn reapplying_a_leave_to_a_restored_backup_leaves_the_problems_posted_by_n
 
     assert!(after_the_leave.contains(&(joses, None)));
     assert_eq!(posters(&pool).await, after_the_leave);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_a_leave_to_a_restored_backup_deletes_the_members_votes_again(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let bea = logged_in_member(&pool, "bea").await;
+    let problems = votes_by_both(&pool, &jose, &bea).await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    assert_eq!(votes(&pool).await.len(), 4);
+
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
+
+    assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

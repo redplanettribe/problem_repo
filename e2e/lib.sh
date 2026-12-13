@@ -1,0 +1,353 @@
+# shellcheck shell=bash
+# The helpers of the site check, `just e2e` (e2e/run.sh sources this file). None of them is about
+# one feature: a later spec adds its checks to run.sh with these, pressing each new form from the
+# rendered page and following the 303.
+#
+# They drive the running site as a browser would, with bash and curl only: open a page, read a
+# form's action and fields out of it, post exactly those with the Origin the CSRF check compares
+# against PUBLIC_ORIGIN, follow the 303, and log in a fresh Member through /entrar. A failing
+# check exits non-zero and names itself.
+#
+# The session and login cookies are `__Host-` and `Secure`, served over http://localhost. Not
+# every curl keeps those in its cookie jar, so the helpers carry them themselves, from
+# `Set-Cookie` to `Cookie`, as a browser does on localhost.
+
+# The site's origin, without a trailing slash, as PUBLIC_ORIGIN names it, and the Compose
+# command that reaches the `prod` container, as an array. run.sh sets both from its arguments.
+E2E_URL=""
+E2E_COMPOSE=()
+
+# The check running now, which a failure names.
+E2E_CHECK="(no check started)"
+
+declare -A E2E_COOKIES=()
+
+# The last response: its status, its Location (empty when it has none) and its body.
+E2E_STATUS=""
+E2E_LOCATION=""
+E2E_BODY=""
+# The path of the last page `open_page` or `follow` landed on, after any redirect.
+E2E_PAGE=""
+
+# The form `read_form` found: where it posts, and its fields in order. A field's kind is
+# `checkbox` for a box, which is sent only when ticked, `hidden` for a value the page sets and a
+# person cannot change, and `value` for anything a person types into. <select>, radio buttons and
+# files are not read yet: the first form that has one teaches read_fields about it.
+E2E_FORM_ACTION=""
+E2E_FORM_NAMES=()
+E2E_FORM_VALUES=()
+E2E_FORM_KINDS=()
+E2E_FORM_TICKED=()
+# The index of the field `form_has` found last.
+E2E_FIELD=""
+
+E2E_TMP="$(mktemp -d)"
+trap 'rm -rf "${E2E_TMP}"' EXIT
+
+# Any failure names the check started last.
+check() {
+    E2E_CHECK="$*"
+}
+
+fail() {
+    echo "e2e: FAIL: ${E2E_CHECK}: $*" >&2
+    exit 1
+}
+
+pass() {
+    echo "e2e: ok: ${E2E_CHECK}"
+}
+
+# The HTML entities React writes in an attribute or a text, decoded. `&amp;` goes last, so an
+# encoded entity is not decoded twice.
+html_decode() {
+    local text="$1"
+    text="${text//&quot;/\"}"
+    text="${text//&#x27;/\'}"
+    text="${text//&#39;/\'}"
+    text="${text//&lt;/<}"
+    text="${text//&gt;/>}"
+    text="${text//&amp;/&}"
+    printf '%s' "${text}"
+}
+
+# The value of an attribute of one tag, decoded; empty when the tag has none. React writes every
+# attribute with double quotes.
+attribute() {
+    local tag="$1" name="$2"
+    local pattern="[[:space:]]${name}=\"([^\"]*)\""
+    if [[ "${tag}" =~ ${pattern} ]]; then
+        html_decode "${BASH_REMATCH[1]}"
+    fi
+}
+
+# Whether a tag carries an attribute, valued or not (`checked`, `checked=""`).
+has_attribute() {
+    local tag="$1" name="$2"
+    local pattern="[[:space:]]${name}([[:space:]=/>]|$)"
+    [[ "${tag}" =~ ${pattern} ]]
+}
+
+# One request, with the browser's cookies; sets E2E_STATUS, E2E_LOCATION and E2E_BODY and keeps
+# the cookies the response sets. Any further arguments go to curl.
+request() {
+    local method="$1" path="$2"
+    shift 2
+    local cookie="" name
+    for name in "${!E2E_COOKIES[@]}"; do
+        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
+    done
+    # A site that stops answering fails the check rather than the CI job's timeout.
+    local args=(-sS --max-time 30 -X "${method}" -o "${E2E_TMP}/body" -D "${E2E_TMP}/headers" -w '%{http_code}')
+    [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
+    E2E_STATUS="$(curl "${args[@]}" "$@" "${E2E_URL}${path}")" ||
+        fail "${method} ${path} did not answer"
+    E2E_BODY="$(<"${E2E_TMP}/body")"
+    E2E_LOCATION=""
+    local line header value
+    while IFS= read -r line; do
+        line="${line%$'\r'}"
+        header="${line%%:*}"
+        value="${line#*:}"
+        value="${value# }"
+        case "${header,,}" in
+            location) E2E_LOCATION="${value}" ;;
+            set-cookie) keep_cookie "${value}" ;;
+        esac
+    done <"${E2E_TMP}/headers"
+}
+
+# Keeps the cookie a `Set-Cookie` value sets, or forgets it when the value clears it.
+keep_cookie() {
+    local pair="${1%%;*}" attributes="${1,,}"
+    local name="${pair%%=*}" value="${pair#*=}"
+    if [[ -z "${value}" || "${attributes}" == *"max-age=0"* ]]; then
+        unset 'E2E_COOKIES[${name}]'
+    else
+        E2E_COOKIES["${name}"]="${value}"
+    fi
+}
+
+# The path a Location names, which the site's origin may precede.
+location_path() {
+    local location="$1"
+    [[ "${location}" == "${E2E_URL}"* ]] && location="${location#"${E2E_URL}"}"
+    [[ "${location}" == /* ]] || fail "the Location ${location} is not on ${E2E_URL}"
+    printf '%s' "${location}"
+}
+
+# Opens a page as a browser does: GET, following the page's own redirects, and it must end in a
+# 200. Sets E2E_PAGE to the path it landed on and E2E_BODY to the page.
+open_page() {
+    local path="$1" hops
+    for hops in 0 1 2 3 4 5; do
+        request GET "${path}"
+        case "${E2E_STATUS}" in
+            200)
+                E2E_PAGE="${path}"
+                return
+                ;;
+            30[1278])
+                [[ -n "${E2E_LOCATION}" ]] || fail "${path} answered ${E2E_STATUS} with no Location"
+                path="$(location_path "${E2E_LOCATION}")"
+                ;;
+            *) fail "${path} answered ${E2E_STATUS}" ;;
+        esac
+    done
+    fail "${1} still redirects after $((hops + 1)) redirects"
+}
+
+# Reads the first form of the page in E2E_BODY that has a field named $1, or with no $1 the
+# first form, such as one with no field that `look_within` narrowed the page to: its action, and
+# each field with the value the page rendered (a ticked box only when it is `checked`).
+read_form() {
+    local field="${1:-}" rest="${E2E_BODY}" form
+    local which="the form${field:+ with the field ${field}}"
+    while [[ "${rest}" == *"<form"* ]]; do
+        rest="${rest#*<form}"
+        form="<form${rest%%</form>*}"
+        read_fields "${form}"
+        if [[ -z "${field}" ]] || form_has "${field}"; then
+            E2E_FORM_ACTION="$(attribute "${form%%>*}>" action)"
+            [[ -n "${E2E_FORM_ACTION}" ]] || fail "${which} on ${E2E_PAGE} has no action"
+            [[ "$(attribute "${form%%>*}>" method)" == post ]] ||
+                fail "${which} on ${E2E_PAGE} is not a POST"
+            return
+        fi
+    done
+    fail "${E2E_PAGE} has no form${field:+ with a field named ${field}}"
+}
+
+# The fields of one form's markup: its <input>s and <textarea>s that have a name. A button's
+# name and value are not sent: no button of the site has a name.
+read_fields() {
+    local rest="$1" tag name kind value type
+    local pattern='<(input|textarea)([[:space:]][^>]*)?>'
+    E2E_FORM_NAMES=()
+    E2E_FORM_VALUES=()
+    E2E_FORM_KINDS=()
+    E2E_FORM_TICKED=()
+    while [[ "${rest}" =~ ${pattern} ]]; do
+        tag="${BASH_REMATCH[0]}"
+        rest="${rest#*"${tag}"}"
+        name="$(attribute "${tag}" name)"
+        [[ -n "${name}" ]] || continue
+        kind=value
+        if [[ "${tag}" == "<textarea"* ]]; then
+            value="$(html_decode "${rest%%</textarea>*}")"
+        else
+            value="$(attribute "${tag}" value)"
+            type="$(attribute "${tag}" type)"
+            case "${type}" in
+                checkbox)
+                    kind=checkbox
+                    [[ -n "${value}" ]] || value=on
+                    ;;
+                hidden) kind=hidden ;;
+                radio | file) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
+            esac
+        fi
+        E2E_FORM_NAMES+=("${name}")
+        E2E_FORM_VALUES+=("${value}")
+        E2E_FORM_KINDS+=("${kind}")
+        if [[ "${kind}" == checkbox ]] && has_attribute "${tag}" checked; then
+            E2E_FORM_TICKED+=(yes)
+        else
+            E2E_FORM_TICKED+=(no)
+        fi
+    done
+}
+
+# Whether the form read last has a field of that name; sets E2E_FIELD to its index.
+form_has() {
+    local i
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        if [[ "${E2E_FORM_NAMES[${i}]}" == "$1" ]]; then
+            E2E_FIELD="${i}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Types a value into a field of the form read last, as a person does; the field must be there.
+fill() {
+    form_has "$1" || fail "the form posting to ${E2E_FORM_ACTION} has no field named $1"
+    [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == value ]] ||
+        fail "$1 is a ${E2E_FORM_KINDS[${E2E_FIELD}]} field, which a person cannot type into"
+    E2E_FORM_VALUES[E2E_FIELD]="$2"
+}
+
+tick() {
+    form_has "$1" || fail "the form posting to ${E2E_FORM_ACTION} has no box named $1"
+    [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == checkbox ]] || fail "$1 is not a box"
+    E2E_FORM_TICKED[E2E_FIELD]=yes
+}
+
+# Presses the form read last: posts exactly its action and fields, as the browser does, with the
+# site's Origin, and expects the 303 every form of the site answers. Sets E2E_LOCATION.
+press() {
+    local args=(-H "Origin: ${E2E_URL}") i sent=0
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        if [[ "${E2E_FORM_KINDS[${i}]}" == checkbox && "${E2E_FORM_TICKED[${i}]}" != yes ]]; then
+            continue
+        fi
+        args+=(--data-urlencode "${E2E_FORM_NAMES[${i}]}=${E2E_FORM_VALUES[${i}]}")
+        sent=$((sent + 1))
+    done
+    # A form with nothing to send still posts an empty form body.
+    [[ "${sent}" -gt 0 ]] || args+=(--data "")
+    request POST "${E2E_FORM_ACTION}" "${args[@]}"
+    [[ "${E2E_STATUS}" == 303 ]] ||
+        fail "POST ${E2E_FORM_ACTION} answered ${E2E_STATUS}, not 303: ${E2E_BODY:0:300}"
+    [[ -n "${E2E_LOCATION}" ]] || fail "POST ${E2E_FORM_ACTION} answered 303 with no Location"
+}
+
+# Presses the form read last as a browser whose session ended while the page was open does: with
+# no cookie at all. The cookies come back afterwards, for the checks that follow.
+press_without_cookies() {
+    local -A kept=()
+    local name
+    for name in "${!E2E_COOKIES[@]}"; do
+        kept["${name}"]="${E2E_COOKIES[${name}]}"
+    done
+    E2E_COOKIES=()
+    press
+    for name in "${!kept[@]}"; do
+        E2E_COOKIES["${name}"]="${kept[${name}]}"
+    done
+}
+
+# Follows the 303 just answered: fetches the page its Location names, as open_page does.
+follow() {
+    # A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on
+    # a line of its own, where `set -e` stops the run.
+    local path
+    path="$(location_path "${E2E_LOCATION}")"
+    open_page "${path}"
+}
+
+# The Location answered last must match the extended regular expression $1.
+expect_location() {
+    [[ "${E2E_LOCATION}" =~ $1 ]] || fail "the 303 went to ${E2E_LOCATION}, expected $1"
+}
+
+# The page fetched last must hold the text $1, as written in the HTML, which $2 describes. Taken
+# literally, so a posted title with a `.` or a `?` matches only itself.
+expect_page() {
+    grep -qF -- "$1" <<<"${E2E_BODY}" || fail "${E2E_PAGE} shows no $2"
+}
+
+# Narrows the page fetched last to one part of it, from the first occurrence of $1 to the first
+# $2 after it, both kept, which $3 describes; `read_form` and `expect_page` then read only that
+# part, such as one card of a list. Taken literally, as `expect_page` takes its text.
+look_within() {
+    local start="$1" end="$2" part
+    [[ "${E2E_BODY}" == *"${start}"* ]] || fail "${E2E_PAGE} shows no $3"
+    part="${start}${E2E_BODY#*"${start}"}"
+    [[ "${part}" == *"${end}"* ]] || fail "the $3 on ${E2E_PAGE} has no ${end}"
+    E2E_BODY="${part%%"${end}"*}${end}"
+}
+
+# The Login code the `prod` container's log holds for an address: the last one sent to it.
+login_code_for() {
+    local email="$1" line code
+    for _ in $(seq 10); do
+        line="$("${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "\"address\":\"${email}\"" | tail -n 1 || true)"
+        if [[ "${line}" =~ \"code\":\"([0-9]{6})\" ]]; then
+            code="${BASH_REMATCH[1]}"
+            printf '%s' "${code}"
+            return
+        fi
+        sleep 1
+    done
+    fail "the prod container's log has no Login code for ${email}"
+}
+
+# Logs in a new Member through the site, as a person does: opens the login page at $3 (/entrar
+# unless given, such as the address a pill links to), asks it for a Login code for $1, reads it
+# from the container's log, sends it, and picks the Username $2 with both boxes ticked. One Login
+# code per call, so a run stays under the login limits (ADR 0015). Lands on the page the login
+# returns to, in E2E_PAGE and E2E_BODY.
+log_in_new_member() {
+    local email="$1" username="$2" start="${3:-/entrar}" code
+    open_page "${start}"
+    read_form email
+    fill email "${email}"
+    press
+    follow
+    [[ "${E2E_PAGE}" == /entrar/codigo* ]] || fail "asking for a code landed on ${E2E_PAGE}"
+    read_form code
+    # On a line of its own, as in `follow`.
+    code="$(login_code_for "${email}")"
+    fill code "${code}"
+    press
+    follow
+    [[ "${E2E_PAGE}" == /entrar/nombre* ]] || fail "a right code for a new address landed on ${E2E_PAGE}"
+    read_form username
+    fill username "${username}"
+    tick is_15_or_older
+    tick accepts_privacy_notice
+    press
+    follow
+}

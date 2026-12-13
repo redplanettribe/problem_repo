@@ -134,8 +134,8 @@ Run `just db-reset` once: it erases the local database server with all its data,
 
 ### Logging in locally
 
-The seed also creates one **Member**, `vecina`, whose **Login** is `vecina@example.test`.
-To log in as her, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
+The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
+To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
 
@@ -236,7 +236,7 @@ A material change, which is a new purpose, a new kind of data or a new recipient
 1. Move `EFFECTIVE_FROM`, as above.
 2. Add 1 to `CONSENT_VERSION` in `backend/crates/api/src/members/consent.rs`.
    The API holds no other copy, and `GET /api/v1/me` reports every **Member** whose consent is to a lower number.
-3. Write the same number as the `consent_version` of the seeded **Member** in `backend/seeds/dev.sql`; a test fails until you do.
+3. Write the same number as the `consent_version` of each seeded **Member** in `backend/seeds/dev.sql`; a test fails until you do.
 4. Set `CHANGED_ON` in `frontend/app/privacidad/aceptar/page.tsx` to the day the change takes effect, and rewrite `ConsentPage.change` in `frontend/messages/es.json` to say what changed, in a few words that finish the sentence "Cambiamos el Aviso de privacidad el <date>: ...".
    That page is what a **Member** sees on their next visit, and it is the only place that tells them what they are accepting.
 

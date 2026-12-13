@@ -48,6 +48,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
 | `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
+| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
 
@@ -73,6 +74,7 @@ A request to remove one, such as from a person whose data it holds, is answered 
    ```
 
    Read its **Reports** with `backend report list` first when they are still needed: they go with it.
+   Its **Votes** go with it too, deleted with its row by their reference.
    Its number is never given again, since it comes from a sequence, and its address answers the same `404` it answered while **Hidden**.
    Unlike the removal ADR 0022 decides, this leaves no record of the **Problem**: it is a stopgap the edit and remove spec replaces, not **Removed**.
 
@@ -174,6 +176,27 @@ The name is matched as the site matches one, so its capitals and accents do not 
 Each command exits with a failure that says so when no **Member** has that **Username**, and `unblock` when the **Member** is not **Blocked**, and then changes nothing; a category or a date it cannot read is refused before it connects to the database.
 A database backup restored later loses the blocks made after it was taken: block those **Members** again.
 It also undoes the unblocks made after it, by **Username** or by address, since the backup still holds those blocks and re-applying a leave lists a **Blocked** **Login** again: run those unblocks again.
+
+#### Removing a Blocked Member's Votes
+
+A block stops a **Member** casting or withdrawing a **Vote**, but the **Votes** they already cast keep counting, so a block for something else does not rewrite the counts.
+When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** up "Más votados", block each of them first, then remove their **Votes**.
+Each **Vote** records when it was cast, `votes.cast_at`, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
+Then, for each **Member**:
+
+```sh
+backend member remove-votes --username <name>
+```
+
+It deletes every **Vote** of that **Member**, on every **Problem**, **Hidden** ones included, in one transaction, and the counts drop at once.
+It refuses a **Member** who is not **Blocked**, with a failure that says to block them first with `backend member block`, and changes nothing, so a mistyped **Username** cannot erase an honest **Member's** **Votes**.
+A block that has passed its date stops nobody, so the command refuses its **Member** too, even before the hourly cleanup lifts it.
+It is a command of its own rather than an option of `member block`, as `--hide-posts` is: that the **Votes** were the abuse is often seen only after the block, and blocking again would renew it.
+A **Blocked** **Member** who holds no **Votes** is answered that nothing changed, with success; no **Member** with that **Username** is a failure.
+The name is matched as the site matches one, so its capitals and accents do not matter.
+The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed`, never the **Username**.
+Unblocking gives none of the **Votes** back; a **Member** who left the site while **Blocked** has none left to remove, since leaving erased them.
+A database backup restored later brings back the **Votes** removed after it was taken: run the command again for each of those **Members**.
 
 #### When a Blocked Member leaves the site
 

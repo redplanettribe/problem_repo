@@ -401,6 +401,24 @@ fn a_member_block_without_a_reason_is_refused() {
 }
 
 #[test]
+fn a_member_command_it_does_not_know_is_refused_with_a_usage_that_names_remove_votes() {
+    for arguments in [
+        ["member", "remove-vote", "--username", "ana"],
+        ["member", "remove-votes", "--name", "ana"],
+    ] {
+        let output = backend(&arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `member` command"), "{log}");
+        assert!(
+            log.contains("|member remove-votes --username <name>|"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
 fn login_unblock_refuses_what_is_not_an_email_address_before_it_connects_to_anything() {
     let output = backend(&["login", "unblock", "--email", "ana"], &[]);
 

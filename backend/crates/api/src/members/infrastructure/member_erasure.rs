@@ -109,6 +109,12 @@ async fn erase_what_is_kept_of(
     )
     .execute(&mut *connection)
     .await?;
+    // A Member's Votes go with them, so the counts drop at once (ADR 0017). Done here, as for
+    // every other reference to a Member; the reference's ON DELETE CASCADE is for an older
+    // release after a rollback, which does not know `votes`.
+    sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query!("DELETE FROM members WHERE id = $1", id)
         .execute(&mut *connection)
         .await?;

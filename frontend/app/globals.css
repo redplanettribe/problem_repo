@@ -106,6 +106,112 @@ a {
   line-height: 1.3;
 }
 
+/* The title and the pill share the card's first line, the pill at its right; a long title wraps
+   beside it rather than pushing it down. */
+.problem-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.problem-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The current order is bold and needs no underline to say it is where the person is. */
+.list-order {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+}
+
+.list-order a[aria-current] {
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
+}
+
+/* A Problem's count of Votes and the button that casts or withdraws one: outlined until the
+   Member votes, filled once they have. */
+.vote-pill-form {
+  flex: none;
+  margin: 0;
+}
+
+.vote-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2rem;
+  padding: 0.2rem 0.7rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--accent);
+  text-decoration: none;
+  background: none;
+  border: 1.5px solid var(--accent);
+  border-radius: 2rem;
+  cursor: pointer;
+}
+
+.vote-pill-voted {
+  color: var(--surface);
+  background: var(--accent);
+}
+
+/* On a Problem's page the pill spells out what pressing it does, "▲ 12 | Votar". */
+.vote-pill-spelled {
+  padding: 0.4rem 1rem;
+  font-size: 1rem;
+}
+
+.vote-pill-words {
+  padding-left: 0.6rem;
+  font-weight: 600;
+  border-left: 1px solid currentColor;
+}
+
+/* The pill sits beside the title while the title keeps a readable width, and goes under it on a
+   phone, where its words leave the title too little room. */
+.problem-title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.page-header .problem-title h1 {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+/* The pill again under the description, with the line that invites the reader to vote. */
+.vote-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin: 1.5rem 0;
+  font-size: 0.925rem;
+  color: var(--muted);
+}
+
+.vote-line p {
+  margin: 0;
+}
+
 /* The title is the card's link; the accent colour would make every heading in the list red. */
 .problem h2 a {
   color: inherit;

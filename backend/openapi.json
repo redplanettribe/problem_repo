@@ -183,7 +183,7 @@
         },
         "responses": {
           "303": {
-            "description": "The Member is logged in and `Location` is `/`, or `/publicar` when the login attempt keeps that destination; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
+            "description": "The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
             "headers": {
               "Location": {
                 "schema": {
@@ -497,7 +497,7 @@
         },
         "responses": {
           "303": {
-            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or `/publicar` when the Pending login keeps that destination; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -557,7 +557,8 @@
         "tags": [
           "problems"
         ],
-        "summary": "One page of Problems, newest first, each with its excerpt rather than its whole description.",
+        "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, and whether the logged-in Member asking holds one.",
+        "description": "A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either\norder, so a Problem may move between pages while someone pages.",
         "operationId": "listProblems",
         "parameters": [
           {
@@ -580,6 +581,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order of the list; `newest` when left out. Any other value is a `400`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How the list is ordered.",
+              "enum": [
+                "newest",
+                "votes"
+              ]
             }
           }
         ],
@@ -614,7 +629,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -770,7 +791,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One Problem in full, by the public number its address carries (ADR 0018).",
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one.",
         "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
@@ -908,6 +929,188 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/problems/{number}/vote": {
+      "post": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill\nwas pressed.",
+        "description": "The pill is a plain HTML form that posts here, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. The form's `desde` names where\nit was: `lista`, the list newest first, is answered `/#problema-<number>`; `mas-votados`,\nthe list by Votes, `/?orden=votos#problema-<number>`; anything else, or nothing, the\nProblem's page, `/problemas/<number>-<slug>`. A Member who already holds a Vote on the\nProblem is answered the same, and keeps the one they hold. A Vote has no cap, a Member may\nvote for a Problem they posted, and the Problem's last change does not move. The checks run\nin this order, and the first that fails answers; nothing changes on any refusal. Nobody is\nlogged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to an\nolder Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back where the\npill was pressed with `error=voto-bloqueado`, before the fragment. No Problem anyone can see\nhas the number, as when it is Hidden, even to the Member who posted it: it is\n`/problemas/<number>`, which renders the `404` page.",
+        "operationId": "castVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was cast, or already was, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/problems/{number}/vote/withdraw": {
+      "post": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "A logged-in Member withdraws their Vote on a Problem, then the browser is sent back where\nthe pill was pressed.",
+        "description": "It answers as casting a Vote does, from the same checks in the same order, with the same\n`desde` and the same addresses. A Member who holds no Vote on the Problem is answered the\nsame as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's\nVote stays. A Vote on a Hidden Problem stays, and counts again once it is shown.",
+        "operationId": "withdrawVote",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VoteForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Vote was withdrawn, or there was none, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
       }
     },
     "/api/v1/session/logout": {
@@ -1061,7 +1264,7 @@
               "string",
               "null"
             ],
-            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with. It is a code, never an\naddress. Any other value is ignored, never refused. Without one on the list, the\ndestination of the login attempt this browser's code replaces is kept, else the home\npage."
+            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of\nProblems ordered by Votes; or `problema-<number>`, the page of the Problem with that\nnumber, written in digits with no leading zero. It is a code, never an address. Any\nother value is ignored, never refused. Without one on the list, the\ndestination of the login attempt this browser's code replaces is kept, else the home\npage."
           },
           "email": {
             "type": "string",
@@ -1116,7 +1319,9 @@
                 "place",
                 "postedBy",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "votes",
+                "votedByMe"
               ],
               "properties": {
                 "createdAt": {
@@ -1163,6 +1368,16 @@
                   "type": "string",
                   "format": "date-time",
                   "description": "RFC 3339."
+                },
+                "votedByMe": {
+                  "type": "boolean",
+                  "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
+                },
+                "votes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included.",
+                  "minimum": 0
                 }
               }
             }
@@ -1251,7 +1466,9 @@
           "postedBy",
           "hidden",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "votes",
+          "votedByMe"
         ],
         "properties": {
           "createdAt": {
@@ -1306,6 +1523,16 @@
             "type": "string",
             "format": "date-time",
             "description": "RFC 3339."
+          },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included.",
+            "minimum": 0
           }
         }
       },
@@ -1368,7 +1595,9 @@
           "place",
           "postedBy",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "votes",
+          "votedByMe"
         ],
         "properties": {
           "createdAt": {
@@ -1415,6 +1644,16 @@
             "type": "string",
             "format": "date-time",
             "description": "RFC 3339."
+          },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included.",
+            "minimum": 0
           }
         }
       },
@@ -1491,6 +1730,16 @@
           "code": {
             "type": "string",
             "description": "The Login code as the person typed it. A form without the field is answered like one\nwhose code is not 6 digits."
+          }
+        }
+      },
+      "VoteForm": {
+        "type": "object",
+        "description": "What the pill of a **Problem** posts, to cast a **Vote** or withdraw one.",
+        "properties": {
+          "desde": {
+            "type": "string",
+            "description": "Where the pill was pressed, which the browser is sent back to: `lista` (the list,\nnewest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the\n**Problem's** own page."
           }
         }
       },

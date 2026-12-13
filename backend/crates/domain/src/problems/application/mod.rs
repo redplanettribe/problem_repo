@@ -3,18 +3,29 @@
 //! A use case is a function generic over its ports that is handed the current time, so it
 //! knows nothing of cookies, HTTP or the clock.
 
+mod cast_vote;
 #[cfg(test)]
 mod fakes;
 mod hide_problem;
 mod ports;
 mod post_problem;
 mod posting_state;
+mod remove_votes;
 mod unhide_problem;
+mod vote_request;
+mod withdraw_vote;
 
+pub use cast_vote::cast_vote;
 pub use hide_problem::{HideProblemError, hide_problem};
-pub use ports::{CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState};
+pub use ports::{
+    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, VoteRepository,
+    VotedProblem, Voting,
+};
 pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
 };
 pub use posting_state::{PostingState, posting_state};
+pub use remove_votes::{RemoveVotesError, remove_votes};
 pub use unhide_problem::{UnhideProblemError, unhide_problem};
+pub use vote_request::{VoteError, VoteRequest};
+pub use withdraw_vote::withdraw_vote;

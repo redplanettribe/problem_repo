@@ -110,3 +110,51 @@ pub trait ProblemRepository {
         after: OffsetDateTime,
     ) -> Result<CountedPosts, RepositoryError>;
 }
+
+/// The **Problem** a **Vote** was cast on or withdrawn from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VotedProblem {
+    /// Its public number (ADR 0018).
+    pub number: i64,
+    /// Its title, as stored, which the slug of its address is derived from.
+    pub title: String,
+}
+
+/// What became of a **Vote** handed to [`VoteRepository`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Voting {
+    /// The **Member** now holds a **Vote** on the **Problem**, or now holds none, whether or
+    /// not they already did.
+    Done(VotedProblem),
+    /// Nothing changed: no **Problem** anyone can see has the number, as when it is **Hidden**.
+    NoProblem,
+    /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
+    NoMember,
+}
+
+/// Where **Votes** are kept. A **Problem** is named by its public number (ADR 0018).
+///
+/// Each method is one step that acts only on a **Problem** anyone can see, so a **Hidden** one
+/// answers [`Voting::NoProblem`], even to the **Member** it is **posted by**.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait VoteRepository {
+    /// Stores a **Vote** by the **Member** `member_id` on the **Problem** numbered `number`,
+    /// cast at `cast_at`, unless they already hold one, which is left as it was.
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        cast_at: OffsetDateTime,
+    ) -> Result<Voting, RepositoryError>;
+
+    /// Deletes the **Vote** of the **Member** `member_id` on the **Problem** numbered
+    /// `number`, if they hold one.
+    async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError>;
+
+    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem**,
+    /// **Hidden** ones included, in one step, and answers how many it deleted.
+    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError>;
+}

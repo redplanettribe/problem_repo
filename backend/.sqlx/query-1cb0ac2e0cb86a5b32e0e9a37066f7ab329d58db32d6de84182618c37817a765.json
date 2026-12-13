@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, title, description, place,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            hidden_at IS NOT NULL AS \"hidden!\", created_at, updated_at FROM problems WHERE hidden_at IS NULL ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
+  "query": "SELECT id, number, title, description, place,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            hidden_at IS NOT NULL AS \"hidden!\", created_at, updated_at,\n            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS \"votes!\",\n            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)\n                AS \"voted_by_me!\" FROM problems WHERE hidden_at IS NULL ORDER BY CASE WHEN $4 THEN (SELECT count(*) FROM votes WHERE problem_id = problems.id)\n            END DESC NULLS LAST, created_at DESC, id DESC\n         LIMIT $1 OFFSET $2",
   "describe": {
     "columns": [
       {
@@ -91,12 +91,26 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "votes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "voted_by_me!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Int8",
-        "Int8"
+        "Int8",
+        "Uuid",
+        "Bool"
       ]
     },
     "nullable": [
@@ -108,8 +122,10 @@
       null,
       null,
       false,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "7ae80a91bd352437e1864e83baeafb095a9e86310280df0db5199151f5b10ccb"
+  "hash": "1cb0ac2e0cb86a5b32e0e9a37066f7ab329d58db32d6de84182618c37817a765"
 }

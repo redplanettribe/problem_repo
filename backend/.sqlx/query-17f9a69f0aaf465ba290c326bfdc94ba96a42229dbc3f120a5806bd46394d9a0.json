@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, title, description, place,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            hidden_at IS NOT NULL AS \"hidden!\", created_at, updated_at FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) AND number = $2",
+  "query": "SELECT id, number, title, description, place,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            hidden_at IS NOT NULL AS \"hidden!\", created_at, updated_at,\n            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS \"votes!\",\n            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $1)\n                AS \"voted_by_me!\" FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) AND number = $2",
   "describe": {
     "columns": [
       {
@@ -91,6 +91,18 @@
             "name": "updated_at"
           }
         }
+      },
+      {
+        "ordinal": 9,
+        "name": "votes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "voted_by_me!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -108,8 +120,10 @@
       null,
       null,
       false,
-      false
+      false,
+      null,
+      null
     ]
   },
-  "hash": "0878edbc770a8bd6489222d627ee07eeed850136ba750cf027a0951b50c6ab1d"
+  "hash": "17f9a69f0aaf465ba290c326bfdc94ba96a42229dbc3f120a5806bd46394d9a0"
 }

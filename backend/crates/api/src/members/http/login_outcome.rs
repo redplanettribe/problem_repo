@@ -9,7 +9,7 @@
 //!
 //! A login on the way somewhere returns the person there instead of the home page, but only
 //! to a page on the fixed list of [`LoginDestination`], so login cannot be used as an open
-//! redirect (spec #202).
+//! redirect (specs #202 and #237).
 
 use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
@@ -20,6 +20,7 @@ use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cook
 use super::session_cookie::{cleared_session_cookie, session_cookie};
 use crate::http::redirect::see_other;
 use crate::members::infrastructure::{LoginToken, SessionToken};
+use crate::problems::problem_number_path;
 
 /// The home page, where a **Member** lands once logged in.
 const HOME_PAGE: &str = "/";
@@ -35,6 +36,9 @@ const USERNAME_PAGE: &str = "/entrar/nombre";
 
 /// The form a **Member** posts a **Problem** with.
 const POSTING_FORM: &str = "/publicar";
+
+/// The list of **Problems** ordered by **Votes**, most first.
+const MOST_VOTED: &str = "/?orden=votos";
 
 /// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
 /// change to it (ADR 0014).
@@ -203,11 +207,17 @@ pub fn other_browser() -> Response {
 }
 
 /// The page of the site `destination` names, or `otherwise` when there is none.
+/// A **Problem's** page is its bare number, which redirects to its current address, or
+/// renders the `404` page when the **Problem** was **Hidden** meanwhile.
 fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
-    let page = destination.map_or(otherwise, |destination| match destination {
-        LoginDestination::PostingForm => POSTING_FORM,
-    });
-    page.to_owned()
+    destination.map_or_else(
+        || otherwise.to_owned(),
+        |destination| match destination {
+            LoginDestination::PostingForm => POSTING_FORM.to_owned(),
+            LoginDestination::MostVoted => MOST_VOTED.to_owned(),
+            LoginDestination::ProblemPage(number) => problem_number_path(number.get()),
+        },
+    )
 }
 
 /// Back to the login page with `why`, the `error` code and any value of its own that follows

@@ -1,7 +1,8 @@
-//! A login on the way to the posting form, on a freshly migrated Postgres per test: the login
-//! form passes on a destination's code, the login attempt keeps it only when it is on the
-//! fixed list, and the person lands on it once logged in, through the **Login code**, the
-//! **Username** and consent steps (spec #202).
+//! A login on the way somewhere, on a freshly migrated Postgres per test: the login form passes
+//! on a destination's code, the login attempt keeps it only when it is on the fixed list, and
+//! the person lands on it once logged in, through the **Login code**, the **Username** and
+//! consent steps. The posting form (spec #202), and the list ordered by **Votes** and one
+//! **Problem's** page, where a person logs in on the way to voting (spec #237).
 //!
 //! A test walks every step through the router and reads the code its app sent from the
 //! `Recording` sender, never from a log. Time moves by rewriting rows; nothing sleeps.
@@ -130,6 +131,67 @@ async fn a_person_another_browser_made_a_member_first_lands_on_the_posting_form(
     assert_logged_in_at(&response, "/publicar");
 }
 
+/// The destinations of a login on the way to voting, each with the page it lands on.
+const ON_THE_WAY_TO_VOTE: [(&str, &str); 2] = [
+    ("problema-12", "/problemas/12"),
+    ("mas-votados", "/?orden=votos"),
+];
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_returning_member_on_the_way_to_vote_lands_where_the_vote_was(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+
+    for (code, page) in ON_THE_WAY_TO_VOTE {
+        let cookie = ask_for_code(&site, &vecina.email, &format!("&destination={code}")).await;
+
+        let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+        assert_logged_in_at(&response, page);
+        let_time_pass_for_the_caps(&pool).await;
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_new_member_on_the_way_to_vote_lands_where_the_vote_was_once_they_consent(pool: PgPool) {
+    let site = Site::new(&pool);
+
+    for (index, (code, page)) in ON_THE_WAY_TO_VOTE.into_iter().enumerate() {
+        let email = format!("ana{index}@example.test");
+        let cookie = ask_for_code(&site, &email, &format!("&destination={code}")).await;
+        type_the_code(&site, &cookie, &email).await;
+
+        let response = pick(&site, &cookie, &format!("Ana{index}")).await;
+
+        assert_logged_in_at(&response, page);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
+    let site = Site::new(&pool);
+    sqlx::query("INSERT INTO problems (title, description) VALUES ('Falta alumbrado', 'Sin luz.')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let pressed = post(&site, "/api/v1/problems/1/vote", None, String::new()).await;
+    assert_eq!(
+        pressed.header(header::LOCATION),
+        "/entrar?destino=problema-1"
+    );
+    let cookie = ask_for_code(&site, &vecina.email, "&destination=problema-1").await;
+
+    let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+    assert_logged_in_at(&response, "/problemas/1");
+    let votes: i64 = sqlx::query_scalar("SELECT count(*) FROM votes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(votes, 0);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn asking_for_the_code_again_from_the_same_browser_keeps_the_destination(pool: PgPool) {
     let site = Site::new(&pool);
@@ -205,32 +267,66 @@ async fn a_destination_off_the_list_is_ignored_not_refused_and_the_login_lands_h
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problems_page_with_no_number_as_the_site_writes_it_is_ignored_and_the_login_lands_home(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let off_the_list = [
+        "problema-",
+        "problema-0",
+        "problema-abc",
+        "problema-12%2F..%2Fx",
+        "problema-9223372036854775808",
+    ];
+
+    for destination in off_the_list {
+        let cookie =
+            ask_for_code(&site, &vecina.email, &format!("&destination={destination}")).await;
+        assert_eq!(stored_destinations(&pool).await, [None], "{destination:?}");
+
+        let response = type_the_code(&site, &cookie, &vecina.email).await;
+
+        assert_logged_in_at(&response, "/");
+        let_time_pass_for_the_caps(&pool).await;
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
     let site = Site::new(&pool);
 
-    ask_for_code(&site, "ana@example.test", "&destination=publicar").await;
+    for (index, code) in ["publicar", "mas-votados", "problema-12"]
+        .into_iter()
+        .enumerate()
+    {
+        let email = format!("ana{index}@example.test");
+        ask_for_code(&site, &email, &format!("&destination={code}")).await;
 
-    let stored = stored_destinations(&pool).await;
-    assert_eq!(stored, [Some("publicar".to_owned())]);
+        let stored: Option<String> =
+            sqlx::query_scalar("SELECT destination FROM login_attempts WHERE address = $1")
+                .bind(&email)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored.as_deref(), Some(code));
+    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool: PgPool) {
     let site = Site::new(&pool);
 
-    let on_the_list = post(
-        &site,
-        SEND,
-        None,
-        "email=no&destination=publicar".to_owned(),
-    )
-    .await;
+    for code in ["publicar", "mas-votados", "problema-12"] {
+        let on_the_list = post(&site, SEND, None, format!("email=no&destination={code}")).await;
+
+        assert_eq!(
+            on_the_list.header(header::LOCATION),
+            format!("/entrar?error=correo&destino={code}")
+        );
+    }
     let off_the_list = post(&site, SEND, None, "email=no&destination=perfil".to_owned()).await;
 
-    assert_eq!(
-        on_the_list.header(header::LOCATION),
-        "/entrar?error=correo&destino=publicar"
-    );
     assert_eq!(
         off_the_list.header(header::LOCATION),
         "/entrar?error=correo"
@@ -257,6 +353,17 @@ async fn a_login_attempts_destination_cannot_take_a_value_off_the_list(pool: PgP
         "/publicar",
         "https://otro.example/",
         "",
+        "mas-votados/",
+        "problema",
+        "problema-",
+        "problema-0",
+        "problema-012",
+        "problema--12",
+        "problema-abc",
+        "problema-12/../x",
+        "problema-12 ",
+        "problema-99999999999999999999",
+        "/problemas/12",
     ] {
         let updated = sqlx::query("UPDATE login_attempts SET destination = $1")
             .bind(destination)
@@ -268,5 +375,26 @@ async fn a_login_attempts_destination_cannot_take_a_value_off_the_list(pool: PgP
             Some("login_attempts_destination_is_known"),
             "{destination:?}"
         );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_attempts_destination_takes_every_shape_on_the_list(pool: PgPool) {
+    let site = Site::new(&pool);
+    ask_for_code(&site, "ana@example.test", "").await;
+
+    for destination in [
+        "publicar",
+        "mas-votados",
+        "problema-1",
+        "problema-12",
+        "problema-9223372036854775807",
+    ] {
+        let updated = sqlx::query("UPDATE login_attempts SET destination = $1")
+            .bind(destination)
+            .execute(&pool)
+            .await;
+
+        assert!(updated.is_ok(), "{destination:?}: {updated:?}");
     }
 }

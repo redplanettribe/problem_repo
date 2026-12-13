@@ -287,8 +287,9 @@ async fn login_attempt(
     responses(
         (
             status = SEE_OTHER,
-            description = "The Member is logged in and `Location` is `/`, or `/publicar` when \
-                           the login attempt keeps that destination; or nobody is, and \
+            description = "The Member is logged in and `Location` is `/`, or the page of the \
+                           destination the login attempt keeps (`/publicar`, `/?orden=votos` \
+                           or `/problemas/<number>`); or nobody is, and \
                            `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` \
                            when the address is no Member's Login.",
             headers(
@@ -387,7 +388,8 @@ async fn check_login_code(
             status = SEE_OTHER,
             description = "The person is a Member, logged in, and `Location` is \
                            `/?aviso=bienvenida`, or `/?aviso=existente` when they already were \
-                           one, or `/publicar` when the Pending login keeps that destination; \
+                           one, or the page of the destination the Pending login keeps \
+                           (`/publicar`, `/?orden=votos` or `/problemas/<number>`); \
                            or nobody became a Member, and `Location` is `/entrar/nombre` or \
                            `/entrar` with an `error`.",
             headers(

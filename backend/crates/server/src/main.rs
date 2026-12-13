@@ -10,7 +10,8 @@
 //! it again, and `backend member block` and `backend member unblock` stop a **Member** from
 //! writing, hiding what they posted when asked, and let them write again, and
 //! `backend login unblock` lifts the block of someone who left the site while **Blocked**
-//! (spec #202).
+//! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
+//! **Member** (spec #237).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -22,8 +23,9 @@ use api::{
     AppState, BlockListKey, Config, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR,
     MemberToBlock, ProblemToHide, SenderAdapter, block_by_username, check_schema, clean_up,
     hide_problem_by_number, init_logging, leave_by_username, list_departures, list_reports,
-    problem_number_given, reapply_leaves, report_list_since, router, send_operator_email_test,
-    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
+    problem_number_given, reapply_leaves, remove_votes_by_username, report_list_since, router,
+    send_operator_email_test, unblock_by_username, unblock_login_by_email,
+    unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -32,7 +34,8 @@ use tokio::net::TcpListener;
 const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name>\
     |member departures|member reapply-leaves\
     |member block --username <name> --reason <category> [--until <date>] [--hide-posts]\
-    |member unblock --username <name>|login unblock --email <address>\
+    |member unblock --username <name>|member remove-votes --username <name>\
+    |login unblock --email <address>\
     |operator email-test|report list --since <date>\
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
 
@@ -65,6 +68,7 @@ async fn main() -> anyhow::Result<ExitCode> {
             options @ ..,
         ] => member_block(username, reason, options).await,
         ["member", "unblock", "--username", username] => member_unblock(username).await,
+        ["member", "remove-votes", "--username", username] => member_remove_votes(username).await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         ["login", "unblock", "--email", email] => login_unblock(email).await,
         ["login", ..] => Err(anyhow!("unknown `login` command; {USAGE}")),
@@ -209,6 +213,18 @@ async fn member_unblock(username: &str) -> anyhow::Result<()> {
     pool.close().await;
     let member_id = unblocked?;
     tracing::info!(%member_id, "the Member is no longer Blocked");
+    Ok(())
+}
+
+/// Removes every **Vote** of the **Blocked** **Member** known by `username`, then exits: what
+/// a maintainer runs when the Votes themselves were the abuse, after blocking them. The log
+/// line, written by `api::remove_votes_by_username`, carries the id and how many Votes were
+/// removed, never the name.
+async fn member_remove_votes(username: &str) -> anyhow::Result<()> {
+    let (pool, block_list_key) = operator_pool().await?;
+    let removed = remove_votes_by_username(&pool, &block_list_key, username).await;
+    pool.close().await;
+    removed?;
     Ok(())
 }
 
