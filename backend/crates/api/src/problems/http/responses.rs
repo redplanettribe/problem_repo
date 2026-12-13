@@ -284,6 +284,24 @@ impl From<Wait> for WaitResponse {
     }
 }
 
+/// What a search found: one page of Problems as the list shows them, best match first, with the
+/// words searched.
+// Named `ProblemSearchResults` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemSearchResults)]
+pub struct ProblemSearchResultsResponse {
+    #[serde(flatten)]
+    pub page: Page<ProblemListItemResponse>,
+    /// The words searched, as cleaned: control characters and line breaks made spaces, runs of
+    /// spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+    /// to search.
+    pub query: String,
+    /// Whether `items` are similar Problems rather than exact matches, offered when nothing
+    /// matched exactly; then `total` is how many are listed.
+    pub similar: bool,
+}
+
 /// What a **Member's** **Public page** shows: their **Username** and one page of the Problems
 /// they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
 /// block (ADR 0021).

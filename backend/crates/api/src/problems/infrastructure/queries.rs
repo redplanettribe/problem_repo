@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use super::read_models::{
-    PostedByMemberCountReadModel, ProblemReadModel, ProblemSitemapEntryReadModel,
+    PostedByMemberCountReadModel, ProblemReadModel, ProblemSitemapEntryReadModel, SearchReadModel,
 };
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
@@ -96,6 +96,74 @@ pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
     visible_problems!(query_scalar!(r#"SELECT count(*) AS "count!""#, ""))
         .fetch_one(pool)
         .await
+}
+
+/// How long the database may spend on one search, its count included, before it is cancelled
+/// and the search fails like any other read: a costly search cannot hold a connection (spec
+/// #268, "Limits and logs").
+const SEARCH_STATEMENT_TIMEOUT: &str = "2s";
+
+/// At most `limit` of the Problems anyone sees that hold every one of `words`, after skipping
+/// `offset`, best match first, and how many there are across every page, each with whether
+/// `reader` holds a **Vote** on it and posted it, which is all the reader changes.
+///
+/// `words` are read with `websearch_to_tsquery`, so a quoted phrase and `-palabra` work, twice:
+/// lowercased with `pg_unicode_fast` and folded with `search_fold`, the two ways the `search`
+/// column holds a Problem's words, and a Problem matching either is found. The better of the
+/// two ranks orders them, the title weighing more than the **Place** and the Place more than
+/// the description; equal ranks are newest first, then by id, as the list breaks ties. Filler
+/// words make both queries empty, and an empty query matches nothing.
+///
+/// Both statements run in one transaction under [`SEARCH_STATEMENT_TIMEOUT`], set for it alone.
+pub async fn search(
+    pool: &PgPool,
+    words: &str,
+    limit: i64,
+    offset: i64,
+    reader: Option<MemberId>,
+) -> Result<SearchReadModel, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    let mut transaction = pool.begin().await?;
+    // `set_config` with `true` is `SET LOCAL`, which takes no parameter.
+    sqlx::query_scalar!(
+        r#"SELECT set_config('statement_timeout', $1, true) AS "set!""#,
+        SEARCH_STATEMENT_TIMEOUT
+    )
+    .fetch_one(&mut *transaction)
+    .await?;
+    let problems = visible_problems!(query_as!(
+        ProblemReadModel,
+        r#"SELECT id, number, title, description, place,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            COALESCE(posted_by = $3, false) AS "posted_by_me!",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at, edited_at,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
+            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)
+                AS "voted_by_me!""#,
+        "AND (search @@ websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($4::text)))
+         ORDER BY greatest(
+                ts_rank(search, websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))),
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($4::text)))
+            ) DESC, created_at DESC, id DESC
+         LIMIT $1 OFFSET $2",
+        limit,
+        offset,
+        reader,
+        words,
+    ))
+    .fetch_all(&mut *transaction)
+    .await?;
+    let total = visible_problems!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND (search @@ websearch_to_tsquery('spanish', lower($1::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($1::text)))",
+        words,
+    ))
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(SearchReadModel { problems, total })
 }
 
 /// The Problem with the public `number` as `reader` sees it, with whether they hold a **Vote**

@@ -58,3 +58,14 @@ impl From<ListOrderParams> for ListOrder {
         }
     }
 }
+
+/// A search's words, beside the page's parameters.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SearchParams {
+    /// The words searched, read as a person types them: a quoted phrase must appear as it is,
+    /// and a word after `-` must not appear. Cleaned before searching, and cut to 100
+    /// characters without an error; missing, empty or only filler words find nothing.
+    #[serde(default)]
+    pub q: String,
+}

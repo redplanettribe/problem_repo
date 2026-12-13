@@ -49,3 +49,11 @@ pub struct PostedByMemberCountReadModel {
     /// Whether any of those is **Hidden**, which only the Member they were posted by sees.
     pub any_hidden: bool,
 }
+
+/// What a search found: one page of the Problems that match, best first, and how many match
+/// across every page.
+#[derive(Debug)]
+pub struct SearchReadModel {
+    pub problems: Vec<ProblemReadModel>,
+    pub total: i64,
+}

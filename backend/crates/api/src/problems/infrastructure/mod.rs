@@ -14,6 +14,6 @@ pub use vote_repository::PgVoteRepository;
 
 pub use queries::{
     ListOrder, by_number, count, count_posted_by_member, list, posted_by_member, removals_since,
-    removed, sitemap,
+    removed, search, sitemap,
 };
 pub use read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};

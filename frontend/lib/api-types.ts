@@ -339,6 +339,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Problems that hold every word searched, in their title, their **Place** or
+         *     their description, best match first, each as the list shows it, with the words as they were
+         *     searched.
+         * @description A title match ranks above a **Place** match, and a Place match above a description match;
+         *     equal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+         *     singular. A **Hidden** Problem is found by nobody, its poster included: the answer is the
+         *     same for everyone but `votedByMe`. Missing, empty or only filler words, and words nothing
+         *     holds, answer no items and a `total` of 0, never an error.
+         *
+         *     The words are never stored nor logged; the log says only that a search ran and how many
+         *     Problems it matched.
+         */
+        get: operations["searchProblems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/sitemap": {
         parameters: {
             query?: never;
@@ -915,6 +944,23 @@ export interface components {
              * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
              */
             votes: number;
+        };
+        /**
+         * @description What a search found: one page of Problems as the list shows them, best match first, with the
+         *     words searched.
+         */
+        ProblemSearchResults: components["schemas"]["Page_ProblemListItem"] & {
+            /**
+             * @description The words searched, as cleaned: control characters and line breaks made spaces, runs of
+             *     spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+             *     to search.
+             */
+            query: string;
+            /**
+             * @description Whether `items` are similar Problems rather than exact matches, offered when nothing
+             *     matched exactly; then `total` is how many are listed.
+             */
+            similar: boolean;
         };
         /**
          * @description What the sitemap lists for a Problem: what its address is built from, and when it last
@@ -1632,6 +1678,55 @@ export interface operations {
                 };
             };
             /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    searchProblems: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The words searched, read as a person types them: a quoted phrase must appear as it is,
+                 *     and a word after `-` must not appear. Cleaned before searching, and cut to 100
+                 *     characters without an error; missing, empty or only filler words find nothing.
+                 */
+                q?: string;
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the Problems found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemSearchResults"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request, as when the search ran out of time */
             500: {
                 headers: {
                     [name: string]: unknown;

@@ -52,13 +52,17 @@ Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its
 crates/domain/src/
   lib.rs
   text/                    rules about text that belong to no feature in particular
-    mod.rs                 re-exports slug, excerpt and fold_all, which the api crate's tests
-                           hold the database's search_fold to; one_line stays inside the crate
+    mod.rs                 re-exports slug, excerpt, searched_words and fold_all, which the api
+                           crate's tests hold the database's search_fold to; one_line stays
+                           inside the crate
     folding.rs             the folding of ADR 0013 a Username, a slug and a search share
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
     one_line.rs            a text read as one line, as a title, a Place and an excerpt are; and
                            its unit tests
+    searched_words.rs      the cleaning of the words a person searches: control characters and
+                           line breaks made spaces, read as one line, cut silently to
+                           SEARCHED_WORDS_MAX (100) characters; and its unit tests
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
                            removal.rs holds
@@ -318,13 +322,13 @@ crates/api/src/
                            database backup
     http/
       mod.rs
-      routes.rs            the handlers (list, post_problem, edit_problem, remove_problem, read,
-                           sitemap, posting_state, cast_vote, withdraw_vote; public_page, the
+      routes.rs            the handlers (list, search, post_problem, edit_problem, remove_problem,
+                           read, sitemap, posting_state, cast_vote, withdraw_vote; public_page, the
                            read of a Public page, served from public_page_routes() under
                            /api/v1/members) and their #[utoipa::path] annotations
       requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts;
                            VoteForm, what the pill posts, with `desde`; ListOrderParams, the
-                           list's `order`); private to http
+                           list's `order`; SearchParams, a search's `q`); private to http
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
                            outcome codes their query strings carry
       edit_outcome.rs      where the browser is sent after saving the edit form: the Problem's
@@ -341,7 +345,9 @@ crates/api/src/
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
-                           description, ProblemSitemapEntryResponse for the sitemap,
+                           description, ProblemSearchResultsResponse for a search, the list's
+                           page with the words searched and whether its items are similar
+                           rather than exact, ProblemSitemapEntryResponse for the sitemap,
                            PostingStateResponse for the form's read, with its refusal and wait,
                            PostedByResponse for Posted by, PublicPageResponse and
                            PublicPageProblemResponse for a Public page), built with From,
@@ -350,7 +356,10 @@ crates/api/src/
                            private to http
     infrastructure/
       mod.rs
-      queries.rs           the read queries (list, in its ListOrder, count, by_number, sitemap,
+      queries.rs           the read queries (list, in its ListOrder, count, search, which reads
+                           the words two ways, as typed and folded, against the `search` column,
+                           ranks title over Place over description and runs with its count in
+                           one transaction under a 2-second statement timeout, by_number, sitemap,
                            posted_by_member for a Public page, and count_posted_by_member, its
                            total and whether any of it is Hidden;
                            removed and removals_since, which read the records of Removed
@@ -371,7 +380,8 @@ crates/api/src/
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem
       read_models.rs       the structs the read queries fill (ProblemReadModel,
-                           ProblemSitemapEntryReadModel, PostedByMemberCountReadModel)
+                           ProblemSitemapEntryReadModel, PostedByMemberCountReadModel,
+                           SearchReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
                            merged into the Problems' in app.rs, since a Report hangs from one
     mod.rs                 re-exports routes(), clean_up and the Operator's command

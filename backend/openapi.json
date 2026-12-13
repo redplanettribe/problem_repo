@@ -843,6 +843,87 @@
         ]
       }
     },
+    "/api/v1/problems/search": {
+      "get": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "One page of the Problems that hold every word searched, in their title, their **Place** or\ntheir description, best match first, each as the list shows it, with the words as they were\nsearched.",
+        "description": "A title match ranks above a **Place** match, and a Place match above a description match;\nequal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its\nsingular. A **Hidden** Problem is found by nobody, its poster included: the answer is the\nsame for everyone but `votedByMe`. Missing, empty or only filler words, and words nothing\nholds, answer no items and a `total` of 0, never an error.\n\nThe words are never stored nor logged; the log says only that a search ran and how many\nProblems it matched.",
+        "operationId": "searchProblems",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The words searched, read as a person types them: a quoted phrase must appear as it is,\nand a word after `-` must not appear. Cleaned before searching, and cut to 100\ncharacters without an error; missing, empty or only filler words find nothing.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "The 1-based page number; defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "description": "Items per page; defaults to 20, and values above 100 are capped to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the Problems found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemSearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request, as when the search ran out of time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems/sitemap": {
       "get": {
         "tags": [
@@ -2008,6 +2089,31 @@
             "minimum": 0
           }
         }
+      },
+      "ProblemSearchResults": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Page_ProblemListItem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "query",
+              "similar"
+            ],
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "The words searched, as cleaned: control characters and line breaks made spaces, runs of\nspaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left\nto search."
+              },
+              "similar": {
+                "type": "boolean",
+                "description": "Whether `items` are similar Problems rather than exact matches, offered when nothing\nmatched exactly; then `total` is how many are listed."
+              }
+            }
+          }
+        ],
+        "description": "What a search found: one page of Problems as the list shows them, best match first, with the\nwords searched."
       },
       "ProblemSitemapEntry": {
         "type": "object",
