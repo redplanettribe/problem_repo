@@ -78,7 +78,7 @@ The **Problem** is **Removed**: its row, with its title, description and **Place
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
 What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason category given, and, when it was **Hidden**, the date and reason category of the hide, never its note.
-The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, and a **Problem** posted longer ago than that is recorded with no poster at all.
+The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, leaving the site clears it at once, and a **Problem** posted longer ago than that is recorded with no poster at all.
 The number is never given again, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)).
 
 The command's log line is its output: the number, the reason and how many **Votes** and **Reports** went with it, never the text.
@@ -249,7 +249,7 @@ Both lists are therefore saved from the database that is about to be replaced: s
 
 Every command below runs in the production container, like the one above.
 
-1. Save the departures list, as the last thing before the restore, with the removals list of step 2:
+1. Save the departures list; this step and the next are the last things done before the restore:
 
    ```sh
    backend member departures
@@ -296,7 +296,7 @@ Every command below runs in the production container, like the one above.
 
    It is fed as step 5 is, Ctrl-D included.
    First it keeps every number up to the highest listed taken, so a new **Problem** cannot be given a **Removed** one's number.
-   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes** and **Reports**, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped.
+   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes** and **Reports**, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
    The log line says how many removals were listed and how many **Problems** were removed again.
    A line it cannot read stops the command before it changes anything, and the error names the line.
 8. Run step 7 a second time and check that it reports no **Problem** removed again.

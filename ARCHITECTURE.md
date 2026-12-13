@@ -81,8 +81,8 @@ crates/domain/src/
                            rounded up as the copy says it; and their unit tests
     application/           the use cases a Member posting, editing, removing and voting, the
                            hourly cleanup and a maintainer's commands run, and the ports they
-                           need; Votes live in this feature, since a
-                           Vote exists only on a Problem
+                           need; Votes live in this feature, since a Vote exists only on a
+                           Problem
       mod.rs               re-exports each use case and the ports
       ports.rs             ProblemRepository, which names a Problem by its number and answers
                            RepositoryError of members/; ProblemState, Shown or Hidden;
@@ -98,10 +98,10 @@ crates/domain/src/
                            NoMember); forget_posters_before, which the cleanup clears the
                            records' posters with; remove_again and keep_numbers_taken_through,
                            which apply a removal again after a restore and keep its number
-                           taken; and VoteRepository, where Votes are
-                           kept: cast and withdraw act only on a Problem anyone can see and
-                           answer Voting (Done with the VotedProblem, NoProblem or NoMember),
-                           and remove_every_vote_of deletes a Member's on every Problem
+                           taken; and VoteRepository, where Votes are kept: cast and withdraw
+                           act only on a Problem anyone can see and answer Voting (Done with
+                           the VotedProblem, NoProblem or NoMember), and remove_every_vote_of
+                           deletes a Member's on every Problem
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
                            is current, may_write lets them and the entity's rules hold, and
                            answered with the latest one when they posted the same Problem
@@ -303,9 +303,9 @@ crates/api/src/
                            Problems feature's read of a Public page finds the Member with)
   problems/                the Problems feature, the shape a feature's reads copy
     mod.rs                 re-exports routes(), clean_up, the Operator's commands, and for a
-                           feature that hangs from a Problem, the read of one by number and its address;
-                           and PgVoteRepository, for the Members feature's command that removes
-                           a Blocked Member's Votes
+                           feature that hangs from a Problem, the read of one by number and
+                           its address; and PgVoteRepository, for the Members feature's
+                           command that removes a Blocked Member's Votes
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
                            forget_old_posters
     operator.rs            what the `backend problem` commands run for the Operator:
@@ -319,9 +319,9 @@ crates/api/src/
     http/
       mod.rs
       routes.rs            the handlers (list, post_problem, edit_problem, remove_problem, read,
-                           sitemap, posting_state, cast_vote, withdraw_vote; public_page, the read of a Public page,
-                           served from public_page_routes() under /api/v1/members) and their
-                           #[utoipa::path] annotations
+                           sitemap, posting_state, cast_vote, withdraw_vote; public_page, the
+                           read of a Public page, served from public_page_routes() under
+                           /api/v1/members) and their #[utoipa::path] annotations
       requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts;
                            VoteForm, what the pill posts, with `desde`; ListOrderParams, the
                            list's `order`); private to http
