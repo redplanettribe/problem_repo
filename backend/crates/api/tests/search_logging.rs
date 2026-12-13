@@ -1,6 +1,6 @@
 //! What a search leaves in the logs, through the router and the same subscriber the `backend`
-//! binary installs, writing to a buffer: that a search ran and how many **Problems** it
-//! matched, and never the words searched (spec #268, "Limits and logs").
+//! binary installs, writing to a buffer: that a search ran, how many **Problems** it matched
+//! and whether it fell back to similar ones, and never the words searched (spec #268, "Limits and logs").
 //!
 //! A binary of its own with one test: the subscriber is the test thread's default, and tracing
 //! caches per call site whether anything listens, so tests running beside it on other threads
@@ -30,7 +30,9 @@ async fn search(pool: &PgPool, query: &str) -> TestResponse {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_search_logs_how_many_it_matched_and_never_its_words(pool: PgPool) {
+async fn a_search_logs_how_many_it_matched_and_whether_it_fell_back_and_never_its_words(
+    pool: PgPool,
+) {
     sqlx::query("INSERT INTO problems (title, description) VALUES ('Vidrio roto en la plaza', '')")
         .execute(&pool)
         .await
@@ -49,6 +51,7 @@ async fn a_search_logs_how_many_it_matched_and_never_its_words(pool: PgPool) {
     }));
 
     let matched = search(&pool, "q=vidrio+plaza").await;
+    let similar = search(&pool, "q=bidrio").await;
     let unmatched = search(&pool, "q=xilofonista").await;
     let filler = search(&pool, "q=de+la").await;
     let refused = search(&pool, "q=zanahoria&page=uno").await;
@@ -57,6 +60,7 @@ async fn a_search_logs_how_many_it_matched_and_never_its_words(pool: PgPool) {
 
     assert_eq!(matched.status, StatusCode::OK);
     assert_eq!(matched.body["total"], 1);
+    assert_eq!(similar.body["similar"], true);
     assert_eq!(unmatched.status, StatusCode::OK);
     assert_eq!(filler.status, StatusCode::OK);
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
@@ -66,6 +70,7 @@ async fn a_search_logs_how_many_it_matched_and_never_its_words(pool: PgPool) {
     for word in [
         "vidrio",
         "plaza",
+        "bidrio",
         "xilofonista",
         "de+la",
         "de la",
@@ -80,9 +85,19 @@ async fn a_search_logs_how_many_it_matched_and_never_its_words(pool: PgPool) {
     let searches: Vec<_> = lines
         .iter()
         .filter(|line| line["message"] == "a search ran")
-        .map(|line| line["matched"].as_i64().unwrap())
+        .map(|line| {
+            (
+                line["matched"].as_i64().unwrap(),
+                line["fell_back"].as_bool().unwrap(),
+            )
+        })
         .collect();
-    assert_eq!(searches, [1, 0, 0], "{logs}");
+    // Words nothing holds fall back and find nothing similar; filler words never fall back.
+    assert_eq!(
+        searches,
+        [(1, false), (0, true), (0, true), (0, false)],
+        "{logs}"
+    );
     assert!(
         lines
             .iter()

@@ -104,12 +104,30 @@ pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
 /// #268, "Limits and logs").
 const SEARCH_STATEMENT_TIMEOUT: &str = "2s";
 
+/// How similar the words must be to a Problem's title or **Place**, as `word_similarity` of
+/// their folded forms scores it from 0 to 1, for the Problem to be offered when nothing matched
+/// exactly (spec #268, "Similar Problems").
+///
+/// Fixed against the sample in `tests/similar_problems.rs`, within the 0.45 to 0.6 the spec
+/// allows. Scores are shares of a word's trigrams, so they fall on fractions: every word there
+/// that must find nothing scores at most one half (`perro` against "perdido", `playa` against
+/// "Plaga"), and typos of long words score just above it (`medizinas` 0.54 and `pavimetnar`
+/// 0.55, which the starting value of 0.55 lost). So the line sits just above one half.
+///
+/// The misses it accepts: a typo that keeps only half of a word's trigrams, or fewer. A swapped
+/// pair or a changed first letter does that to most short words: `bisicleta` (0.46),
+/// `arvoles` (0.45), `ranpas` (0.40), `cunbaya` (0.45), `fubtol` (0.29), `trasnporte` (0.47),
+/// `ilimunacion` (0.42), and `mazcotas`, `refujio`, `escuala`, `dicoteca` and `cayejeros`
+/// (0.50 each). A word related to a title, not a typo of it, can pass: `futbolista` finds
+/// "fútbol" (0.55) and `electricidad` finds "eléctricos" (0.62).
+pub const SIMILAR_PROBLEMS_THRESHOLD: f32 = 0.52;
+
+/// The most similar Problems a search offers, on one page: a hint, not a list to page through.
+pub const SIMILAR_PROBLEMS_MAX: u32 = 20;
+
 /// At most `limit` of the Problems anyone sees that hold every one of `words`, after skipping
 /// `offset`, best match first, and how many there are across every page, each with whether
 /// `reader` holds a **Vote** on it and posted it, which is all the reader changes.
-///
-/// A Problem matching either query is found, so `-palabra` typed with an accent leaves out
-/// only the Problems that wrote it with one: `agua -árbol` still finds "arbol" written bare.
 ///
 /// `words` are read with `websearch_to_tsquery`, so a quoted phrase and `-palabra` work, twice:
 /// lowercased with `pg_unicode_fast` and folded with `search_fold`, the two ways the `search`
@@ -118,7 +136,14 @@ const SEARCH_STATEMENT_TIMEOUT: &str = "2s";
 /// the description; equal ranks are newest first, then by id, as the list breaks ties. Filler
 /// words make both queries empty, and an empty query matches nothing.
 ///
-/// Both statements run in one transaction under [`SEARCH_STATEMENT_TIMEOUT`], set for it alone.
+/// A Problem matching either query is found, so `-palabra` typed with an accent leaves out
+/// only the Problems that wrote it with one: `agua -árbol` still finds "arbol" written bare.
+///
+/// When nothing matches and the words are not all filler, the search falls back to
+/// [`similar`] Problems instead, whatever `limit` and `offset` say.
+///
+/// Every statement runs in one transaction under [`SEARCH_STATEMENT_TIMEOUT`], set for it
+/// alone, the fallback included.
 pub async fn search(
     pool: &PgPool,
     words: &str,
@@ -126,7 +151,7 @@ pub async fn search(
     offset: i64,
     reader: Option<MemberId>,
 ) -> Result<ProblemSearchReadModel, sqlx::Error> {
-    let reader = reader.map(|member| member.as_uuid());
+    let reader_id = reader.map(|member| member.as_uuid());
     let mut transaction = pool.begin().await?;
     // `set_config` with `true` is `SET LOCAL`, which takes no parameter.
     sqlx::query_scalar!(
@@ -153,7 +178,7 @@ pub async fn search(
          LIMIT $1 OFFSET $2",
         limit,
         offset,
-        reader,
+        reader_id,
         words,
     ))
     .fetch_all(&mut *transaction)
@@ -166,8 +191,80 @@ pub async fn search(
     ))
     .fetch_one(&mut *transaction)
     .await?;
+    let found = if total == 0 && !all_filler(&mut transaction, words).await? {
+        let problems = similar(&mut transaction, words, reader).await?;
+        let total = i64::try_from(problems.len()).unwrap_or(i64::MAX);
+        ProblemSearchReadModel {
+            problems,
+            total,
+            fell_back: true,
+        }
+    } else {
+        ProblemSearchReadModel {
+            problems,
+            total,
+            fell_back: false,
+        }
+    };
     transaction.commit().await?;
-    Ok(ProblemSearchReadModel { problems, total })
+    Ok(found)
+}
+
+/// Whether both of the queries [`search`] builds from `words` are empty, as filler words
+/// (`de la`) make them: those words would be similar to nearly every title.
+async fn all_filler(
+    transaction: &mut sqlx::PgTransaction<'_>,
+    words: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT numnode(websearch_to_tsquery('spanish', lower($1::text COLLATE pg_unicode_fast))) = 0
+               AND numnode(websearch_to_tsquery('spanish', search_fold($1::text))) = 0
+               AS "filler!""#,
+        words,
+    )
+    .fetch_one(&mut **transaction)
+    .await
+}
+
+/// At most [`SIMILAR_PROBLEMS_MAX`] of the Problems anyone sees whose title or **Place** is at
+/// least [`SIMILAR_PROBLEMS_THRESHOLD`] similar to `words`, the most similar first, then the
+/// newest, so a typo or part of a word is not a dead end.
+///
+/// `word_similarity` scores the folded words against the closest stretch of the folded title,
+/// and of the folded Place, and the greater counts; against a whole title `similarity` would
+/// score a short word near zero. Folded on both sides, since under the `C` locale `pg_trgm`
+/// splits a word at an accented letter. Never the description: against 5,000 characters nearly
+/// any word is similar to something. Several words are compared whole. No trigram index: this
+/// runs only when nothing matched, and scans.
+async fn similar(
+    transaction: &mut sqlx::PgTransaction<'_>,
+    words: &str,
+    reader: Option<MemberId>,
+) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    // `greatest` skips the null that a Problem with no Place scores against it.
+    visible_problems!(query_as!(
+        ProblemReadModel,
+        r#"SELECT id, number, title, description, place,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            COALESCE(posted_by = $3, false) AS "posted_by_me!",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at, edited_at,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
+            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)
+                AS "voted_by_me!""#,
+        "AND greatest(word_similarity(search_fold($4::text), search_fold(title)),
+                      word_similarity(search_fold($4::text), search_fold(place))) >= $1
+         ORDER BY greatest(word_similarity(search_fold($4::text), search_fold(title)),
+                           word_similarity(search_fold($4::text), search_fold(place))) DESC,
+            created_at DESC, id DESC
+         LIMIT $2",
+        SIMILAR_PROBLEMS_THRESHOLD,
+        i64::from(SIMILAR_PROBLEMS_MAX),
+        reader,
+        words,
+    ))
+    .fetch_all(&mut **transaction)
+    .await
 }
 
 /// The Problem with the public `number` as `reader` sees it, with whether they hold a **Vote**

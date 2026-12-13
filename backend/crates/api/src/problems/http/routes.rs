@@ -28,7 +28,10 @@ use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
-use crate::problems::infrastructure::{self, ListOrder, PgProblemRepository, PgVoteRepository};
+use crate::problems::infrastructure::{
+    self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
+    SIMILAR_PROBLEMS_MAX,
+};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -190,10 +193,14 @@ async fn list(
 /// equal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
 /// singular. A **Hidden** Problem is found by nobody, its poster included: the answer is the
 /// same for everyone but `votedByMe`. Missing, empty or only filler words, and words nothing
-/// holds, answer no items and a `total` of 0, never an error.
+/// holds nor resembles, answer no items and a `total` of 0, never an error.
 ///
-/// The words are never stored nor logged; the log says only that a search ran and how many
-/// Problems it matched.
+/// When nothing matches exactly, the answer is instead at most 20 Problems whose title or
+/// **Place** is similar to the words, most similar first, then newest, on page 1 whatever
+/// `page` and `perPage` say, with `similar` true and `total` how many are listed.
+///
+/// The words are never stored nor logged; the log says only that a search ran, how many
+/// Problems it matched exactly and whether it fell back to similar ones.
 // The router matches this static path before `/{number}`, so "search" is never read as a
 // number.
 #[utoipa::path(
@@ -232,23 +239,36 @@ async fn search(
     let query = text::searched_words(&words.q);
     let reader = member.map(|CurrentMember(member)| member.id());
     // An empty query matches nothing, so words that clean to nothing never reach the database.
-    let (problems, total) = if query.is_empty() {
-        (Vec::new(), 0)
+    let found = if query.is_empty() {
+        ProblemSearchReadModel {
+            problems: Vec::new(),
+            total: 0,
+            fell_back: false,
+        }
     } else {
-        let found =
-            infrastructure::search(&state.pool, &query, page.limit(), page.offset(), reader)
-                .await?;
-        (found.problems, found.total)
+        infrastructure::search(&state.pool, &query, page.limit(), page.offset(), reader).await?
     };
-    tracing::info!(matched = total, "a search ran");
-    let items = problems
+    let similar = found.fell_back && found.total > 0;
+    let matched = if found.fell_back { 0 } else { found.total };
+    tracing::info!(matched, fell_back = found.fell_back, "a search ran");
+    // Similar Problems are one page, whatever page was asked for.
+    let page = if similar {
+        PageRequest {
+            page: 1,
+            per_page: SIMILAR_PROBLEMS_MAX,
+        }
+    } else {
+        page
+    };
+    let items = found
+        .problems
         .into_iter()
         .map(ProblemListItemResponse::from)
         .collect();
     Ok(Json(ProblemSearchResultsResponse {
-        page: Page::new(page, items, total),
+        page: Page::new(page, items, found.total),
         query,
-        similar: false,
+        similar,
     }))
 }
 

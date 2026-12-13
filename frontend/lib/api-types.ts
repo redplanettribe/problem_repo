@@ -354,10 +354,14 @@ export interface paths {
          *     equal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
          *     singular. A **Hidden** Problem is found by nobody, its poster included: the answer is the
          *     same for everyone but `votedByMe`. Missing, empty or only filler words, and words nothing
-         *     holds, answer no items and a `total` of 0, never an error.
+         *     holds nor resembles, answer no items and a `total` of 0, never an error.
          *
-         *     The words are never stored nor logged; the log says only that a search ran and how many
-         *     Problems it matched.
+         *     When nothing matches exactly, the answer is instead at most 20 Problems whose title or
+         *     **Place** is similar to the words, most similar first, then newest, on page 1 whatever
+         *     `page` and `perPage` say, with `similar` true and `total` how many are listed.
+         *
+         *     The words are never stored nor logged; the log says only that a search ran, how many
+         *     Problems it matched exactly and whether it fell back to similar ones.
          */
         get: operations["searchProblems"];
         put?: never;

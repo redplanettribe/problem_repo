@@ -296,14 +296,17 @@ async fn organizaciones_finds_organizacion(pool: PgPool) {
 }
 
 /// A known miss, accepted in #164 (spec #268, "Known misses"): a test so that a change that
-/// fixes or worsens it is seen.
+/// fixes or worsens it is seen. The exact search misses it, so it comes back only as similar.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn organizacion_does_not_find_organizaciones(pool: PgPool) {
     Stored::titled("Organizaciones del barrio")
         .store(&pool)
         .await;
 
-    assert!(found(&pool, "organizacion").await.is_empty());
+    let response = search(&pool, "organizacion").await;
+
+    assert_eq!(titles(&response), ["Organizaciones del barrio"]);
+    assert_eq!(response.body["similar"], true);
 }
 
 // The order.
@@ -689,4 +692,167 @@ async fn words_nothing_holds_find_nothing(pool: PgPool) {
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body, nothing_found("xilófono"));
+}
+
+// Similar Problems.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_typo_with_no_exact_match_answers_similar_problems_with_the_right_one_first(
+    pool: PgPool,
+) {
+    Stored::titled("Semáforo dañado en la esquina")
+        .posted_days_ago(1)
+        .store(&pool)
+        .await;
+    Stored::titled("Basura en la plaza").store(&pool).await;
+
+    let response = search(&pool, "semafaro").await;
+
+    assert_eq!(titles(&response), ["Semáforo dañado en la esquina"]);
+    assert_eq!(response.body["similar"], true);
+    assert_eq!(response.body["total"], 1);
+    assert_eq!(response.body["query"], "semafaro");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn part_of_a_word_answers_the_problem_it_belongs_to(pool: PgPool) {
+    Stored::titled("Contenedores de reciclaje llenos")
+        .store(&pool)
+        .await;
+    Stored::titled("Vidrio roto en la plaza").store(&pool).await;
+
+    let response = search(&pool, "recicl").await;
+
+    assert_eq!(titles(&response), ["Contenedores de reciclaje llenos"]);
+    assert_eq!(response.body["similar"], true);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_the_place_is_similar_too(pool: PgPool) {
+    Stored::titled("Parada de bus sin techo")
+        .at("La Floresta")
+        .store(&pool)
+        .await;
+
+    assert_eq!(found(&pool, "floreta").await, ["Parada de bus sin techo"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_the_description_is_similar_to_nothing(pool: PgPool) {
+    Stored::titled("Parada de bus sin techo")
+        .described("Cuando llueve la gente espera bajo el semáforo.")
+        .store(&pool)
+        .await;
+
+    let response = search(&pool, "semafaro").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, nothing_found("semafaro"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_most_similar_come_first_then_the_newest(pool: PgPool) {
+    Stored::titled("Semafarito roto")
+        .posted_days_ago(3)
+        .store(&pool)
+        .await;
+    Stored::titled("Semáforo apagado")
+        .posted_days_ago(2)
+        .store(&pool)
+        .await;
+    Stored::titled("Un semáforo").store(&pool).await;
+    Stored::titled("Semana sin agua").store(&pool).await;
+
+    assert_eq!(
+        found(&pool, "semafaro").await,
+        ["Semafarito roto", "Un semáforo", "Semáforo apagado"]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_search_with_an_exact_match_never_carries_similar_problems(pool: PgPool) {
+    Stored::titled("Vidrio roto en la plaza").store(&pool).await;
+    // As similar to `plaza` as a typo is to its word, but not an exact match.
+    Stored::titled("Plazoleta sin bancas").store(&pool).await;
+
+    let response = search(&pool, "plaza").await;
+
+    assert_eq!(titles(&response), ["Vidrio roto en la plaza"]);
+    assert_eq!(response.body["similar"], false);
+    assert_eq!(response.body["total"], 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn filler_words_are_similar_to_nothing(pool: PgPool) {
+    // `de la` is a whole extent of this title, so a fallback would find it.
+    Stored::titled("La calle de la plaza").store(&pool).await;
+
+    let response = search(&pool, "de la").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, nothing_found("de la"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn at_most_twenty_similar_problems_come_back_on_one_page_whatever_page_and_per_page_say(
+    pool: PgPool,
+) {
+    sqlx::query(
+        "INSERT INTO problems (title, description, created_at, updated_at)
+         SELECT 'Semáforo ' || n, '', now() - (30 - n) * interval '1 day',
+                now() - (30 - n) * interval '1 day'
+         FROM generate_series(1, 25) AS n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let newest: Vec<String> = (6..=25).rev().map(|n| format!("Semáforo {n}")).collect();
+
+    for query in ["", "&page=2", "&perPage=5", "&page=3&perPage=100"] {
+        let response = send(
+            &pool,
+            Method::GET,
+            &format!("/api/v1/problems/search?q=semafaro{query}"),
+            None,
+        )
+        .await;
+
+        assert_eq!(titles(&response), newest, "{query}");
+        assert_eq!(response.body["similar"], true, "{query}");
+        assert_eq!(response.body["total"], 20, "{query}");
+        assert_eq!(response.body["page"], 1, "{query}");
+        assert_eq!(response.body["perPage"], 20, "{query}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_problem_is_similar_to_nothing_for_its_poster_either(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    Stored::titled("Semáforo dañado en la esquina")
+        .posted_by(ana.member.id().as_uuid())
+        .store(&pool)
+        .await;
+    Stored::titled("Semáforo apagado").store(&pool).await;
+
+    hide(&pool, "1").await;
+
+    for cookie in [None, Some(ana.cookie.as_str())] {
+        let response = search_as(&pool, "semafaro", cookie).await;
+        assert_eq!(titles(&response), ["Semáforo apagado"], "{cookie:?}");
+        assert_eq!(response.body["total"], 1, "{cookie:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_similar_problem_is_what_the_list_sends_of_it(pool: PgPool) {
+    Stored::titled("Semáforo dañado en la esquina")
+        .at("Quito")
+        .described("Lleva una semana apagado.")
+        .store(&pool)
+        .await;
+
+    let similar = search(&pool, "semafaro").await;
+    let list = send(&pool, Method::GET, "/api/v1/problems", None).await;
+
+    assert_eq!(similar.body["items"], list.body["items"]);
 }
