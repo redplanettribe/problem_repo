@@ -33,10 +33,10 @@ pub enum VotedFrom {
 }
 
 impl VotedFrom {
-    /// The place `desde` names: `lista`, `mas-votados`, or anything else for the **Problem's**
-    /// page.
-    pub fn from_desde(desde: &str) -> Self {
-        match desde {
+    /// The place the form's `desde` names by `code`: `lista`, `mas-votados`, or anything else
+    /// for the **Problem's** page.
+    pub fn from_code(code: &str) -> Self {
+        match code {
             "lista" => Self::List,
             "mas-votados" => Self::MostVoted,
             _ => Self::ProblemPage,
@@ -84,29 +84,24 @@ pub fn no_problem(number: i64) -> Response {
 
 fn back(from: VotedFrom, problem: &VotedOn<'_>, error: Option<&str>) -> String {
     let number = problem.number;
-    let mut query = Vec::new();
-    let page = match from {
-        VotedFrom::List => LIST_PAGE.to_owned(),
-        VotedFrom::MostVoted => {
-            query.push("orden=votos".to_owned());
-            LIST_PAGE.to_owned()
+    let card = format!("#problema-{number}");
+    let (page, order, card) = match from {
+        VotedFrom::List => (LIST_PAGE.to_owned(), None, card),
+        VotedFrom::MostVoted => (LIST_PAGE.to_owned(), Some("orden=votos"), card),
+        VotedFrom::ProblemPage => {
+            let page = problem.title.map_or_else(
+                || problem_number_path(number),
+                |title| problem_path(number, title),
+            );
+            (page, None, String::new())
         }
-        VotedFrom::ProblemPage => problem.title.map_or_else(
-            || problem_number_path(number),
-            |title| problem_path(number, title),
-        ),
     };
-    if let Some(error) = error {
-        query.push(format!("error={error}"));
-    }
+    let error = error.map(|error| format!("error={error}"));
+    let query: Vec<&str> = order.into_iter().chain(error.as_deref()).collect();
     let query = if query.is_empty() {
         String::new()
     } else {
         format!("?{}", query.join("&"))
-    };
-    let card = match from {
-        VotedFrom::List | VotedFrom::MostVoted => format!("#problema-{number}"),
-        VotedFrom::ProblemPage => String::new(),
     };
     format!("{page}{query}{card}")
 }
@@ -117,11 +112,11 @@ mod tests {
 
     #[test]
     fn desde_names_the_list_in_either_order_and_anything_else_is_the_problems_page() {
-        assert_eq!(VotedFrom::from_desde("lista"), VotedFrom::List);
-        assert_eq!(VotedFrom::from_desde("mas-votados"), VotedFrom::MostVoted);
+        assert_eq!(VotedFrom::from_code("lista"), VotedFrom::List);
+        assert_eq!(VotedFrom::from_code("mas-votados"), VotedFrom::MostVoted);
         for desde in ["", "Lista", "/", "https://otro.example/", "problema"] {
             assert_eq!(
-                VotedFrom::from_desde(desde),
+                VotedFrom::from_code(desde),
                 VotedFrom::ProblemPage,
                 "{desde:?}"
             );

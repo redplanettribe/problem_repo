@@ -1,17 +1,28 @@
-//! A handwritten in-memory fake of the port, for the use cases' unit tests.
+//! A handwritten in-memory fake of the ports, for the use cases' unit tests, and the Members
+//! and the Problem the tests of a **Vote** share.
+
+// The shared fixtures set up what a test needs, and a failure there is the test's failure.
+#![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
+use pollster::block_on;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
+use super::hide_problem::hide_problem;
 use super::ports::{
     CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, VoteRepository,
     VotedProblem, Voting,
 };
-use crate::members::MemberId;
+use super::post_problem::{PostingRequest, post_problem};
+use super::vote_request::VoteRequest;
 use crate::members::application::RepositoryError;
+use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
+use crate::members::{Block, Member, MemberId};
 use crate::problems::{CapsInForce, Hiding, Problem};
+use crate::reports::ReportReason;
 
 /// A **Problem** a **Member** posted, as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -225,5 +236,66 @@ impl VoteRepository for InMemoryProblems {
             .borrow_mut()
             .retain(|vote| *vote != (number, member_id));
         Ok(Voting::Done(problem))
+    }
+}
+
+/// The version of the **Privacy notice** the fake Members consented to.
+pub const IN_FORCE: u32 = 1;
+pub const TITLE: &str = "No pharmacy opens at night in Guamani";
+
+pub fn ana() -> Member {
+    member(1, "ana")
+}
+
+pub fn beto() -> Member {
+    member(2, "beto")
+}
+
+pub fn site() -> InMemoryMembers {
+    InMemoryMembers::default()
+        .with_login(&address("ana"), &ana())
+        .with_login(&address("beto"), &beto())
+}
+
+pub fn blocked_ana() -> InMemoryMembers {
+    let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
+    site().with_block(&address("ana"), block)
+}
+
+/// One **Problem**, numbered 1 and titled [`TITLE`], posted by Beto.
+pub fn betos_problem() -> InMemoryProblems {
+    let problems = InMemoryProblems::default();
+    let beto = beto();
+    let posting = PostingRequest {
+        member: &beto,
+        consent_version: IN_FORCE,
+        id: Uuid::from_u128(1),
+        title: TITLE,
+        description: "The nearest one is an hour away.",
+        place: None,
+    };
+    let operator = InMemoryOperator::default();
+    block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();
+    problems
+}
+
+/// Hides the **Problem** numbered 1.
+pub fn hide_the_first(problems: &InMemoryProblems) {
+    let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "", NOW);
+    block_on(hide_problem(problems, 1, &hiding)).unwrap();
+}
+
+pub fn request(member: &Member, number: i64) -> VoteRequest<'_> {
+    VoteRequest {
+        member,
+        consent_version: IN_FORCE,
+        number,
+    }
+}
+
+pub fn the_first() -> VotedProblem {
+    VotedProblem {
+        number: 1,
+        title: TITLE.to_owned(),
     }
 }

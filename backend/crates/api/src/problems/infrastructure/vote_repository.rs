@@ -23,13 +23,16 @@ impl<'a> PgVoteRepository<'a> {
 /// whether the **Member** is still on the site.
 struct Found {
     title: Option<String>,
-    member: bool,
+    member_exists: bool,
 }
 
 impl Found {
     fn voting(self, number: i64) -> Voting {
         match self {
-            Self { member: false, .. } => Voting::NoMember,
+            Self {
+                member_exists: false,
+                ..
+            } => Voting::NoMember,
             Self { title: None, .. } => Voting::NoProblem,
             Self {
                 title: Some(title), ..
@@ -59,7 +62,7 @@ impl VoteRepository for PgVoteRepository<'_> {
                    ON CONFLICT (problem_id, member_id) DO NOTHING
                )
                SELECT (SELECT title FROM problem) AS title,
-                      EXISTS (SELECT 1 FROM member) AS "member!""#,
+                      EXISTS (SELECT 1 FROM member) AS "member_exists!""#,
             number,
             member_id.as_uuid(),
             cast_at,
@@ -85,7 +88,7 @@ impl VoteRepository for PgVoteRepository<'_> {
                    WHERE votes.problem_id = problem.id AND votes.member_id = $2
                )
                SELECT (SELECT title FROM problem) AS title,
-                      EXISTS (SELECT 1 FROM members WHERE id = $2) AS "member!""#,
+                      EXISTS (SELECT 1 FROM members WHERE id = $2) AS "member_exists!""#,
             number,
             member_id.as_uuid(),
         )

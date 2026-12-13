@@ -396,7 +396,7 @@ async fn cast_vote(
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<VoteForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    vote(&state, Vote::Cast, member, number, form).await
+    vote(&state, VoteAction::Cast, member, number, form).await
 }
 
 /// A logged-in Member withdraws their Vote on a Problem, then the browser is sent back where
@@ -455,13 +455,13 @@ async fn withdraw_vote(
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<VoteForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    vote(&state, Vote::Withdraw, member, number, form).await
+    vote(&state, VoteAction::Withdraw, member, number, form).await
 }
 
 /// Which of the pill's two forms was posted. Two actions, not a toggle, so a request sent
 /// twice never flips a **Vote** the **Member** did not mean to flip.
 #[derive(Debug, Clone, Copy)]
-enum Vote {
+enum VoteAction {
     Cast,
     Withdraw,
 }
@@ -474,7 +474,7 @@ enum Vote {
 /// logged with their id, as for posting.
 async fn vote(
     state: &AppState,
-    vote: Vote,
+    action: VoteAction,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<VoteForm>, FormRejection>,
@@ -488,7 +488,7 @@ async fn vote(
         return Ok(vote_outcome::log_in_first(number));
     };
     let Form(form) = form?;
-    let from = VotedFrom::from_desde(&form.desde);
+    let from = VotedFrom::from_code(&form.from);
     let request = VoteRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -497,9 +497,9 @@ async fn vote(
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let votes = PgVoteRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let voted = match vote {
-        Vote::Cast => application::cast_vote(&members, &votes, request, now).await,
-        Vote::Withdraw => application::withdraw_vote(&members, &votes, request, now).await,
+    let voted = match action {
+        VoteAction::Cast => application::cast_vote(&members, &votes, request, now).await,
+        VoteAction::Withdraw => application::withdraw_vote(&members, &votes, request, now).await,
     };
     match voted {
         Ok(VotedProblem { number, title }) => {
@@ -511,7 +511,9 @@ async fn vote(
         }
         Err(VoteError::ConsentNotCurrent) => Ok(vote_outcome::accept_privacy_notice_first()),
         Err(VoteError::Blocked) => {
-            tracing::info!(member_id = %member.id(), number, "a Blocked Member's Vote was refused");
+            // Their id alone, as for posting: with the number it would say which Problem they
+            // tried to vote for.
+            tracing::info!(member_id = %member.id(), "a Blocked Member's Vote was refused");
             blocked(state, from, number).await
         }
         Err(VoteError::NoProblem) => Ok(vote_outcome::no_problem(number)),

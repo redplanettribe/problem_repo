@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
-use super::cast_vote::{VoteError, VoteRequest, answer, may_vote};
 use super::ports::{VoteRepository, VotedProblem};
+use super::vote_request::{VoteError, VoteRequest, answer, may_vote};
 use crate::members::application::MemberRepository;
 
 /// A **Member** withdraws their **Vote** on a **Problem** at `now` (spec #237), and answers the
@@ -35,10 +35,10 @@ mod tests {
     use pollster::block_on;
 
     use super::super::cast_vote::cast_vote;
-    use super::super::cast_vote::tests::{
-        IN_FORCE, ana, beto, betos_problem, blocked_ana, hide_the_first, request, site, the_first,
+    use super::super::fakes::{
+        IN_FORCE, InMemoryProblems, ana, beto, betos_problem, blocked_ana, hide_the_first, request,
+        site, the_first,
     };
-    use super::super::fakes::InMemoryProblems;
     use super::*;
     use crate::members::application::RepositoryError;
     use crate::members::application::fakes::{InMemoryMembers, NOW};

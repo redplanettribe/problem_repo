@@ -23,6 +23,6 @@ pub struct VoteForm {
     /// Where the pill was pressed, which the browser is sent back to: `lista` (the list,
     /// newest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the
     /// **Problem's** own page.
-    #[serde(default)]
-    pub desde: String,
+    #[serde(default, rename = "desde")]
+    pub from: String,
 }
