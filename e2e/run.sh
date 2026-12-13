@@ -5,8 +5,9 @@
 # log; it cannot run against production, where codes are emailed.
 #
 # Each run logs in a fresh Member, with a fresh address and Username, so a run never depends on
-# the one before on the same stack, and a second fresh Member to see a Problem it did not post:
-# two Login codes per run, under the login limits (ADR 0015).
+# the one before on the same stack, and a second fresh Member to see a Problem it did not post
+# and the first one's Public page as someone else: two Login codes per run, under the login
+# limits (ADR 0015).
 #
 # A change that adds a form the browser posts adds at least one check here that presses it from
 # the rendered page (read_form, fill, press) and follows the 303 (follow). The helpers are in
@@ -163,6 +164,42 @@ number="${problem#/problemas/}"
 number="${number%%-*}"
 card="id=\"problema-${number}\""
 
+# The poster's Public page: the Username this run picked is already in its folded form.
+public_page="/miembros/${username}"
+OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'
+OWN_HIDDEN='<p>Las publicaciones marcadas «Oculto» solo las ves tú.</p>'
+
+check "the Username on a card of the list and on a Problem's page links to its poster's Public page"
+open_page /
+look_within "${card}" '</article>' "card of Problem ${number}"
+expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to ${public_page}"
+open_page "${problem}"
+expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to ${public_page}"
+pass
+
+check "a Public page lists its Member's Problem and its count, is noindex, and shows its owner the notice"
+open_page "${public_page}"
+[[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
+expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
+expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
+expect_page "${OWN_NOTICE}" "owner's notice"
+[[ "${E2E_BODY}" != *"${OWN_HIDDEN}"* ]] || fail "${public_page} explains the mark \"Oculto\" with nothing Hidden"
+look_within "${card}" '</article>' "card of Problem ${number}"
+expect_page ">${title}</a>" "title of Problem ${number}"
+expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to the page it is on"
+pass
+
+check "another spelling of the Username answers 308 to the Public page, and no Member's address answers 404"
+request GET "/miembros/${username^^}"
+[[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${public_page}" ]] ||
+    fail "/miembros/${username^^} answered ${E2E_STATUS} to ${E2E_LOCATION}, not 308 to ${public_page}"
+for page in /miembros "/miembros/nadie-${run}" "${public_page}?pagina=2" "${public_page}?pagina=0" "${public_page}?pagina=uno"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+pass
+
 # The line under a Problem's description that holds "Reportar este Problema", and "Editar" and
 # "Eliminar" for its poster, as `look_within` takes it.
 ACTIONS=('<p class="problem-actions">' '</p>' "line of links under the description")
@@ -246,6 +283,14 @@ for page in "${edit_page}" "${removal_page}"; do
 done
 pass
 
+check "nobody logged in sees the Public page without the owner's notice, and its pill links to /entrar?destino=problema-${number}"
+open_page "${public_page}"
+[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the owner's notice"
+expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+look_within "${card}" '</article>' "card of Problem ${number}"
+every_pill_links_to "/entrar?destino=problema-${number}"
+pass
+
 check "another Member sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses answer 404"
 log_in_new_member "${other_email}" "${other_username}"
 open_page "${problem}"
@@ -256,6 +301,9 @@ for page in "${edit_page}" "${removal_page}"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
 done
+open_page "${public_page}"
+[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows another Member the owner's notice"
+expect_page "${card}" "card of Problem ${number}"
 # Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
 # a count of 0 are done.
 keep_session other
@@ -392,11 +440,17 @@ expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está 
 [[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
 pass
 
-check "another Member casts a Vote for the Problem, which its poster's confirmation page will count"
+check "another Member casts a Vote from the card on its poster's Public page and lands on the Problem's page"
 put_session_aside
 browse_as other
-open_page "${problem}"
-press_problem_pill "${HEADING[@]}"
+open_page "${public_page}"
+look_within "${card}" '</article>' "card of Problem ${number}"
+read_form
+! form_has desde || fail "the pill on ${public_page} sends desde=${E2E_FORM_VALUES[${E2E_FIELD}]}"
+press
+expect_location "^${problem}\$"
+follow
+# The Vote its poster's confirmation page counts.
 expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
 take_session_back
 pass
@@ -409,6 +463,23 @@ expect_page "Este problema fue ocultado por el equipo del sitio." "notice that t
 count_pills
 [[ "${E2E_PILLS}" == 0 ]] || fail "${problem}, Hidden, shows ${E2E_PILLS} pills"
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
+pass
+
+check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's Public page, and absent from another reader's"
+open_page "${public_page}"
+expect_page "${OWN_HIDDEN}" "line explaining the mark \"Oculto\""
+expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)" to its owner'
+look_within "${card}" '</article>' "card of Problem ${number}"
+expect_page '<span class="hidden-badge">Oculto</span>' 'badge "Oculto"'
+count_pills
+[[ "${E2E_PILLS}" == 0 ]] || fail "the Hidden card on ${public_page} shows ${E2E_PILLS} pills"
+put_session_aside
+browse_as other
+open_page "${public_page}"
+[[ "${E2E_BODY}" != *"${card}"* ]] || fail "${public_page} lists the Hidden Problem ${number} to another Member"
+expect_page '<strong>Problemas (0)</strong>' 'count "Problemas (0)" to another Member'
+expect_page '<p>Todavía no ha publicado nada.</p>' 'sentence "Todavía no ha publicado nada."'
+take_session_back
 pass
 
 check "a Hidden Problem shows its poster no \"Editar\", and its edit address answers 404"

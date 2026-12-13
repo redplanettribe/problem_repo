@@ -7,7 +7,7 @@ import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
 import { OrderLinks } from "./_components/order-links";
-import { ProblemList } from "./_components/problem-list";
+import { ProblemList } from "@/components/problem-list";
 
 export async function generateMetadata(): Promise<Metadata> {
   const [t, openGraph] = await Promise.all([

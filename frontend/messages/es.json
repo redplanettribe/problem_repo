@@ -26,8 +26,9 @@
     }
   },
   "Problem": {
-    "postedBy": "Publicado por {username} el <time>{date}</time>",
-    "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>"
+    "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
+    "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
+    "hidden": "Oculto"
   },
   "Vote": {
     "cast": "Votar",
@@ -158,6 +159,20 @@
     "question": "¿Eliminar este problema? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
+  },
+  "PublicPage": {
+    "own": "Esta es tu página pública. <profile>Tu perfil</profile>",
+    "ownHidden": "Las publicaciones marcadas «Oculto» solo las ves tú.",
+    "problems": "Problemas ({count})",
+    "empty": "Todavía no ha publicado nada.",
+    "emptyOwn": "Todavía no has publicado nada.",
+    "post": "Publicar un Problema"
+  },
+  "PageLinks": {
+    "label": "Páginas",
+    "previous": "← Anterior",
+    "current": "Página {page} de {last}",
+    "next": "Siguiente →"
   },
   "ServerError": {
     "status": "Error 500",

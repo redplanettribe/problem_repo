@@ -1,10 +1,15 @@
+import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
-import type { PostedBy as PostedByMember } from "@/lib/api/problems";
+import {
+  type PostedBy as PostedByMember,
+  publicPagePath,
+} from "@/lib/api/problems";
 
-// One component, so the list and a Problem's page never word the line differently. The
-// Username is plain text until the Public page exists to link to.
+// One component, so the list, a Problem's page and a Public page never word the line
+// differently. The Username links to its Member's Public page, at the folded form the API
+// answers; "alguien que dejó el sitio" names nobody, so it stays plain text.
 export async function PostedBy({
   postedBy,
   createdAt,
@@ -23,5 +28,12 @@ export async function PostedBy({
   // A Problem whose Member left the site is posted by nobody (ADR 0017).
   return postedBy === null
     ? t.rich("postedByNobody", { date, time })
-    : t.rich("postedBy", { username: postedBy.username, date, time });
+    : t.rich("postedBy", {
+        username: postedBy.username,
+        date,
+        time,
+        member: (chunks: ReactNode) => (
+          <Link href={publicPagePath(postedBy.usernameFolded)}>{chunks}</Link>
+        ),
+      });
 }

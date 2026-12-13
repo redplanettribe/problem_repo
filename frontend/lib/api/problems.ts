@@ -6,6 +6,10 @@ export type Problem = components["schemas"]["Problem"];
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
 /** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
 export type PostedBy = components["schemas"]["PostedBy"];
+/** What a Member's Public page shows: their Username and one page of the Problems they posted. */
+export type PublicPage = components["schemas"]["PublicPage"];
+/** A Problem as a Public page lists it: as the list does, and whether it is Hidden. */
+export type PublicPageProblem = PublicPage["problems"]["items"][number];
 /** A Problem as the sitemap lists it: its address's parts and when it last changed. */
 export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
 /** Whether the Member asking may post a Problem now, and if not, why and for how long. */
@@ -76,6 +80,16 @@ export function logInToProblemPath(number: number): string {
   return `/entrar?destino=problema-${number}`;
 }
 
+/**
+ * The address of a Member's Public page (ADR 0021): their folded Username, which the API
+ * answers beside the Username as typed, so no page folds one itself. Page 1 is the bare
+ * address; any later one adds `?pagina=N`.
+ */
+export function publicPagePath(usernameFolded: string, page = 1): string {
+  const path = `/miembros/${encodeURIComponent(usernameFolded)}`;
+  return page === 1 ? path : `${path}?pagina=${page}`;
+}
+
 /** The orders of the list: newest first, or by Votes, most first, ties newest first. */
 export type ListOrder = NonNullable<
   NonNullable<paths["/api/v1/problems"]["get"]["parameters"]["query"]>["order"]
@@ -118,6 +132,31 @@ export async function readProblem(number: number): Promise<Problem | null> {
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Reading Problem ${number} answered ${response.status}`);
+}
+
+/**
+ * Page `page` of the Public page of the Member whose Username is `username` in any spelling,
+ * 20 Problems to a page, newest first, or null when no Member has that Username: nobody picked
+ * it, the Member left the site, or the text could not be one. The API knows who asks from the
+ * cookies the client forwards, and lists and counts their Hidden Problems only to themselves.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than
+ * a 404 that would claim the Member does not exist.
+ */
+export async function readPublicPage(
+  username: string,
+  page: number,
+): Promise<PublicPage | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/members/{username}/problems",
+    {
+      params: { path: { username }, query: { page } },
+      cache: "no-store",
+    },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading a Public page answered ${response.status}`);
 }
 
 /**

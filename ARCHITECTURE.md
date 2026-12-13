@@ -382,10 +382,9 @@ frontend/
                            above it when it has a Problem, and the notices above the heading,
                            a Blocked Member's refused Vote among them
     _components/           components only the root route's files use: the home page's
-                           (problem-list.tsx, whose cards carry the id `problema-<number>` a
-                           Vote's 303 returns to, order-links.tsx, empty-state.tsx), the layout's
-                           and the error boundaries' (request-id.tsx, server-error-page.tsx,
-                           site-header.tsx, site-footer.tsx)
+                           (order-links.tsx, empty-state.tsx), the layout's and the error
+                           boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
+                           site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
                            anything else with the 404 page, all before it renders; it says
@@ -415,6 +414,16 @@ frontend/
                            logged in is sent to the login page and anyone but its poster gets
                            the 404 page, while its poster may open it Hidden, Blocked or on an
                            older consent
+    miembros/[username]/page.tsx  a Member's Public page at /miembros/<folded Username> (ADR
+                           0021): the Username as typed, "Problemas (N)" and the Problems they
+                           posted on the list's cards, newest first, 20 to a page with the page
+                           links under them at `?pagina=N`; to its own Member a notice linking
+                           to /perfil, and their Hidden Problems marked "Oculto" with no pill;
+                           pills send no `desde`, so a Vote lands on the Problem's page;
+                           noindex, follow, and not in the sitemap; any other spelling of the
+                           Username redirects with a 308, and no such Member, a `pagina` that is
+                           not a number from 1 and one past the last page are the 404 page
+                           (public-page-address.ts), all before it renders
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
@@ -437,8 +446,13 @@ frontend/
     perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm;
                            it is also where "No acepto" of the re-consent page leads
     <route>/_components/   components only that route uses
-  components/              components shared across routes: posted-by.tsx, who a Problem was
-                           posted by and when, in the list and on its page; vote-pill.tsx, a
+  components/              components shared across routes: problem-list.tsx, the cards of the
+                           home list and of a Public page, which carry the id `problema-<number>`
+                           a Vote's 303 returns to; posted-by.tsx, who a Problem was posted by
+                           and when, in the list, on its page and on a Public page, the Username
+                           a link to that Member's Public page; page-links.tsx, "← Anterior",
+                           "Página N de M" and "Siguiente →" under a list of more than one page,
+                           which any list can take with its own addresses; vote-pill.tsx, a
                            Problem's count of Votes, which for a Member is a plain form posted
                            to the API to cast a Vote or withdraw it, with `desde` naming where
                            it was pressed, and for anybody else a link to the login page; with
@@ -456,7 +470,8 @@ frontend/
                            POST_PROBLEM_PATH, where the form at /publicar posts, and
                            problemPath(), the one function that builds a Problem's address;
                            editFormPath() and removalFormPath(), the addresses below it, and
-                           saveEditPath() and confirmRemovalPath(), where their forms post
+                           saveEditPath() and confirmRemovalPath(), where their forms post;
+                           readPublicPage() and publicPagePath(), a Member's Public page
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where
@@ -468,6 +483,8 @@ frontend/
                            call forwards (request-context.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Problem
                            an address segment names, or its 308 or 404 (problem-address.ts),
+                           the Public page an address segment and a `pagina` name, or its 308
+                           or 404 (public-page-address.ts),
                            the Member a page renders for once their consent is current
                            (consent.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
@@ -575,7 +592,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, the last checks hide the run's **Problem** with `backend problem hide`, both commands run in the `prod` container, and its poster removes it from its confirmation page. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, both commands run in the `prod` container, read the **Public page** as its owner and as the second **Member**, and its poster removes it from its confirmation page. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 
@@ -600,9 +617,10 @@ Two exceptions read `problems` directly: the Operator's list of **Reports** (`re
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
-On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the order, and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()` and whose pills, `components/vote-pill.tsx`, show each count of **Votes** and whether the **Member** reading holds one.
+On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the order, and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `app/_components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`, and whose **Usernames** link to each poster's **Public page** through `publicPagePath()`, and whose pills, `components/vote-pill.tsx`, show each count of **Votes** and whether the **Member** reading holds one.
 A failed call throws, so the error page renders rather than an empty list.
 `readProblem()` answers null for the API's `404` only, so `problemAt()` of `lib/problem-address.ts`, which `app/problemas/[address]/page.tsx`, its Report form and its edit page call, renders the `404` page for that and the error page for any other failure.
+`app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards.
 `app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
