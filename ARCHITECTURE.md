@@ -584,8 +584,9 @@ frontend/
   messages/es.json         the Spanish copy
   public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
   proxy.ts                 gives every request its request id and logs it, with its method and
-                           path and never its query string, as telemetry.rs does; on /buscar it
-                           hands the words searched on to the header's search box
+                           path and never its query string, since a search's words travel in
+                           it, as telemetry.rs does; on /buscar it hands the words searched on
+                           to the header's search box
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
 
