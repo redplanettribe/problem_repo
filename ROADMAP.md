@@ -24,7 +24,7 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
   A **Member** edits the **Problems** they posted and removes them, which erases them at once; a maintainer can remove any **Problem** from the command line.
   A **Member's** **Public page** lists the **Problems** they posted, and every **Username** shown beside a **Problem** links to it ([spec #249](https://github.com/redplanettribe/problem_repo/issues/249)).
 - **Anyone searches Problems by keyword.**
-  Every page's header has a search box; a search finds **Problems** by the words of their title, **Place** and description, with or without accents, and when nothing matches it offers similar **Problems**, so a typo still finds what was meant ([spec #268](https://github.com/redplanettribe/problem_repo/issues/268)).
+  Every page's header has a search box; a search finds **Problems** by the words of their title, **Place** and description, with or without accents, and when nothing matches it offers similar **Problems**, so many typos still find what was meant ([spec #268](https://github.com/redplanettribe/problem_repo/issues/268)).
 
 ## Now: open for posting
 
@@ -32,7 +32,7 @@ A **Member** can post a **Problem**, vote for one, and edit or remove what they 
 This entry makes the site usable by the community.
 When it ships, the site is announced in Quito.
 
-Editing, removing and search were built before **Solutions**, against the order first planned, so what they mean for a **Solution** waits for it.
+Editing, removing and searching were built before **Solutions**, against the order first planned, so what they mean for a **Solution** waits for it.
 
 - **A Member posts a Solution.**
   A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.

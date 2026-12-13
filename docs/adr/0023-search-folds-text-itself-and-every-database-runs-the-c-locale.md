@@ -30,9 +30,10 @@ The design is resolved in [issue #164](https://github.com/redplanettribe/problem
   - The fold is `translate()` in an immutable function, `search_fold`, which lowercases with `pg_unicode_fast` and reads the Spanish accented letters and ñ as their bare letters, as the `domain` crate's fold does; a test holds the two to the same answers.
     `unaccent` stays created and unused, since it is not immutable and depends on a dictionary file.
   - A search that matches nothing exactly, and whose words are not all filler, offers similar **Problems**: `word_similarity` of the folded words against the folded title and the folded **Place**, never the description, the better of the two, scanned with no trigram index yet.
-  - The threshold is 0.52, `SIMILAR_PROBLEMS_THRESHOLD`, fixed against a sample of titles and typos, below the 0.55 the spec started from.
+  - The threshold is 0.52, `SIMILAR_PROBLEMS_THRESHOLD`, fixed against the sample of titles and typos in `tests/similar_problems.rs`, within the 0.45 to 0.6 the spec allows and below the 0.55 it started from.
     Scores are shares of a word's trigrams, so they fall on fractions: every word in the sample that must find nothing scores at most one half (`perro` against "perdido", `playa` against "Plaga"), and typos of long words score just above it (`medizinas` 0.54, `pavimetnar` 0.545), which 0.55 lost.
-    It accepts as misses a typo that keeps half of a word's trigrams or fewer, which a swapped pair or a changed first letter does to most short words: `bisicleta`, `arvoles`, `ranpas`, `cunbaya`, `fubtol`, `trasnporte`, `ilimunacion`, `mazcotas`, `refujio`, `escuala`, `dicoteca` and `cayejeros`.
+    It accepts as misses a typo that keeps half of a word's trigrams or fewer, which a swapped pair or a changed first letter does to most short words, such as `bisicleta`, `fubtol` and `mazcotas`; the comment beside the constant lists every miss the sample holds.
     A word related to a title, not a typo of it, can pass: `futbolista` finds "fútbol" and `electricidad` finds "eléctricos".
-    The known miss above, `organizacion` and "organizaciones", stays a miss of the exact search and comes back as similar.
+    The known miss above, `organizacion` and "organizaciones", stays a miss of the exact search, and comes back as similar when no other **Problem** matches and the word is in a title or a **Place**.
+  - `just check-backend` refuses a database server in another locale before the tests run, and `just db-reset` recreates one in the `C` locale, which settles what this record asked of the search spec.
   - A search, its count and its similar **Problems** run in one transaction under a 2-second statement timeout, so a costly search fails like any other read instead of holding a connection.
