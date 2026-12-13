@@ -13,9 +13,10 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  *
  * Every page that renders for a logged-in Member asks through this, except the three a Member
  * must reach before accepting: the re-consent page itself, the Privacy notice they are asked to
- * accept, and the leave confirmation, which is how they decline. A check in the root layout
- * would not do: it cannot tell those three apart, and a layout does not render again when the
- * Member follows a link from one of them.
+ * accept, and the leave confirmation, which is how they decline; and the confirmation of
+ * removing a Problem, since erasing what they posted never depends on consenting to more. A
+ * check in the root layout would not do: it cannot tell those pages apart, and a layout does
+ * not render again when the Member follows a link from one of them.
  */
 export async function currentMemberWithCurrentConsent(): Promise<CurrentMember | null> {
   const member = await currentMember();

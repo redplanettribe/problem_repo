@@ -15,7 +15,8 @@
 # The logged-out checks of the pill read the sample Problems and Votes the seed adds, before any
 # Member logs in, and the run logs in through the pill of the seed's most voted Problem. The
 # Member this run logs in is Blocked near its end, with `backend member block` run in the `prod`
-# container, and the Problem it posted is then Hidden with `backend problem hide`.
+# container, and the Problem it posted is then Hidden with `backend problem hide`, then removed by
+# its poster from its confirmation page, which is the run's last use of it.
 #
 # Usage: e2e/run.sh <url> <Compose command that reaches the prod container...>
 set -euo pipefail
@@ -162,13 +163,18 @@ number="${problem#/problemas/}"
 number="${number%%-*}"
 card="id=\"problema-${number}\""
 
-# The line under a Problem's description that holds "Reportar este Problema", and "Editar" for
-# its poster, as `look_within` takes it.
+# The line under a Problem's description that holds "Reportar este Problema", and "Editar" and
+# "Eliminar" for its poster, as `look_within` takes it.
 ACTIONS=('<p class="problem-actions">' '</p>' "line of links under the description")
 
 # The page fetched last, a Problem's page, shows no "Editar".
 expect_no_edit_link() {
     [[ "${E2E_BODY}" != *'>Editar</a>'* ]] || fail "${E2E_PAGE} shows \"Editar\" to $1"
+}
+
+# The page fetched last, a Problem's page, shows no "Eliminar".
+expect_no_removal_link() {
+    [[ "${E2E_BODY}" != *'>Eliminar</a>'* ]] || fail "${E2E_PAGE} shows \"Eliminar\" to $1"
 }
 
 # The field $1 of the form read last holds $2.
@@ -213,6 +219,15 @@ problem="${edited}"
 edit_page="${problem}/editar"
 pass
 
+check "a Problem's page shows its poster \"Eliminar\" beside \"Editar\""
+open_page "${problem}"
+look_within "${ACTIONS[@]}"
+expect_page "<a href=\"${edit_page}\">Editar</a>" "\"Editar\" leading to ${edit_page}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Eliminar\</a\> ]] || fail "${problem} shows its poster no \"Eliminar\""
+removal_page="${BASH_REMATCH[1]}"
+[[ "${removal_page}" == "${problem}/eliminar" ]] || fail "\"Eliminar\" leads to ${removal_page}, not ${problem}/eliminar"
+pass
+
 check "a press of the edit form left open after the session ended answers 303 to /entrar?destino=problema-${number}"
 open_page "${edit_page}"
 read_form title
@@ -220,22 +235,32 @@ press_without_cookies
 expect_location "^/entrar\\?destino=problema-${number}\$"
 pass
 
-check "nobody logged in sees no \"Editar\" on the Problem, and its edit address leads to login"
+check "nobody logged in sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses lead to login"
 put_session_aside
 open_page "${problem}"
 expect_no_edit_link nobody
-request GET "${edit_page}"
-[[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=problema-${number}" ]] ||
-    fail "${edit_page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}, not a redirect to /entrar?destino=problema-${number}"
+expect_no_removal_link nobody
+for page in "${edit_page}" "${removal_page}"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=problema-${number}" ]] ||
+        fail "${page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}, not a redirect to /entrar?destino=problema-${number}"
+done
 pass
 
-check "another Member sees no \"Editar\" on the Problem, and its edit address answers 404"
+check "another Member sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses answer 404"
 log_in_new_member "${other_email}" "${other_username}"
 open_page "${problem}"
 expect_page "<a href=\"/perfil\">${other_username}</a>" "link to /perfil named ${other_username}"
 expect_no_edit_link "another Member"
-request GET "${edit_page}"
-[[ "${E2E_STATUS}" == 404 ]] || fail "${edit_page} answered another Member ${E2E_STATUS}, not 404"
+expect_no_removal_link "another Member"
+for page in "${edit_page}" "${removal_page}"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
+done
+# Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
+# a count of 0 are done.
+declare -A other_session=()
+copy_session_to other_session
 take_session_back
 pass
 
@@ -369,6 +394,15 @@ expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está 
 [[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
 pass
 
+check "another Member casts a Vote for the Problem, which its poster's confirmation page will count"
+put_session_aside
+browse_as other_session
+open_page "${problem}"
+press_problem_pill "${HEADING[@]}"
+expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
+take_session_back
+pass
+
 check "a Hidden Problem's page, read by its poster, shows no pill and no line"
 "${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number "${number}" --reason spam >/dev/null ||
     fail "'backend problem hide' failed in the prod container"
@@ -383,6 +417,56 @@ check "a Hidden Problem shows its poster no \"Editar\", and its edit address ans
 expect_no_edit_link "its poster once Hidden"
 request GET "${edit_page}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${edit_page}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+pass
+
+check "a Hidden Problem shows its poster \"Eliminar\" alone on the line of links"
+open_page "${problem}"
+look_within "${ACTIONS[@]}"
+expect_page "<a href=\"${removal_page}\">Eliminar</a>" "\"Eliminar\" leading to ${removal_page}"
+[[ "${E2E_BODY}" != *'Reportar este Problema'* ]] || fail "${problem}, Hidden, shows its poster \"Reportar este Problema\""
+expect_no_edit_link "its poster once Hidden"
+pass
+
+# The confirmation page's form, which has no field, apart from the header's "Salir".
+CONFIRMATION=('<form class="form" action="/api/v1/problems/' '</form>' "confirmation form")
+
+check "the confirmation page names the Problem, counts its Votes and offers \"Cancelar\" back to it"
+open_page "${removal_page}"
+[[ "${E2E_PAGE}" == "${removal_page}" ]] || fail "${removal_page} sent its Blocked poster to ${E2E_PAGE}"
+expect_page "<h1>${edited_title}</h1>" "<h1> with the Problem's title"
+expect_page "<p>¿Eliminar este problema? Tiene 1 voto. No se puede deshacer.</p>" "question counting 1 Vote"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+expect_page "<a href=\"${problem}\">Cancelar</a>" "\"Cancelar\" leading to ${problem}"
+pass
+
+check "the sitemap lists no confirmation page"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/eliminar<'* ]] || fail "/sitemap.xml lists a confirmation page"
+pass
+
+check "a press of the confirmation form left open after the session ended answers 303 to /entrar?destino=problema-${number}"
+open_page "${removal_page}"
+look_within "${CONFIRMATION[@]}"
+read_form
+press_without_cookies
+expect_location "^/entrar\\?destino=problema-${number}\$"
+open_page "${problem}"
+expect_page "<h1>${edited_title}</h1>" "<h1> of the Problem, still there"
+pass
+
+check "its Blocked poster presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"
+open_page "${removal_page}"
+look_within "${CONFIRMATION[@]}"
+read_form
+press
+expect_location "^/\\?aviso=problema-eliminado\$"
+follow
+expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema fue eliminado."'
+[[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
+request GET "${problem}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
 pass
 
 echo "e2e: every check passed"

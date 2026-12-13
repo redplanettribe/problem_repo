@@ -300,6 +300,27 @@ take_session_back() {
     E2E_ASIDE=()
 }
 
+# Copies the browser's cookies into the associative array named $1, so a later check can browse
+# as that Member again with `browse_as`, with no second Login code.
+copy_session_to() {
+    local -n into="$1"
+    local name
+    into=()
+    for name in "${!E2E_COOKIES[@]}"; do
+        into["${name}"]="${E2E_COOKIES[${name}]}"
+    done
+}
+
+# Replaces the browser's cookies with those `copy_session_to` kept in the array named $1.
+browse_as() {
+    local -n from="$1"
+    local name
+    E2E_COOKIES=()
+    for name in "${!from[@]}"; do
+        E2E_COOKIES["${name}"]="${from[${name}]}"
+    done
+}
+
 # Follows the 303 just answered: fetches the page its Location names, as open_page does.
 follow() {
     # A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on

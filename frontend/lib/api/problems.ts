@@ -50,9 +50,27 @@ export function editFormPath(problem: { number: number; slug: string }) {
   return `${problemPath(problem)}/editar`;
 }
 
+// Where the confirmation page's "Sí, eliminar" posts, which the browser itself requests as it
+// does the edit form.
+const REMOVE_PROBLEM_PATH =
+  "/api/v1/problems/{number}/remove" satisfies keyof paths;
+
+/** Where the confirmation of removing the Problem with the public `number` posts. */
+export function confirmRemovalPath(number: number): string {
+  return REMOVE_PROBLEM_PATH.replace("{number}", String(number));
+}
+
+/**
+ * The address of the page where a Problem's poster confirms removing it, which hangs from the
+ * address of its page as the edit page does.
+ */
+export function removalFormPath(problem: { number: number; slug: string }) {
+  return `${problemPath(problem)}/eliminar`;
+}
+
 /**
  * The login page, told to come back to the Problem with the public `number` once logged in: a
- * destination the API keeps, and the one it sends a logged-out Vote or edit to.
+ * destination the API keeps, and the one it sends a logged-out Vote, edit or removal to.
  */
 export function logInToProblemPath(number: number): string {
   return `/entrar?destino=problema-${number}`;

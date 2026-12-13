@@ -394,12 +394,13 @@ frontend/
                            the Vote pill, words spelled out, beside the title and again under
                            the description with a line inviting the reader to vote, sending no
                            `desde`, and a Blocked Member's refused Vote above the back link;
-                           to its poster it links to the edit page beside the Report form and
-                           says the changes were saved; once edited, "Editado el" and the date
-                           follow Posted by; a Hidden one, which only its poster reads, is
-                           noindex and says it was hidden instead of showing the pills and
-                           linking to either form, and that it cannot be edited when an edit was
-                           refused for it
+                           to its poster it links to the edit page and the confirmation page
+                           beside the Report form and says the changes were saved; once edited,
+                           "Editado el" and the date follow Posted by; a Hidden one, which only
+                           its poster reads, is noindex and says it was hidden instead of
+                           showing the pills and linking to either form, links its poster to
+                           the confirmation page alone, and says it cannot be edited when an
+                           edit was refused for it
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -408,6 +409,12 @@ frontend/
                            404 as the Problem's page does, nobody logged in is sent to the login
                            page, anyone but its poster gets the 404 page, a Hidden one too, and a
                            Blocked Member sees the block in place of the form
+    problemas/[address]/eliminar/page.tsx  the confirmation page: the Problem's title, its count
+                           of Votes and "Sí, eliminar", a plain form posted to the API, noindex;
+                           its address answers 308 and 404 as the Problem's page does, nobody
+                           logged in is sent to the login page and anyone but its poster gets
+                           the 404 page, while its poster may open it Hidden, Blocked or on an
+                           older consent
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
@@ -447,7 +454,9 @@ frontend/
       problems.ts          the Problems API module: listProblems(), readProblem(),
                            listProblemSitemapEntries(), readPostingState(), their types,
                            POST_PROBLEM_PATH, where the form at /publicar posts, and
-                           problemPath(), the one function that builds a Problem's address
+                           problemPath(), the one function that builds a Problem's address;
+                           editFormPath() and removalFormPath(), the addresses below it, and
+                           saveEditPath() and confirmRemovalPath(), where their forms post
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where
@@ -566,7 +575,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Blocked** case blocks that **Member** near the end with `backend member block`, and the last checks hide the run's **Problem** with `backend problem hide`, both run in the `prod` container. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Blocked** case blocks that **Member** near the end with `backend member block`, the second **Member** then casts the **Vote** the confirmation page counts, and the last checks hide the run's **Problem** with `backend problem hide`, both run in the `prod` container, and remove it from its confirmation page. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 

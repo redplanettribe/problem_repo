@@ -21,7 +21,8 @@
     "notices": {
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
       "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
-      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo."
+      "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo.",
+      "removed": "Tu problema fue eliminado."
     }
   },
   "Problem": {
@@ -47,6 +48,7 @@
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema",
     "edit": "Editar",
+    "remove": "Eliminar",
     "editedOn": "Editado el <time>{date}</time>"
   },
   "ReportPage": {
@@ -150,6 +152,12 @@
       "recover": "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
       "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
     }
+  },
+  "RemovalPage": {
+    "title": "Eliminar «{title}»",
+    "question": "¿Eliminar este problema? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}No se puede deshacer.",
+    "confirm": "Sí, eliminar",
+    "cancel": "Cancelar"
   },
   "ServerError": {
     "status": "Error 500",

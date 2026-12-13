@@ -9,6 +9,7 @@ import {
   editFormPath,
   logInToProblemPath,
   problemPath,
+  removalFormPath,
 } from "@/lib/api/problems";
 import { reportFormPath } from "@/lib/api/reports";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
@@ -44,10 +45,11 @@ export async function generateMetadata({
 
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
 // and when it was last edited if it ever was, a description, the count again with a line
-// inviting the reader to vote, and the way to report it, with "Editar" beside it for its poster,
-// and above them the notice that it was just posted or its changes saved. A Hidden one, which
-// only its poster reads, says so instead of offering a Vote, the Report or an edit: nobody else
-// could see a Vote counted, and what a maintainer is reviewing must not change under them.
+// inviting the reader to vote, and the way to report it, with "Editar" and "Eliminar" beside it
+// for its poster, and above them the notice that it was just posted or its changes saved. A
+// Hidden one, which only its poster reads, says so instead of offering a Vote, the Report or an
+// edit: nobody else could see a Vote counted, and what a maintainer is reviewing must not change
+// under them. Its poster may still remove it, so "Eliminar" stays.
 // What later specs add (Images, Solutions) has no placeholder here.
 //
 // The count is not in the metadata: the description and the Open Graph tags are the excerpt,
@@ -76,6 +78,7 @@ export default async function ProblemPage({
   const edited = query.aviso === "editado";
   const editHidden = problem.hidden && query.error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
+  // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
   const editable = problem.postedByMe && !problem.hidden;
   const { editedAt } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
@@ -171,10 +174,15 @@ export default async function ProblemPage({
           <p>{invitation}</p>
         </div>
       )}
-      {!problem.hidden && (
+      {(!problem.hidden || problem.postedByMe) && (
         <p className="problem-actions">
-          <Link href={reportFormPath(problem)}>{t("report")}</Link>
+          {!problem.hidden && (
+            <Link href={reportFormPath(problem)}>{t("report")}</Link>
+          )}
           {editable && <Link href={editFormPath(problem)}>{t("edit")}</Link>}
+          {problem.postedByMe && (
+            <Link href={removalFormPath(problem)}>{t("remove")}</Link>
+          )}
         </p>
       )}
     </main>

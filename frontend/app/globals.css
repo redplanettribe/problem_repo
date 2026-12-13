@@ -683,7 +683,7 @@ a {
 }
 
 /* At the foot of a Problem's page, small: few readers need them. The Report, and for its poster
-   the edit, side by side while they fit. */
+   the edit and the removal, side by side while they fit. */
 .problem-actions {
   display: flex;
   flex-wrap: wrap;
