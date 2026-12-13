@@ -51,13 +51,9 @@ pub async fn member_with_username(
     pool: &PgPool,
     username: &Username,
 ) -> Result<Option<MemberId>, sqlx::Error> {
-    let member_id = sqlx::query_scalar!(
-        "SELECT id FROM members WHERE username_folded = $1",
-        username.folded(),
-    )
-    .fetch_optional(pool)
-    .await?;
-    Ok(member_id.map(MemberId::new))
+    Ok(member_named(pool, username)
+        .await?
+        .map(|(member_id, _)| member_id))
 }
 
 /// The **Member** known by `username`, on its folded form as [`member_with_username`] finds

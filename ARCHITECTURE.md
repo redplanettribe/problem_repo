@@ -298,8 +298,9 @@ crates/api/src/
                            description, ProblemSitemapEntryResponse for the sitemap,
                            PostingStateResponse for the form's read, with its refusal and wait,
                            PostedByResponse for Posted by, PublicPageResponse and
-                           PublicPageProblemResponse for a Public page), built with From, which adds the slug
-                           and the excerpt of the domain crate's `text` and the folded Username;
+                           PublicPageProblemResponse for a Public page), built with From,
+                           which adds the slug and the excerpt of the domain crate's `text` and
+                           the folded Username;
                            private to http
     infrastructure/
       mod.rs
@@ -470,7 +471,7 @@ frontend/
 | The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
-| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and the list and the read of one **Problem** say whether they hold a **Vote** on it; never a cookie or a session |
+| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and a **Public page's** read lists a **Member's** **Hidden** **Problems** only to them, and the list and the read of one **Problem** say whether they hold a **Vote** on it; never a cookie or a session |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |

@@ -93,17 +93,17 @@ pub fn public_page_routes() -> OpenApiRouter<AppState> {
 async fn public_page(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
-    username: Result<Path<String>, PathRejection>,
+    typed: Result<Path<String>, PathRejection>,
     params: Result<Query<PageParams>, QueryRejection>,
 ) -> Result<Json<PublicPageResponse>, AppError> {
-    let Path(username) = username.map_err(|_| AppError::NoMember)?;
+    let Path(typed) = typed.map_err(|_| AppError::NoMember)?;
     let Query(params) = params?;
     let page = PageRequest::try_from(params)?;
     // Folded by the `domain` crate, but not `Username::new`: a Member's name must still be found
     // if a rule tightened or a list grew after they picked it, and a text that could not be a
     // Username folds to no Member's and answers the `404` of a name nobody has.
-    let username = Username::from_storage(username);
-    let (owner, username) = member_named(&state.pool, &username)
+    let asked_for = Username::from_storage(typed);
+    let (owner, username) = member_named(&state.pool, &asked_for)
         .await?
         .ok_or(AppError::NoMember)?;
     let reader = member.map(|CurrentMember(member)| member.id());
