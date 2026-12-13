@@ -196,7 +196,7 @@ smoke $url $version=`git rev-parse HEAD`:
     echo "smoke: ok: /api/health/live reports version ${version}"
 
 # Press the forms of the site `just prod-local --seed` started, as a browser, and follow each 303
-e2e:
+e2e: _env
     #!/usr/bin/env bash
     # Not in `check`: it needs the production image running. CI runs it in a job of its own.
     set -euo pipefail

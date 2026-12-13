@@ -68,7 +68,7 @@ jobs:
               - "infra/**"
               # The terraform action every Terraform job uses.
               - ".github/actions/**"
-            image:
+            image: &image
               - *shared
               - "backend/**"
               - "frontend/**"
@@ -77,12 +77,7 @@ jobs:
               - .dockerignore
             # The site check runs against the production image, so on the image's paths and its own.
             e2e:
-              - *shared
-              - "backend/**"
-              - "frontend/**"
-              - "docker/**"
-              - Dockerfile
-              - .dockerignore
+              - *image
               - "e2e/**"
             dependencies:
               - ".github/workflows/**"

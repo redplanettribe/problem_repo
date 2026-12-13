@@ -20,7 +20,6 @@ E2E_LOGS=()
 # The check running now, which a failure names.
 E2E_CHECK="(no check started)"
 
-# The browser's cookies, name to value.
 declare -A E2E_COOKIES=()
 
 # The last response: its status, its Location (empty when it has none) and its body.
@@ -39,11 +38,13 @@ E2E_FORM_NAMES=()
 E2E_FORM_VALUES=()
 E2E_FORM_KINDS=()
 E2E_FORM_TICKED=()
+# The index of the field `form_has` found last.
+E2E_FIELD=""
 
 E2E_TMP="$(mktemp -d)"
 trap 'rm -rf "${E2E_TMP}"' EXIT
 
-# Starts a check: what it says is named by any failure until the next one starts.
+# Any failure names the check started last.
 check() {
     E2E_CHECK="$*"
 }
@@ -96,7 +97,8 @@ request() {
     for name in "${!E2E_COOKIES[@]}"; do
         cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
     done
-    local args=(-sS -X "${method}" -o "${E2E_TMP}/body" -D "${E2E_TMP}/headers" -w '%{http_code}')
+    # A site that stops answering fails the check rather than the CI job's timeout.
+    local args=(-sS --max-time 30 -X "${method}" -o "${E2E_TMP}/body" -D "${E2E_TMP}/headers" -w '%{http_code}')
     [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
     E2E_STATUS="$(curl "${args[@]}" "$@" "${E2E_URL}${path}")" ||
         fail "${method} ${path} did not answer"
@@ -134,9 +136,6 @@ location_path() {
     printf '%s' "${location}"
 }
 
-# A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on a
-# line of its own, where `set -e` stops the run.
-
 # Opens a page as a browser does: GET, following the page's own redirects, and it must end in a
 # 200. Sets E2E_PAGE to the path it landed on and E2E_BODY to the page.
 open_page() {
@@ -155,7 +154,7 @@ open_page() {
             *) fail "${path} answered ${E2E_STATUS}" ;;
         esac
     done
-    fail "${1} still redirects after ${hops} redirects"
+    fail "${1} still redirects after $((hops + 1)) redirects"
 }
 
 # Reads the first form of the page in E2E_BODY that has a field named $1: its action, and each
@@ -237,7 +236,6 @@ fill() {
     E2E_FORM_VALUES[E2E_FIELD]="$2"
 }
 
-# Ticks a box of the form read last; it must be there.
 tick() {
     form_has "$1" || fail "the form posting to ${E2E_FORM_ACTION} has no box named $1"
     [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == checkbox ]] || fail "$1 is not a box"
@@ -265,6 +263,8 @@ press() {
 
 # Follows the 303 just answered: fetches the page its Location names, as open_page does.
 follow() {
+    # A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on
+    # a line of its own, where `set -e` stops the run.
     local path
     path="$(location_path "${E2E_LOCATION}")"
     open_page "${path}"
@@ -275,9 +275,10 @@ expect_location() {
     [[ "${E2E_LOCATION}" =~ $1 ]] || fail "the 303 went to ${E2E_LOCATION}, expected $1"
 }
 
-# The page fetched last must hold the extended regular expression $1, which $2 describes.
+# The page fetched last must hold the text $1, as written in the HTML, which $2 describes. Taken
+# literally, so a posted title with a `.` or a `?` matches only itself.
 expect_page() {
-    grep -qE -- "$1" <<<"${E2E_BODY}" || fail "${E2E_PAGE} shows no $2"
+    grep -qF -- "$1" <<<"${E2E_BODY}" || fail "${E2E_PAGE} shows no $2"
 }
 
 # The Login code the `prod` container's log holds for an address: the last one sent to it.
@@ -308,6 +309,7 @@ log_in_new_member() {
     follow
     [[ "${E2E_PAGE}" == /entrar/codigo* ]] || fail "asking for a code landed on ${E2E_PAGE}"
     read_form code
+    # On a line of its own, as in `follow`.
     code="$(login_code_for "${email}")"
     fill code "${code}"
     press
