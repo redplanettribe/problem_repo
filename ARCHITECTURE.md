@@ -404,8 +404,9 @@ crates/api/tests/          one file per feature or contract, driving the router
   common/mod.rs            what the files share: a request as a browser on the site makes it,
                            logged_in_member(), which hands a test a logged-in Member's cookie,
                            pending_login(), which hands it the cookie of a person who has yet to
-                           pick a Username, and Site, which keeps the Login codes a test's app
-                           was asked to send
+                           pick a Username, Site, which keeps the Login codes a test's app
+                           was asked to send, and restore_rows(), which puts a backup's rows
+                           back as pg_restore does, leaving generated columns to the database
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.

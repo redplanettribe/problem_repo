@@ -21,9 +21,10 @@ CREATE FUNCTION search_fold(text) RETURNS text
 -- each twice, stemmed as written and stemmed folded, so `organizaciones` finds "organización"
 -- and `nino` finds "niño" (ADR 0023). The text as written is lowercased with `pg_unicode_fast`
 -- first, since the parser lowercases by the `C` locale and the stemmer does not recognise
--- `JARDÍN`. Generated, so an edit is found at once and the old text never.
--- The rewrite is safe: the table holds a few hundred rows at most, and it runs before the new
--- version serves.
+-- `JARDÍN`; a query is built from the words the same two ways. Generated, so an edit is found
+-- at once and the old text never.
+--
+-- Rewrite accepted: at most a few hundred rows, rewritten before the new version serves.
 -- squawk-ignore adding-field-with-default
 ALTER TABLE problems ADD COLUMN search tsvector GENERATED ALWAYS AS (
     setweight(to_tsvector('spanish', lower(title COLLATE pg_unicode_fast)), 'A')
@@ -34,7 +35,6 @@ ALTER TABLE problems ADD COLUMN search tsvector GENERATED ALWAYS AS (
     || setweight(to_tsvector('spanish', search_fold(description)), 'C')
 ) STORED;
 
--- Not CONCURRENTLY, which a migration's transaction cannot run: the table holds a few hundred
--- rows at most, and the index is built before the new version serves.
+-- Not CONCURRENTLY, which a migration's transaction cannot run, for the same reason as above.
 -- squawk-ignore require-concurrent-index-creation
 CREATE INDEX problems_search_idx ON problems USING gin (search);
