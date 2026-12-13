@@ -1,17 +1,22 @@
 //! The **Public page's** read, on a freshly migrated Postgres per test: a **Member's**
 //! **Username** in any spelling, their **Problems** newest first with the total, their **Hidden**
-//! ones only to themselves, paging as the list's, and the `404`s (spec #249 "The API", ADR 0021).
+//! ones only to themselves, paging as the list's, and the `404`s (spec #249 "The API", ADR 0021);
+//! and the dev seed's sample Members, who show each state of the page locally.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
+use api::{CONSENT_VERSION, MemberToBlock, block_by_username};
 use axum::http::{Method, StatusCode, header};
+use domain::members::{Member, MemberId, Username};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
 
-use common::{LoggedIn, TestResponse, logged_in_member, send};
+use common::{LoggedIn, TestResponse, log_in, logged_in_member, send};
 
 /// `poster` posts the next **Problem**, titled `title`.
 async fn posts(pool: &PgPool, poster: &LoggedIn, title: &str) {
@@ -350,4 +355,108 @@ async fn the_read_says_nothing_else_about_the_member(pool: PgPool) {
         .collect();
     fields.sort_unstable();
     assert_eq!(fields, ["isMe", "problems", "username", "usernameFolded"]);
+}
+
+/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device: the `Cookie`
+/// header her browser sends.
+async fn seeded_vecina(pool: &PgPool) -> String {
+    let vecina = Member::new(
+        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
+        Username::new("vecina").unwrap(),
+        CONSENT_VERSION,
+        OffsetDateTime::now_utc(),
+    );
+    log_in(pool, &vecina).await
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_dev_seed_shows_every_state_of_the_public_page(pool: PgPool) {
+    let cookie = seeded_vecina(&pool).await;
+    let to_vecina = send(
+        &pool,
+        Method::GET,
+        "/api/v1/members/vecina/problems",
+        Some(&cookie),
+    )
+    .await
+    .body;
+    let to_nobody = public_page(&pool, "vecina", None).await;
+    let tendera = public_page(&pool, "tendera", None).await;
+    let ciclista = public_page(&pool, "ciclista", None).await;
+
+    // Her own page: the owner's notice, with its second line, and one Problem marked "Oculto".
+    assert_eq!(to_vecina["isMe"], true);
+    let hidden: Vec<(&Value, &Value)> = to_vecina["problems"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["number"], &item["hidden"]))
+        .collect();
+    assert_eq!(
+        hidden,
+        [
+            (&json!(5), &json!(false)),
+            (&json!(4), &json!(false)),
+            (&json!(3), &json!(true)),
+            (&json!(2), &json!(false)),
+            (&json!(1), &json!(false)),
+        ]
+    );
+    assert_eq!(to_vecina["problems"]["total"], 5);
+    assert_eq!(
+        titles(&to_nobody),
+        [
+            "Cuidado de niños entre vecinos",
+            "Reportar baches y luminarias dañadas",
+            "Turnos en centros de salud del barrio",
+            "Horarios de buses en tiempo real",
+        ]
+    );
+    assert_eq!(to_nobody["problems"]["total"], 4);
+    // Another Member's list, and the empty state.
+    assert_eq!(titles(&tendera), ["Agua potable cortada sin aviso"]);
+    assert_eq!(tendera["problems"]["total"], 1);
+    assert_eq!(ciclista["problems"]["items"], json!([]));
+    assert_eq!(ciclista["problems"]["total"], 0);
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_dev_seeds_hidden_problem_is_read_by_vecina_alone(pool: PgPool) {
+    let cookie = seeded_vecina(&pool).await;
+    let other = logged_in_member(&pool, "Otra").await;
+
+    let to_vecina = send(&pool, Method::GET, "/api/v1/problems/3", Some(&cookie)).await;
+
+    assert_eq!(to_vecina.status, StatusCode::OK, "{}", to_vecina.body);
+    assert_eq!(to_vecina.body["hidden"], true);
+    assert_eq!(to_vecina.body["postedByMe"], true);
+    for reader in [Some(other.cookie.as_str()), None] {
+        let response = send(&pool, Method::GET, "/api/v1/problems/3", reader).await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+    }
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn one_of_vecinas_shown_problems_in_the_dev_seed_was_edited_after_it_was_posted(
+    pool: PgPool,
+) {
+    let response = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body["hidden"], false);
+    assert_eq!(response.body["postedBy"]["username"], "vecina");
+    let date = |field: &str| {
+        OffsetDateTime::parse(response.body[field].as_str().unwrap(), &Rfc3339).unwrap()
+    };
+    assert!(date("editedAt") > date("createdAt"), "{}", response.body);
+    assert_eq!(date("editedAt"), date("updatedAt"));
 }
