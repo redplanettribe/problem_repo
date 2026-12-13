@@ -1,7 +1,8 @@
-use domain::problems::Hiding;
 use domain::problems::application::{
-    HideProblemError, UnhideProblemError, hide_problem, unhide_problem,
+    HideProblemError, ProblemRemoved, RemoveProblemError, RemovedProblem, UnhideProblemError,
+    hide_problem, remove_problem, unhide_problem,
 };
+use domain::problems::{Hiding, Remover};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -10,8 +11,8 @@ use super::http::problem_number;
 use super::infrastructure::PgProblemRepository;
 use crate::operator_arguments::reason_names;
 
-/// What `backend problem hide` or `backend problem unhide` was given cannot be read. The
-/// command reads it before it connects to anything, so nothing changed.
+/// What `backend problem hide`, `backend problem unhide` or `backend problem remove` was given
+/// cannot be read. The command reads it before it connects to anything, so nothing changed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UnreadableProblemCommand {
     /// `--number` was not a **Problem's** number as the site writes it.
@@ -20,6 +21,9 @@ pub enum UnreadableProblemCommand {
     /// `--reason` was not one of the four reasons.
     #[error("`{0}` is not a reason to hide a Problem; give one of {reasons}", reasons = reason_names())]
     UnknownReason(String),
+    /// `--reason` of `backend problem remove` was not one of the four reasons.
+    #[error("`{0}` is not a reason to remove a Problem; give one of {reasons}", reasons = reason_names())]
+    UnknownReasonToRemove(String),
 }
 
 /// The **Problem** number a command was given, written as its address writes it (ADR 0018).
@@ -75,7 +79,43 @@ impl ProblemToHide {
     }
 }
 
-/// Why `backend problem hide` or `backend problem unhide` changed nothing.
+/// What `backend problem remove --number <n> --reason <category>` asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProblemToRemove {
+    number: i64,
+    reason: ReportReason,
+}
+
+impl ProblemToRemove {
+    /// Reads what the command was given: a number and one of the four reasons a hide takes,
+    /// by the name a **Report** gives it.
+    ///
+    /// # Errors
+    ///
+    /// [`UnreadableProblemCommand`] names the first of the number and the reason it cannot
+    /// read.
+    pub fn read(number: &str, reason: &str) -> Result<Self, UnreadableProblemCommand> {
+        let number = problem_number_given(number)?;
+        let reason = ReportReason::from_name(reason)
+            .ok_or_else(|| UnreadableProblemCommand::UnknownReasonToRemove(reason.to_owned()))?;
+        Ok(Self { number, reason })
+    }
+
+    /// The number of the **Problem** to remove.
+    #[must_use]
+    pub const fn number(&self) -> i64 {
+        self.number
+    }
+
+    /// The name of the reason it is removed for.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        self.reason.name()
+    }
+}
+
+/// Why `backend problem hide`, `backend problem unhide` or `backend problem remove` changed
+/// nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProblemCommandError {
     /// No **Problem** has the number, **Hidden** or not.
@@ -87,6 +127,13 @@ pub enum ProblemCommandError {
     /// The **Problem** was not **Hidden**.
     #[error("Problem {0} is not Hidden; nothing changed")]
     NotHidden(i64),
+    /// No **Problem** has the number: it was never assigned, or the **Problem** that had it
+    /// is already **Removed**. A maintainer's removal cannot tell the two apart, since a
+    /// record names no maintainer (spec #249).
+    #[error(
+        "no Problem has the number {0}: it was never assigned or is already Removed; nothing changed"
+    )]
+    NoProblemToRemove(i64),
     /// The database refused; why is already in the log, and the **Problem** is as it was.
     #[error("the database refused; the Problem is as it was")]
     Failed,
@@ -137,4 +184,52 @@ pub async fn unhide_problem_by_number(
             UnhideProblemError::Repository(_) => ProblemCommandError::Failed,
         })?;
     Ok(hiding.reason().name())
+}
+
+/// Erases `problem` now, for a maintainer acting on a data request or plainly illegal content
+/// (spec #249): the same use case as "Sí, eliminar", as a maintainer, so it removes any
+/// **Problem**, **Hidden** or shown, posted by a **Member** or by nobody. The record keeps the
+/// reason, and the hide's date and reason when it was **Hidden**; it names the poster as a
+/// removal by them would, so the **Problem** still counts toward their caps. Answers how many
+/// **Votes** and **Reports** went with it.
+///
+/// It logs the number, the reason and those counts, and never the **Problem's** text: the log
+/// is not a copy of what was erased. A refusal is logged by the binary with the error alone.
+///
+/// # Errors
+///
+/// [`ProblemCommandError`] when no **Problem** has the number, it is already **Removed**, or
+/// the database refused.
+pub async fn remove_problem_by_number(
+    pool: &PgPool,
+    problem: &ProblemToRemove,
+) -> Result<RemovedProblem, ProblemCommandError> {
+    let number = problem.number;
+    let remover = Remover::Maintainer(problem.reason);
+    let removal = remove_problem(
+        &PgProblemRepository::new(pool),
+        number,
+        remover,
+        OffsetDateTime::now_utc(),
+    )
+    .await;
+    let removed = match removal {
+        Ok(ProblemRemoved::Removed(removed)) => removed,
+        // Only the Member a record names hears that they removed it already, and a
+        // maintainer is no Member, so a number already Removed is no Problem.
+        Ok(ProblemRemoved::AlreadyRemoved) | Err(RemoveProblemError::NoProblem) => {
+            return Err(ProblemCommandError::NoProblemToRemove(number));
+        }
+        Err(RemoveProblemError::NoMember | RemoveProblemError::Repository(_)) => {
+            return Err(ProblemCommandError::Failed);
+        }
+    };
+    tracing::info!(
+        number,
+        reason = problem.reason(),
+        votes = removed.votes,
+        reports = removed.reports,
+        "a maintainer removed a Problem"
+    );
+    Ok(removed)
 }

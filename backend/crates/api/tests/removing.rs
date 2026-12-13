@@ -3,15 +3,20 @@
 //! and what the database keeps of it, which only the tables show: no row holding its text, and
 //! the record of the removal. Then what the record is for: a **Removed** Problem still counts
 //! toward the posting caps, and the hourly cleanup lets the record forget its poster. Time
-//! moves by rewriting the timestamps; nothing sleeps.
+//! moves by rewriting the timestamps; nothing sleeps. Last, a maintainer removing any Problem
+//! through `backend problem remove`, called through the function the `api` crate re-exports.
 //!
-//! What a removal leaves in the logs is in `removal_logging.rs`.
+//! What a removal leaves in the logs is in `removal_logging.rs`, and what the command leaves in
+//! `remove_command_logging.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number};
+use api::{
+    MemberToBlock, ProblemCommandError, ProblemToHide, ProblemToRemove, UnreadableProblemCommand,
+    block_by_username, hide_problem_by_number, remove_problem_by_number,
+};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
@@ -667,4 +672,163 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     let mut forgotten = before[0].clone();
     forgotten["posted_by"] = Value::Null;
     assert_eq!(after, [forgotten, before[1].clone()]);
+}
+
+// A maintainer removes any Problem with `backend problem remove` (spec #249).
+
+/// What `backend problem remove --number <number> --reason <reason>` runs, answering how many
+/// **Votes** and **Reports** went.
+async fn maintainer_removes(
+    pool: &PgPool,
+    number: &str,
+    reason: &str,
+) -> Result<(u64, u64), ProblemCommandError> {
+    let problem = ProblemToRemove::read(number, reason).unwrap();
+    remove_problem_by_number(pool, &problem)
+        .await
+        .map(|removed| (removed.votes, removed.reports))
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    vote(&pool, &jose, 1).await;
+    vote(&pool, &ana, 1).await;
+    report(&pool, 1).await;
+
+    let removed = maintainer_removes(&pool, "1", "offensive-or-illegal").await;
+
+    assert_eq!(removed, Ok((2, 1)));
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    assert_eq!(read.status, StatusCode::NOT_FOUND);
+    let records = records(&pool).await;
+    assert_eq!(records[0]["kind"], "problem");
+    assert_eq!(records[0]["number"], 1);
+    assert_eq!(records[0]["removed_reason"], "offensive-or-illegal");
+    assert_eq!(records[0]["posted_by"], id_of(&ana).as_str());
+    assert_eq!(records[0]["hidden_at"], Value::Null);
+    assert_eq!(records[0]["hidden_reason"], Value::Null);
+    assert!(recorded_dates_are(&pool, "1 hour").await, "{records:?}");
+    assert_no_text(&records);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_removes_a_hidden_problem_and_the_record_keeps_the_hide_and_the_reason(
+    pool: PgPool,
+) {
+    ana_and_her_problem(&pool).await;
+    let note = "Nombra a una vecina";
+    hide_the_first(&pool, note).await;
+
+    let removed = maintainer_removes(&pool, "1", "spam").await;
+
+    assert_eq!(removed, Ok((0, 0)));
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    let records = records(&pool).await;
+    assert_eq!(records[0]["removed_reason"], "spam");
+    assert_eq!(records[0]["hidden_reason"], "personal-data");
+    assert_ne!(records[0]["hidden_at"], Value::Null);
+    let all = serde_json::to_string(&records).unwrap();
+    assert!(!all.contains(note), "{all}");
+    assert_no_text(&records);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_removes_a_problem_posted_by_nobody(pool: PgPool) {
+    problem_posted_by(&pool, None, "3 days").await;
+
+    let removed = maintainer_removes(&pool, "1", "personal-data").await;
+
+    assert_eq!(removed, Ok((0, 0)));
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    let records = records(&pool).await;
+    assert_eq!(records[0]["posted_by"], Value::Null);
+    assert_eq!(records[0]["removed_reason"], "personal-data");
+    assert!(recorded_dates_are(&pool, "3 days").await, "{records:?}");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let posted = post(&pool, &jose, &problem_form(1)).await;
+    assert_sent_to(&posted, "/problemas/1-problema-1?aviso=publicado");
+    maintainer_removes(&pool, "1", "spam").await.unwrap();
+    let_posts_age(&pool, "59 seconds").await;
+
+    let state = posting_state_of(&pool, &jose).await;
+    let second = post(&pool, &jose, &problem_form(2)).await;
+
+    assert_eq!(
+        state,
+        json!({ "refusal": "perMinute", "wait": { "minutes": 1 } })
+    );
+    assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_removing_a_number_no_problem_has_changes_nothing_and_says_so(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    vote(&pool, &ana, 1).await;
+
+    let removed = maintainer_removes(&pool, "2", "spam").await;
+
+    assert_eq!(removed, Err(ProblemCommandError::NoProblemToRemove(2)));
+    assert_eq!(stored(&pool).await, [1, 1, 0, 0]);
+    assert_eq!(
+        ProblemCommandError::NoProblemToRemove(2).to_string(),
+        "no Problem has the number 2: it was never assigned or is already Removed; nothing changed"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_removing_a_removed_problem_changes_nothing_and_says_so(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    problem_posted_by(&pool, Some(&ana), "1 hour").await;
+    problem_posted_by(&pool, Some(&ana), "1 hour").await;
+    remove(&pool, &ana).await;
+    maintainer_removes(&pool, "2", "spam").await.unwrap();
+    let before = records(&pool).await;
+
+    for number in ["1", "2"] {
+        let again = maintainer_removes(&pool, number, "other").await;
+
+        let number: i64 = number.parse().unwrap();
+        assert_eq!(again, Err(ProblemCommandError::NoProblemToRemove(number)));
+    }
+    assert_eq!(records(&pool).await, before);
+    assert_eq!(stored(&pool).await, [0, 0, 0, 2]);
+}
+
+#[test]
+fn removing_for_a_reason_that_is_not_one_of_the_four_is_refused() {
+    for reason in ["", "abuse", "Spam", "personal_data", " spam"] {
+        let read = ProblemToRemove::read("1", reason);
+
+        assert_eq!(
+            read,
+            Err(UnreadableProblemCommand::UnknownReasonToRemove(
+                reason.to_owned()
+            )),
+            "{reason:?}"
+        );
+    }
+    assert_eq!(
+        UnreadableProblemCommand::UnknownReasonToRemove("abuse".to_owned()).to_string(),
+        "`abuse` is not a reason to remove a Problem; give one of personal-data, spam, \
+         offensive-or-illegal or other"
+    );
+}
+
+#[test]
+fn removing_a_number_written_as_no_address_writes_it_is_refused() {
+    for number in ["", "uno", "01", "-1", "1-falta-alumbrado"] {
+        assert_eq!(
+            ProblemToRemove::read(number, "spam"),
+            Err(UnreadableProblemCommand::NotANumber(number.to_owned())),
+            "{number:?}"
+        );
+    }
 }

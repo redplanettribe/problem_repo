@@ -11,7 +11,7 @@
 //! writing, hiding what they posted when asked, and let them write again, and
 //! `backend login unblock` lifts the block of someone who left the site while **Blocked**
 //! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
-//! **Member** (spec #237).
+//! **Member** (spec #237), and `backend problem remove` erases any **Problem** (spec #249).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -21,11 +21,11 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AppState, BlockListKey, Config, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR,
-    MemberToBlock, ProblemToHide, SenderAdapter, block_by_username, check_schema, clean_up,
-    hide_problem_by_number, init_logging, leave_by_username, list_departures, list_reports,
-    problem_number_given, reapply_leaves, remove_votes_by_username, report_list_since, router,
-    send_operator_email_test, unblock_by_username, unblock_login_by_email,
-    unhide_problem_by_number,
+    MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter, block_by_username, check_schema,
+    clean_up, hide_problem_by_number, init_logging, leave_by_username, list_departures,
+    list_reports, problem_number_given, reapply_leaves, remove_problem_by_number,
+    remove_votes_by_username, report_list_since, router, send_operator_email_test,
+    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -37,7 +37,8 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |member unblock --username <name>|member remove-votes --username <name>\
     |login unblock --email <address>\
     |operator email-test|report list --since <date>\
-    |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>>";
+    |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>\
+    |problem remove --number <n> --reason <category>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -90,6 +91,9 @@ async fn main() -> anyhow::Result<ExitCode> {
             note,
         ] => problem_hide(number, reason, Some(note)).await,
         ["problem", "unhide", "--number", number] => problem_unhide(number).await,
+        ["problem", "remove", "--number", number, "--reason", reason] => {
+            problem_remove(number, reason).await
+        }
         ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
@@ -296,6 +300,22 @@ async fn problem_unhide(number: &str) -> anyhow::Result<()> {
     let shown = unhide_problem_by_number(&pool, number).await;
     pool.close().await;
     tracing::info!(number, hidden_for = shown?, "the Problem is shown again");
+    Ok(())
+}
+
+/// Erases a **Problem**, **Hidden** or not, posted by a **Member** or by nobody, then exits:
+/// what a maintainer runs on a data request or plainly illegal content (spec #249). What it
+/// was given is read before it connects, so an unknown reason changes nothing. It asks for no
+/// confirmation, as no command does; a maintainer who is unsure hides first.
+///
+/// The log line, written by `api::remove_problem_by_number`, is its output: the number, the
+/// reason and how many **Votes** and **Reports** went, never the text.
+async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
+    let problem = ProblemToRemove::read(number, reason)?;
+    let (pool, _) = operator_pool().await?;
+    let removed = remove_problem_by_number(&pool, &problem).await;
+    pool.close().await;
+    removed?;
     Ok(())
 }
 
