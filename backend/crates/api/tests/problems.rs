@@ -339,7 +339,7 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
 async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool: PgPool) {
     // Both orders of the list and the tiebreak show something locally, and vecina holds some
     // Votes and not others (spec #237).
-    async fn votes(pool: &PgPool) -> Vec<(i64, i64, Vec<String>)> {
+    async fn counts_and_voters(pool: &PgPool) -> Vec<(i64, i64, Vec<String>)> {
         sqlx::query_as(
             "SELECT p.number, count(v.member_id),
                     coalesce(array_agg(m.username ORDER BY m.username)
@@ -355,9 +355,9 @@ async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool
     }
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
-    let once = votes(&pool).await;
+    let once = counts_and_voters(&pool).await;
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
-    let twice = votes(&pool).await;
+    let twice = counts_and_voters(&pool).await;
 
     let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(
