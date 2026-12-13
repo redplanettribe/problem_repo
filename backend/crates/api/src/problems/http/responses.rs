@@ -11,8 +11,10 @@ use domain::problems::application::PostingState;
 use domain::problems::{CapReached, Wait};
 use domain::text;
 
-use crate::http::pagination::Page;
-use crate::problems::infrastructure::{ProblemReadModel, ProblemSitemapEntryReadModel};
+use crate::http::pagination::{Page, PageRequest};
+use crate::problems::infrastructure::{
+    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel, SIMILAR_PROBLEMS_MAX,
+};
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
 // Named `Problem` in the API contract; the suffix keeps it apart from the domain entity here.
@@ -280,6 +282,56 @@ impl From<Wait> for WaitResponse {
         match wait {
             Wait::Minutes(minutes) => Self::Minutes(minutes),
             Wait::Hours(hours) => Self::Hours(hours),
+        }
+    }
+}
+
+/// What a search found: one page of Problems as the list shows them, best match first, with the
+/// words searched.
+// Named `ProblemSearchResults` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemSearchResults)]
+pub struct ProblemSearchResultsResponse {
+    #[serde(flatten)]
+    pub page: Page<ProblemListItemResponse>,
+    /// The words searched, as cleaned: control characters and line breaks made spaces, runs of
+    /// spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+    /// to search.
+    pub query: String,
+    /// Whether `items` are similar Problems rather than exact matches, offered when nothing
+    /// matched exactly; then `total` is how many are listed.
+    pub similar: bool,
+}
+
+impl From<(ProblemSearchReadModel, PageRequest, String)> for ProblemSearchResultsResponse {
+    /// What a search found, on the page asked for, for the words as cleaned. Similar Problems are
+    /// one page whatever page was asked for, with `total` the number listed, so the answer
+    /// describes what it holds.
+    fn from((found, page, query): (ProblemSearchReadModel, PageRequest, String)) -> Self {
+        let (page, problems, total, similar) = match found {
+            ProblemSearchReadModel::Matched { problems, total } => (page, problems, total, false),
+            // Similar to nothing answers as a search that matched nothing, on the page asked for.
+            ProblemSearchReadModel::Similar(problems) if problems.is_empty() => {
+                (page, problems, 0, false)
+            }
+            ProblemSearchReadModel::Similar(problems) => {
+                let listed = i64::try_from(problems.len()).unwrap_or(i64::MAX);
+                let one_page = PageRequest {
+                    page: 1,
+                    per_page: SIMILAR_PROBLEMS_MAX,
+                };
+                (one_page, problems, listed, true)
+            }
+        };
+        let items = problems
+            .into_iter()
+            .map(ProblemListItemResponse::from)
+            .collect();
+        Self {
+            page: Page::new(page, items, total),
+            query,
+            similar,
         }
     }
 }

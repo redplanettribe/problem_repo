@@ -1,29 +1,11 @@
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
+import { lastPageOf } from "@/lib/page-number";
 import {
   type PublicPage,
   publicPagePath,
   readPublicPage,
 } from "@/lib/api/problems";
-
-// A page number as the site writes it: digits only, no sign, no leading zero.
-const NUMBER = /^[1-9][0-9]*$/;
-
-// The highest page the API takes; past it, no Member has that many pages.
-const LAST_PAGE_THE_API_TAKES = 2 ** 32 - 1;
-
-/**
- * The page of a list a `pagina` in the query names: 1 when there is none, and the 404 page
- * when it is not a number from 1, so `?pagina=1` and no `pagina` are the same page and
- * anything else names none.
- */
-export function pageNumber(pagina: string | string[] | undefined): number {
-  if (pagina === undefined) return 1;
-  if (typeof pagina !== "string" || !NUMBER.test(pagina)) notFound();
-  const page = Number(pagina);
-  if (page > LAST_PAGE_THE_API_TAKES) notFound();
-  return page;
-}
 
 /**
  * The Public page an address segment names, at page `page`, read once per request for the
@@ -68,5 +50,5 @@ function decoded(segment: string): string {
 
 /** The last page of a Public page's list: 1 when it is empty, which still has its one page. */
 export function lastPage({ problems }: PublicPage): number {
-  return Math.max(1, Math.ceil(problems.total / problems.perPage));
+  return lastPageOf(problems);
 }

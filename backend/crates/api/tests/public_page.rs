@@ -7,16 +7,14 @@
 
 mod common;
 
-use api::{CONSENT_VERSION, MemberToBlock, block_by_username};
+use api::{MemberToBlock, block_by_username};
 use axum::http::{Method, StatusCode, header};
-use domain::members::{Member, MemberId, Username};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use uuid::Uuid;
 
-use common::{LoggedIn, TestResponse, log_in, logged_in_member, send};
+use common::{LoggedIn, TestResponse, logged_in_member, seeded_vecina, send};
 
 /// `poster` posts the next **Problem**, titled `title`.
 async fn posts(pool: &PgPool, poster: &LoggedIn, title: &str) {
@@ -409,23 +407,6 @@ async fn the_read_says_nothing_else_about_the_member(pool: PgPool) {
     );
 }
 
-/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is
-/// read back; the seed already stored her.
-async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
-    let member = Member::new(
-        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
-        Username::new("vecina").unwrap(),
-        CONSENT_VERSION,
-        OffsetDateTime::now_utc(),
-    );
-    let cookie = log_in(pool, &member).await;
-    LoggedIn {
-        member,
-        email: "vecina@example.test".to_owned(),
-        cookie,
-    }
-}
-
 #[sqlx::test(
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
@@ -467,8 +448,21 @@ async fn the_dev_seed_shows_every_state_of_the_public_page(pool: PgPool) {
         ]
     );
     assert_eq!(to_nobody["problems"]["total"], 4);
-    assert_eq!(titles(&tendera), ["Agua potable cortada sin aviso"]);
-    assert_eq!(tendera["problems"]["total"], 1);
+    // tendera's 6, then 7 to 26, the sample search needs (spec #268), so her page has a second.
+    assert_eq!(tendera["problems"]["total"], 21);
+    assert_eq!(titles(&tendera).len(), 20);
+    assert_eq!(titles(&tendera)[0], "Canchas deportivas sin iluminación");
+    let tendera_second = public_page_at(&pool, "tendera/problems?page=2", None).await;
+    assert_eq!(
+        tendera_second.status,
+        StatusCode::OK,
+        "{}",
+        tendera_second.body
+    );
+    assert_eq!(
+        titles(&tendera_second.body),
+        ["Agua potable cortada sin aviso"]
+    );
     assert_eq!(ciclista["problems"]["items"], json!([]));
     assert_eq!(ciclista["problems"]["total"], 0);
 }

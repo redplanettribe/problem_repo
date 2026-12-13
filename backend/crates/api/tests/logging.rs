@@ -12,7 +12,7 @@ use api::{AppState, LogFormat, router, subscriber};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
@@ -44,7 +44,7 @@ async fn send_from(
     let writer = buffer.clone();
     let _guard =
         tracing::subscriber::set_default(subscriber(format, directives, move || writer.clone()));
-    // The OpenAPI document never touches the database.
+    // A closed port: the OpenAPI document never touches the database, and a read of it fails.
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(500))
         .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
@@ -259,6 +259,83 @@ async fn health_probes_are_logged_only_at_debug() {
             .iter()
             .any(|line| line["message"] == "request finished")
     );
+}
+
+/// A query string no line may hold: a search puts the words searched in one, so every route's
+/// request log records the path alone (spec #268, "Limits and logs").
+const QUERY: &str = "palabras=alumbrado+del+parque";
+
+/// The lines a request to `path?QUERY` leaves at `directives`, after checking that none holds the
+/// query string, or any part of it, and that every line holds the path and the request id.
+async fn logged_without_the_query(
+    path: &str,
+    directives: &str,
+) -> (StatusCode, Vec<Map<String, Value>>) {
+    let request = Request::get(format!("{path}?{QUERY}"))
+        .header("x-request-id", "from-node-123")
+        .body(Body::empty())
+        .unwrap();
+
+    let (response, logs) = send(LogFormat::Json, directives, request).await;
+
+    let text = logs.text();
+    for part in [QUERY, "palabras", "alumbrado", "?"] {
+        assert!(!text.contains(part), "{part:?} in {text}");
+    }
+    let lines = logs.lines();
+    assert!(!lines.is_empty(), "the request is logged");
+    for line in &lines {
+        assert_eq!(line["uri"], path, "{line:?}");
+        assert_eq!(line["request_id"], "from-node-123", "{line:?}");
+        assert_eq!(line["method"], "GET", "{line:?}");
+    }
+    (response.status(), lines)
+}
+
+#[tokio::test]
+async fn a_request_that_succeeds_logs_its_path_and_never_its_query_string() {
+    // At production's `info`; the other requests log at `debug`, which holds every line.
+    let (status, lines) = logged_without_the_query("/api/v1/openapi.json", "info").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["message"] == "request finished" && line["status"] == 200)
+    );
+}
+
+#[tokio::test]
+async fn a_request_that_fails_logs_its_path_and_never_its_query_string() {
+    // The helper's pool points at a closed port, so listing Problems fails in the database.
+    let (status, lines) = logged_without_the_query("/api/v1/problems", "debug").await;
+
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert!(lines.iter().any(|line| line["message"] == "database error"));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["message"] == "request finished" && line["status"] == 500)
+    );
+}
+
+#[tokio::test]
+async fn a_request_to_no_route_logs_its_path_and_never_its_query_string() {
+    let (status, _) = logged_without_the_query("/no-such-path", "debug").await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_health_probe_logs_its_path_and_never_its_query_string() {
+    let (status, lines) = logged_without_the_query("/api/health/live", "debug").await;
+
+    assert_eq!(status, StatusCode::OK);
+    let finished = lines
+        .iter()
+        .find(|line| line["message"] == "request finished")
+        .expect("a probe is logged at debug");
+    assert_eq!(finished["status"], 200);
 }
 
 #[tokio::test]

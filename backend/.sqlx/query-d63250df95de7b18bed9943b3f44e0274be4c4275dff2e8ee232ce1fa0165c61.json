@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT numnode(websearch_to_tsquery('spanish', lower($1::text COLLATE pg_unicode_fast))) = 0\n               AND numnode(websearch_to_tsquery('spanish', search_fold($1::text))) = 0\n               AS \"filler!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "filler!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d63250df95de7b18bed9943b3f44e0274be4c4275dff2e8ee232ce1fa0165c61"
+}

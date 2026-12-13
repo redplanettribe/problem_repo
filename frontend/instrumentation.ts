@@ -33,7 +33,8 @@ export const onRequestError: Instrumentation.onRequestError = async (
     {
       request_id: Array.isArray(requestId) ? requestId[0] : requestId,
       method: request.method,
-      uri: request.path,
+      // `path` carries the query string; the path alone, as proxy.ts logs a request.
+      uri: request.path.split("?", 1)[0],
       route: context.routePath,
       route_type: context.routeType,
       digest: (error as { digest?: string }).digest,

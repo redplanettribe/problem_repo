@@ -84,6 +84,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/members/{username}/problems",
             "/api/v1/problems",
             "/api/v1/problems/posting",
+            "/api/v1/problems/search",
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/edit",
@@ -281,6 +282,55 @@ fn the_list_takes_an_order_and_the_session_cookie_without_needing_one() {
     assert_eq!(order["schema"]["enum"], json!(["newest", "votes"]));
     assert_eq!(list["security"], json!([{}, { "sessionCookie": [] }]));
     assert!(list["responses"]["400"].is_object());
+}
+
+#[test]
+fn the_search_takes_its_words_a_page_and_the_session_cookie_without_needing_one() {
+    let document = document();
+    let search = &document["paths"]["/api/v1/problems/search"]["get"];
+    let parameters: Vec<(&str, &str, bool, &str)> = search["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+                parameter["required"].as_bool().unwrap(),
+                parameter["schema"]["type"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        parameters,
+        [
+            ("q", "query", false, "string"),
+            ("page", "query", false, "integer"),
+            ("perPage", "query", false, "integer"),
+        ]
+    );
+    assert_eq!(search["operationId"], "searchProblems");
+    assert_eq!(search["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(search["responses"]["400"].is_object());
+    assert_eq!(
+        search["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ProblemSearchResults"
+    );
+}
+
+#[test]
+fn the_search_answers_the_lists_page_with_the_words_searched_and_whether_they_are_similar() {
+    let document = document();
+    let results = &document["components"]["schemas"]["ProblemSearchResults"]["allOf"];
+
+    assert_eq!(
+        results[0]["$ref"],
+        "#/components/schemas/Page_ProblemListItem"
+    );
+    assert_eq!(results[1]["required"], json!(["query", "similar"]));
+    assert_eq!(results[1]["properties"]["query"]["type"], "string");
+    assert_eq!(results[1]["properties"]["similar"]["type"], "boolean");
 }
 
 #[test]

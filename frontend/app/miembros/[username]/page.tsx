@@ -6,7 +6,8 @@ import { PageLinks } from "@/components/page-links";
 import { publicPagePath } from "@/lib/api/problems";
 import { currentMember } from "@/lib/api/members";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
-import { lastPage, pageNumber, publicPageAt } from "@/lib/public-page-address";
+import { pageNumber } from "@/lib/page-number";
+import { lastPage, publicPageAt } from "@/lib/public-page-address";
 import { ProblemList } from "@/components/problem-list";
 
 export async function generateMetadata({
@@ -66,7 +67,7 @@ export default async function PublicPage({
       </header>
       {/* One entry while the site has only Problems; "Soluciones (N)" joins it when they exist,
           and the two become links to each other. */}
-      <p className="public-page-counts">
+      <p className="list-counts">
         <strong>{t("problems", { count: problems.total })}</strong>
       </p>
       {problems.items.length === 0 ? (

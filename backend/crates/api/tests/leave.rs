@@ -689,14 +689,7 @@ async fn back_up(pool: &PgPool) -> Vec<String> {
 /// Puts the rows of `table` in `backup` back, beside whatever the table holds.
 async fn insert_rows(pool: &PgPool, table: &str, backup: &[String]) {
     let index = TABLES.iter().position(|name| *name == table).unwrap();
-    let sql = format!(
-        "INSERT INTO {table} SELECT * FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(&backup[index])
-        .execute(pool)
-        .await
-        .unwrap();
+    common::restore_rows(pool, table, &backup[index]).await;
 }
 
 /// Restores `backup`: what the database holds is replaced by what it held then.

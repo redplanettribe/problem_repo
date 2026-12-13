@@ -10,6 +10,10 @@ export type PostedBy = components["schemas"]["PostedBy"];
 export type PublicPage = components["schemas"]["PublicPage"];
 /** A Problem as the sitemap lists it: its address's parts and when it last changed. */
 export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
+/** What a search found: one page of Problems, the words as the API cleaned them, and whether
+ * the Problems are similar ones rather than matches. */
+export type ProblemSearchResults =
+  components["schemas"]["ProblemSearchResults"];
 /** Whether the Member asking may post a Problem now, and if not, why and for how long. */
 export type PostingState = components["schemas"]["PostingState"];
 /** A wait rounded up, in minutes under an hour and in hours otherwise. */
@@ -155,6 +159,29 @@ export async function readPublicPage(
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Reading a Public page answered ${response.status}`);
+}
+
+/**
+ * Page `page` of the Problems that hold every word of `words`, best match first, 20 to a page,
+ * or the similar Problems when none matches exactly. The API cleans the words and answers them
+ * as `query`, and knows who asks from the cookies the client forwards only to fill `votedByMe`.
+ * The words travel in the query string, which neither the site's log nor the API's records.
+ *
+ * Any failure throws, a search that ran out of time included, so the error page renders rather
+ * than a page claiming nothing was found.
+ */
+export async function searchProblems(
+  words: string,
+  page: number,
+): Promise<ProblemSearchResults> {
+  const { data, response } = await api.GET("/api/v1/problems/search", {
+    params: { query: { q: words, page } },
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Searching Problems answered ${response.status}`);
+  }
+  return data;
 }
 
 /**

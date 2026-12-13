@@ -109,7 +109,8 @@ pub fn init_logging(format: LogFormat) -> Result<(), TryInitError> {
 
 /// Accepts or generates the request id, echoes it in the response and logs each request on a
 /// span that carries it, so every line logged while handling the request has its `request_id`.
-/// The span also names the client, as `client_ip`.
+/// The span also names the client, as `client_ip`; its `uri` is the path alone (see
+/// `request_span`).
 pub(crate) fn with_request_id(router: Router) -> Router {
     // The last layer added is the outermost: the id is set before the span is created.
     router
@@ -124,6 +125,11 @@ pub(crate) fn with_request_id(router: Router) -> Router {
 
 /// The span of one request. Health probes arrive every few seconds from compose and Sevalla, so
 /// their spans are `debug` and they leave no line at the default `info`.
+///
+/// Its `uri` is the path alone, never the query string, for every route: a search carries the
+/// words searched in its query string, and they are stored in no log line (spec #268). No query
+/// string holds anything an operator needs that the path and the status do not already say, and
+/// a rule with no exception cannot be forgotten by the next route.
 fn request_span<B>(request: &Request<B>) -> Span {
     let headers = request.headers();
     let request_id = headers
@@ -136,13 +142,13 @@ fn request_span<B>(request: &Request<B>) -> Span {
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(peer)| Client::resolve(peer.ip(), headers));
     let method = request.method();
-    let uri = request.uri();
-    let span = if uri.path().starts_with("/api/health/") {
+    let path = request.uri().path();
+    let span = if path.starts_with("/api/health/") {
         tracing::debug_span!(
             target: TARGET,
             "request",
             %method,
-            %uri,
+            uri = %path,
             request_id,
             client_ip = field::Empty
         )
@@ -151,7 +157,7 @@ fn request_span<B>(request: &Request<B>) -> Span {
             target: TARGET,
             "request",
             %method,
-            %uri,
+            uri = %path,
             request_id,
             client_ip = field::Empty
         )

@@ -149,14 +149,7 @@ async fn restore(pool: &PgPool, backup: &Backup) {
             .unwrap();
     }
     for (table, rows) in TABLES.iter().zip(&backup.rows) {
-        let sql = format!(
-            "INSERT INTO {table} SELECT * FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
-        );
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(rows)
-            .execute(pool)
-            .await
-            .unwrap();
+        common::restore_rows(pool, table, rows).await;
     }
     let (last_value, is_called) = backup.sequence;
     sqlx::query("SELECT setval('problems_number_seq', $1, $2)")

@@ -16,12 +16,14 @@ export const api = createClient<paths>({ baseUrl: apiInternalUrl });
 const started = new WeakMap<Request, number>();
 
 function callFields(request: Request) {
-  const { pathname, search } = new URL(request.url);
+  // The path alone, never the query string, as proxy.ts logs a request: a search's words travel
+  // in the query string of its call to the API.
+  const { pathname } = new URL(request.url);
   const start = started.get(request);
   return {
     request_id: request.headers.get(REQUEST_ID_HEADER) ?? undefined,
     method: request.method,
-    uri: pathname + search,
+    uri: pathname,
     duration_ms:
       start === undefined ? undefined : Math.round(performance.now() - start),
   };

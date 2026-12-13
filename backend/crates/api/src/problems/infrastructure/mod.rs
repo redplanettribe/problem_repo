@@ -13,7 +13,7 @@ pub use problem_repository::PgProblemRepository;
 pub use vote_repository::PgVoteRepository;
 
 pub use queries::{
-    ListOrder, by_number, count, count_posted_by_member, list, posted_by_member, removals_since,
-    removed, sitemap,
+    ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, by_number, count,
+    count_posted_by_member, list, posted_by_member, removals_since, removed, search, sitemap,
 };
-pub use read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
+pub use read_models::{ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel};

@@ -49,3 +49,32 @@ pub struct PostedByMemberCountReadModel {
     /// Whether any of those is **Hidden**, which only the Member they were posted by sees.
     pub any_hidden: bool,
 }
+
+/// What a search found.
+#[derive(Debug)]
+pub enum ProblemSearchReadModel {
+    /// One page of the Problems that match, best first, and how many match across every page;
+    /// none at all when nothing matched and nothing was left to compare for similar ones.
+    Matched {
+        problems: Vec<ProblemReadModel>,
+        total: i64,
+    },
+    /// Nothing matched: the Problems similar to the words instead, most similar first, at most
+    /// one page of them and perhaps none.
+    Similar(Vec<ProblemReadModel>),
+}
+
+impl ProblemSearchReadModel {
+    /// How many Problems matched exactly across every page: 0 when it fell back.
+    pub fn matched(&self) -> i64 {
+        match self {
+            Self::Matched { total, .. } => *total,
+            Self::Similar(_) => 0,
+        }
+    }
+
+    /// Whether nothing matched and the similar Problems were looked for, found or not.
+    pub fn fell_back(&self) -> bool {
+        matches!(self, Self::Similar(_))
+    }
+}

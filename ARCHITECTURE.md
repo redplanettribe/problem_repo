@@ -52,13 +52,17 @@ Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its
 crates/domain/src/
   lib.rs
   text/                    rules about text that belong to no feature in particular
-    mod.rs                 re-exports slug and excerpt; the folding and one_line stay inside
-                           the crate
-    folding.rs             the folding of ADR 0013 a Username and a slug share
+    mod.rs                 re-exports slug, excerpt, searched_words and fold_all, which the api
+                           crate's tests hold the database's search_fold to; one_line stays
+                           inside the crate
+    folding.rs             the folding of ADR 0013 a Username, a slug and a search share
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
     one_line.rs            a text read as one line, as a title, a Place and an excerpt are; and
                            its unit tests
+    searched_words.rs      the cleaning of the words a person searches: control characters and
+                           line breaks made spaces, read as one line, cut silently to
+                           SEARCHED_WORDS_MAX (100) characters; and its unit tests
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
                            removal.rs holds
@@ -318,13 +322,13 @@ crates/api/src/
                            database backup
     http/
       mod.rs
-      routes.rs            the handlers (list, post_problem, edit_problem, remove_problem, read,
-                           sitemap, posting_state, cast_vote, withdraw_vote; public_page, the
+      routes.rs            the handlers (list, search, post_problem, edit_problem, remove_problem,
+                           read, sitemap, posting_state, cast_vote, withdraw_vote; public_page, the
                            read of a Public page, served from public_page_routes() under
                            /api/v1/members) and their #[utoipa::path] annotations
       requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts;
                            VoteForm, what the pill posts, with `desde`; ListOrderParams, the
-                           list's `order`); private to http
+                           list's `order`; SearchParams, a search's `q`); private to http
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
                            outcome codes their query strings carry
       edit_outcome.rs      where the browser is sent after saving the edit form: the Problem's
@@ -341,7 +345,9 @@ crates/api/src/
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full,
                            ProblemListItemResponse for the list, with the excerpt and no
-                           description, ProblemSitemapEntryResponse for the sitemap,
+                           description, ProblemSearchResultsResponse for a search, the list's
+                           page with the words searched and whether its items are similar
+                           rather than exact, ProblemSitemapEntryResponse for the sitemap,
                            PostingStateResponse for the form's read, with its refusal and wait,
                            PostedByResponse for Posted by, PublicPageResponse and
                            PublicPageProblemResponse for a Public page), built with From,
@@ -350,7 +356,14 @@ crates/api/src/
                            private to http
     infrastructure/
       mod.rs
-      queries.rs           the read queries (list, in its ListOrder, count, by_number, sitemap,
+      queries.rs           the read queries (list, in its ListOrder, count, search, which reads
+                           the words two ways, as typed and folded, against the `search` column,
+                           ranks title over Place over description and runs with its count in
+                           one transaction under a 2-second statement timeout; when nothing
+                           matches and the words are not all filler it falls back, in the same
+                           transaction, to at most SIMILAR_PROBLEMS_MAX Problems whose folded
+                           title or Place is SIMILAR_PROBLEMS_THRESHOLD similar to the folded
+                           words by word_similarity, with no trigram index; by_number, sitemap,
                            posted_by_member for a Public page, and count_posted_by_member, its
                            total and whether any of it is Hidden;
                            removed and removals_since, which read the records of Removed
@@ -371,7 +384,8 @@ crates/api/src/
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem
       read_models.rs       the structs the read queries fill (ProblemReadModel,
-                           ProblemSitemapEntryReadModel, PostedByMemberCountReadModel)
+                           ProblemSitemapEntryReadModel, PostedByMemberCountReadModel,
+                           ProblemSearchReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
                            merged into the Problems' in app.rs, since a Report hangs from one
     mod.rs                 re-exports routes(), clean_up and the Operator's command
@@ -399,13 +413,17 @@ crates/api/src/
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check
-    telemetry.rs           logging, the request id and the request log
+    telemetry.rs           logging, the request id and the request log: method, path, request
+                           id, client_ip, status and duration_ms, and never the query string, for
+                           every route, since a search's words travel in it (spec #268)
 crates/api/tests/          one file per feature or contract, driving the router
   common/mod.rs            what the files share: a request as a browser on the site makes it,
                            logged_in_member(), which hands a test a logged-in Member's cookie,
+                           seeded_vecina(), which logs in the dev seed's vecina,
                            pending_login(), which hands it the cookie of a person who has yet to
-                           pick a Username, and Site, which keeps the Login codes a test's app
-                           was asked to send
+                           pick a Username, Site, which keeps the Login codes a test's app
+                           was asked to send, and restore_rows(), which puts a backup's rows
+                           back as pg_restore does, leaving generated columns to the database
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
@@ -478,6 +496,15 @@ frontend/
                            Username redirects with a 308, and no such Member, a `pagina` that is
                            not a number from 1 and one past the last page are the 404 page
                            (public-page-address.ts), all before it renders
+    buscar/page.tsx        the results of a search at /buscar?q=…: "Resultados para «…»" with the
+                           words the API cleaned, "Problemas (N)" and the list's cards, best
+                           match first, 20 to a page with the page links at `?q=…&pagina=N`;
+                           similar Problems under their line with the count at 0 and no page
+                           links; a fruitless search offering "Publicar un Problema"; with no
+                           words, a wide box and no call to the API. Pills send no `desde`;
+                           noindex, follow, its canonical at /, and not in the sitemap; a
+                           `pagina` that is not a number from 1 or past the last page is the
+                           404 page (search-address.ts); `tipo` is not read
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
@@ -505,7 +532,7 @@ frontend/
                            edit or remove them, and links the count to their Public page
     <route>/_components/   components only that route uses
   components/              components shared across routes: problem-list.tsx, the cards of the
-                           home list and of a Public page, which carry the id `problema-<number>`
+                           home list, of a Public page and of /buscar, which carry the id `problema-<number>`
                            a Vote's 303 returns to; posted-by.tsx, who a Problem was posted by
                            and when, in the list, on its page and on a Public page, the Username
                            a link to that Member's Public page; page-links.tsx, "← Anterior",
@@ -530,6 +557,7 @@ frontend/
                            editFormPath() and removalFormPath(), the addresses below it, and
                            saveEditPath() and confirmRemovalPath(), where their forms post;
                            readPublicPage() and publicPagePath(), a Member's Public page;
+                           searchProblems(), one page of a search;
                            countOwnProblems(), its total read as its own Member, which
                            /perfil and the leave confirmation show
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
@@ -539,19 +567,26 @@ frontend/
       members.ts           the Members API module: currentMember(), cached for the request being
                            rendered, loginAttempt(), and their types
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
-    *.ts                   helpers with no UI: the logger, the request id and the cookies an API
-                           call forwards (request-context.ts), the site and API URLs,
+    *.ts                   helpers with no UI: the logger, the request id, the cookies an API
+                           call forwards and the words the header's search box holds
+                           (request-context.ts), where the box searches and how its words travel
+                           from proxy.ts (searched-words.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Problem
                            an address segment names, or its 308 or 404 (problem-address.ts),
                            the Public page an address segment and a `pagina` name, or its 308
-                           or 404 (public-page-address.ts),
+                           or 404 (public-page-address.ts), the page a `pagina` names and a
+                           list's last page (page-number.ts), a search's address and its page,
+                           or its 404 (search-address.ts),
                            the Member a page renders for once their consent is current
                            (consent.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy
   public/og-image.png      the link preview picture every page names, 1200 by 630 and under 300 KB
-  proxy.ts                 gives every request its request id
+  proxy.ts                 gives every request its request id and logs it, with its method and
+                           path and never its query string, as telemetry.rs does, since a
+                           search's words travel in it; on /buscar it hands the words searched
+                           on to the header's search box
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
 
@@ -644,15 +679,15 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
-| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, a **Member's** removal of a **Problem** and `backend problem remove` leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `health.rs`, `csrf.rs` |
+| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, a **Member's** removal of a **Problem**, `backend problem remove` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`infrastructure/ses.rs`, `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, `POST` or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 
@@ -672,7 +707,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
 Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
 Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, shows its poster a **Hidden** **Problem**, marked `hidden`, and never why.
-The list, its count and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
+The list, its count, the search, its count and its similar **Problems**, and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
 Two exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again.
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
@@ -681,6 +716,7 @@ On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the
 A failed call throws, so the error page renders rather than an empty list.
 `readProblem()` answers null for the API's `404` only, so `problemAt()` of `lib/problem-address.ts`, which `app/problemas/[address]/page.tsx`, its Report form and its edit page call, renders the `404` page for that and the error page for any other failure.
 `app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards; whether the notice explains "Oculto" comes from the read's `anyHidden`, which is true only to the **Member** themselves while any of their **Problems** is **Hidden**, whatever page is read.
+`app/buscar/page.tsx` reads one page of a search through `searchProblems()`, which reads `GET /api/v1/problems/search`, and hands its items, exact matches or similar **Problems**, to the same cards; any failure throws, a search that ran out of time included.
 `/perfil` and the leave confirmation count the **Member's** **Problems** through `countOwnProblems()`, the total of the same read asked as its own **Member**, **Hidden** ones included, so the three numbers cannot disagree; any failure throws.
 `app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 

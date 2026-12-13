@@ -98,9 +98,10 @@ async fn an_empty_table_lists_no_problems(pool: PgPool) {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems").await;
+    // 7 to 26, the sample search needs (spec #268), fill the first page, so 1 to 6 are on the
+    // second: four of vecina's and tendera's one; vecina's Hidden 3 is not listed.
+    let response = get(pool, "/api/v1/problems?page=2").await;
 
-    // Four of vecina's and tendera's one; vecina's Hidden 3 is not listed.
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
         titles(&response.body),
@@ -112,7 +113,7 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
             "Horarios de buses en tiempo real",
         ]
     );
-    assert_eq!(response.body["total"], 5);
+    assert_eq!(response.body["total"], 25);
 }
 
 #[sqlx::test(
@@ -134,7 +135,12 @@ async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first
             )
         })
         .collect();
-    assert_eq!(listed, [(1, 3), (4, 2), (2, 2), (5, 1), (6, 0)]);
+    // The newest of the Problems with no Vote fill the page, so 6 falls off it: search needs
+    // 7 to 26 in the sample (spec #268).
+    let no_vote_26_down_to_11: Vec<(i64, i64)> =
+        (11..=26).rev().map(|number| (number, 0)).collect();
+    assert_eq!(listed[..4], [(1, 3), (4, 2), (2, 2), (5, 1)]);
+    assert_eq!(listed[4..], no_vote_26_down_to_11);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -357,7 +363,7 @@ async fn the_dev_seed_is_idempotent(pool: PgPool) {
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     let twice = snapshot(&pool).await;
 
-    assert_eq!(once.len(), 6);
+    assert_eq!(once.len(), 26);
     assert_eq!(once, twice);
 }
 
@@ -387,7 +393,7 @@ async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool
 
     let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(
-        once,
+        once[..6],
         [
             (1, 3, names(&["ciclista", "tendera", "vecina"])),
             (2, 2, names(&["ciclista", "tendera"])),
@@ -396,6 +402,14 @@ async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool
             (5, 1, names(&["ciclista"])),
             (6, 0, names(&[])),
         ]
+    );
+    // The Problems search needs (spec #268) leave every count above unchanged.
+    assert!(
+        once[6..]
+            .iter()
+            .zip(7..)
+            .all(|(row, number)| *row == (number, 0, names(&[]))),
+        "{once:?}"
     );
     assert_eq!(once, twice);
 }
@@ -414,6 +428,29 @@ async fn the_seeded_problems_are_numbered_from_1_in_order_of_creation(pool: PgPo
             (4, "Reportar baches y luminarias dañadas".to_owned()),
             (5, "Cuidado de niños entre vecinos".to_owned()),
             (6, "Agua potable cortada sin aviso".to_owned()),
+            (7, "Árboles caídos que nadie retira".to_owned()),
+            (8, "Baños públicos cerrados en el mercado".to_owned()),
+            (9, "Parque sin bancas ni sombra".to_owned()),
+            (10, "Parques cerrados los fines de semana".to_owned()),
+            (11, "Recolección de basura irregular".to_owned()),
+            (12, "Perros callejeros sin atención".to_owned()),
+            (13, "Semáforo apagado en la avenida principal".to_owned()),
+            (14, "Clases de refuerzo escolar gratuitas".to_owned()),
+            (15, "Fugas de agua en la calle".to_owned()),
+            (16, "Música alta hasta muy tarde".to_owned()),
+            (17, "Calles sin nombre ni numeración".to_owned()),
+            (18, "Transporte escolar inseguro".to_owned()),
+            (19, "Huertos comunitarios sin agua para regar".to_owned()),
+            (20, "Adultos mayores que viven solos".to_owned()),
+            (21, "Internet lento en la escuela pública".to_owned()),
+            (
+                22,
+                "Veredas rotas que impiden pasar sillas de ruedas".to_owned()
+            ),
+            (23, "Mascotas perdidas sin forma de avisar".to_owned()),
+            (24, "Reciclaje sin punto de acopio".to_owned()),
+            (25, "Inundaciones cada vez que llueve".to_owned()),
+            (26, "Canchas deportivas sin iluminación".to_owned()),
         ]
     );
 }
@@ -434,7 +471,7 @@ async fn the_seeded_problems_are_posted_by_vecina_and_tendera_some_with_a_place(
 
     let vecina = || Some("vecina".to_owned());
     assert_eq!(
-        seeded,
+        seeded[..6],
         [
             (1, vecina(), Some("Quito".to_owned())),
             (2, vecina(), Some("Chillogallo, Quito".to_owned())),
@@ -444,9 +481,17 @@ async fn the_seeded_problems_are_posted_by_vecina_and_tendera_some_with_a_place(
             (6, Some("tendera".to_owned()), Some("Guayaquil".to_owned())),
         ]
     );
+    // The Problems search needs (spec #268) are tendera's, so vecina's Public page keeps its states.
+    assert_eq!(seeded.len(), 26);
+    assert!(
+        seeded[6..]
+            .iter()
+            .all(|(_, username, _)| username.as_deref() == Some("tendera")),
+        "{seeded:?}"
+    );
 }
 
-/// **Posted by** of a dev seed's Problem: `vecina` (1 to 5) or `tendera` (6), whose Usernames
+/// **Posted by** of a dev seed's Problem: `vecina` (1 to 5) or `tendera` (6 to 26), whose Usernames
 /// fold to themselves.
 fn posted_by(username: &str) -> Value {
     json!({ "username": username, "usernameFolded": username })
@@ -457,7 +502,8 @@ fn posted_by(username: &str) -> Value {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems").await;
+    // The first page holds 26 to 7, the sample search needs; 1 to 6 are on the second.
+    let response = get(pool, "/api/v1/problems?page=2").await;
     let (vecina, tendera) = (posted_by("vecina"), posted_by("tendera"));
 
     let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
@@ -493,6 +539,22 @@ async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_dev_seed_loads_onto_a_database_where_problem_7_was_posted_locally(pool: PgPool) {
+    sqlx::query(
+        "INSERT INTO problems (number, title, description) VALUES (7, 'Posted locally', '')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    let numbered = numbered(&pool).await;
+    assert_eq!(numbered[6], (7, "Posted locally".to_owned()));
+    assert_eq!(numbered.len(), 26);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(pool: PgPool) {
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
@@ -504,7 +566,7 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
 
     assert_eq!(
         numbered(&pool).await.last().unwrap(),
-        &(7, "After the seed".to_owned())
+        &(27, "After the seed".to_owned())
     );
 }
 
@@ -552,7 +614,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
 )]
 async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
     for number in [
-        "7",
+        "27",
         "0",
         "-1",
         "+1",

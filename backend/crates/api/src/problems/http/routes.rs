@@ -8,6 +8,7 @@ use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
 };
+use domain::text;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -17,23 +18,26 @@ use super::address::problem_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
-use super::requests::{ListOrderParams, ProblemForm, VoteForm};
+use super::requests::{ListOrderParams, ProblemForm, SearchParams, VoteForm};
 use super::responses::{
-    PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse,
-    PublicPageProblemResponse, PublicPageResponse,
+    PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSearchResultsResponse,
+    ProblemSitemapEntryResponse, PublicPageProblemResponse, PublicPageResponse,
 };
 use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
-use crate::problems::infrastructure::{self, ListOrder, PgProblemRepository, PgVoteRepository};
+use crate::problems::infrastructure::{
+    self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
+};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list, post_problem))
         .routes(routes!(read))
+        .routes(routes!(search))
         .routes(routes!(sitemap))
         .routes(routes!(posting_state))
         .routes(routes!(cast_vote))
@@ -178,6 +182,78 @@ async fn list(
         .map(ProblemListItemResponse::from)
         .collect();
     Ok(Json(Page::new(page, items, total)))
+}
+
+/// One page of the Problems that hold every word searched, in their title, their **Place** or
+/// their description, best match first, each as the list shows it, with the words as they were
+/// searched.
+///
+/// A title match ranks above a **Place** match, and a Place match above a description match;
+/// equal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+/// singular. A **Hidden** Problem is found by nobody, its poster included: the answer is the
+/// same for everyone but `votedByMe`. Missing, empty or only filler words, and words nothing
+/// holds nor resembles, answer no items and a `total` of 0, never an error.
+///
+/// When nothing matches exactly, the answer is instead at most 20 Problems whose title or
+/// **Place** is similar to the words, most similar first, then newest, on page 1 whatever
+/// `page` and `perPage` say, with `similar` true and `total` how many are listed.
+///
+/// The words are never stored nor logged; the log says only that a search ran, how many
+/// Problems it matched exactly and whether it fell back to similar ones.
+// The router matches this static path before `/{number}`, so "search" is never read as a
+// number.
+#[utoipa::path(
+    get,
+    path = "/search",
+    tag = "problems",
+    operation_id = "searchProblems",
+    security((), ("sessionCookie" = [])),
+    params(SearchParams, PageParams),
+    responses(
+        (status = OK, description = "A page of the Problems found", body = ProblemSearchResultsResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request, as when the search ran \
+                           out of time",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn search(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    words: Result<Query<SearchParams>, QueryRejection>,
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> Result<Json<ProblemSearchResultsResponse>, AppError> {
+    let Query(words) = words?;
+    let Query(params) = params?;
+    let page = PageRequest::try_from(params)?;
+    let query = text::searched_words(&words.q);
+    let reader = member.map(|CurrentMember(member)| member.id());
+    // An empty query matches nothing, so words that clean to nothing never reach the database.
+    let found = if query.is_empty() {
+        ProblemSearchReadModel::Matched {
+            problems: Vec::new(),
+            total: 0,
+        }
+    } else {
+        infrastructure::search(&state.pool, &query, page.limit(), page.offset(), reader).await?
+    };
+    tracing::info!(
+        matched = found.matched(),
+        fell_back = found.fell_back(),
+        "a search ran"
+    );
+    Ok(Json(ProblemSearchResultsResponse::from((
+        found, page, query,
+    ))))
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of

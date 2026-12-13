@@ -20,6 +20,10 @@
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
 # back to an older Privacy notice in the `prod-db` container for that removal.
 #
+# The search's checks run logged out before any Member logs in, on the words the seed's comments
+# name, and then read the `prod` container's log for those words; the Problem the run posts is
+# searched for by its poster once before it is Hidden and once after.
+#
 # Usage: e2e/run.sh <url> <Compose command that reaches the prod and prod-db containers...>
 set -euo pipefail
 
@@ -49,6 +53,27 @@ request GET /api/health/ready
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
 
+# A search carries the words searched in its query string, so both request logs record the path
+# alone, for every route (spec #268). The request id, unique to the run, picks this request's
+# lines out of the `prod` container's log. /entrar calls the API with no query string, so this
+# holds Node's log; the router's tests hold Rust's.
+check "the request log holds the path of a request and never its query string"
+log_id="e2e-${run}-path"
+request GET "/entrar?destino=mas-votados" -H "x-request-id: ${log_id}"
+[[ "${E2E_STATUS}" == 200 ]] || fail "/entrar?destino=mas-votados answered ${E2E_STATUS}"
+received=""
+for _ in $(seq 10); do
+    lines="$(prod_log_lines "\"request_id\":\"${log_id}\"")"
+    received="$(grep -F '"message":"request received"' <<<"${lines}" || true)"
+    [[ -n "${received}" ]] && break
+    sleep 1
+done
+[[ -n "${received}" ]] || fail "the prod container's log has no \"request received\" line for request ${log_id}"
+[[ "${received}" == *'"uri":"/entrar"'* ]] || fail "the request log does not hold the path /entrar: ${received}"
+[[ "${lines}" != *destino* && "${lines}" != *mas-votados* ]] ||
+    fail "a line of the prod container's log holds the query string: ${lines}"
+pass
+
 # How many pills the page fetched last shows, in E2E_PILLS.
 count_pills() {
     E2E_PILLS="$({ grep -oE 'class="vote-pill( vote-pill-spelled)?( vote-pill-voted)?"' <<<"${E2E_BODY}" || true; } | wc -l)"
@@ -63,6 +88,152 @@ every_pill_links_to() {
     [[ "${E2E_PILLS}" -gt 0 ]] || fail "${E2E_PAGE} shows no pill; seed the stack with 'just prod-local --seed'"
     [[ "${links}" == "${E2E_PILLS}" ]] || fail "${links} of the ${E2E_PILLS} pills on ${E2E_PAGE} link to $1"
 }
+
+# The field $1 of the form read last holds $2.
+expect_field() {
+    form_has "$1" || fail "the form on ${E2E_PAGE} has no field named $1"
+    [[ "${E2E_FORM_VALUES[${E2E_FIELD}]}" == "$2" ]] ||
+        fail "the field $1 on ${E2E_PAGE} holds \"${E2E_FORM_VALUES[${E2E_FIELD}]}\", not \"$2\""
+}
+
+# The search's checks read the words the seed's comments name (backend/seeds/dev.sql): `árboles`
+# typed without its accent, `semafaro` for "Semáforo", a word nothing holds, and `barrio`, which
+# more than 20 Problems hold. None of them is in an address the run opens otherwise, so the
+# check of the log below can tell they were never logged.
+SEARCHED=(arboles semafaro xilofono barrio)
+NOINDEX='<meta name="robots" content="noindex, follow"/>'
+NO_WORDS_BOX='<form class="search-page-form"'
+
+# The canonical link of the page fetched last; empty when it has none.
+canonical() {
+    if [[ "${E2E_BODY}" =~ \<link\ rel=\"canonical\"\ href=\"([^\"]*)\" ]]; then
+        printf '%s' "${BASH_REMATCH[1]}"
+    fi
+}
+
+# The page fetched last, a state of /buscar, is noindex with the home list's canonical link.
+expect_search_metadata() {
+    expect_page "${NOINDEX}" 'noindex, follow'
+    [[ "$(canonical)" == "${home_canonical}" ]] ||
+        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the home list's, ${home_canonical}"
+}
+
+open_page /
+home_canonical="$(canonical)"
+[[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
+
+# The page fetched last, /buscar or a Public page, shows the count "Problemas ($1)" in its line of counts.
+expect_problems_count() {
+    expect_page "<strong>Problemas ($1)</strong>" "count \"Problemas ($1)\""
+}
+
+# The numbers of the Problems whose cards the page fetched last shows, one per line, in order.
+card_numbers() {
+    grep -oE 'id="problema-[0-9]+"' <<<"${E2E_BODY}" | grep -oE '[0-9]+' || true
+}
+
+check "the header's search box, filled with a seeded word typed without its accent, opens its results"
+open_page /
+read_form q
+fill q arboles
+press
+[[ "${E2E_PAGE}" == "/buscar?q=arboles" ]] || fail "the header's box opened ${E2E_PAGE}, not /buscar?q=arboles"
+expect_page '<h1 class="search-heading">Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
+[[ "${E2E_BODY}" =~ \<strong\>Problemas\ \(([1-9][0-9]*)\)\</strong\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
+expect_page '>Árboles caídos que nadie retira</a>' 'card of "Árboles caídos que nadie retira"'
+expect_search_metadata
+read_form q
+expect_field q arboles
+pass
+
+# A result's pill sends no `desde` (spec #268): the Vote returns to the Problem's page.
+check "logged out, a result's pill links to the login that comes back to its Problem"
+card_number="${E2E_BODY%%>Árboles caídos que nadie retira</a>*}"
+card_number="${card_number##*id=\"problema-}"
+card_number="${card_number%%\"*}"
+look_within "id=\"problema-${card_number}\"" '</article>' 'card of "Árboles caídos que nadie retira"'
+every_pill_links_to "/entrar?destino=problema-${card_number}"
+pass
+
+check "a typo shows similar Problems under their line, with a count of 0 and no page links"
+open_page "/buscar?q=semafaro"
+expect_page '<p class="search-similar">No encontramos «semafaro». Resultados parecidos:</p>' 'line "Resultados parecidos"'
+expect_page '>Semáforo apagado en la avenida principal</a>' 'card of "Semáforo apagado en la avenida principal"'
+expect_problems_count 0
+[[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Problems"
+expect_search_metadata
+pass
+
+check "a word nothing holds shows the fruitless sentence and a link to /publicar"
+open_page "/buscar?q=xilofono"
+expect_problems_count 0
+look_within '<div class="search-nothing">' '</div>' 'fruitless search'
+expect_page 'No encontramos nada con «xilofono».' 'sentence "No encontramos nada con «xilofono»."'
+expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
+pass
+
+check "/buscar with no words answers 200 with the wide box"
+for page in /buscar "/buscar?q=" "/buscar?q=+++"; do
+    open_page "${page}"
+    [[ "${E2E_PAGE}" == "${page}" ]] || fail "${page} redirected to ${E2E_PAGE}"
+    expect_page '<h1>Buscar</h1>' 'heading "Buscar"'
+    expect_page "${NO_WORDS_BOX}" 'wide search box'
+    expect_search_metadata
+done
+pass
+
+check "a word more than 20 Problems hold shows page links, and its second page other cards"
+open_page "/buscar?q=barrio"
+first_page="$(card_numbers)"
+[[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") cards, not 20"
+[[ "${E2E_BODY}" =~ \<span\ aria-current=\"page\"\>Página\ 1\ de\ ([2-9]|[1-9][0-9]+)\</span\> ]] ||
+    fail "${E2E_PAGE} shows no page links; seed the stack with 'just prod-local --seed'"
+last="${BASH_REMATCH[1]}"
+expect_page '<a class="page-links-next" href="/buscar?q=barrio&amp;pagina=2">' '"Siguiente" linking to /buscar?q=barrio&pagina=2'
+open_page "/buscar?q=barrio&pagina=1"
+[[ "$(card_numbers)" == "${first_page}" ]] || fail "${E2E_PAGE} is not the page with no pagina"
+open_page "/buscar?q=barrio&pagina=2"
+second_page="$(card_numbers)"
+[[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no card"
+[[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
+    fail "${E2E_PAGE} repeats cards of the first page"
+expect_page '<a class="page-links-previous" href="/buscar?q=barrio">' '"Anterior" linking to /buscar?q=barrio'
+pass
+
+check "a pagina that is not a number from 1, or past the last page, answers 404"
+for page in "/buscar?q=barrio&pagina=0" "/buscar?q=barrio&pagina=abc" "/buscar?q=barrio&pagina=$((last + 1))" \
+    "/buscar?q=semafaro&pagina=2" "/buscar?q=xilofono&pagina=2" "/buscar?pagina=2"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "the sitemap lists no search"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/buscar'* ]] || fail "/sitemap.xml lists /buscar"
+pass
+
+# The words reach the site in the address, and the API in its query string; both logs record the
+# path alone (spec #268). A last search with an id unique to the run shows the log has caught up.
+check "the prod container's log holds none of the words searched"
+log_id="e2e-${run}-search"
+request GET "/buscar?q=xilofono" -H "x-request-id: ${log_id}"
+received=""
+for _ in $(seq 10); do
+    received="$(prod_log_lines "\"request_id\":\"${log_id}\"" | grep -F '"message":"request received"' || true)"
+    [[ -n "${received}" ]] && break
+    sleep 1
+done
+[[ -n "${received}" ]] || fail "the prod container's log has no \"request received\" line for request ${log_id}"
+[[ "${received}" == *'"uri":"/buscar"'* ]] || fail "the request log does not hold the path /buscar: ${received}"
+# A result's slug holds words of its title, so a browser that opens or prefetches it logs them
+# in a Problem's path; that path is left out, and the word anywhere else fails the check.
+for word in "${SEARCHED[@]}"; do
+    lines="$(prod_log_lines "${word}" | sed -E 's#"uri":"/problemas/[1-9][0-9]*-[a-z0-9-]*"##' | grep -F "${word}" || true)"
+    [[ -z "${lines}" ]] || fail "the prod container's log holds the word searched ${word}: ${lines}"
+done
+pass
 
 # "1 voto" or "<n> votos", as the pill's accessible name counts.
 votes_of() {
@@ -185,7 +356,7 @@ check "a Public page lists its Member's Problem and its count, is noindex, and s
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
 expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+expect_problems_count 1
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 expect_page "${OWN_NOTICE}" "notice to its own Member"
 [[ "${E2E_BODY}" != *"${OWN_HIDDEN}"* ]] || fail "${public_page} explains the mark \"Oculto\" with nothing Hidden"
@@ -250,13 +421,6 @@ expect_no_edit_link() {
 # The page fetched last, a Problem's page, shows no "Eliminar".
 expect_no_removal_link() {
     [[ "${E2E_BODY}" != *'>Eliminar</a>'* ]] || fail "${E2E_PAGE} shows \"Eliminar\" to $1"
-}
-
-# The field $1 of the form read last holds $2.
-expect_field() {
-    form_has "$1" || fail "the form on ${E2E_PAGE} has no field named $1"
-    [[ "${E2E_FORM_VALUES[${E2E_FIELD}]}" == "$2" ]] ||
-        fail "the field $1 on ${E2E_PAGE} holds \"${E2E_FORM_VALUES[${E2E_FIELD}]}\", not \"$2\""
 }
 
 check "a Member follows \"Editar\" from a Problem they posted, saves a new title and lands on its new address"
@@ -324,7 +488,7 @@ pass
 check "nobody logged in sees the Public page without the notice to its own Member, and its pill links to /entrar?destino=problema-${number}"
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the notice to its own Member"
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)"'
+expect_problems_count 1
 look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
@@ -497,6 +661,16 @@ expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
 take_session_back
 pass
 
+# The run's number is a word of the title it posted, and of no other Problem's.
+check "its poster finds the Problem they posted by a word of its title, and its pill there sends no desde"
+open_page "/buscar?q=${run}"
+expect_problems_count 1
+look_within "${CARD[@]}"
+expect_page ">${edited_title}</a>" "title of Problem ${number}"
+read_form
+! form_has desde || fail "the pill on ${E2E_PAGE} sends desde=${E2E_FORM_VALUES[${E2E_FIELD}]}"
+pass
+
 check "a Hidden Problem's page, read by its poster, shows no pill and no line"
 "${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number "${number}" --reason spam >/dev/null ||
     fail "'backend problem hide' failed in the prod container"
@@ -505,6 +679,12 @@ expect_page "Este problema fue ocultado por el equipo del sitio." "notice that t
 count_pills
 [[ "${E2E_PILLS}" == 0 ]] || fail "${problem}, Hidden, shows ${E2E_PILLS} pills"
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
+pass
+
+check "a Hidden Problem is found by no search, its poster's included"
+open_page "/buscar?q=${run}"
+[[ "${E2E_BODY}" != *"${card}"* ]] || fail "${E2E_PAGE} shows its poster the Hidden Problem ${number}"
+expect_problems_count 0
 pass
 
 check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"

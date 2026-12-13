@@ -312,6 +312,52 @@ a {
   cursor: pointer;
 }
 
+/* The search box sits in the header's row, after the site's name, which pushes it right. */
+.site-header-search {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.site-header-search input {
+  width: 9.5rem;
+  min-width: 0;
+  padding: 0.25rem 0.6rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+/* On a phone the name, the links and the box each take a line, the box at full width. */
+@media (max-width: 40rem) {
+  .site-header .site-name {
+    flex-basis: 100%;
+  }
+
+  .site-header-search {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .site-header-search input {
+    flex: 1;
+    width: auto;
+  }
+}
+
+/* Read by screen readers, never drawn: a label whose field already shows what it is for, such as
+   the search box with its placeholder. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .site-footer {
   display: flex;
   flex-wrap: wrap;
@@ -572,7 +618,8 @@ a {
 }
 
 .button,
-.posting-actions button {
+.posting-actions button,
+.search-page-form button {
   padding: 0.625rem 1rem;
   font: inherit;
   font-weight: 600;
@@ -715,7 +762,8 @@ a {
   overflow-wrap: anywhere;
 }
 
-.public-page-counts {
+/* The line of counts of a Public page and of /buscar. */
+.list-counts {
   margin: 0 0 1.5rem;
 }
 
@@ -725,6 +773,46 @@ a {
 
 .public-page-empty p {
   margin: 0 0 0.5rem;
+}
+
+/* The words searched are whatever was typed, a long unbroken one included. */
+.search-heading {
+  overflow-wrap: anywhere;
+}
+
+/* /buscar with no words: a box of the page's width with the site's filled button beside it, whose
+   look is the `.button` rule's. */
+.search-page-form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-page-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+/* Between the count and the cards, quiet: these are a hint, not matches. */
+.search-similar {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+/* Where the cards would be, with no box and no icon: what was not found, then the way to ask. */
+.search-nothing p {
+  margin: 0 0 0.75rem;
+}
+
+.search-nothing .search-nothing-found {
+  overflow-wrap: anywhere;
+  color: var(--muted);
 }
 
 /* Beside a card's title, quiet: only the poster sees it, and the card reads as any other. */

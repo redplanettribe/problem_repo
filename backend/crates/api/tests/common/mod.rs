@@ -176,6 +176,23 @@ pub async fn log_in(pool: &PgPool, member: &Member) -> String {
     cookie_header(&session_cookie(&token), SESSION_COOKIE)
 }
 
+/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is
+/// read back; the seed already stored her.
+pub async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
+    let member = Member::new(
+        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
+        Username::new("vecina").unwrap(),
+        CONSENT_VERSION,
+        OffsetDateTime::now_utc(),
+    );
+    let cookie = log_in(pool, &member).await;
+    LoggedIn {
+        member,
+        email: "vecina@example.test".to_owned(),
+        cookie,
+    }
+}
+
 /// Stands up a **Pending login**: a browser proved just now that it controls `email`
 /// (lowercase, as it is stored), which is no **Member**'s **Login**, and has yet to pick a
 /// **Username**. Answers the `Cookie` header that browser sends.
@@ -275,4 +292,28 @@ impl Buffer {
             })
             .collect()
     }
+}
+
+/// Puts back into `table` the rows of `rows`, a JSON array of `to_jsonb` rows, as a restore of a
+/// backup does. Generated columns, such as a Problem's `search`, are left for the database to
+/// compute, as `pg_restore` leaves them.
+pub async fn restore_rows(pool: &PgPool, table: &str, rows: &str) {
+    let columns: String = sqlx::query_scalar(
+        "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute
+         WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
+           AND attgenerated = ''",
+    )
+    .bind(table)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let sql = format!(
+        "INSERT INTO {table} ({columns})
+         SELECT {columns} FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
+    );
+    sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(rows)
+        .execute(pool)
+        .await
+        .unwrap();
 }
