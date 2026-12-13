@@ -31,14 +31,24 @@ export function problemPath({
   return slug ? `/problemas/${number}-${slug}` : `/problemas/${number}`;
 }
 
+/** The orders of the list: newest first, or by Votes, most first, ties newest first. */
+export type ListOrder = NonNullable<
+  NonNullable<paths["/api/v1/problems"]["get"]["parameters"]["query"]>["order"]
+>;
+
 /**
- * The first page of Problems, newest first.
+ * The first page of Problems in `order`, each with its count of Votes and whether the Member
+ * whose request is being rendered holds one, the API knowing who asks from the cookies the
+ * client forwards.
  *
  * A network failure rejects and an error status throws. Either way the error page renders,
  * because an empty list would claim there are no Problems.
  */
-export async function listProblems(): Promise<ProblemListItem[]> {
+export async function listProblems(
+  order: ListOrder,
+): Promise<ProblemListItem[]> {
   const { data, response } = await api.GET("/api/v1/problems", {
+    params: { query: { order } },
     cache: "no-store",
   });
   if (!data) {

@@ -7,8 +7,13 @@
     "title": "Problemas de la comunidad",
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
-    "intro": "Lo que necesitan las personas de Quito, del más reciente al más antiguo.",
+    "intro": "Lo que necesitan las personas de Quito.",
     "post": "Publicar un Problema",
+    "orders": {
+      "label": "Orden de la lista",
+      "newest": "Más recientes",
+      "mostVoted": "Más votados"
+    },
     "empty": {
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
@@ -22,6 +27,13 @@
   "Problem": {
     "postedBy": "Publicado por {username} el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>"
+  },
+  "Vote": {
+    "cast": "Votar",
+    "withdraw": "Quitar mi voto",
+    "castLabel": "Votar ({count, plural, one {# voto} other {# votos}})",
+    "withdrawLabel": "Quitar mi voto ({count, plural, one {# voto} other {# votos}})",
+    "blocked": "No se contó tu voto: tu acceso para publicar y votar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error."
   },
   "ProblemPage": {
     "back": "← Problemas",

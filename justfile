@@ -204,7 +204,7 @@ e2e: _env
         echo "e2e: no prod-local stack is running; start it with 'just prod-local --seed'" >&2
         exit 1
     }
-    e2e/run.sh "http://localhost:${port##*:}" {{ compose }} --profile prod logs --no-log-prefix prod
+    e2e/run.sh "http://localhost:${port##*:}" {{ compose }} --profile prod
 
 # Run every check CI runs
 check: check-backend check-frontend check-workflows check-infra check-docs

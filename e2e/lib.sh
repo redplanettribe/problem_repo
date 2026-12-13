@@ -12,10 +12,10 @@
 # every curl keeps those in its cookie jar, so the helpers carry them themselves, from
 # `Set-Cookie` to `Cookie`, as a browser does on localhost.
 
-# The site's origin, without a trailing slash, as PUBLIC_ORIGIN names it, and the command that
-# prints the `prod` container's log, as an array. run.sh sets both from its arguments.
+# The site's origin, without a trailing slash, as PUBLIC_ORIGIN names it, and the Compose
+# command that reaches the `prod` container, as an array. run.sh sets both from its arguments.
 E2E_URL=""
-E2E_LOGS=()
+E2E_COMPOSE=()
 
 # The check running now, which a failure names.
 E2E_CHECK="(no check started)"
@@ -281,11 +281,22 @@ expect_page() {
     grep -qF -- "$1" <<<"${E2E_BODY}" || fail "${E2E_PAGE} shows no $2"
 }
 
+# Narrows the page fetched last to one part of it, from the first occurrence of $1 to the first
+# $2 after it, both kept, which $3 describes; `read_form` and `expect_page` then read only that
+# part, such as one card of a list. Taken literally, as `expect_page` takes its text.
+look_within() {
+    local start="$1" end="$2" part
+    [[ "${E2E_BODY}" == *"${start}"* ]] || fail "${E2E_PAGE} shows no $3"
+    part="${start}${E2E_BODY#*"${start}"}"
+    [[ "${part}" == *"${end}"* ]] || fail "the $3 on ${E2E_PAGE} has no ${end}"
+    E2E_BODY="${part%%"${end}"*}${end}"
+}
+
 # The Login code the `prod` container's log holds for an address: the last one sent to it.
 login_code_for() {
     local email="$1" line code
     for _ in $(seq 10); do
-        line="$("${E2E_LOGS[@]}" 2>&1 | grep -F "\"address\":\"${email}\"" | tail -n 1 || true)"
+        line="$("${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "\"address\":\"${email}\"" | tail -n 1 || true)"
         if [[ "${line}" =~ \"code\":\"([0-9]{6})\" ]]; then
             code="${BASH_REMATCH[1]}"
             printf '%s' "${code}"
