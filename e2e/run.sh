@@ -193,6 +193,40 @@ expect_page ">${title}</a>" "title of Problem ${number}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to the page it is on"
 pass
 
+# "Lo que publicaste" on /perfil and the paragraph of the leave confirmation, each counting the
+# Problems still on the site of the Member logged in, Hidden ones included, as their own Public
+# page does.
+POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, sin tu nombre.</li>'
+POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio sin tu nombre y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, hazlo antes de dejar el sitio. '
+
+# /perfil and the leave confirmation count the one Problem the Member logged in posted, with a
+# link to their Public page at $1.
+expect_one_problem_counted() {
+    open_page /perfil
+    expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
+    expect_page "<p><a href=\"$1\">1 problema</a>.</p>" "\"1 problema.\" linking to $1"
+    expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
+    open_page /perfil/dejar
+    expect_page "${POSTS_TO_REMOVE}<a href=\"$1\">Publicaste 1 problema</a>.</li>" "paragraph with \"Publicaste 1 problema\" linking to $1"
+    [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
+}
+
+# /perfil says the Member logged in posted nothing, with a link to their Public page at $1, and
+# the leave confirmation is as it was before any Problem could be removed.
+expect_nothing_counted() {
+    open_page /perfil
+    expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
+    expect_page '<p>Todavía no has publicado nada.</p>' 'sentence "Todavía no has publicado nada."'
+    expect_page "<a href=\"$1\">Ver mi página pública</a>" "\"Ver mi página pública\" linking to $1"
+    open_page /perfil/dejar
+    expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, sin tu nombre."'
+    [[ "${E2E_BODY}" != *"${POSTS_TO_REMOVE}"* ]] || fail "/perfil/dejar tells a Member who has nothing on the site to remove it"
+}
+
+check "/perfil and the leave confirmation count the one Problem its Member posted, linking to their Public page"
+expect_one_problem_counted "${public_page}"
+pass
+
 check "another spelling of the Username answers 308 to the Public page, and no Member's address answers 404"
 request GET "/miembros/${username^^}"
 [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${public_page}" ]] ||
@@ -307,6 +341,10 @@ done
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows another Member the notice to its own Member"
 expect_page "${card}" "card of Problem ${number}"
+pass
+
+check "another Member, who posted nothing, finds a link to their Public page on /perfil and the leave confirmation as before"
+expect_nothing_counted "/miembros/${other_username}"
 # Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
 # a count of 0 are done.
 keep_session other
@@ -499,6 +537,10 @@ expect_page "<a href=\"${removal_page}\">Eliminar</a>" "\"Eliminar\" leading to 
 expect_no_edit_link "its poster once Hidden"
 pass
 
+check "/perfil and the leave confirmation still count the Hidden Problem to its poster"
+expect_one_problem_counted "${public_page}"
+pass
+
 # The confirmation page's form, which has no field, apart from the header's "Salir".
 CONFIRMATION=('<form class="form" action="/api/v1/problems/' '</form>' "confirmation form")
 
@@ -539,6 +581,10 @@ expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema 
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
 request GET "${problem}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
+pass
+
+check "once its one Problem is removed, /perfil says its poster posted nothing, and the leave confirmation is as before"
+expect_nothing_counted "${public_page}"
 pass
 
 echo "e2e: every check passed"

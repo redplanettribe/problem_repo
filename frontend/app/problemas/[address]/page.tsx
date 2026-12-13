@@ -11,8 +11,9 @@ import {
   problemPath,
   removalFormPath,
 } from "@/lib/api/problems";
+import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
-import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
@@ -62,11 +63,14 @@ export default async function ProblemPage({
   const [problem, query, member, t, tVote, format] = await Promise.all([
     problemAt(address),
     searchParams,
-    currentMemberWithCurrentConsent(),
+    currentMember(),
     getTranslations("ProblemPage"),
     getTranslations("Vote"),
     getFormatter(),
   ]);
+  // A Member who declines a new Privacy notice still reads a Problem they posted, to reach its
+  // "Eliminar" before leaving.
+  requireCurrentConsentUnlessTheirs(member, problem.postedByMe);
   // The API sends the browser here with `aviso=reporte` once it received a Report, stored or
   // not, so a script cannot tell which, and with `aviso=publicado` once the Member posted it,
   // or posted the same one moments before.

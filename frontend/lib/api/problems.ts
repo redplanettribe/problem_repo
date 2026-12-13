@@ -158,6 +158,37 @@ export async function readPublicPage(
 }
 
 /**
+ * How many Problems the Member who is logged in posted that are still on the site, their
+ * Hidden ones included, as `/perfil` and the leave confirmation count them. It is the total of
+ * their own Public page, read as them, so the three numbers cannot disagree (spec #249);
+ * `usernameFolded` is theirs, from `/api/v1/me`. One item is asked for, as only the total is
+ * read.
+ *
+ * Any failure throws, as does an answer that is not the Member's own page, so the error page
+ * renders rather than a count that leaves out their Hidden Problems.
+ */
+export async function countOwnProblems(
+  usernameFolded: string,
+): Promise<number> {
+  const { data, response } = await api.GET(
+    "/api/v1/members/{username}/problems",
+    {
+      params: { path: { username: usernameFolded }, query: { perPage: 1 } },
+      cache: "no-store",
+    },
+  );
+  if (!data) {
+    throw new Error(
+      `Reading the Member's own Public page answered ${response.status}`,
+    );
+  }
+  if (!data.isMe) {
+    throw new Error("The Member's own Public page was not read as theirs");
+  }
+  return data.problems.total;
+}
+
+/**
  * Every visible Problem's sitemap entry, in order of number.
  *
  * Any failure throws, so the sitemap fails rather than tell search engines that the Problems it

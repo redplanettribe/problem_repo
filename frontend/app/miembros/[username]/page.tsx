@@ -4,7 +4,8 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { PageLinks } from "@/components/page-links";
 import { publicPagePath } from "@/lib/api/problems";
-import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { currentMember } from "@/lib/api/members";
+import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { lastPage, pageNumber, publicPageAt } from "@/lib/public-page-address";
 import { ProblemList } from "@/components/problem-list";
 
@@ -38,10 +39,13 @@ export default async function PublicPage({
   const page = pageNumber(query.pagina);
   const [publicPage, member, t] = await Promise.all([
     publicPageAt(username, page),
-    currentMemberWithCurrentConsent(),
+    currentMember(),
     getTranslations("PublicPage"),
   ]);
   const { isMe, problems } = publicPage;
+  // A Member who declines a new Privacy notice still reads their own page, to remove what they
+  // posted before leaving.
+  requireCurrentConsentUnlessTheirs(member, isMe);
   // The marks the second line explains are those on the page being read, which is all the API
   // says about what is Hidden.
   const anyHidden = problems.items.some((problem) => problem.hidden);

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
@@ -18,10 +19,12 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function ProfilePage() {
   const member = await currentMemberWithCurrentConsent();
   if (!member) redirect("/entrar");
-  const [t, format] = await Promise.all([
+  const [t, format, posted] = await Promise.all([
     getTranslations("ProfilePage"),
     getFormatter(),
+    countOwnProblems(member.usernameFolded),
   ]);
+  const publicPage = publicPagePath(member.usernameFolded);
 
   return (
     <main className="page">
@@ -65,6 +68,29 @@ export default async function ProfilePage() {
           ),
         })}
       </p>
+      <section className="profile-section">
+        <h2>{t("posted.title")}</h2>
+        {posted > 0 ? (
+          <>
+            <p>
+              {t.rich("posted.problems", {
+                count: posted,
+                page: (chunks: ReactNode) => (
+                  <Link href={publicPage}>{chunks}</Link>
+                ),
+              })}
+            </p>
+            <p className="form-hint">{t("posted.hint")}</p>
+          </>
+        ) : (
+          <>
+            <p>{t("posted.nothing")}</p>
+            <p>
+              <Link href={publicPage}>{t("posted.link")}</Link>
+            </p>
+          </>
+        )}
+      </section>
       <section className="profile-section">
         <h2>{t("leave.title")}</h2>
         <p>{t("leave.body")}</p>
