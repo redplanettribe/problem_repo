@@ -1,5 +1,8 @@
 use domain::members::MemberId;
+use domain::problems::ListedRemoval;
+use domain::reports::ReportReason;
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use super::read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
@@ -121,13 +124,53 @@ pub async fn sitemap(pool: &PgPool) -> Result<Vec<ProblemSitemapEntryReadModel>,
 }
 
 /// Whether a record says the **Problem** numbered `number` was **Removed**, whoever removed it,
-/// so a maintainer's command can tell a number already removed from one never assigned.
-pub async fn removed(pool: &PgPool, number: i64) -> Result<bool, sqlx::Error> {
+/// so a maintainer's command can tell a number already removed from one never assigned, and a
+/// removal applied again after a restore skips one already recorded.
+pub async fn removed<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    number: i64,
+) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM removed_posts WHERE kind = 'problem' AND number = $1)
                AS "removed!""#,
         number,
     )
-    .fetch_one(pool)
+    .fetch_one(executor)
     .await
+}
+
+/// Every **Removed** **Problem's** removal at or after `since`, from the earliest to the
+/// latest, as the list of removals carries it. The records are never deleted, so it reaches as
+/// far back as `since` asks.
+pub async fn removals_since(
+    pool: &PgPool,
+    since: OffsetDateTime,
+) -> Result<Vec<ListedRemoval>, sqlx::Error> {
+    let removals = sqlx::query!(
+        "SELECT number, removed_at, removed_reason FROM removed_posts
+         WHERE kind = 'problem' AND removed_at >= $1
+         ORDER BY removed_at, number",
+        since,
+    )
+    .fetch_all(pool)
+    .await?;
+    removals
+        .into_iter()
+        .map(|removal| {
+            let reason = removal
+                .removed_reason
+                .map(|reason| {
+                    // The schema holds only the four reasons a hide takes.
+                    ReportReason::from_name(&reason).ok_or_else(|| {
+                        sqlx::Error::Decode("a removal has no reason the site knows".into())
+                    })
+                })
+                .transpose()?;
+            Ok(ListedRemoval {
+                number: removal.number,
+                removed_at: removal.removed_at,
+                reason,
+            })
+        })
+        .collect()
 }

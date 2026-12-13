@@ -30,6 +30,28 @@ impl Remover {
             Self::Maintainer(_) => None,
         }
     }
+
+    /// Why a maintainer removes; the poster gives no reason.
+    #[must_use]
+    pub const fn reason(self) -> Option<ReportReason> {
+        match self {
+            Self::Poster(_) => None,
+            Self::Maintainer(reason) => Some(reason),
+        }
+    }
+}
+
+/// A removal as the **Operator's** list of removals carries it, saved before a database
+/// backup is restored so that it can be applied again afterwards (spec #249, ADR 0017): the
+/// number, when it was removed, and the reason when a maintainer removed it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListedRemoval {
+    /// The **Removed** **Problem's** number.
+    pub number: i64,
+    /// When it was removed.
+    pub removed_at: OffsetDateTime,
+    /// Why a maintainer removed it; `None` when its poster did.
+    pub reason: Option<ReportReason>,
 }
 
 /// The hide of a **Problem** that was **Hidden** when it was removed, as the record keeps it:
@@ -73,11 +95,46 @@ impl RemovalRecord {
         remover: Remover,
         removed_at: OffsetDateTime,
     ) -> Self {
+        Self::of(
+            number,
+            posted_at,
+            posted_by,
+            hiding,
+            remover.reason(),
+            removed_at,
+        )
+    }
+
+    /// The record `removal` left before a database backup was restored, written again for the
+    /// **Problem** the restored database holds: posted at `posted_at` by `posted_by`, **Hidden**
+    /// as `hiding` says. It holds the listed date and reason, and keeps the poster, the hide
+    /// and nothing more by the rules of [`RemovalRecord::new`].
+    #[must_use]
+    pub fn again(
+        posted_at: OffsetDateTime,
+        posted_by: Option<MemberId>,
+        hiding: Option<&Hiding>,
+        removal: &ListedRemoval,
+    ) -> Self {
+        Self::of(
+            removal.number,
+            posted_at,
+            posted_by,
+            hiding,
+            removal.reason,
+            removal.removed_at,
+        )
+    }
+
+    fn of(
+        number: i64,
+        posted_at: OffsetDateTime,
+        posted_by: Option<MemberId>,
+        hiding: Option<&Hiding>,
+        removed_reason: Option<ReportReason>,
+        removed_at: OffsetDateTime,
+    ) -> Self {
         let recent = removed_at - posted_at <= POSTER_KEPT_FOR;
-        let removed_reason = match remover {
-            Remover::Poster(_) => None,
-            Remover::Maintainer(reason) => Some(reason),
-        };
         Self {
             number,
             posted_at,
@@ -216,5 +273,50 @@ mod tests {
             })
         );
         assert_eq!(record.posted_by(), None);
+    }
+
+    #[test]
+    fn a_removal_applied_again_holds_the_listed_date_and_reason_and_the_hide() {
+        let hidden_at = POSTED + Duration::hours(1);
+        let hiding = Hiding::new(
+            ReportReason::SpamOrAdvertising,
+            "Sells something",
+            hidden_at,
+        );
+        let removal = ListedRemoval {
+            number: 7,
+            removed_at: POSTED + Duration::hours(2),
+            reason: Some(ReportReason::SpamOrAdvertising),
+        };
+
+        let record = RemovalRecord::again(POSTED, Some(ana()), Some(&hiding), &removal);
+
+        assert_eq!(
+            record,
+            RemovalRecord::new(
+                7,
+                POSTED,
+                Some(ana()),
+                Some(&hiding),
+                Remover::Maintainer(ReportReason::SpamOrAdvertising),
+                POSTED + Duration::hours(2),
+            )
+        );
+    }
+
+    #[test]
+    fn a_posters_removal_applied_again_keeps_the_poster_only_within_a_day_of_the_posting() {
+        let listed = |removed_at| ListedRemoval {
+            number: 7,
+            removed_at,
+            reason: None,
+        };
+        let again = |age| RemovalRecord::again(POSTED, Some(ana()), None, &listed(POSTED + age));
+
+        assert_eq!(
+            again(POSTER_KEPT_FOR),
+            removed_by_ana_after(POSTER_KEPT_FOR)
+        );
+        assert_eq!(again(POSTER_KEPT_FOR + Duration::SECOND).posted_by(), None);
     }
 }

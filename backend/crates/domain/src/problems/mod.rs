@@ -11,4 +11,4 @@ pub use posting_cap::{
     CapReached, CapsInForce, FIRST_DAY, PostingCap, PostingCaps, StoredPosts, Wait,
 };
 pub use problem::{Problem, ProblemError, ProblemText};
-pub use removal::{POSTER_KEPT_FOR, RecordedHide, RemovalRecord, Remover};
+pub use removal::{ListedRemoval, POSTER_KEPT_FOR, RecordedHide, RemovalRecord, Remover};

@@ -5,12 +5,15 @@ use domain::problems::application::{
     RemovedProblem, Removing,
 };
 use domain::problems::{
-    CapsInForce, Hiding, Problem, ProblemError, ProblemText, RemovalRecord, Remover, StoredPosts,
+    CapsInForce, Hiding, ListedRemoval, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
+    StoredPosts,
 };
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use super::queries::removed;
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -280,6 +283,67 @@ impl ProblemRepository for PgProblemRepository<'_> {
         .await
         .map_err(failed("forget the posters of Removed Problems"))?;
         Ok(())
+    }
+
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            if removed(&mut *transaction, removal.number).await? {
+                return Ok(false);
+            }
+            // Locking the Problem's row orders this with a removal, a Vote, a Report or a hide
+            // under way, as a removal does.
+            let problem = sqlx::query!(
+                "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note
+                 FROM problems
+                 WHERE number = $1
+                 FOR UPDATE",
+                removal.number,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem) = problem else {
+                return Ok(false);
+            };
+            let hiding = stored_hiding(
+                problem.hidden_at,
+                problem.hidden_reason,
+                problem.hidden_note,
+            )?;
+            let record = RemovalRecord::again(
+                problem.created_at,
+                problem.posted_by.map(MemberId::new),
+                hiding.as_ref(),
+                removal,
+            );
+            erase(&mut transaction, problem.id, &record).await?;
+            transaction.commit().await?;
+            Ok(true)
+        };
+        remove.await.map_err(failed("remove the Problem again"))
+    }
+
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError> {
+        let keep = async {
+            let mut transaction = self.pool.begin().await?;
+            // A post takes its number while it holds a lock this one waits for, so no number
+            // is handed out between reading the sequence and moving it, and the sequence never
+            // moves back over one.
+            sqlx::query!("LOCK TABLE problems IN SHARE MODE")
+                .execute(&mut *transaction)
+                .await?;
+            sqlx::query!(
+                "SELECT setval('problems_number_seq', $1)
+                 FROM problems_number_seq
+                 WHERE $1 > CASE WHEN is_called THEN last_value ELSE last_value - 1 END",
+                number,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            transaction.commit().await
+        };
+        keep.await
+            .map_err(failed("keep the numbers of Removed Problems taken"))
     }
 }
 

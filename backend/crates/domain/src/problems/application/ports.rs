@@ -3,8 +3,8 @@ use time::OffsetDateTime;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
-    CapReached, CapsInForce, Hiding, PostingCap, Problem, ProblemError, ProblemText, Remover,
-    StoredPosts,
+    CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Problem, ProblemError, ProblemText,
+    Remover, StoredPosts,
 };
 
 /// Whether a stored **Problem** is in view or **Hidden**.
@@ -198,6 +198,19 @@ pub trait ProblemRepository {
         &self,
         posted_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
+
+    /// Erases again the **Problem** `removal` names, which a restored database backup holds
+    /// although it was removed after the backup was taken (ADR 0017): its row, its **Votes**
+    /// and its **Reports** are deleted and its record, as
+    /// [`RemovalRecord::again`](crate::problems::RemovalRecord::again) builds it, stored, in
+    /// one step. A number already recorded, and one no **Problem** has, are left alone.
+    /// Answers whether the Problem was erased again.
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError>;
+
+    /// Keeps every number up to `number` taken, so the next **Problem** posted takes a later
+    /// one even when the database was restored from a backup that never held them (ADR 0018).
+    /// Numbers already handed out past it are left as they are.
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
 }
 
 /// The **Problem** a **Vote** was cast on or withdrawn from.

@@ -12,6 +12,7 @@ mod hide_problem;
 mod ports;
 mod post_problem;
 mod posting_state;
+mod reapply_removals;
 mod remove_problem;
 mod remove_votes;
 mod unhide_problem;
@@ -30,6 +31,7 @@ pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
 };
 pub use posting_state::{PostingState, posting_state};
+pub use reapply_removals::reapply_removals;
 pub use remove_problem::{ProblemRemoved, RemoveProblemError, remove_problem};
 pub use remove_votes::{RemoveVotesError, remove_votes};
 pub use unhide_problem::{UnhideProblemError, unhide_problem};

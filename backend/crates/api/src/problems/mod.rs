@@ -22,7 +22,8 @@ pub use cleanup::clean_up;
 pub use http::{problem_number, problem_number_path, problem_path, routes};
 pub use infrastructure::{PgVoteRepository, by_number};
 pub use operator::{
-    ProblemCommandError, ProblemToHide, ProblemToRemove, UnreadableProblemCommand,
-    hide_problem_by_number, problem_number_given, remove_problem_by_number,
+    ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
+    RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,
+    problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
     unhide_problem_by_number,
 };

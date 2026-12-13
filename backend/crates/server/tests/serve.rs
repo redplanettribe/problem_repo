@@ -315,7 +315,32 @@ fn a_problem_command_it_does_not_know_is_refused_with_the_usage_line() {
             log.contains("|problem remove --number <n> --reason <category>"),
             "{log}"
         );
+        assert!(
+            log.contains("|problem removals --since <date>|problem reapply-removals"),
+            "{log}"
+        );
     }
+}
+
+#[test]
+fn problem_removals_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(&["problem", "removals", "--since", "01/12/2026"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/12/2026` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn problem_removals_without_a_date_is_refused_with_the_usage_line() {
+    let output = backend(&["problem", "removals"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("unknown `problem` command"), "{log}");
 }
 
 #[test]

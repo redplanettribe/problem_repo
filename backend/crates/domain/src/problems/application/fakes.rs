@@ -22,7 +22,7 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
-    CapsInForce, Hiding, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
+    CapsInForce, Hiding, ListedRemoval, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
 };
 use crate::reports::ReportReason;
 
@@ -46,6 +46,7 @@ pub struct InMemoryProblems {
     records: RefCell<Vec<RemovalRecord>>,
     edited: RefCell<BTreeMap<i64, OffsetDateTime>>,
     departed: RefCell<Vec<MemberId>>,
+    numbers_taken_through: Cell<i64>,
     failing: Cell<bool>,
 }
 
@@ -99,6 +100,40 @@ impl InMemoryProblems {
     /// order it was cast.
     pub fn votes(&self) -> Vec<(i64, MemberId)> {
         self.votes.borrow().clone()
+    }
+
+    /// The number the next **Problem** posted takes: past every stored one, every **Removed**
+    /// one, and every one kept taken, as a sequence never hands a number out twice (ADR 0018).
+    pub fn next_number(&self) -> i64 {
+        let last_stored = self.states.borrow().keys().max().copied();
+        let last_removed = self
+            .records
+            .borrow()
+            .iter()
+            .map(RemovalRecord::number)
+            .max();
+        let last = last_stored.max(last_removed).unwrap_or(0);
+        last.max(self.numbers_taken_through.get()) + 1
+    }
+
+    /// The **Problem** numbered `number` a **Member** posted, if it is still stored.
+    fn post(&self, number: i64) -> Option<Post> {
+        self.posts
+            .borrow()
+            .iter()
+            .find(|post| post.number == number)
+            .cloned()
+    }
+
+    /// Erases the **Problem** `record` names, its **Votes** and its **Reports**, and keeps the
+    /// record. Answers what went with it.
+    fn erase(&self, record: RemovalRecord) -> RemovedProblem {
+        let number = record.number();
+        self.records.borrow_mut().push(record);
+        self.posts.borrow_mut().retain(|post| post.number != number);
+        let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
+        let reports = drop_where(&mut self.reports.borrow_mut(), |about| *about == number);
+        RemovedProblem { votes, reports }
     }
 
     /// Makes every later call fail.
@@ -225,15 +260,7 @@ impl ProblemRepository for InMemoryProblems {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(Posting::CapReached(reached)),
         };
-        // A Removed Problem's number stays taken, as a sequence keeps it (ADR 0018).
-        let last_stored = self.states.borrow().keys().max().copied();
-        let last_removed = self
-            .records
-            .borrow()
-            .iter()
-            .map(RemovalRecord::number)
-            .max();
-        let number = last_stored.max(last_removed).map_or(1, |last| last + 1);
+        let number = self.next_number();
         self.states.borrow_mut().insert(number, ProblemState::Shown);
         self.posts.borrow_mut().push(Post {
             number,
@@ -262,12 +289,7 @@ impl ProblemRepository for InMemoryProblems {
         removed_at: OffsetDateTime,
     ) -> Result<Removing, RepositoryError> {
         self.check()?;
-        let post = self
-            .posts
-            .borrow()
-            .iter()
-            .find(|post| post.number == number)
-            .cloned();
+        let post = self.post(number);
         let posted_by = post.as_ref().map(|post| post.posted_by);
         if let Some(member_id) = remover.poster() {
             if self.departed.borrow().contains(&member_id) {
@@ -294,11 +316,7 @@ impl ProblemRepository for InMemoryProblems {
         // A Problem only `with_problem` stored was posted by nobody, at `NOW`.
         let posted_at = post.map_or(NOW, |post| post.problem.created_at());
         let record = RemovalRecord::new(number, posted_at, posted_by, hiding, remover, removed_at);
-        self.records.borrow_mut().push(record);
-        self.posts.borrow_mut().retain(|post| post.number != number);
-        let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
-        let reports = drop_where(&mut self.reports.borrow_mut(), |about| *about == number);
-        Ok(Removing::Removed(RemovedProblem { votes, reports }))
+        Ok(Removing::Removed(self.erase(record)))
     }
 
     async fn edit(
@@ -365,6 +383,38 @@ impl ProblemRepository for InMemoryProblems {
                 record.forget_poster();
             }
         }
+        Ok(())
+    }
+
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let number = removal.number;
+        let recorded = self
+            .records
+            .borrow()
+            .iter()
+            .any(|record| record.number() == number);
+        if recorded {
+            return Ok(false);
+        }
+        let Some(state) = self.states.borrow_mut().remove(&number) else {
+            return Ok(false);
+        };
+        let hiding = match &state {
+            ProblemState::Shown => None,
+            ProblemState::Hidden(hiding) => Some(hiding),
+        };
+        let post = self.post(number);
+        let posted_by = post.as_ref().map(|post| post.posted_by);
+        let posted_at = post.map_or(NOW, |post| post.problem.created_at());
+        self.erase(RemovalRecord::again(posted_at, posted_by, hiding, removal));
+        Ok(true)
+    }
+
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError> {
+        self.check()?;
+        let taken = self.numbers_taken_through.get().max(number);
+        self.numbers_taken_through.set(taken);
         Ok(())
     }
 }
