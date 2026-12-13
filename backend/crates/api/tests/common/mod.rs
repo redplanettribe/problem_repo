@@ -8,7 +8,9 @@
 // Each test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]
 
+use std::io;
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 
 use api::{
     AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
@@ -22,7 +24,7 @@ use axum::http::{Method, Request, StatusCode};
 use domain::members::application::{LoginAttemptRepository, start_session};
 use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use tower::ServiceExt;
@@ -241,4 +243,36 @@ pub async fn let_time_pass(pool: &PgPool, interval: &str) {
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// Every byte a log subscriber writes, shared with the test that reads it.
+#[derive(Clone, Default)]
+pub struct Buffer(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Buffer {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Buffer {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    /// Each line parsed as one JSON object.
+    pub fn lines(&self) -> Vec<Map<String, Value>> {
+        self.text()
+            .lines()
+            .map(|line| match serde_json::from_str(line) {
+                Ok(Value::Object(object)) => object,
+                _ => panic!("not a JSON object: {line}"),
+            })
+            .collect()
+    }
 }

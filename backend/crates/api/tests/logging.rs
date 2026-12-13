@@ -3,50 +3,20 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::io;
+mod common;
+
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use api::{AppState, LogFormat, router, subscriber};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
 
-/// Every byte the subscriber writes, shared with the test.
-#[derive(Clone, Default)]
-struct Buffer(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Buffer {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Buffer {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-
-    /// Each line parsed as one JSON object.
-    fn lines(&self) -> Vec<Map<String, Value>> {
-        self.text()
-            .lines()
-            .map(|line| match serde_json::from_str(line) {
-                Ok(Value::Object(object)) => object,
-                _ => panic!("not a JSON object: {line}"),
-            })
-            .collect()
-    }
-}
+use common::Buffer;
 
 /// Node's address as Rust sees it in the production container.
 const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);

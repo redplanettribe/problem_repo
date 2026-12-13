@@ -9,36 +9,12 @@
 
 mod common;
 
-use std::io;
-use std::sync::{Arc, Mutex};
-
 use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
 
-use common::{LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member};
-
-/// Every byte the subscriber writes, shared with the test.
-#[derive(Clone, Default)]
-struct Buffer(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Buffer {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Buffer {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-}
+use common::{Buffer, LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member};
 
 /// `member` presses the pill of the **Problem** numbered 1 on its page, at `path` under it.
 async fn press(pool: &PgPool, member: &LoggedIn, path: &str) -> StatusCode {
