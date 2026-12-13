@@ -32,6 +32,7 @@ jobs:
       migrations: ${{ steps.filter.outputs.migrations }}
       infra: ${{ steps.filter.outputs.infra }}
       image: ${{ steps.filter.outputs.image }}
+      e2e: ${{ steps.filter.outputs.e2e }}
       dependencies: ${{ steps.filter.outputs.dependencies }}
       workflows: ${{ steps.filter.outputs.workflows }}
     steps:
@@ -74,6 +75,15 @@ jobs:
               - "docker/**"
               - Dockerfile
               - .dockerignore
+            # The site check runs against the production image, so on the image's paths and its own.
+            e2e:
+              - *shared
+              - "backend/**"
+              - "frontend/**"
+              - "docker/**"
+              - Dockerfile
+              - .dockerignore
+              - "e2e/**"
             dependencies:
               - ".github/workflows/**"
               - .github/dependency-review-config.yml
@@ -86,6 +96,8 @@ jobs:
               - ".github/**"
               - justfile
               - Dockerfile
+              # `check-workflows` shellchecks the site check's scripts too.
+              - "e2e/**"
 
   backend:
     needs: changes
@@ -302,6 +314,29 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # The site check, `just e2e`: the production image run as `just prod-local --seed` runs it, its
+  # forms pressed with curl. Not in `just check`, as it builds the image and holds PROD_WEB_PORT.
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # renovate: datasource=github-releases depName=casey/just
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: just@1.59.0
+      - run: just prod-local --seed
+      - run: just e2e
+      - name: The prod container's log, when a step failed
+        if: failure()
+        run: docker compose --profile prod logs prod
+
   # New dependencies in every ecosystem (cargo, npm, actions): no high or critical advisory and
   # only licenses from the shared allowlist (supply-chain decision #24).
   dependency-review:
@@ -368,6 +403,7 @@ jobs:
       - migrations-immutable
       - infra
       - image
+      - e2e
       - dependency-review
       - workflows
       - docs

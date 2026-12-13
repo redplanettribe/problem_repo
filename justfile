@@ -195,6 +195,17 @@ smoke $url $version=`git rev-parse HEAD`:
         fail "/api/health/live reports ${live}, expected version ${version}"
     echo "smoke: ok: /api/health/live reports version ${version}"
 
+# Press the forms of the site `just prod-local --seed` started, as a browser, and follow each 303
+e2e:
+    #!/usr/bin/env bash
+    # Not in `check`: it needs the production image running. CI runs it in a job of its own.
+    set -euo pipefail
+    port="$({{ compose }} --profile prod port prod 8080)" || {
+        echo "e2e: no prod-local stack is running; start it with 'just prod-local --seed'" >&2
+        exit 1
+    }
+    e2e/run.sh "http://localhost:${port##*:}" {{ compose }} --profile prod logs --no-log-prefix prod
+
 # Run every check CI runs
 check: check-backend check-frontend check-workflows check-infra check-docs
 
@@ -257,8 +268,8 @@ check-frontend: _mountpoints
 # tracks. Then the issue forms and the issue chooser config in .github/ISSUE_TEMPLATE/ against
 # GitHub's issue-form and issue-config schemas. Last, shellcheck on the workflows' scripts under
 # .github/scripts/ and their tests (pr-title.sh's title rules, renovate-check.sh against fixture
-# repos, issue-forms-check.sh against fixture forms). docs-check.py, also under .github/scripts/,
-# is `check-docs`'s.
+# repos, issue-forms-check.sh against fixture forms), and on the site check's scripts under e2e/,
+# which CI's `e2e` job runs. docs-check.py, also under .github/scripts/, is `check-docs`'s.
 check-workflows:
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo {{ actionlint_image }} -color
     docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --env GH_TOKEN {{ zizmor_image }} .
@@ -266,7 +277,7 @@ check-workflows:
         .github/scripts/renovate-check.sh
     CHECK_JSONSCHEMA_IMAGE={{ check_jsonschema_image }} .github/scripts/issue-forms-check.sh
     docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
-        .github/scripts/*.sh .github/scripts/tests/run.sh
+        .github/scripts/*.sh .github/scripts/tests/run.sh e2e/*.sh
     RENOVATE_IMAGE={{ renovate_image }} CHECK_JSONSCHEMA_IMAGE={{ check_jsonschema_image }} \
         .github/scripts/tests/run.sh
 
