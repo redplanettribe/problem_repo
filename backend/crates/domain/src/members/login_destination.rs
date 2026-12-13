@@ -25,13 +25,6 @@ const MOST_VOTED: &str = "mas-votados";
 const PROBLEM_PAGE: &str = "problema-";
 
 impl LoginDestination {
-    /// The page of the **Problem** numbered `number`, or `None` when no **Problem** could have
-    /// that number: it is not positive.
-    #[must_use]
-    pub fn problem_page(number: i64) -> Option<Self> {
-        DestinationNumber::new(number).map(Self::ProblemPage)
-    }
-
     /// The destination's code, as the login page passes it on and as it is stored.
     #[must_use]
     pub fn code(self) -> String {
@@ -63,12 +56,6 @@ impl LoginDestination {
 pub struct DestinationNumber(i64);
 
 impl DestinationNumber {
-    /// `number`, when it is positive.
-    #[must_use]
-    pub const fn new(number: i64) -> Option<Self> {
-        if number > 0 { Some(Self(number)) } else { None }
-    }
-
     /// The number written as the site writes it: digits only, no sign, no leading zero, and
     /// small enough for the column. Any other spelling names no number, so one destination
     /// is never stored under two codes.
@@ -79,7 +66,10 @@ impl DestinationNumber {
         if !as_the_site_writes_it {
             return None;
         }
-        text.parse().ok().and_then(Self::new)
+        text.parse()
+            .ok()
+            .filter(|&number: &i64| number > 0)
+            .map(Self)
     }
 
     /// The number.
@@ -91,8 +81,6 @@ impl DestinationNumber {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used)]
-
     use super::*;
 
     #[test]
@@ -100,8 +88,8 @@ mod tests {
         for destination in [
             LoginDestination::PostingForm,
             LoginDestination::MostVoted,
-            LoginDestination::problem_page(12).unwrap(),
-            LoginDestination::problem_page(i64::MAX).unwrap(),
+            LoginDestination::ProblemPage(DestinationNumber(12)),
+            LoginDestination::ProblemPage(DestinationNumber(i64::MAX)),
         ] {
             assert_eq!(
                 LoginDestination::from_code(&destination.code()),
@@ -130,16 +118,13 @@ mod tests {
 
     #[test]
     fn a_problems_page_is_problema_and_its_number() {
-        let destination = LoginDestination::from_code("problema-12");
+        let destination = LoginDestination::ProblemPage(DestinationNumber(12));
 
-        assert_eq!(destination, LoginDestination::problem_page(12));
-        assert_eq!(destination.unwrap().code(), "problema-12");
-    }
-
-    #[test]
-    fn no_problem_has_a_number_that_is_not_positive() {
-        assert_eq!(LoginDestination::problem_page(0), None);
-        assert_eq!(LoginDestination::problem_page(-12), None);
+        assert_eq!(
+            LoginDestination::from_code("problema-12"),
+            Some(destination)
+        );
+        assert_eq!(destination.code(), "problema-12");
     }
 
     #[test]

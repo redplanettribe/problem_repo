@@ -390,10 +390,11 @@ async fn a_login_attempts_destination_takes_every_shape_on_the_list(pool: PgPool
         "problema-12",
         "problema-9223372036854775807",
     ] {
-        sqlx::query("UPDATE login_attempts SET destination = $1")
+        let updated = sqlx::query("UPDATE login_attempts SET destination = $1")
             .bind(destination)
             .execute(&pool)
-            .await
-            .unwrap();
+            .await;
+
+        assert!(updated.is_ok(), "{destination:?}: {updated:?}");
     }
 }
