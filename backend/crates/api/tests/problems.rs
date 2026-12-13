@@ -135,11 +135,12 @@ async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first
             )
         })
         .collect();
-    // Then the Problems with no Vote, newest first: 26 to 7, the sample search needs (spec
-    // #268), push 6 to the second page.
-    let none_from_26: Vec<(i64, i64)> = (11..=26).rev().map(|number| (number, 0)).collect();
+    // The newest of the Problems with no Vote fill the page, so 6 falls off it: search needs
+    // 7 to 26 in the sample (spec #268).
+    let no_vote_26_down_to_11: Vec<(i64, i64)> =
+        (11..=26).rev().map(|number| (number, 0)).collect();
     assert_eq!(listed[..4], [(1, 3), (4, 2), (2, 2), (5, 1)]);
-    assert_eq!(listed[4..], none_from_26);
+    assert_eq!(listed[4..], no_vote_26_down_to_11);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -402,7 +403,7 @@ async fn the_dev_seed_gives_the_sample_problems_counts_of_0_to_3_with_a_tie(pool
             (6, 0, names(&[])),
         ]
     );
-    // 7 to 26, the sample search needs, hold no Vote (spec #268).
+    // The Problems search needs (spec #268) leave every count above unchanged.
     assert!(
         once[6..]
             .iter()
@@ -480,7 +481,7 @@ async fn the_seeded_problems_are_posted_by_vecina_and_tendera_some_with_a_place(
             (6, Some("tendera".to_owned()), Some("Guayaquil".to_owned())),
         ]
     );
-    // tendera posted 7 to 26, the sample search needs (spec #268).
+    // The Problems search needs (spec #268) are tendera's, so vecina's Public page keeps its states.
     assert_eq!(seeded.len(), 26);
     assert!(
         seeded[6..]

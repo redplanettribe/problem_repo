@@ -385,8 +385,8 @@ SELECT setval(
 
 -- Votes that give the sample Problems different counts, so both orders of the list show
 -- something locally: 1 has 3, 2 and 4 tie at 2 (4, the newer, comes first), 5 has 1, and 6,
--- the Hidden 3 and 7 to 26 have none. vecina voted for 1 and 4 and not for the others, so logged in as
--- her the list shows Problems she voted for and Problems she did not.
+-- the Hidden 3 and 7 to 26 have none. vecina voted for 1 and 4 and not for the others, so
+-- logged in as her the list shows Problems she voted for and Problems she did not.
 INSERT INTO votes (problem_id, member_id, cast_at)
 VALUES
     ('019af5a0-6c00-7000-8000-000000000001', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-06 08:00:00-05'),

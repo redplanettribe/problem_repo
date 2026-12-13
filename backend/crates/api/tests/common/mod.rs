@@ -176,6 +176,23 @@ pub async fn log_in(pool: &PgPool, member: &Member) -> String {
     cookie_header(&session_cookie(&token), SESSION_COOKIE)
 }
 
+/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is
+/// read back; the seed already stored her.
+pub async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
+    let member = Member::new(
+        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
+        Username::new("vecina").unwrap(),
+        CONSENT_VERSION,
+        OffsetDateTime::now_utc(),
+    );
+    let cookie = log_in(pool, &member).await;
+    LoggedIn {
+        member,
+        email: "vecina@example.test".to_owned(),
+        cookie,
+    }
+}
+
 /// Stands up a **Pending login**: a browser proved just now that it controls `email`
 /// (lowercase, as it is stored), which is no **Member**'s **Login**, and has yet to pick a
 /// **Username**. Answers the `Cookie` header that browser sends.

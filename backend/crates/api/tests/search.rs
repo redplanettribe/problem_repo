@@ -7,7 +7,7 @@
 mod common;
 
 use api::{
-    CONSENT_VERSION, ProblemToHide, ProblemToRemove, hide_problem_by_number, problem_number_given,
+    ProblemToHide, ProblemToRemove, hide_problem_by_number, problem_number_given,
     remove_problem_by_number, unhide_problem_by_number,
 };
 use axum::body::Body;
@@ -16,9 +16,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, log_in, logged_in_member, send};
-use domain::members::{Member, MemberId, Username};
-use time::OffsetDateTime;
+use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, seeded_vecina, send};
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
 struct Stored<'a> {
@@ -942,14 +940,8 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
     // The Hidden Problem's word: held by it alone, found by nobody, its poster included, and
     // similar to nothing.
     assert_eq!(seeded_holding(&pool, "inventario").await, (1, 0, 0));
-    let vecina = Member::new(
-        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
-        Username::new("vecina").unwrap(),
-        CONSENT_VERSION,
-        OffsetDateTime::now_utc(),
-    );
-    let vecina = log_in(&pool, &vecina).await;
-    for cookie in [None, Some(vecina.as_str())] {
+    let vecina = seeded_vecina(&pool).await;
+    for cookie in [None, Some(vecina.cookie.as_str())] {
         let response = search_as(&pool, "inventario", cookie).await;
         assert_eq!(response.body, nothing_found("inventario"), "{cookie:?}");
     }
