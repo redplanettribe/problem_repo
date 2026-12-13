@@ -40,6 +40,5 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   - "En este momento no se pueden publicar problemas. Inténtalo más tarde." for a site-wide cap;
   - "Ya publicaste este problema." for a duplicate.
 - Reports and images take the same mechanism with their own numbers, each decided with its feature; **Votes** take none.
-  Amended 2026-12-12: this line first said that **Votes** took the mechanism too, with their own numbers, but when they were decided ([issue #158](https://github.com/redplanettribe/problem_repo/issues/158)) they took no limit at all, per **Member**, per client or across the site, and [spec #237](https://github.com/redplanettribe/problem_repo/issues/237) built them so.
-  One **Vote** per **Member** per **Problem** bounds them, and the login caps of [ADR 0015](0015-login-limits-are-counted-in-postgres-and-bound-to-the-browser.md) throttle creating Members; a cap is revisited only if counts are gamed.
-  The line is amended so that the ADR does not read as a promise of caps on **Votes**.
+  Amended 2026-12-12: this line first said that **Votes** took the mechanism too, with their own numbers, but when they were decided ([issue #158](https://github.com/redplanettribe/problem_repo/issues/158)) they took no limit at all, per **Member**, per client or across the site, and [spec #237](https://github.com/redplanettribe/problem_repo/issues/237) built them so; the line is amended so that it no longer reads as a promise of caps on **Votes**.
+  One **Vote** per **Member** per **Problem** bounds them, and the login caps of [ADR 0015](0015-login-limits-are-counted-in-postgres-and-bound-to-the-browser.md) throttle creating **Members**; a cap is revisited only if counts are gamed.

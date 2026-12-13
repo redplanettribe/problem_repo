@@ -193,7 +193,7 @@ It refuses a **Member** who is not **Blocked**, with a failure that says to bloc
 A block that has passed its date stops nobody, so the command refuses its **Member** too, even before the hourly cleanup lifts it.
 It is a command of its own rather than an option of `member block`, as `--hide-posts` is: that the **Votes** were the abuse is often seen only after the block, and blocking again would renew it.
 A **Blocked** **Member** who holds no **Votes** is answered that nothing changed, with success; no **Member** with that **Username** is a failure.
-The name is matched as the site matches one.
+The name is matched as the site matches one, so its capitals and accents do not matter.
 The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed`, never the **Username**.
 Unblocking gives none of the **Votes** back; a **Member** who left the site while **Blocked** has none left to remove, since leaving erased them.
 A database backup restored later brings back the **Votes** removed after it was taken: run the command again for each of those **Members**.
