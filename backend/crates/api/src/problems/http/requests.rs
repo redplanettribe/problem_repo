@@ -35,7 +35,7 @@ pub struct VoteForm {
 pub struct ListOrderParams {
     /// The order of the list; `newest` when left out. Any other value is a `400`.
     #[param(inline)]
-    order: Option<ListOrderParam>,
+    order: Option<ListOrderValue>,
 }
 
 /// How the list is ordered.
@@ -43,7 +43,7 @@ pub struct ListOrderParams {
 // parameter alone names.
 #[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum ListOrderParam {
+pub enum ListOrderValue {
     /// Newest first; the id breaks ties between equal timestamps.
     Newest,
     /// Most **Votes** first; equal counts go newest first, then by id.
@@ -53,8 +53,8 @@ pub enum ListOrderParam {
 impl From<ListOrderParams> for ListOrder {
     fn from(params: ListOrderParams) -> Self {
         match params.order {
-            None | Some(ListOrderParam::Newest) => Self::Newest,
-            Some(ListOrderParam::Votes) => Self::Votes,
+            None | Some(ListOrderValue::Newest) => Self::Newest,
+            Some(ListOrderValue::Votes) => Self::Votes,
         }
     }
 }

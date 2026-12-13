@@ -461,8 +461,8 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
     assert_eq!(vote_count(&pool).await, 0);
 }
 
-// Reading Votes: the count and whether the Member asking holds one, in the read of one Problem
-// and in the list, and the list ordered by Votes.
+// Reading **Votes**: the count and whether the **Member** asking holds one, in the read of one
+// **Problem** and in the list, and the list ordered by **Votes**.
 
 /// Stores `count` more **Problems** posted by `poster`, titled `Problema <number>`, the newest
 /// last, a day apart and all older than a day.

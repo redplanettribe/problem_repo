@@ -50,10 +50,10 @@ pub struct ProblemResponse {
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
-    /// How many **Votes** it holds, from 0, a **Blocked** Member's included.
+    /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
     #[schema(minimum = 0)]
     pub votes: i64,
-    /// Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+    /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
 }
@@ -112,10 +112,10 @@ pub struct ProblemListItemResponse {
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
-    /// How many **Votes** it holds, from 0, a **Blocked** Member's included.
+    /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
     #[schema(minimum = 0)]
     pub votes: i64,
-    /// Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+    /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
 }

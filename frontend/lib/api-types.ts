@@ -598,13 +598,13 @@ export interface components {
                  */
                 updatedAt: string;
                 /**
-                 * @description Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+                 * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
                  *     logged in.
                  */
                 votedByMe: boolean;
                 /**
                  * Format: int64
-                 * @description How many **Votes** it holds, from 0, a **Blocked** Member's included.
+                 * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
                  */
                 votes: number;
             }[];
@@ -691,13 +691,13 @@ export interface components {
              */
             updatedAt: string;
             /**
-             * @description Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+             * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
              *     logged in.
              */
             votedByMe: boolean;
             /**
              * Format: int64
-             * @description How many **Votes** it holds, from 0, a **Blocked** Member's included.
+             * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
              */
             votes: number;
         };
@@ -773,13 +773,13 @@ export interface components {
              */
             updatedAt: string;
             /**
-             * @description Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+             * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
              *     logged in.
              */
             votedByMe: boolean;
             /**
              * Format: int64
-             * @description How many **Votes** it holds, from 0, a **Blocked** Member's included.
+             * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
              */
             votes: number;
         };

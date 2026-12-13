@@ -1371,12 +1371,12 @@
                 },
                 "votedByMe": {
                   "type": "boolean",
-                  "description": "Whether the logged-in Member asking holds one of its **Votes**; false when nobody is\nlogged in."
+                  "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
                 },
                 "votes": {
                   "type": "integer",
                   "format": "int64",
-                  "description": "How many **Votes** it holds, from 0, a **Blocked** Member's included.",
+                  "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included.",
                   "minimum": 0
                 }
               }
@@ -1526,12 +1526,12 @@
           },
           "votedByMe": {
             "type": "boolean",
-            "description": "Whether the logged-in Member asking holds one of its **Votes**; false when nobody is\nlogged in."
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
           },
           "votes": {
             "type": "integer",
             "format": "int64",
-            "description": "How many **Votes** it holds, from 0, a **Blocked** Member's included.",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included.",
             "minimum": 0
           }
         }
@@ -1647,12 +1647,12 @@
           },
           "votedByMe": {
             "type": "boolean",
-            "description": "Whether the logged-in Member asking holds one of its **Votes**; false when nobody is\nlogged in."
+            "description": "Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is\nlogged in."
           },
           "votes": {
             "type": "integer",
             "format": "int64",
-            "description": "How many **Votes** it holds, from 0, a **Blocked** Member's included.",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** **Member's** included.",
             "minimum": 0
           }
         }
