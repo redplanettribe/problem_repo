@@ -209,7 +209,8 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 return Ok(Editing::NoMember);
             }
             // Locking the Problem's row makes a hide or a removal wait for the edit, so a
-            // Problem is never edited once it is Hidden. Only theirs.
+            // Problem is never edited once it is Hidden. Someone else's is not locked: it is
+            // answered as no Problem, whoever can see it.
             let problem = sqlx::query!(
                 r#"SELECT id, title, description, place, hidden_at IS NOT NULL AS "hidden!"
                    FROM problems

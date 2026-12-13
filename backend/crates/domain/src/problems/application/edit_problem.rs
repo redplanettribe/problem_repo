@@ -144,7 +144,7 @@ mod tests {
     use super::super::post_problem::{PostingRequest, post_problem};
     use super::*;
     use crate::members::Block;
-    use crate::members::application::fakes::{InMemoryOperator, NOW, address};
+    use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address};
     use crate::problems::Problem;
     use crate::reports::ReportReason;
 
@@ -156,7 +156,7 @@ mod tests {
         NOW + Duration::days(3)
     }
 
-    fn blocked_beto() -> crate::members::application::fakes::InMemoryMembers {
+    fn blocked_beto() -> InMemoryMembers {
         let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
         site().with_block(&address("beto"), block)
     }
@@ -175,7 +175,7 @@ mod tests {
     }
 
     fn edit(
-        members: &crate::members::application::fakes::InMemoryMembers,
+        members: &InMemoryMembers,
         problems: &InMemoryProblems,
         request: EditRequest<'_>,
     ) -> Result<ProblemEdited, EditProblemError> {

@@ -291,6 +291,20 @@ async fn a_blocked_member_is_sent_to_the_edit_page_named_as_stored_and_nothing_c
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_member_editing_a_problem_that_is_not_theirs_hears_about_the_block(pool: PgPool) {
+    ana_and_her_problem(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    block(&pool, "José").await;
+    let before = stored(&pool).await;
+
+    let response = edit(&pool, &jose, RETITLED).await;
+
+    // The block is checked before the Problem is looked for, so the edit page names it.
+    assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
+    assert_eq!(stored(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_broken_rule_sends_the_member_to_the_edit_page_with_the_posting_forms_code(
     pool: PgPool,
 ) {

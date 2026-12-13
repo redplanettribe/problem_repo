@@ -485,9 +485,10 @@ async fn edit_problem(
 }
 
 /// The page of a refused edit, named by the **Problem's** title as stored, which the refusal
-/// left as it was; read as `member_id` sees it, so a **Hidden** Problem of theirs is found.
-/// With no such **Problem**, as when a **Blocked** Member edits one that is not theirs, it is
-/// the bare number, which shows the Problem if anyone may see it.
+/// left as it was; read as `member_id` sees it, so a **Hidden** Problem of theirs is found. A
+/// **Blocked** Member is refused before the Problem is looked for, so theirs or not, any
+/// Problem they may see names the page. With none, it is the bare number, which renders the
+/// `404` page.
 async fn at_stored_title(
     state: &AppState,
     number: i64,

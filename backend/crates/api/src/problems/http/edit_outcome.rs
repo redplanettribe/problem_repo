@@ -10,20 +10,18 @@ use axum::response::Response;
 use domain::problems::ProblemError;
 use domain::problems::application::EditedProblem;
 
-use super::address::{problem_number_path, problem_path};
+use super::address::problem_path;
 use super::posting_outcome::refusal_code;
 use crate::http::redirect::see_other;
+
+// Nobody logged in, and no Problem this Member posted, are answered as for a removal.
+pub use super::removal_outcome::{log_in_first, no_problem};
 
 /// The page of the **Problem**, slug from its title as stored now, which says the changes
 /// were saved: they were, or there was nothing to change.
 pub fn saved(problem: &EditedProblem) -> Response {
     let page = problem_path(problem.number, &problem.title);
     see_other(format!("{page}?aviso=editado"))
-}
-
-/// To the login page, which then leads back to the **Problem's** page: nobody is logged in.
-pub fn log_in_first(number: i64) -> Response {
-    see_other(format!("/entrar?destino=problema-{number}"))
 }
 
 /// The edit page of the **Problem** numbered `number` and titled `title` as stored, which says
@@ -48,12 +46,6 @@ pub fn duplicate(number: i64, title: &str, duplicate: i64) -> Response {
 pub fn hidden(number: i64, title: &str) -> Response {
     let page = problem_path(number, title);
     see_other(format!("{page}?error=edicion-oculto"))
-}
-
-/// To the page of the number, which shows the **Problem** if anyone may see it and renders
-/// the `404` page otherwise: no **Problem** the **Member** posted has it.
-pub fn no_problem(number: i64) -> Response {
-    see_other(problem_number_path(number))
 }
 
 /// `/problemas/<number>-<slug>/editar`, the edit page of the **Problem**.
