@@ -416,22 +416,26 @@ async fn a_problem_posted_by_the_release_before_search_is_found_by_a_word_typed_
     // must be found by the search of the release that added the column.
     sqlx::query(
         "INSERT INTO problems (id, title, description, place, posted_by, created_at, updated_at)
-         VALUES (gen_random_uuid(), 'Organización del JARDÍN', 'Faltan árboles', 'Barrio Niño',
+         VALUES (gen_random_uuid(), 'Los baños del JARDÍN', 'Faltan árboles', 'Barrio Niño',
                  NULL, now(), now())",
     )
     .execute(&pool)
     .await
     .unwrap();
 
-    let response = send(&pool, Method::GET, "/api/v1/problems/search?q=jardin", None).await;
+    // Only the fold finds `banos`: the stemmer drops the í of `jardín` but keeps the ñ of `baños`.
+    let response = send(
+        &pool,
+        Method::GET,
+        "/api/v1/problems/search?q=banos+jardin",
+        None,
+    )
+    .await;
 
     assert_eq!(response.status, StatusCode::OK, "{}", response.body);
     assert_eq!(response.body["similar"], false);
     assert_eq!(response.body["total"], 1);
-    assert_eq!(
-        response.body["items"][0]["title"],
-        "Organización del JARDÍN"
-    );
+    assert_eq!(response.body["items"][0]["title"], "Los baños del JARDÍN");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
