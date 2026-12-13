@@ -8,7 +8,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use super::http::problem_number;
-use super::infrastructure::PgProblemRepository;
+use super::infrastructure::{PgProblemRepository, removed};
 use crate::operator_arguments::reason_names;
 
 /// What `backend problem hide`, `backend problem unhide` or `backend problem remove` was given
@@ -127,13 +127,10 @@ pub enum ProblemCommandError {
     /// The **Problem** was not **Hidden**.
     #[error("Problem {0} is not Hidden; nothing changed")]
     NotHidden(i64),
-    /// No **Problem** has the number: it was never assigned, or the **Problem** that had it
-    /// is already **Removed**. A maintainer's removal cannot tell the two apart, since a
-    /// record names no maintainer (spec #249).
-    #[error(
-        "no Problem has the number {0}: it was never assigned or is already Removed; nothing changed"
-    )]
-    NoProblemToRemove(i64),
+    /// The **Problem** was already **Removed**, by its poster or a maintainer, and its record
+    /// stays as it was.
+    #[error("Problem {0} is already Removed; nothing changed")]
+    AlreadyRemoved(i64),
     /// The database refused; why is already in the log, and the **Problem** is as it was.
     #[error("the database refused; the Problem is as it was")]
     Failed,
@@ -204,7 +201,7 @@ pub async fn remove_problem_by_number(
     pool: &PgPool,
     problem: &ProblemToRemove,
 ) -> Result<RemovedProblem, ProblemCommandError> {
-    let number = problem.number;
+    let number = problem.number();
     let remover = Remover::Maintainer(problem.reason);
     let removal = remove_problem(
         &PgProblemRepository::new(pool),
@@ -215,11 +212,19 @@ pub async fn remove_problem_by_number(
     .await;
     let removed = match removal {
         Ok(ProblemRemoved::Removed(removed)) => removed,
-        // Only the Member a record names hears that they removed it already, and a
-        // maintainer is no Member, so a number already Removed is no Problem.
+        // The use case tells only the Member a record names that they removed it already, so
+        // to a maintainer a number already Removed is no Problem; the record tells which.
         Ok(ProblemRemoved::AlreadyRemoved) | Err(RemoveProblemError::NoProblem) => {
-            return Err(ProblemCommandError::NoProblemToRemove(number));
+            return Err(match removed(pool, number).await {
+                Ok(true) => ProblemCommandError::AlreadyRemoved(number),
+                Ok(false) => ProblemCommandError::NoProblem(number),
+                Err(error) => {
+                    tracing::error!(%error, "cannot read whether the Problem was Removed");
+                    ProblemCommandError::Failed
+                }
+            });
         }
+        // A maintainer is no Member, so only storage can fail here, and the adapter logged why.
         Err(RemoveProblemError::NoMember | RemoveProblemError::Repository(_)) => {
             return Err(ProblemCommandError::Failed);
         }

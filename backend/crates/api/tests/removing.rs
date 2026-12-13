@@ -775,11 +775,11 @@ async fn a_maintainer_removing_a_number_no_problem_has_changes_nothing_and_says_
 
     let removed = maintainer_removes(&pool, "2", "spam").await;
 
-    assert_eq!(removed, Err(ProblemCommandError::NoProblemToRemove(2)));
+    assert_eq!(removed, Err(ProblemCommandError::NoProblem(2)));
     assert_eq!(stored(&pool).await, [1, 1, 0, 0]);
     assert_eq!(
-        ProblemCommandError::NoProblemToRemove(2).to_string(),
-        "no Problem has the number 2: it was never assigned or is already Removed; nothing changed"
+        ProblemCommandError::NoProblem(2).to_string(),
+        "no Problem has the number 2; nothing changed"
     );
 }
 
@@ -792,14 +792,18 @@ async fn a_maintainer_removing_a_removed_problem_changes_nothing_and_says_so(poo
     maintainer_removes(&pool, "2", "spam").await.unwrap();
     let before = records(&pool).await;
 
-    for number in ["1", "2"] {
-        let again = maintainer_removes(&pool, number, "other").await;
+    // The first removed by Ana, the second by a maintainer.
+    for (given, number) in [("1", 1), ("2", 2)] {
+        let again = maintainer_removes(&pool, given, "other").await;
 
-        let number: i64 = number.parse().unwrap();
-        assert_eq!(again, Err(ProblemCommandError::NoProblemToRemove(number)));
+        assert_eq!(again, Err(ProblemCommandError::AlreadyRemoved(number)));
     }
     assert_eq!(records(&pool).await, before);
     assert_eq!(stored(&pool).await, [0, 0, 0, 2]);
+    assert_eq!(
+        ProblemCommandError::AlreadyRemoved(2).to_string(),
+        "Problem 2 is already Removed; nothing changed"
+    );
 }
 
 #[test]

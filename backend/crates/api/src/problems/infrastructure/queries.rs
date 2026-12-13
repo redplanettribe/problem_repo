@@ -119,3 +119,15 @@ pub async fn sitemap(pool: &PgPool) -> Result<Vec<ProblemSitemapEntryReadModel>,
     .fetch_all(pool)
     .await
 }
+
+/// Whether a record says the **Problem** numbered `number` was **Removed**, whoever removed it,
+/// so a maintainer's command can tell a number already removed from one never assigned.
+pub async fn removed(pool: &PgPool, number: i64) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM removed_posts WHERE kind = 'problem' AND number = $1)
+               AS "removed!""#,
+        number,
+    )
+    .fetch_one(pool)
+    .await
+}
