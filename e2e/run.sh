@@ -121,8 +121,7 @@ press_pill() {
     [[ "${E2E_FORM_VALUES[${E2E_FIELD}]}" == "${desde}" ]] ||
         fail "the pill on ${page} sends desde=${E2E_FORM_VALUES[${E2E_FIELD}]}, not ${desde}"
     press
-    [[ "${E2E_LOCATION}" == "${page}#problema-${number}" ]] ||
-        fail "the 303 went to ${E2E_LOCATION}, not back to ${page}#problema-${number}"
+    expect_location "^${page//\?/\\?}#problema-${number}\$"
     follow
 }
 
@@ -151,8 +150,7 @@ open_page /
 look_within "${card}" '</article>' "card of Problem ${number}"
 read_form desde
 press
-[[ "${E2E_LOCATION}" == "/?error=voto-bloqueado#problema-${number}" ]] ||
-    fail "the 303 went to ${E2E_LOCATION}, not /?error=voto-bloqueado#problema-${number}"
+expect_location "^/\\?error=voto-bloqueado#problema-${number}\$"
 follow
 expect_page "No se contó tu voto: tu acceso para publicar y votar está bloqueado." "notice that the Vote was not counted"
 expect_pill Votar "Votar (0 votos)"

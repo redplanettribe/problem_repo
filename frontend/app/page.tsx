@@ -7,7 +7,7 @@ import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
-import { ListOrder } from "./_components/list-order";
+import { OrderLinks } from "./_components/order-links";
 import { ProblemList } from "./_components/problem-list";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -98,8 +98,8 @@ export default async function HomePage({
         <EmptyState />
       ) : (
         <>
-          <ListOrder byVotes={byVotes} />
-          {/* Logged out, the pill leads to login, which lands back on the list newest first by
+          <OrderLinks byVotes={byVotes} />
+          {/* Logged out, the pill leads to the login page, and logging in lands back on the list newest first by
               default, and on the list by Votes with `destino=mas-votados`. */}
           <ProblemList
             problems={problems}

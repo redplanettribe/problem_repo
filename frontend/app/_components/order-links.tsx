@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 
 // The two orders of the list, each a link to its own address, so either can be shared; the
 // current one is bold and marked for assistive technology.
-export async function ListOrder({ byVotes }: { byVotes: boolean }) {
+export async function OrderLinks({ byVotes }: { byVotes: boolean }) {
   const t = await getTranslations("HomePage.orders");
   return (
     <nav className="list-order" aria-label={t("label")}>

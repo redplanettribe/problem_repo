@@ -376,7 +376,7 @@ frontend/
                            a Blocked Member's refused Vote among them
     _components/           components only the root route's files use: the home page's
                            (problem-list.tsx, whose cards carry the id `problema-<number>` a
-                           Vote's 303 returns to, list-order.tsx, empty-state.tsx), the layout's
+                           Vote's 303 returns to, order-links.tsx, empty-state.tsx), the layout's
                            and the error boundaries' (request-id.tsx, server-error-page.tsx,
                            site-header.tsx, site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
@@ -414,7 +414,7 @@ frontend/
                            posted by and when, in the list and on its page; vote-pill.tsx, a
                            Problem's count of Votes, which for a Member is a plain form posted
                            to the API to cast a Vote or withdraw it, with `desde` naming where
-                           it was pressed, and for anybody else a link to login
+                           it was pressed, and for anybody else a link to the login page
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it
