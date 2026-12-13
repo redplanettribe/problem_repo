@@ -265,7 +265,8 @@ crates/api/src/
                            Member's blocks, take a Login's entry off and delete the lapsed
                            ones
       queries.rs           the read queries (login_email, member_with_username,
-                           departures_that_hold_a_member_id)
+                           departures_that_hold_a_member_id, and member_named, which the
+                           Problems feature's read of a Public page finds the Member with)
   problems/                the Problems feature, the shape a feature's reads copy
     mod.rs                 re-exports routes(), the Operator's commands, and for a feature that
                            hangs from a Problem, the read of one by number and its address;
@@ -278,7 +279,9 @@ crates/api/src/
     http/
       mod.rs
       routes.rs            the handlers (list, post_problem, read, sitemap, posting_state,
-                           cast_vote, withdraw_vote) and their #[utoipa::path] annotations
+                           cast_vote, withdraw_vote; public_page, the read of a Public page,
+                           served from public_page_routes() under /api/v1/members) and their
+                           #[utoipa::path] annotations
       requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts;
                            VoteForm, what the pill posts, with `desde`; ListOrderParams, the
                            list's `order`); private to http
@@ -294,16 +297,18 @@ crates/api/src/
                            ProblemListItemResponse for the list, with the excerpt and no
                            description, ProblemSitemapEntryResponse for the sitemap,
                            PostingStateResponse for the form's read, with its refusal and wait,
-                           PostedByResponse for Posted by), built with From, which adds the slug
+                           PostedByResponse for Posted by, PublicPageResponse and
+                           PublicPageProblemResponse for a Public page), built with From, which adds the slug
                            and the excerpt of the domain crate's `text` and the folded Username;
                            private to http
     infrastructure/
       mod.rs
-      queries.rs           the read queries (list, in its ListOrder, count, by_number, sitemap)
+      queries.rs           the read queries (list, in its ListOrder, count, by_number, sitemap,
+                           posted_by_member and count_posted_by_member for a Public page)
                            and visible_problems!, the one place that decides which Problems a
                            read shows: every one not Hidden, and to the Member a Hidden one is
-                           posted by, that one too; list and by_number count each Problem's
-                           Votes and whether the reader holds one
+                           posted by, that one too; list, by_number and posted_by_member
+                           count each Problem's Votes and whether the reader holds one
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
                            which reads problems directly, since it must find a Hidden one; a
                            post is one transaction that locks the Member's row, looks for the

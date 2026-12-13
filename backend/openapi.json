@@ -552,6 +552,97 @@
         ]
       }
     },
+    "/api/v1/members/{username}/problems": {
+      "get": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "What a **Member's** **Public page** shows, by their **Username** in any capitals and\naccents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is\nthat Member, and one page of the Problems they posted, newest first, each as the list shows\nit with whether it is **Hidden**.",
+        "description": "Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who\nposted nothing has an empty page. Nothing else about the Member is sent. Paging is the\nlist's, by offset.",
+        "operationId": "readPublicPage",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "The Member's Username, in any capitals and accents",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "The 1-based page number; defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "description": "Items per page; defaults to 20, and values above 100 are capped to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Member's Public page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No Member has this Username, as once they left the site, or it could not be one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems": {
       "get": {
         "tags": [
@@ -1571,6 +1662,56 @@
           }
         }
       },
+      "Page_PublicPageProblem": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "perPage",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ProblemListItem"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "hidden"
+                  ],
+                  "properties": {
+                    "hidden": {
+                      "type": "boolean",
+                      "description": "Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**\nProblem, so only they are ever sent `true`; why it was hidden is never sent."
+                    }
+                  }
+                }
+              ],
+              "description": "A Problem as a **Public page** lists it: as the list shows it, and whether a maintainer hid\nit."
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "perPage": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The page size actually used, after the cap.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of items across every page."
+          }
+        }
+      },
       "PendingLogin": {
         "type": "string",
         "description": "Whether a login attempt is a Pending login: its Login code was verified for an address\nthat is no Member's Login, and the person has yet to pick a Username and consent.",
@@ -1890,6 +2031,34 @@
             "type": "string",
             "format": "date-time",
             "description": "RFC 3339."
+          }
+        }
+      },
+      "PublicPage": {
+        "type": "object",
+        "description": "What a **Member's** **Public page** shows: their **Username** and one page of the Problems\nthey posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a\nblock (ADR 0021).",
+        "required": [
+          "username",
+          "usernameFolded",
+          "isMe",
+          "problems"
+        ],
+        "properties": {
+          "isMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking is the one the page is of, who alone is sent\ntheir **Hidden** Problems; false when nobody is logged in."
+          },
+          "problems": {
+            "$ref": "#/components/schemas/Page_PublicPageProblem",
+            "description": "One page of the Problems they posted, newest first. `total` counts what the asker sees,\nso the Member's own **Hidden** ones only to them."
+          },
+          "username": {
+            "type": "string",
+            "description": "The **Username**, exactly as the Member typed it, which is how the page shows it."
+          },
+          "usernameFolded": {
+            "type": "string",
+            "description": "The **Username's** folded form, which is the page's address: lowercased, accents\nremoved, ñ read as n."
           }
         }
       },

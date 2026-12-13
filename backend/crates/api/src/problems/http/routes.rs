@@ -2,7 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
-use domain::members::MemberId;
+use domain::members::{MemberId, Username};
 use domain::problems::Remover;
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
@@ -20,12 +20,13 @@ use super::removal_outcome;
 use super::requests::{ListOrderParams, ProblemForm, VoteForm};
 use super::responses::{
     PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse,
+    PublicPageProblemResponse, PublicPageResponse,
 };
 use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
-use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{self, ListOrder, PgProblemRepository, PgVoteRepository};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
@@ -39,6 +40,87 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(withdraw_vote))
         .routes(routes!(edit_problem))
         .routes(routes!(remove_problem))
+}
+
+/// The routes of the Problems a **Member** posted, relative to where `app` nests them: beside
+/// the Members feature's, since the path names the Member, as the **Public page's** own
+/// address does (ADR 0021).
+pub fn public_page_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(public_page))
+}
+
+/// What a **Member's** **Public page** shows, by their **Username** in any capitals and
+/// accents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is
+/// that Member, and one page of the Problems they posted, newest first, each as the list shows
+/// it with whether it is **Hidden**.
+///
+/// Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
+/// posted nothing has an empty page. Nothing else about the Member is sent. Paging is the
+/// list's, by offset.
+#[utoipa::path(
+    get,
+    path = "/members/{username}/problems",
+    tag = "problems",
+    operation_id = "readPublicPage",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("username" = String, Path, description = "The Member's Username, in any capitals and accents"),
+        PageParams,
+    ),
+    responses(
+        (status = OK, description = "The Member's Public page", body = PublicPageResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Member has this Username, as once they left the site, or it could \
+                           not be one",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn public_page(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    username: Result<Path<String>, PathRejection>,
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> Result<Json<PublicPageResponse>, AppError> {
+    let Path(username) = username.map_err(|_| AppError::NoMember)?;
+    let Query(params) = params?;
+    let page = PageRequest::try_from(params)?;
+    // Folded by the `domain` crate, but not `Username::new`: a Member's name must still be found
+    // if a rule tightened or a list grew after they picked it, and a text that could not be a
+    // Username folds to no Member's and answers the `404` of a name nobody has.
+    let username = Username::from_storage(username);
+    let (owner, username) = member_named(&state.pool, &username)
+        .await?
+        .ok_or(AppError::NoMember)?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let problems =
+        infrastructure::posted_by_member(&state.pool, owner, page.limit(), page.offset(), reader)
+            .await?;
+    let total = infrastructure::count_posted_by_member(&state.pool, owner, reader).await?;
+    let items = problems
+        .into_iter()
+        .map(PublicPageProblemResponse::from)
+        .collect();
+    let is_me = reader == Some(owner);
+    Ok(Json(PublicPageResponse::new(
+        &username,
+        is_me,
+        Page::new(page, items, total),
+    )))
 }
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its

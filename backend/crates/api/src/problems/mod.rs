@@ -19,7 +19,7 @@ mod infrastructure;
 mod operator;
 
 pub use cleanup::clean_up;
-pub use http::{problem_number, problem_number_path, problem_path, routes};
+pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
 pub use infrastructure::{PgVoteRepository, by_number};
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

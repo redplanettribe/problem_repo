@@ -37,6 +37,13 @@ macro_rules! visible_problems {
             $(, $arg)*
         )
     };
+    (to $reader:expr, query_scalar!($select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
+        sqlx::query_scalar!(
+            $select + " FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) " + $rest,
+            $reader
+            $(, $arg)*
+        )
+    };
 }
 
 /// The order of the list.
@@ -111,6 +118,53 @@ pub async fn by_number(
         number,
     ))
     .fetch_optional(pool)
+    .await
+}
+
+/// At most `limit` of the Problems `member` posted that `reader` sees, after skipping
+/// `offset`, newest first, each with whether `reader` holds a **Vote** on it: the list of their
+/// **Public page**. `member`'s own **Hidden** ones are among them only when `reader` is
+/// `member`.
+pub async fn posted_by_member(
+    pool: &PgPool,
+    member: MemberId,
+    limit: i64,
+    offset: i64,
+    reader: Option<MemberId>,
+) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_problems!(to reader, query_as!(
+        ProblemReadModel,
+        r#"SELECT id, number, title, description, place,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            COALESCE(posted_by = $1, false) AS "posted_by_me!",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at, edited_at,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
+            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $1)
+                AS "voted_by_me!""#,
+        "AND posted_by = $2 ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4",
+        member.as_uuid(),
+        limit,
+        offset,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// The number of Problems `member` posted that `reader` sees, across every page of
+/// [`posted_by_member`].
+pub async fn count_posted_by_member(
+    pool: &PgPool,
+    member: MemberId,
+    reader: Option<MemberId>,
+) -> Result<i64, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_problems!(to reader, query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND posted_by = $2",
+        member.as_uuid(),
+    ))
+    .fetch_one(pool)
     .await
 }
 

@@ -17,4 +17,4 @@ mod routes;
 mod vote_outcome;
 
 pub use address::{problem_number, problem_number_path, problem_path};
-pub use routes::routes;
+pub use routes::{public_page_routes, routes};

@@ -71,7 +71,11 @@ const OPENAPI_PATH: &str = "/api/v1/openapi.json";
 fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
-        .nest("/api/v1", members::routes())
+        // The Problems a Member posted sit under the Member, as their Public page does.
+        .nest(
+            "/api/v1",
+            members::routes().merge(problems::public_page_routes()),
+        )
         // A Report hangs from the Problem it is about, so its route sits under the Problem's.
         .nest(
             "/api/v1/problems",

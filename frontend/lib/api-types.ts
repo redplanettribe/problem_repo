@@ -238,6 +238,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/members/{username}/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a **Member's** **Public page** shows, by their **Username** in any capitals and
+         *     accents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is
+         *     that Member, and one page of the Problems they posted, newest first, each as the list shows
+         *     it with whether it is **Hidden**.
+         * @description Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
+         *     posted nothing has an empty page. Nothing else about the Member is sent. Paging is the
+         *     list's, by offset.
+         */
+        get: operations["readPublicPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems": {
         parameters: {
             query?: never;
@@ -695,6 +720,27 @@ export interface components {
              */
             total: number;
         };
+        Page_PublicPageProblem: {
+            items: (components["schemas"]["ProblemListItem"] & {
+                /**
+                 * @description Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
+                 *     Problem, so only they are ever sent `true`; why it was hidden is never sent.
+                 */
+                hidden: boolean;
+            })[];
+            /** Format: int32 */
+            page: number;
+            /**
+             * Format: int32
+             * @description The page size actually used, after the cap.
+             */
+            perPage: number;
+            /**
+             * Format: int64
+             * @description The number of items across every page.
+             */
+            total: number;
+        };
         /**
          * @description Whether a login attempt is a Pending login: its Login code was verified for an address
          *     that is no Member's Login, and the person has yet to pick a Username and consent.
@@ -892,6 +938,30 @@ export interface components {
              * @description RFC 3339.
              */
             updatedAt: string;
+        };
+        /**
+         * @description What a **Member's** **Public page** shows: their **Username** and one page of the Problems
+         *     they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
+         *     block (ADR 0021).
+         */
+        PublicPage: {
+            /**
+             * @description Whether the logged-in **Member** asking is the one the page is of, who alone is sent
+             *     their **Hidden** Problems; false when nobody is logged in.
+             */
+            isMe: boolean;
+            /**
+             * @description One page of the Problems they posted, newest first. `total` counts what the asker sees,
+             *     so the Member's own **Hidden** ones only to them.
+             */
+            problems: components["schemas"]["Page_PublicPageProblem"];
+            /** @description The **Username**, exactly as the Member typed it, which is how the page shows it. */
+            username: string;
+            /**
+             * @description The **Username's** folded form, which is the page's address: lowercased, accents
+             *     removed, ñ read as n.
+             */
+            usernameFolded: string;
         };
         Ready: {
             status: components["schemas"]["ReadyStatus"];
@@ -1360,6 +1430,61 @@ export interface operations {
             };
             /** @description The request did not come from the site itself */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readPublicPage: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Member's Username, in any capitals and accents */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Member's Public page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Member has this Username, as once they left the site, or it could not be one */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

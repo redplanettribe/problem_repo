@@ -11,6 +11,7 @@ use domain::problems::application::PostingState;
 use domain::problems::{CapReached, Wait};
 use domain::text;
 
+use crate::http::pagination::Page;
 use crate::problems::infrastructure::{ProblemReadModel, ProblemSitemapEntryReadModel};
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
@@ -279,6 +280,65 @@ impl From<Wait> for WaitResponse {
         match wait {
             Wait::Minutes(minutes) => Self::Minutes(minutes),
             Wait::Hours(hours) => Self::Hours(hours),
+        }
+    }
+}
+
+/// What a **Member's** **Public page** shows: their **Username** and one page of the Problems
+/// they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
+/// block (ADR 0021).
+// Named `PublicPage` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PublicPage)]
+pub struct PublicPageResponse {
+    /// The **Username**, exactly as the Member typed it, which is how the page shows it.
+    pub username: String,
+    /// The **Username's** folded form, which is the page's address: lowercased, accents
+    /// removed, ñ read as n.
+    pub username_folded: String,
+    /// Whether the logged-in **Member** asking is the one the page is of, who alone is sent
+    /// their **Hidden** Problems; false when nobody is logged in.
+    pub is_me: bool,
+    /// One page of the Problems they posted, newest first. `total` counts what the asker sees,
+    /// so the Member's own **Hidden** ones only to them.
+    pub problems: Page<PublicPageProblemResponse>,
+}
+
+impl PublicPageResponse {
+    pub fn new(
+        username: &Username,
+        is_me: bool,
+        problems: Page<PublicPageProblemResponse>,
+    ) -> Self {
+        Self {
+            username: username.as_typed().to_owned(),
+            username_folded: username.folded().to_owned(),
+            is_me,
+            problems,
+        }
+    }
+}
+
+/// A Problem as a **Public page** lists it: as the list shows it, and whether a maintainer hid
+/// it.
+// Named `PublicPageProblem` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PublicPageProblem)]
+pub struct PublicPageProblemResponse {
+    #[serde(flatten)]
+    pub item: ProblemListItemResponse,
+    /// Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
+    /// Problem, so only they are ever sent `true`; why it was hidden is never sent.
+    pub hidden: bool,
+}
+
+impl From<ProblemReadModel> for PublicPageProblemResponse {
+    fn from(problem: ProblemReadModel) -> Self {
+        Self {
+            hidden: problem.hidden,
+            item: ProblemListItemResponse::from(problem),
         }
     }
 }

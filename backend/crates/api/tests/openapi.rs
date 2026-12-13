@@ -81,6 +81,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
+            "/api/v1/members/{username}/problems",
             "/api/v1/problems",
             "/api/v1/problems/posting",
             "/api/v1/problems/sitemap",
@@ -341,6 +342,57 @@ fn the_read_of_one_problem_says_whether_the_reader_posted_it_and_when_it_was_edi
     assert_eq!(problem["properties"]["editedAt"]["format"], "date-time");
     assert!(required.contains(&json!("postedByMe")));
     assert!(required.contains(&json!("editedAt")));
+}
+
+#[test]
+fn the_public_pages_read_takes_a_username_and_a_page_and_the_session_cookie_without_needing_one() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/members/{username}/problems"]["get"];
+    let parameters: Vec<(&str, &str)> = read["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        parameters,
+        [
+            ("username", "path"),
+            ("page", "query"),
+            ("perPage", "query")
+        ]
+    );
+    assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(read["responses"]["400"].is_object());
+    assert!(read["responses"]["404"].is_object());
+}
+
+#[test]
+fn the_public_pages_read_carries_the_username_whether_it_is_mine_and_a_page_of_problems() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let page = &schemas["PublicPage"];
+
+    assert_eq!(
+        page["required"],
+        json!(["username", "usernameFolded", "isMe", "problems"])
+    );
+    assert_eq!(page["properties"]["isMe"]["type"], "boolean");
+    let problems = &schemas["Page_PublicPageProblem"];
+    assert_eq!(
+        problems["required"],
+        json!(["items", "page", "perPage", "total"])
+    );
+    let item = &problems["properties"]["items"]["items"]["allOf"];
+    assert_eq!(item[0]["$ref"], "#/components/schemas/ProblemListItem");
+    assert_eq!(item[1]["properties"]["hidden"]["type"], "boolean");
+    assert_eq!(item[1]["required"], json!(["hidden"]));
 }
 
 #[test]
