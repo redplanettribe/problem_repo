@@ -16,22 +16,22 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
 - **A Member posts a Problem.**
   A **Member** posts a **Problem** from the form at `/publicar`, and it shows who it was **posted by**.
   The site opens with the least moderation it can: anyone can report a post to the **Operator**, and a maintainer can hide it and block whoever posted it ([spec #202](https://github.com/redplanettribe/problem_repo/issues/202)).
+- **A Member votes for a Problem.**
+  A **Vote** says the **Problem** deserves a **Solution**: every **Problem** shows its count of **Votes**, a **Member** casts and withdraws theirs from the list and from the **Problem's** page, and the list can be ordered by **Votes**, so people who build know where the need is greatest ([spec #237](https://github.com/redplanettribe/problem_repo/issues/237)).
 
 ## Now: open for posting
 
-A **Member** can post a **Problem** today, but nobody can yet vote for one, post a **Solution** that **addresses** it, or search for it.
+A **Member** can post a **Problem** and vote for one today, but nobody can yet post a **Solution** that **addresses** it, or search for it.
 These entries, built in this order, make the site usable by the community.
 When the last one ships, the site is announced in Quito.
 
 1. **Each Problem has its own page.**
    A **Problem** gets an address that can be shared and found by search engines ([spec #188](https://github.com/redplanettribe/problem_repo/issues/188)).
-2. **A Member votes for a Problem.**
-   A **Vote** says the **Problem** deserves a **Solution**, and the list can be ordered by **Votes**, so people who build know where the need is greatest.
-3. **A Member posts a Solution.**
+2. **A Member posts a Solution.**
    A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
-4. **A Member edits or removes what they posted.**
+3. **A Member edits or removes what they posted.**
    A **Member's** **Public page** lists what they posted.
-5. **Anyone searches Problems and Solutions by keyword.**
+4. **Anyone searches Problems and Solutions by keyword.**
 
 ## Next
 
