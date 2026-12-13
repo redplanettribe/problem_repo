@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use domain::members::Username;
 use domain::problems::application::PostingState;
 use domain::problems::{CapReached, Wait};
 use domain::text;
@@ -37,10 +38,12 @@ pub struct ProblemResponse {
     // Sent as null rather than left out, so the contract marks it required, as `posted_by`.
     #[schema(required = true)]
     pub place: Option<String>,
-    /// The **Username** of the **Member** it was posted by, as they write it; null once they
-    /// left the site (ADR 0017).
+    /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
-    pub posted_by: Option<String>,
+    pub posted_by: Option<PostedByResponse>,
+    /// Whether the logged-in **Member** asking posted it, so the page offers them "Editar" and
+    /// "Eliminar"; false when nobody is logged in.
+    pub posted_by_me: bool,
     /// Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**
     /// Problem, so only they are ever sent `true`; why it was hidden is never sent.
     pub hidden: bool,
@@ -50,6 +53,11 @@ pub struct ProblemResponse {
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    /// When its poster last edited it, RFC 3339; null when they never did. An edit keeps no
+    /// earlier version, only this date.
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required = true)]
+    pub edited_at: Option<OffsetDateTime>,
     /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
     #[schema(minimum = 0)]
     pub votes: i64,
@@ -68,12 +76,38 @@ impl From<ProblemReadModel> for ProblemResponse {
             excerpt: text::excerpt(&problem.description),
             description: problem.description,
             place: problem.place,
-            posted_by: problem.posted_by,
+            posted_by: problem.posted_by.map(PostedByResponse::from),
+            posted_by_me: problem.posted_by_me,
             hidden: problem.hidden,
             created_at: problem.created_at,
             updated_at: problem.updated_at,
+            edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+        }
+    }
+}
+
+/// The **Member** a Problem is **posted by**, as the site names them and as the address of their
+/// **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+// Named `PostedBy` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PostedBy)]
+pub struct PostedByResponse {
+    /// The **Username**, exactly as the Member typed it, which is how the site shows it.
+    pub username: String,
+    /// The **Username's** folded form: lowercased, accents removed, ñ read as n.
+    pub username_folded: String,
+}
+
+impl From<String> for PostedByResponse {
+    /// The folding is the `domain` crate's, applied again to the stored name.
+    fn from(username: String) -> Self {
+        let username = Username::from_storage(username);
+        Self {
+            username_folded: username.folded().to_owned(),
+            username: username.as_typed().to_owned(),
         }
     }
 }
@@ -102,10 +136,9 @@ pub struct ProblemListItemResponse {
     // Sent as null rather than left out, so the contract marks it required, as `posted_by`.
     #[schema(required = true)]
     pub place: Option<String>,
-    /// The **Username** of the **Member** it was posted by, as they write it; null once they
-    /// left the site (ADR 0017).
+    /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
-    pub posted_by: Option<String>,
+    pub posted_by: Option<PostedByResponse>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -129,7 +162,7 @@ impl From<ProblemReadModel> for ProblemListItemResponse {
             title: problem.title,
             excerpt: text::excerpt(&problem.description),
             place: problem.place,
-            posted_by: problem.posted_by,
+            posted_by: problem.posted_by.map(PostedByResponse::from),
             created_at: problem.created_at,
             updated_at: problem.updated_at,
             votes: problem.votes,

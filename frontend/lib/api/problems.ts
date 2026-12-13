@@ -4,6 +4,8 @@ import { api } from "./client";
 export type Problem = components["schemas"]["Problem"];
 /** A Problem as the list shows it: its excerpt, not its whole description. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
+/** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
+export type PostedBy = components["schemas"]["PostedBy"];
 /** A Problem as the sitemap lists it: its address's parts and when it last changed. */
 export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
 /** Whether the Member asking may post a Problem now, and if not, why and for how long. */

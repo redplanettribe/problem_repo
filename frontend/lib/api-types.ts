@@ -570,6 +570,11 @@ export interface components {
             email: string;
             /** @description The Username, exactly as the Member typed it. */
             username: string;
+            /**
+             * @description The Username's folded form, which the address of the Member's **Public page** spells:
+             *     lowercased, accents removed, ñ read as n (ADR 0013, ADR 0021).
+             */
+            usernameFolded: string;
         };
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
@@ -653,11 +658,7 @@ export interface components {
                 number: number;
                 /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
                 place: string | null;
-                /**
-                 * @description The **Username** of the **Member** it was posted by, as they write it; null once they
-                 *     left the site (ADR 0017).
-                 */
-                postedBy: string | null;
+                postedBy: components["schemas"]["PostedBy"] | null;
                 /**
                  * @description The decorative part of its address, derived from the current title: lowercase `a` to
                  *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -701,6 +702,16 @@ export interface components {
          */
         PendingLogin: "none" | "live" | "expired";
         /**
+         * @description The **Member** a Problem is **posted by**, as the site names them and as the address of their
+         *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
+         */
+        PostedBy: {
+            /** @description The **Username**, exactly as the Member typed it, which is how the site shows it. */
+            username: string;
+            /** @description The **Username's** folded form: lowercased, accents removed, ñ read as n. */
+            usernameFolded: string;
+        };
+        /**
          * @description Why a post would be refused now. A block is answered before any cap, as the post checks
          *     it first, and the whole site's cap before the Member's.
          * @enum {string}
@@ -724,6 +735,12 @@ export interface components {
             /** @description The whole text, line breaks included. */
             description: string;
             /**
+             * Format: date-time
+             * @description When its poster last edited it, RFC 3339; null when they never did. An edit keeps no
+             *     earlier version, only this date.
+             */
+            editedAt: string | null;
+            /**
              * @description The start of the description read as one line: at most 280 characters, ending in "…"
              *     when anything was cut.
              */
@@ -746,11 +763,12 @@ export interface components {
             number: number;
             /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
             place: string | null;
+            postedBy: components["schemas"]["PostedBy"] | null;
             /**
-             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
-             *     left the site (ADR 0017).
+             * @description Whether the logged-in **Member** asking posted it, so the page offers them "Editar" and
+             *     "Eliminar"; false when nobody is logged in.
              */
-            postedBy: string | null;
+            postedByMe: boolean;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
@@ -828,11 +846,7 @@ export interface components {
             number: number;
             /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
             place: string | null;
-            /**
-             * @description The **Username** of the **Member** it was posted by, as they write it; null once they
-             *     left the site (ADR 0017).
-             */
-            postedBy: string | null;
+            postedBy: components["schemas"]["PostedBy"] | null;
             /**
              * @description The decorative part of its address, derived from the current title: lowercase `a` to
              *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves

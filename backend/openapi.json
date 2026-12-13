@@ -1351,6 +1351,7 @@
         "description": "The Member who is logged in, as only they may see themselves.",
         "required": [
           "username",
+          "usernameFolded",
           "email",
           "consentedAt",
           "consentIsCurrent"
@@ -1372,6 +1373,10 @@
           "username": {
             "type": "string",
             "description": "The Username, exactly as the Member typed it."
+          },
+          "usernameFolded": {
+            "type": "string",
+            "description": "The Username's folded form, which the address of the Member's **Public page** spells:\nlowercased, accents removed, ñ read as n (ADR 0013, ADR 0021)."
           }
         }
       },
@@ -1513,11 +1518,15 @@
                   "description": "Where it occurs, in the words of the Member who posted it; null when they gave none."
                 },
                 "postedBy": {
-                  "type": [
-                    "string",
-                    "null"
-                  ],
-                  "description": "The **Username** of the **Member** it was posted by, as they write it; null once they\nleft the site (ADR 0017)."
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PostedBy",
+                      "description": "The **Member** it was posted by; null once they left the site (ADR 0017)."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "slug": {
                   "type": "string",
@@ -1570,6 +1579,24 @@
           "live",
           "expired"
         ]
+      },
+      "PostedBy": {
+        "type": "object",
+        "description": "The **Member** a Problem is **posted by**, as the site names them and as the address of their\n**Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).",
+        "required": [
+          "username",
+          "usernameFolded"
+        ],
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "The **Username**, exactly as the Member typed it, which is how the site shows it."
+          },
+          "usernameFolded": {
+            "type": "string",
+            "description": "The **Username's** folded form: lowercased, accents removed, ñ read as n."
+          }
+        }
       },
       "PostingRefusal": {
         "type": "string",
@@ -1626,9 +1653,11 @@
           "excerpt",
           "place",
           "postedBy",
+          "postedByMe",
           "hidden",
           "createdAt",
           "updatedAt",
+          "editedAt",
           "votes",
           "votedByMe"
         ],
@@ -1641,6 +1670,14 @@
           "description": {
             "type": "string",
             "description": "The whole text, line breaks included."
+          },
+          "editedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its poster last edited it, RFC 3339; null when they never did. An edit keeps no\nearlier version, only this date."
           },
           "excerpt": {
             "type": "string",
@@ -1668,11 +1705,19 @@
             "description": "Where it occurs, in the words of the Member who posted it; null when they gave none."
           },
           "postedBy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The **Username** of the **Member** it was posted by, as they write it; null once they\nleft the site (ADR 0017)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostedBy",
+                "description": "The **Member** it was posted by; null once they left the site (ADR 0017)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in **Member** asking posted it, so the page offers them \"Editar\" and\n\"Eliminar\"; false when nobody is logged in."
           },
           "slug": {
             "type": "string",
@@ -1789,11 +1834,15 @@
             "description": "Where it occurs, in the words of the Member who posted it; null when they gave none."
           },
           "postedBy": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The **Username** of the **Member** it was posted by, as they write it; null once they\nleft the site (ADR 0017)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PostedBy",
+                "description": "The **Member** it was posted by; null once they left the site (ADR 0017)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "slug": {
             "type": "string",

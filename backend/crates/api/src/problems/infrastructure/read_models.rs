@@ -14,11 +14,16 @@ pub struct ProblemReadModel {
     /// The **Username** of the **Member** it was posted by; `None` once they left the site
     /// (ADR 0017).
     pub posted_by: Option<String>,
+    /// Whether the **Member** reading posted it; false for nobody, and for everyone once its
+    /// poster left the site.
+    pub posted_by_me: bool,
     /// Whether a maintainer hid it, which only its poster's read of it can show; never true in
     /// the list. Why it was hidden is never read.
     pub hidden: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+    /// When its poster last edited it; `None` when they never did.
+    pub edited_at: Option<OffsetDateTime>,
     /// How many **Votes** it holds, a **Blocked** **Member's** included, counted from their rows.
     pub votes: i64,
     /// Whether the **Member** reading holds one of them; false for nobody.

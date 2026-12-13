@@ -313,7 +313,7 @@ async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool
     let jose = logged_in_member(&pool, "José").await;
     a_problem_posted_by(&pool, &jose).await;
     let before = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
-    assert_eq!(before.body["postedBy"], "José");
+    assert_eq!(before.body["postedBy"]["username"], "José");
 
     leave(&pool, &jose.cookie).await;
 

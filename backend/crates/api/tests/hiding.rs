@@ -403,7 +403,7 @@ async fn its_poster_reads_a_hidden_problem_marked_hidden(pool: PgPool) {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body["number"], 1);
     assert_eq!(response.body["title"], "Sin agua en el barrio");
-    assert_eq!(response.body["postedBy"], "vecina");
+    assert_eq!(response.body["postedBy"]["username"], "vecina");
     assert_eq!(response.body["hidden"], true);
 }
 
@@ -427,12 +427,14 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
         [
             "createdAt",
             "description",
+            "editedAt",
             "excerpt",
             "hidden",
             "id",
             "number",
             "place",
             "postedBy",
+            "postedByMe",
             "slug",
             "title",
             "updatedAt",

@@ -307,6 +307,57 @@ fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() 
 }
 
 #[test]
+fn every_read_of_a_problem_carries_who_posted_it_as_typed_and_folded_or_null() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for schema in ["Problem", "ProblemListItem"] {
+        let posted_by = &schemas[schema]["properties"]["postedBy"]["oneOf"];
+
+        assert_eq!(
+            posted_by[0]["$ref"], "#/components/schemas/PostedBy",
+            "{schema}"
+        );
+        assert_eq!(posted_by[1]["type"], "null", "{schema}");
+        let required = schemas[schema]["required"].as_array().unwrap();
+        assert!(required.contains(&json!("postedBy")), "{schema}");
+    }
+    assert_eq!(
+        schemas["PostedBy"]["required"],
+        json!(["username", "usernameFolded"])
+    );
+}
+
+#[test]
+fn the_read_of_one_problem_says_whether_the_reader_posted_it_and_when_it_was_edited() {
+    let document = document();
+    let problem = &document["components"]["schemas"]["Problem"];
+    let required = problem["required"].as_array().unwrap();
+
+    assert_eq!(problem["properties"]["postedByMe"]["type"], "boolean");
+    assert_eq!(
+        problem["properties"]["editedAt"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(problem["properties"]["editedAt"]["format"], "date-time");
+    assert!(required.contains(&json!("postedByMe")));
+    assert!(required.contains(&json!("editedAt")));
+}
+
+#[test]
+fn the_current_member_carries_the_folded_username() {
+    let document = document();
+    let member = &document["components"]["schemas"]["CurrentMember"];
+
+    assert_eq!(member["properties"]["usernameFolded"]["type"], "string");
+    assert!(
+        member["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("usernameFolded"))
+    );
+}
+
+#[test]
 fn cancelling_a_pending_login_takes_the_login_cookie_without_needing_one() {
     let document = document();
     let cancel = &document["paths"]["/api/v1/login/attempt/cancel"]["post"];

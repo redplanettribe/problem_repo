@@ -13,6 +13,9 @@ use crate::members::CONSENT_VERSION;
 pub struct CurrentMemberResponse {
     /// The Username, exactly as the Member typed it.
     pub username: String,
+    /// The Username's folded form, which the address of the Member's **Public page** spells:
+    /// lowercased, accents removed, ñ read as n (ADR 0013, ADR 0021).
+    pub username_folded: String,
     /// The email address the Member logs in with. Private to the Member.
     pub email: String,
     /// When the Member last accepted the Privacy notice. RFC 3339.
@@ -28,6 +31,7 @@ impl CurrentMemberResponse {
     pub fn new(member: &Member, email: String) -> Self {
         Self {
             username: member.username().as_typed().to_owned(),
+            username_folded: member.username().folded().to_owned(),
             email,
             consented_at: member.consented_at(),
             consent_is_current: member.consent_is_current(CONSENT_VERSION),

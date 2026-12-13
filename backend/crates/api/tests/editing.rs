@@ -1,7 +1,6 @@
 //! A **Member** editing a **Problem** they posted, on a freshly migrated Postgres per test: the
 //! form route, where each outcome sends the browser, what the read of the **Problem** then
-//! shows, and the edit date and last change, which only the table shows until the reads carry
-//! the edit date (#256). Time moves by rewriting the timestamps; nothing sleeps.
+//! shows, its edit date and last change. Time moves by rewriting the timestamps; nothing sleeps.
 //!
 //! What an edit leaves in the logs is in `edit_logging.rs`.
 
@@ -191,10 +190,30 @@ async fn a_saved_edit_sets_the_edit_date_and_moves_the_last_change_and_the_sitem
     let after = stored(&pool).await;
     assert_eq!(after["created_at"], before["created_at"]);
     assert_ne!(sitemap_change(&pool).await, sitemap_before);
-    assert_eq!(
-        read(&pool, &ana).await["updatedAt"],
-        sitemap_change(&pool).await
-    );
+    let problem = read(&pool, &ana).await;
+    assert_eq!(problem["updatedAt"], sitemap_change(&pool).await);
+    assert_eq!(problem["editedAt"], problem["updatedAt"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_never_edited_is_read_with_no_edit_date(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+
+    assert_eq!(read(&pool, &ana).await["editedAt"], Value::Null);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_read_carries_the_date_of_the_last_edit(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    sqlx::query(
+        "UPDATE problems SET edited_at = '2027-01-03 10:15:00-05', updated_at = '2027-01-03 10:15:00-05'
+         WHERE number = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(read(&pool, &ana).await["editedAt"], "2027-01-03T15:15:00Z");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

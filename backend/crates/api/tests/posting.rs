@@ -126,9 +126,9 @@ async fn a_posted_problem_is_read_on_its_page_and_in_the_list_with_its_place_and
     assert_eq!(read.status, StatusCode::OK);
     assert_eq!(read.body["title"], json!("Falta alumbrado en el parque"));
     assert_eq!(read.body["place"], json!("Chillogallo, Quito"));
-    assert_eq!(read.body["postedBy"], json!("José"));
+    assert_eq!(read.body["postedBy"]["username"], json!("José"));
     assert_eq!(list.body["total"], json!(1));
-    assert_eq!(list.body["items"][0]["postedBy"], json!("José"));
+    assert_eq!(list.body["items"][0]["postedBy"]["username"], json!("José"));
     assert_eq!(list.body["items"][0]["place"], json!("Chillogallo, Quito"));
 }
 

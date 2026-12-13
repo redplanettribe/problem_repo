@@ -65,7 +65,8 @@ pub async fn list(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at,
+            COALESCE(posted_by = $3, false) AS "posted_by_me!",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at, edited_at,
             (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
             EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)
                 AS "voted_by_me!""#,
@@ -101,7 +102,8 @@ pub async fn by_number(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at,
+            COALESCE(posted_by = $1, false) AS "posted_by_me!",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at, edited_at,
             (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
             EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $1)
                 AS "voted_by_me!""#,

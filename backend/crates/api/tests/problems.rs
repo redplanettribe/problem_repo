@@ -441,6 +441,11 @@ async fn the_seeded_problems_are_posted_by_vecina_some_with_a_place(pool: PgPool
     );
 }
 
+/// **Posted by** of the dev seed's Problems: `vecina`, whose Username folds to itself.
+fn vecina() -> Value {
+    json!({ "username": "vecina", "usernameFolded": "vecina" })
+}
+
 #[sqlx::test(
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
@@ -457,11 +462,11 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
     assert_eq!(
         shown,
         [
-            (&json!(5), &json!("Cuenca"), &json!("vecina")),
-            (&json!(4), &Value::Null, &json!("vecina")),
-            (&json!(3), &Value::Null, &json!("vecina")),
-            (&json!(2), &json!("Chillogallo, Quito"), &json!("vecina")),
-            (&json!(1), &json!("Quito"), &json!("vecina")),
+            (&json!(5), &json!("Cuenca"), &vecina()),
+            (&json!(4), &Value::Null, &vecina()),
+            (&json!(3), &Value::Null, &vecina()),
+            (&json!(2), &json!("Chillogallo, Quito"), &vecina()),
+            (&json!(1), &json!("Quito"), &vecina()),
         ]
     );
 }
@@ -475,9 +480,9 @@ async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool
     let without_one = get(pool, "/api/v1/problems/3").await;
 
     assert_eq!(with_a_place.body["place"], "Quito");
-    assert_eq!(with_a_place.body["postedBy"], "vecina");
+    assert_eq!(with_a_place.body["postedBy"], vecina());
     assert_eq!(without_one.body["place"], Value::Null);
-    assert_eq!(without_one.body["postedBy"], "vecina");
+    assert_eq!(without_one.body["postedBy"], vecina());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -523,9 +528,11 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "excerpt": "Primer párrafo, con un salto. Segundo párrafo.",
             "place": null,
             "postedBy": null,
+            "postedByMe": false,
             "hidden": false,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
+            "editedAt": null,
             "votes": 0,
             "votedByMe": false,
         })
