@@ -136,9 +136,9 @@ pub struct CapsInForce {
 /// nothing.
 #[derive(Debug, Clone, Copy)]
 pub struct StoredPosts<'a> {
-    /// Every post on the site, a **Hidden** one included.
+    /// Every post on the site, a **Hidden** one and a **Removed** one included.
     pub across_the_site: &'a [OffsetDateTime],
-    /// The posts of the **Member** posting, a **Hidden** one included.
+    /// The posts of the **Member** posting, a **Hidden** one and a **Removed** one included.
     pub by_the_member: &'a [OffsetDateTime],
 }
 

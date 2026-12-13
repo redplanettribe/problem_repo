@@ -6,6 +6,7 @@
 mod cast_vote;
 #[cfg(test)]
 mod fakes;
+mod forget_old_posters;
 mod hide_problem;
 mod ports;
 mod post_problem;
@@ -17,6 +18,7 @@ mod vote_request;
 mod withdraw_vote;
 
 pub use cast_vote::cast_vote;
+pub use forget_old_posters::forget_old_posters;
 pub use hide_problem::{HideProblemError, hide_problem};
 pub use ports::{
     CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, RemovedProblem,

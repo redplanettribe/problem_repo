@@ -182,6 +182,21 @@ impl ProblemRepository for PgProblemRepository<'_> {
         };
         remove.await.map_err(failed("remove the Problem"))
     }
+
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<u64, RepositoryError> {
+        let forgotten = sqlx::query!(
+            "UPDATE removed_posts SET posted_by = NULL
+             WHERE kind = 'problem' AND posted_by IS NOT NULL AND posted_at < $1",
+            posted_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("forget the posters of Removed Problems"))?;
+        Ok(forgotten.rows_affected())
+    }
 }
 
 /// Whether the record of the **Problem** numbered `number` still names `member_id` as its
@@ -300,29 +315,36 @@ async fn earlier_post(
     }))
 }
 
-/// When each **Problem** stored after `after` was posted, a **Hidden** one included: what
-/// the site-wide caps count (ADR 0019).
+/// When each **Problem** posted after `after` was posted, a **Hidden** one and a **Removed**
+/// one included: what the site-wide caps count (ADR 0019, ADR 0022).
 async fn posted_after(
     connection: &mut PgConnection,
     after: OffsetDateTime,
 ) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
     sqlx::query_scalar!(
-        "SELECT created_at FROM problems WHERE created_at > $1",
+        r#"SELECT created_at AS "posted_at!" FROM problems WHERE created_at > $1
+           UNION ALL
+           SELECT posted_at FROM removed_posts WHERE kind = 'problem' AND posted_at > $1"#,
         after,
     )
     .fetch_all(connection)
     .await
 }
 
-/// When each **Problem** `posted_by` posted after `after` was posted, a **Hidden** one
-/// included: what the **Member's** caps count (ADR 0019).
+/// When each **Problem** `posted_by` posted after `after` was posted, a **Hidden** one and a
+/// **Removed** one whose record still names them included: what the **Member's** caps count
+/// (ADR 0019, ADR 0022). A maintainer's removal counts as the poster's own does.
 async fn posted_by_member_after(
     connection: &mut PgConnection,
     posted_by: MemberId,
     after: OffsetDateTime,
 ) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
     sqlx::query_scalar!(
-        "SELECT created_at FROM problems WHERE posted_by = $1 AND created_at > $2",
+        r#"SELECT created_at AS "posted_at!" FROM problems
+           WHERE posted_by = $1 AND created_at > $2
+           UNION ALL
+           SELECT posted_at FROM removed_posts
+           WHERE kind = 'problem' AND posted_by = $1 AND posted_at > $2"#,
         posted_by.as_uuid(),
         after,
     )

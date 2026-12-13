@@ -61,12 +61,13 @@ mod tests {
 
     use super::super::fakes::InMemoryProblems;
     use super::super::post_problem::{PostingRequest, post_problem};
+    use super::super::remove_problem::remove_problem;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{
         InMemoryMembers, InMemoryOperator, NOW, address, member,
     };
-    use crate::problems::Wait;
+    use crate::problems::{Remover, Wait};
     use crate::reports::ReportReason;
 
     fn ana() -> Member {
@@ -211,6 +212,23 @@ mod tests {
         let state = state_of_ana(&members, &problems, settled() + Duration::seconds(20));
 
         // Ana's minute frees in 40 seconds, but the site's hour waits for its oldest post.
+        assert!(
+            matches!(state, PostingState::CapReached(CapReached::SiteWide(_))),
+            "{state:?}"
+        );
+    }
+
+    #[test]
+    fn problems_removed_across_the_site_still_close_posting_for_everyone() {
+        let (members, problems) = (site(), InMemoryProblems::default());
+        others_post(&problems, 60, settled());
+        let maintainer = Remover::Maintainer(ReportReason::SpamOrAdvertising);
+        for number in 1..=60 {
+            block_on(remove_problem(&problems, number, maintainer, settled())).unwrap();
+        }
+
+        let state = state_of_ana(&members, &problems, settled() + Duration::seconds(20));
+
         assert!(
             matches!(state, PostingState::CapReached(CapReached::SiteWide(_))),
             "{state:?}"

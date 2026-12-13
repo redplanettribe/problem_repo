@@ -1,7 +1,9 @@
 //! A **Member** removing a **Problem** they posted, on a freshly migrated Postgres per test:
 //! the form route, where it sends the browser, that the reads no longer have the **Problem**,
 //! and what the database keeps of it, which only the tables show: no row holding its text, and
-//! the record of the removal.
+//! the record of the removal. Then what the record is for: a **Removed** Problem still counts
+//! toward the posting caps, and the hourly cleanup lets the record forget its poster. Time
+//! moves by rewriting the timestamps; nothing sleeps.
 //!
 //! What a removal leaves in the logs is in `removal_logging.rs`.
 
@@ -12,7 +14,7 @@ mod common;
 use api::{MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
@@ -112,6 +114,16 @@ fn pressing(number: &str, cookie: Option<&str>) -> Request<Body> {
 /// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
 async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
     let request = pressing("1", Some(&member.cookie));
+    Site::new(pool).send_from(NODE_PEER, request).await
+}
+
+/// `member` posts the form at `/publicar` with `body`.
+async fn post(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
+    let request = from_the_site(Method::POST, "/api/v1/problems")
+        .header(header::CONTENT_TYPE, FORM)
+        .header(header::COOKIE, &member.cookie)
+        .body(Body::from(body.to_owned()))
+        .unwrap();
     Site::new(pool).send_from(NODE_PEER, request).await
 }
 
@@ -422,14 +434,12 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
     let ana = ana_and_her_problem(&pool).await;
     remove(&pool, &ana).await;
 
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(
-            "title=Baches+en+la+calle&description=Desde+enero.",
-        ))
-        .unwrap();
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = post(
+        &pool,
+        &ana,
+        "title=Baches+en+la+calle&description=Desde+enero.",
+    )
+    .await;
 
     assert_sent_to(&response, "/problemas/2-baches-en-la-calle?aviso=publicado");
     let numbers: Vec<i64> = sqlx::query_scalar("SELECT number FROM problems")
@@ -437,4 +447,222 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
         .await
         .unwrap();
     assert_eq!(numbers, [2]);
+}
+
+// A Removed Problem still counts toward the posting caps (ADR 0019).
+
+/// The body of a **Problem** of its own, titled `Problema <n>`.
+fn problem_number_of(n: u32) -> String {
+    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.")
+}
+
+/// Lets `interval` (Postgres syntax, such as `1 hour`) pass for every **Problem** stored and
+/// every one removed, by moving when each was posted, and removed, that far into the past.
+async fn let_posts_age(pool: &PgPool, interval: &str) {
+    sqlx::query(
+        "UPDATE problems
+         SET created_at = created_at - $1::interval, updated_at = updated_at - $1::interval",
+    )
+    .bind(interval)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE removed_posts
+         SET posted_at = posted_at - $1::interval, removed_at = removed_at - $1::interval",
+    )
+    .bind(interval)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// `member` posts the **Problem** numbered `n`, titled `Problema <n>`, and removes it.
+async fn posts_and_removes(pool: &PgPool, member: &LoggedIn, n: u32) {
+    let posted = post(pool, member, &problem_number_of(n)).await;
+    assert_sent_to(
+        &posted,
+        &format!("/problemas/{n}-problema-{n}?aviso=publicado"),
+    );
+    let request = pressing(&n.to_string(), Some(&member.cookie));
+    let removed = Site::new(pool).send_from(NODE_PEER, request).await;
+    assert_sent_to(&removed, REMOVED);
+}
+
+/// `member` posts and removes `count` **Problems**, each an hour before the next, the last
+/// posted an hour ago.
+async fn posted_and_removed_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
+    for n in 1..=count {
+        posts_and_removes(pool, member, n).await;
+        let_posts_age(pool, "1 hour").await;
+    }
+}
+
+/// Ends `member`'s first day, by moving when they consented two days into the past.
+async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
+    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
+        .bind(member.member.id().as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// What the posting form reads before it is written: the refusal and the wait, if any.
+async fn posting_state_of(pool: &PgPool, member: &LoggedIn) -> Value {
+    let response = send(
+        pool,
+        Method::GET,
+        "/api/v1/problems/posting",
+        Some(&member.cookie),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK);
+    response.body
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_posted_and_removed_within_the_minute_still_holds_the_minutes_cap(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posts_and_removes(&pool, &jose, 1).await;
+    let_posts_age(&pool, "59 seconds").await;
+
+    let state = posting_state_of(&pool, &jose).await;
+    let second = post(&pool, &jose, &problem_number_of(2)).await;
+
+    assert_eq!(
+        state,
+        json!({ "refusal": "perMinute", "wait": { "minutes": 1 } })
+    );
+    assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_problems_posted_and_removed_on_the_first_day_still_hold_its_cap(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    posted_and_removed_hourly(&pool, &jose, 2).await;
+
+    let state = posting_state_of(&pool, &jose).await;
+    let third = post(&pool, &jose, &problem_number_of(3)).await;
+
+    // The first was posted 2 hours ago, so it leaves the day in 22.
+    assert_eq!(
+        state,
+        json!({ "refusal": "firstDay", "wait": { "hours": 22 } })
+    );
+    assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
+    assert_eq!(stored(&pool).await, [0, 0, 0, 2]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn five_problems_posted_and_removed_in_a_day_still_hold_the_daily_cap(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    end_first_day_of(&pool, &jose).await;
+    posted_and_removed_hourly(&pool, &jose, 5).await;
+
+    let state = posting_state_of(&pool, &jose).await;
+    let sixth = post(&pool, &jose, &problem_number_of(6)).await;
+
+    // The first was posted 5 hours ago, so it leaves the day in 19.
+    assert_eq!(
+        state,
+        json!({ "refusal": "perDay", "wait": { "hours": 19 } })
+    );
+    assert_sent_to(&sixth, "/publicar?error=limite-diario&horas=19");
+    assert_eq!(stored(&pool).await, [0, 0, 0, 5]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_problem_still_counts_toward_the_sites_cap(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let jose = logged_in_member(&pool, "José").await;
+    sqlx::query(
+        "INSERT INTO problems (title, description, created_at, updated_at)
+         SELECT 'Otro ' || n, 'Otro.', now() - interval '30 minutes',
+                now() - interval '30 minutes'
+         FROM generate_series(1, 59) AS n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    // The site's 60th Problem this hour, which Ana removes.
+    posts_and_removes(&pool, &ana, 60).await;
+
+    let state = posting_state_of(&pool, &jose).await;
+    let response = post(&pool, &jose, &problem_number_of(61)).await;
+
+    // The 59 others were posted 30 minutes ago, so the hour lets one more in 30 minutes.
+    assert_eq!(
+        state,
+        json!({ "refusal": "siteWide", "wait": { "minutes": 30 } })
+    );
+    assert_sent_to(&response, "/publicar?error=limite-sitio&minutos=30");
+    assert_eq!(stored(&pool).await, [59, 0, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_same_problem_is_posted_again_after_its_removal_and_counts_toward_the_caps(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    remove(&pool, &ana).await;
+
+    let again = post(
+        &pool,
+        &ana,
+        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.",
+    )
+    .await;
+
+    assert_sent_to(
+        &again,
+        "/problemas/2-falta-alumbrado-en-el-parque?aviso=publicado",
+    );
+    // The Removed Problem and the new one are two on Ana's first day, the first posted an
+    // hour ago.
+    assert_eq!(
+        posting_state_of(&pool, &ana).await,
+        json!({ "refusal": "firstDay", "wait": { "hours": 23 } })
+    );
+}
+
+// The hourly cleanup lets the records forget their posters (ADR 0022).
+
+/// Moves when the **Problem** numbered `number` was posted, as its record says, to `age` ago.
+async fn recorded_as_posted(pool: &PgPool, number: i64, age: &str) {
+    sqlx::query("UPDATE removed_posts SET posted_at = now() - $2::interval WHERE number = $1")
+        .bind(number)
+        .bind(age)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_day_ago(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    problem_posted_by(&pool, Some(&ana), "1 hour").await;
+    problem_posted_by(&pool, Some(&ana), "1 hour").await;
+    for number in ["1", "2"] {
+        let request = pressing(number, Some(&ana.cookie));
+        Site::new(&pool).send_from(NODE_PEER, request).await;
+    }
+    recorded_as_posted(&pool, 1, "24 hours 1 minute").await;
+    recorded_as_posted(&pool, 2, "23 hours 59 minutes").await;
+    let before = records(&pool).await;
+
+    api::clean_up(&pool, &common::block_list_key())
+        .await
+        .unwrap();
+
+    let after = records(&pool).await;
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[0]["posted_by"], Value::Null);
+    assert_eq!(after[1]["posted_by"], id_of(&ana).as_str());
+    // Nothing else of either record changed.
+    let mut forgotten = before[0].clone();
+    forgotten["posted_by"] = Value::Null;
+    assert_eq!(after, [forgotten, before[1].clone()]);
 }

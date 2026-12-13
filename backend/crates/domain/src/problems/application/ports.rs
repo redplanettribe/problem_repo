@@ -45,9 +45,10 @@ pub struct EarlierProblem {
 /// When each **Problem** the posting caps count was posted, as storage answers it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CountedPosts {
-    /// Every **Problem** on the site, a **Hidden** one included.
+    /// Every **Problem** posted on the site, a **Hidden** one and a **Removed** one included.
     pub across_the_site: Vec<OffsetDateTime>,
-    /// The **Problems** of one **Member**, a **Hidden** one included.
+    /// The **Problems** one **Member** posted, a **Hidden** one and a **Removed** one whose
+    /// record still names them included.
     pub by_the_member: Vec<OffsetDateTime>,
 }
 
@@ -109,9 +110,10 @@ pub trait ProblemRepository {
     /// included; the **Place** is not compared. When there are several, the latest is
     /// answered.
     ///
-    /// When there is none, `caps` judge the post against every **Problem** stored after
-    /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones
-    /// included (ADR 0019); a refused post stores nothing.
+    /// When there is none, `caps` judge the post against every **Problem** posted after
+    /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones and
+    /// the records of **Removed** ones included (ADR 0019, ADR 0022); a refused post stores
+    /// nothing. A Removed Problem is no duplicate: only one still on the site is compared.
     ///
     /// The duplicate check, the counts and the insert are one step, serialised per **Member**,
     /// so two posts of the same **Problem** at once store one and a Member never exceeds their
@@ -124,9 +126,9 @@ pub trait ProblemRepository {
         caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError>;
 
-    /// When each **Problem** stored after `after` was posted, across the site and by the
-    /// **Member** `member_id`, **Hidden** ones included: what the posting caps count, read
-    /// outside a post, so it locks nothing.
+    /// When each **Problem** posted after `after` was posted, across the site and by the
+    /// **Member** `member_id`, **Hidden** ones and the records of **Removed** ones included:
+    /// what the posting caps count, read outside a post, so it locks nothing.
     async fn counted_posts(
         &self,
         member_id: MemberId,
@@ -147,6 +149,14 @@ pub trait ProblemRepository {
         remover: Remover,
         removed_at: OffsetDateTime,
     ) -> Result<Removing, RepositoryError>;
+
+    /// Clears the poster on the record of every **Removed** **Problem** posted before
+    /// `posted_before`, and answers how many it cleared. The records themselves stay: each
+    /// keeps its number taken (ADR 0018) and is what the **Operator** shows of a removal.
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<u64, RepositoryError>;
 }
 
 /// The **Problem** a **Vote** was cast on or withdrawn from.

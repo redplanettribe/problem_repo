@@ -108,14 +108,21 @@ impl InMemoryProblems {
     }
 
     /// When each **Problem** posted after `after` was posted, across the site and by
-    /// `member_id`.
+    /// `member_id`, a **Removed** one included.
     fn counted(&self, member_id: MemberId, after: OffsetDateTime) -> CountedPosts {
         let posted_at = |by: Option<MemberId>| -> Vec<_> {
-            self.posts
-                .borrow()
+            let posts = self.posts.borrow();
+            let on_the_site = posts
                 .iter()
                 .filter(|post| by.is_none_or(|by| post.posted_by == by))
-                .map(|post| post.problem.created_at())
+                .map(|post| post.problem.created_at());
+            let records = self.records.borrow();
+            let removed = records
+                .iter()
+                .filter(|record| by.is_none_or(|by| record.posted_by() == Some(by)))
+                .map(RemovalRecord::posted_at);
+            on_the_site
+                .chain(removed)
                 .filter(|at| *at > after)
                 .collect()
         };
@@ -284,6 +291,21 @@ impl ProblemRepository for InMemoryProblems {
         let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
         let reports = drop_where(&mut self.reports.borrow_mut(), |about| *about == number);
         Ok(Removing::Removed(RemovedProblem { votes, reports }))
+    }
+
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<u64, RepositoryError> {
+        self.check()?;
+        let mut forgotten = 0;
+        for record in self.records.borrow_mut().iter_mut() {
+            if record.posted_by().is_some() && record.posted_at() < posted_before {
+                record.forget_poster();
+                forgotten += 1;
+            }
+        }
+        Ok(forgotten)
     }
 }
 

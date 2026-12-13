@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT created_at AS \"posted_at!\" FROM problems WHERE created_at > $1\n           UNION ALL\n           SELECT posted_at FROM removed_posts WHERE kind = 'problem' AND posted_at > $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "posted_at!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f4b702f6c885fd5621b4f0882e503b3e802f45aafc77dcc4eb23263a84d67ad9"
+}
