@@ -44,7 +44,7 @@ async fn send_from(
     let writer = buffer.clone();
     let _guard =
         tracing::subscriber::set_default(subscriber(format, directives, move || writer.clone()));
-    // The OpenAPI document never touches the database.
+    // A closed port: the OpenAPI document never touches the database, and a read of it fails.
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(500))
         .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
@@ -294,7 +294,8 @@ async fn logged_without_the_query(
 
 #[tokio::test]
 async fn a_request_that_succeeds_logs_its_path_and_never_its_query_string() {
-    let (status, lines) = logged_without_the_query("/api/v1/openapi.json", "debug").await;
+    // At production's `info`; the other requests log at `debug`, which holds every line.
+    let (status, lines) = logged_without_the_query("/api/v1/openapi.json", "info").await;
 
     assert_eq!(status, StatusCode::OK);
     assert!(

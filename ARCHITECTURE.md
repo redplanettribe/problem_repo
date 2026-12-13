@@ -400,8 +400,8 @@ crates/api/src/
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check
     telemetry.rs           logging, the request id and the request log: method, path, request
-                           id and client_ip, and never the query string, for every route, since a
-                           search's words travel in it (spec #268)
+                           id, client_ip, status and duration_ms, and never the query string, for
+                           every route, since a search's words travel in it (spec #268)
 crates/api/tests/          one file per feature or contract, driving the router
   common/mod.rs            what the files share: a request as a browser on the site makes it,
                            logged_in_member(), which hands a test a logged-in Member's cookie,

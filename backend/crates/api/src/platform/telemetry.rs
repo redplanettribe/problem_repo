@@ -109,8 +109,8 @@ pub fn init_logging(format: LogFormat) -> Result<(), TryInitError> {
 
 /// Accepts or generates the request id, echoes it in the response and logs each request on a
 /// span that carries it, so every line logged while handling the request has its `request_id`.
-/// The span also names the client, as `client_ip`, the method, and the path as `uri`: the path
-/// alone, never the query string (see `request_span`).
+/// The span also names the client, as `client_ip`; its `uri` is the path alone (see
+/// `request_span`).
 pub(crate) fn with_request_id(router: Router) -> Router {
     // The last layer added is the outermost: the id is set before the span is created.
     router
@@ -142,13 +142,13 @@ fn request_span<B>(request: &Request<B>) -> Span {
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(peer)| Client::resolve(peer.ip(), headers));
     let method = request.method();
-    let uri = request.uri().path();
-    let span = if uri.starts_with("/api/health/") {
+    let path = request.uri().path();
+    let span = if path.starts_with("/api/health/") {
         tracing::debug_span!(
             target: TARGET,
             "request",
             %method,
-            %uri,
+            uri = %path,
             request_id,
             client_ip = field::Empty
         )
@@ -157,7 +157,7 @@ fn request_span<B>(request: &Request<B>) -> Span {
             target: TARGET,
             "request",
             %method,
-            %uri,
+            uri = %path,
             request_id,
             client_ip = field::Empty
         )

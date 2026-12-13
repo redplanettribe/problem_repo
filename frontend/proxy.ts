@@ -15,9 +15,8 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // Health probes arrive every few seconds; like Rust, log them only at debug.
   const level = pathname.startsWith("/api/health/") ? "debug" : "info";
-  // The path alone, never the query string, for every route: a search carries the words searched
-  // in it, and they are stored in no log line (spec #268). A rule with no exception cannot be
-  // forgotten by the next route.
+  // The path alone, never the query string, for every route, as Rust's request span logs it
+  // (platform/telemetry.rs says why).
   logger[level](
     { request_id: requestId, method: request.method, uri: pathname },
     "request received",

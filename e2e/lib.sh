@@ -348,11 +348,17 @@ look_within() {
     E2E_BODY="${part%%"${end}"*}${end}"
 }
 
+# The lines of the `prod` container's log, Node's and Rust's, that hold the text $1, taken
+# literally; empty when none does.
+prod_log_lines() {
+    "${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "$1" || true
+}
+
 # The Login code the `prod` container's log holds for an address: the last one sent to it.
 login_code_for() {
     local email="$1" line code
     for _ in $(seq 10); do
-        line="$("${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "\"address\":\"${email}\"" | tail -n 1 || true)"
+        line="$(prod_log_lines "\"address\":\"${email}\"" | tail -n 1)"
         if [[ "${line}" =~ \"code\":\"([0-9]{6})\" ]]; then
             code="${BASH_REMATCH[1]}"
             printf '%s' "${code}"

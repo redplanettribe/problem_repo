@@ -51,14 +51,15 @@ pass
 
 # A search carries the words searched in its query string, so both request logs record the path
 # alone, for every route (spec #268). The request id, unique to the run, picks this request's
-# lines out of the `prod` container's log, Node's and Rust's alike.
+# lines out of the `prod` container's log. /entrar calls the API with no query string, so this
+# holds Node's log; the router's tests hold Rust's.
 check "the request log holds the path of a request and never its query string"
 log_id="e2e-${run}-path"
 request GET "/entrar?destino=mas-votados" -H "x-request-id: ${log_id}"
 [[ "${E2E_STATUS}" == 200 ]] || fail "/entrar?destino=mas-votados answered ${E2E_STATUS}"
 received=""
 for _ in $(seq 10); do
-    lines="$("${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "\"request_id\":\"${log_id}\"" || true)"
+    lines="$(prod_log_lines "\"request_id\":\"${log_id}\"")"
     received="$(grep -F '"message":"request received"' <<<"${lines}" || true)"
     [[ -n "${received}" ]] && break
     sleep 1
