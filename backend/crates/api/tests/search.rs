@@ -7,7 +7,7 @@
 mod common;
 
 use api::{
-    ProblemToHide, ProblemToRemove, hide_problem_by_number, problem_number_given,
+    CONSENT_VERSION, ProblemToHide, ProblemToRemove, hide_problem_by_number, problem_number_given,
     remove_problem_by_number, unhide_problem_by_number,
 };
 use axum::body::Body;
@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
+use common::{NODE_PEER, Site, TestResponse, from_the_site, log_in, logged_in_member, send};
+use domain::members::{Member, MemberId, Username};
+use time::OffsetDateTime;
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
 struct Stored<'a> {
@@ -877,4 +879,91 @@ async fn a_typo_beside_a_word_left_out_is_compared_without_it(pool: PgPool) {
 
     assert_eq!(titles(&response), ["Semáforo dañado"]);
     assert_eq!(response.body["similar"], true);
+}
+
+// The dev seed (spec #268, "The dev seed").
+
+/// How many of the seed's Problems hold `word` in their title, their description and their
+/// Place, each folded as search folds it, Hidden ones included.
+async fn seeded_holding(pool: &PgPool, word: &str) -> (i64, i64, i64) {
+    sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE search_fold(title) LIKE '%' || search_fold($1) || '%'),
+                count(*) FILTER (WHERE search_fold(description) LIKE '%' || search_fold($1) || '%'),
+                count(*) FILTER (WHERE search_fold(place) LIKE '%' || search_fold($1) || '%')
+         FROM problems",
+    )
+    .bind(word)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
+    // An accented capital and an ñ, searched without them.
+    assert_eq!(
+        found(&pool, "arboles").await,
+        ["Árboles caídos que nadie retira"]
+    );
+    assert_eq!(
+        found(&pool, "banos").await,
+        ["Baños públicos cerrados en el mercado"]
+    );
+
+    // A singular and its plural, in different Problems, each finding both.
+    for word in ["parque", "parques"] {
+        let mut titles = found(&pool, word).await;
+        titles.sort();
+        assert_eq!(
+            titles,
+            [
+                "Parque sin bancas ni sombra",
+                "Parques cerrados los fines de semana"
+            ],
+            "{word}"
+        );
+    }
+
+    // A word only in a Place, and one only in a description.
+    assert_eq!(
+        found(&pool, "cuenca").await,
+        ["Cuidado de niños entre vecinos"]
+    );
+    assert_eq!(seeded_holding(&pool, "cuenca").await, (0, 0, 1));
+    assert_eq!(
+        found(&pool, "madrugada").await,
+        ["Turnos en centros de salud del barrio"]
+    );
+    assert_eq!(seeded_holding(&pool, "madrugada").await, (0, 1, 0));
+
+    // The Hidden Problem's word: held by it alone, found by nobody, its poster included, and
+    // similar to nothing.
+    assert_eq!(seeded_holding(&pool, "inventario").await, (1, 0, 0));
+    let vecina = Member::new(
+        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
+        Username::new("vecina").unwrap(),
+        CONSENT_VERSION,
+        OffsetDateTime::now_utc(),
+    );
+    let vecina = log_in(&pool, &vecina).await;
+    for cookie in [None, Some(vecina.as_str())] {
+        let response = search_as(&pool, "inventario", cookie).await;
+        assert_eq!(response.body, nothing_found("inventario"), "{cookie:?}");
+    }
+
+    // A word more than 20 Problems that are not Hidden share, so the page links show.
+    let first = search(&pool, "barrio").await;
+    assert_eq!(first.body["total"], 22, "{}", first.body);
+    assert_eq!(first.body["items"].as_array().unwrap().len(), 20);
+    let second = send(
+        &pool,
+        Method::GET,
+        "/api/v1/problems/search?q=barrio&page=2",
+        None,
+    )
+    .await;
+    assert_eq!(second.body["items"].as_array().unwrap().len(), 2);
 }

@@ -467,8 +467,21 @@ async fn the_dev_seed_shows_every_state_of_the_public_page(pool: PgPool) {
         ]
     );
     assert_eq!(to_nobody["problems"]["total"], 4);
-    assert_eq!(titles(&tendera), ["Agua potable cortada sin aviso"]);
-    assert_eq!(tendera["problems"]["total"], 1);
+    // tendera's 6, then 7 to 26, the sample search needs (spec #268), so her page has a second.
+    assert_eq!(tendera["problems"]["total"], 21);
+    assert_eq!(titles(&tendera).len(), 20);
+    assert_eq!(titles(&tendera)[0], "Canchas deportivas sin iluminación");
+    let tendera_second = public_page_at(&pool, "tendera/problems?page=2", None).await;
+    assert_eq!(
+        tendera_second.status,
+        StatusCode::OK,
+        "{}",
+        tendera_second.body
+    );
+    assert_eq!(
+        titles(&tendera_second.body),
+        ["Agua potable cortada sin aviso"]
+    );
     assert_eq!(ciclista["problems"]["items"], json!([]));
     assert_eq!(ciclista["problems"]["total"], 0);
 }
