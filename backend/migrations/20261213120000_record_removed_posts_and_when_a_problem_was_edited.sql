@@ -2,8 +2,8 @@
 -- before this one names its columns, never deletes a Problem and does not know the new table,
 -- so it works on this schema as before.
 --
--- Every statement below locks `problems`, `members` or `reports` for a moment, so the wait is
--- bounded rather than assumed free.
+-- Altering `problems` and `reports`, and creating the reference to `members`, lock those tables
+-- for a moment, so the wait is bounded rather than assumed free.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '30s';
 

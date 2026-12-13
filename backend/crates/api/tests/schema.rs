@@ -157,7 +157,10 @@ async fn a_second_vote_by_the_same_member_on_the_same_problem_is_refused(pool: P
     assert_eq!(refusal.constraint(), Some("votes_pkey"));
 }
 
+/// The Member the tests below post, vote and remove as.
 const MEMBER: &str = "019af5a0-6c00-7000-8000-0000000000a1";
+/// The Problem the tests below vote on, report and delete.
+const PROBLEM: &str = "019af5a0-6c00-7000-8000-000000000001";
 
 async fn insert_member(pool: &PgPool) {
     sqlx::query(
@@ -218,7 +221,7 @@ async fn a_record_of_an_unknown_kind_is_refused(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn deleting_a_member_row_clears_them_from_their_records_and_keeps_the_records(pool: PgPool) {
-    // What a release older than removing does when a Member leaves, after a rollback (ADR 0007).
+    // After a rollback, a release older than removing deletes a leaving Member's row (ADR 0007).
     insert_member(&pool).await;
     record_removal(&pool, "problem", 7).await.unwrap();
 
@@ -240,25 +243,24 @@ async fn deleting_a_member_row_clears_them_from_their_records_and_keeps_the_reco
 async fn deleting_a_problem_row_deletes_its_reports_and_votes(pool: PgPool) {
     // Removing a Problem erases what is attached to it (ADR 0022, spec #249).
     insert_member(&pool).await;
+    sqlx::query("INSERT INTO problems (id, title, description) VALUES ($1::uuid, 'Sin agua', '')")
+        .bind(PROBLEM)
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::query(
-        "INSERT INTO problems (id, title, description)
-         VALUES ('019af5a0-6c00-7000-8000-000000000001', 'Sin agua', '')",
+        "INSERT INTO votes (problem_id, member_id, cast_at) VALUES ($1::uuid, $2::uuid, now())",
     )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         VALUES ('019af5a0-6c00-7000-8000-000000000001', $1::uuid, now())",
-    )
+    .bind(PROBLEM)
     .bind(MEMBER)
     .execute(&pool)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO reports (problem_id, reason, text, received_at)
-         VALUES ('019af5a0-6c00-7000-8000-000000000001', 'spam', 'Publicidad', now())",
+         VALUES ($1::uuid, 'spam', 'Publicidad', now())",
     )
+    .bind(PROBLEM)
     .execute(&pool)
     .await
     .unwrap();
