@@ -16,7 +16,7 @@ use crate::http::redirect::see_other;
 const POSTING_PAGE: &str = "/publicar";
 
 /// The login page, told to come back to the form once the person is logged in. The login
-/// pages read `destino`; `publicar` is the one destination they know.
+/// pages read `destino`; `publicar` names the posting form.
 const LOGIN_PAGE_BACK_TO_POSTING: &str = "/entrar?destino=publicar";
 
 /// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014); the

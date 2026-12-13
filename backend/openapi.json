@@ -183,7 +183,7 @@
         },
         "responses": {
           "303": {
-            "description": "The Member is logged in and `Location` is `/`, or `/publicar` when the login attempt keeps that destination; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
+            "description": "The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login.",
             "headers": {
               "Location": {
                 "schema": {
@@ -497,7 +497,7 @@
         },
         "responses": {
           "303": {
-            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or `/publicar` when the Pending login keeps that destination; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
+            "description": "The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`.",
             "headers": {
               "Location": {
                 "schema": {
@@ -1264,7 +1264,7 @@
               "string",
               "null"
             ],
-            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with. It is a code, never an\naddress. Any other value is ignored, never refused. Without one on the list, the\ndestination of the login attempt this browser's code replaces is kept, else the home\npage."
+            "description": "Where to return the person to once they are logged in, as the code the login page was\ngiven: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of\nProblems ordered by Votes; or `problema-<number>`, the page of the Problem with that\nnumber, written in digits with no leading zero. It is a code, never an address. Any\nother value is ignored, never refused. Without one on the list, the\ndestination of the login attempt this browser's code replaces is kept, else the home\npage."
           },
           "email": {
             "type": "string",

@@ -18,7 +18,7 @@ pub use departure::Departure;
 pub use email_address::{EmailAddress, InvalidEmailAddress};
 pub use login_attempt::{LoginAttempt, LoginAttemptTokenHash};
 pub use login_code::{LoginCode, LoginCodeHash};
-pub use login_destination::LoginDestination;
+pub use login_destination::{DestinationNumber, LoginDestination};
 pub use member::{Member, MemberId};
 pub use send_cap::SendCap;
 pub use session::{Session, SessionTokenHash};

@@ -528,8 +528,10 @@ export interface components {
         LoginCodeForm: {
             /**
              * @description Where to return the person to once they are logged in, as the code the login page was
-             *     given: `publicar`, the form a Member posts a Problem with. It is a code, never an
-             *     address. Any other value is ignored, never refused. Without one on the list, the
+             *     given: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of
+             *     Problems ordered by Votes; or `problema-<number>`, the page of the Problem with that
+             *     number, written in digits with no leading zero. It is a code, never an address. Any
+             *     other value is ignored, never refused. Without one on the list, the
              *     destination of the login attempt this browser's code replaces is kept, else the home
              *     page.
              */
@@ -1016,7 +1018,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Member is logged in and `Location` is `/`, or `/publicar` when the login attempt keeps that destination; or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
+            /** @description The Member is logged in and `Location` is `/`, or the page of the destination the login attempt keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody is, and `Location` is `/entrar/codigo` with an `error`, or `/entrar/nombre` when the address is no Member's Login. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
@@ -1251,7 +1253,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or `/publicar` when the Pending login keeps that destination; or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
+            /** @description The person is a Member, logged in, and `Location` is `/?aviso=bienvenida`, or `/?aviso=existente` when they already were one, or the page of the destination the Pending login keeps (`/publicar`, `/?orden=votos` or `/problemas/<number>`); or nobody became a Member, and `Location` is `/entrar/nombre` or `/entrar` with an `error`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */
