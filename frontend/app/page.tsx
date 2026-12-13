@@ -3,7 +3,8 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { listProblems } from "@/lib/api/problems";
-import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { currentMember } from "@/lib/api/members";
+import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
 import { OrderLinks } from "./_components/order-links";
@@ -45,9 +46,16 @@ export default async function HomePage({
   const byVotes = query.orden === "votos";
   const [problems, member, t] = await Promise.all([
     listProblems(byVotes ? "votes" : "newest"),
-    currentMemberWithCurrentConsent(),
+    currentMember(),
     getTranslations("HomePage"),
   ]);
+  // Where the API lands a Member who just removed a Problem they posted, consent or not: the
+  // notice that it worked is theirs to read, so a Member on an older consent is let through on
+  // this one outcome, and sent to the re-consent page on any other visit (lib/consent.ts).
+  requireCurrentConsentUnlessTheirs(
+    member,
+    query.aviso === "problema-eliminado",
+  );
 
   // The API sends a person here just after they became a Member, naming which of the two ways
   // it happened, just after they removed a Problem they posted, and just after they left the

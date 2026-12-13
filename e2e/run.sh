@@ -17,7 +17,8 @@
 # Member logs in, and the run logs in through the pill of the seed's most voted Problem. The
 # Member this run logs in is Blocked near its end, with `backend member block` run in the `prod`
 # container, and the Problem it posted is then Hidden with `backend problem hide`, then removed by
-# its poster from its confirmation page, which is the run's last use of it.
+# its poster from its confirmation page, which is the run's last use of it, with its consent moved
+# back to an older Privacy notice in the `prod-db` container for that removal.
 #
 # Usage: e2e/run.sh <url> <Compose command that reaches the prod container...>
 set -euo pipefail
@@ -570,17 +571,38 @@ open_page "${problem}"
 expect_page "<h1>${edited_title}</h1>" "<h1> of the Problem, still there"
 pass
 
-check "its Blocked poster presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"
+# Moves the consent of the run's Member $1 versions, -1 back to the Privacy notice before the one
+# in force, 1 forward again. No command moves a consent, so it is written in the `prod-db`
+# container, as a Member who consented before a material change to the notice would hold it.
+move_consent() {
+    local moved
+    moved="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "UPDATE members SET consent_version = consent_version + ($1) WHERE username_folded = '${username}' RETURNING consent_version")" ||
+        fail "moving the consent of ${username} failed in the prod-db container"
+    [[ -n "${moved}" ]] || fail "no Member ${username} to move the consent of"
+}
+
+check "its poster, on an older consent, is still sent from the list to /privacidad/aceptar"
+move_consent -1
+for page in / "/?aviso=bienvenida"; do
+    open_page "${page}"
+    [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${page} sent a Member on an older consent to ${E2E_PAGE}"
+done
+pass
+
+check "its Blocked poster, on an older consent, presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"
 open_page "${removal_page}"
 look_within "${CONFIRMATION[@]}"
 read_form
 press
 expect_location "^/\\?aviso=problema-eliminado\$"
 follow
+[[ "${E2E_PAGE}" == "/?aviso=problema-eliminado" ]] || fail "the removal sent a Member on an older consent on to ${E2E_PAGE}"
 expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema fue eliminado."'
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
 request GET "${problem}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
+move_consent 1
 pass
 
 check "once its one Problem is removed, /perfil says its poster posted nothing, and the leave confirmation is as before"
