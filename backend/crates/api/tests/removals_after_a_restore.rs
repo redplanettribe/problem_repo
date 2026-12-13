@@ -293,6 +293,29 @@ async fn the_record_written_again_holds_the_listed_date_and_reason(pool: PgPool)
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_posters_removal_written_again_holds_the_listed_date_no_reason_and_the_poster(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    problem_posted_by(&pool, &ana).await;
+    let backup = back_up(&pool).await;
+    poster_removes(&pool, &ana, 1).await;
+    removed_at(&pool, 1, "2026-12-02 11:30:00Z").await;
+    let saved = removals(&pool, LONG_AGO).await;
+    restore(&pool, &backup).await;
+
+    reapply(&pool, &saved).await;
+
+    let record = &records(&pool).await[0];
+    assert_eq!(record["removed_at"], "2026-12-02T11:30:00+00:00");
+    assert_eq!(record["removed_reason"], Value::Null);
+    assert_eq!(
+        record["posted_by"],
+        ana.member.id().as_uuid().to_string().as_str()
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_listed_number_the_backup_already_records_is_skipped(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
