@@ -2,7 +2,10 @@ use time::OffsetDateTime;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem, Remover, StoredPosts};
+use crate::problems::{
+    CapReached, CapsInForce, Hiding, PostingCap, Problem, ProblemError, ProblemText, Remover,
+    StoredPosts,
+};
 
 /// Whether a stored **Problem** is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +89,26 @@ pub enum Removing {
     NoMember,
 }
 
+/// What became of an edit handed to [`ProblemRepository::edit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Editing {
+    /// The text was written over the stored one, and the **Problem** marked edited.
+    Edited,
+    /// Nothing was written: the text is exactly what is stored.
+    Unchanged,
+    /// Nothing was written: the text breaks this rule of the entity.
+    Refused(ProblemError),
+    /// Nothing was written: the **Member** posted another **Problem**, still on the site, with
+    /// the same title and description; this is its number.
+    Duplicate(i64),
+    /// Nothing was written: the **Problem** is **Hidden**.
+    Hidden,
+    /// Nothing was written: no **Problem** the **Member** posted has the number.
+    NoProblem,
+    /// Nothing was written: no **Member** has the id, as when they left the site a moment ago.
+    NoMember,
+}
+
 /// Where **Problems** are kept. A **Problem** is named by its public number (ADR 0018), as
 /// the Operator names one.
 #[expect(
@@ -149,6 +172,24 @@ pub trait ProblemRepository {
         remover: Remover,
         removed_at: OffsetDateTime,
     ) -> Result<Removing, RepositoryError>;
+
+    /// Writes `text` over the title, description and **Place** of the **Problem** numbered
+    /// `number`, and marks it edited at `edited_at`, moving its last change too (ADR 0022). No
+    /// earlier version is kept.
+    ///
+    /// `text` is the entity's verdict on what was typed. The checks run in this order, in one
+    /// step that locks the **Problem**, and the first that fails answers: the **Member**
+    /// `edited_by` posted it; it is not **Hidden**; `text` keeps the entity's rules; it changes
+    /// something; and no other **Problem** they posted that is still on the site, a **Hidden**
+    /// one included, has the same title and description. The **Place** is not compared for a
+    /// duplicate, and the Problem edited is not its own.
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Result<&ProblemText, ProblemError>,
+        edited_at: OffsetDateTime,
+    ) -> Result<Editing, RepositoryError>;
 
     /// Clears the poster on the record of every **Removed** **Problem** posted before
     /// `posted_before`. The records themselves stay: each

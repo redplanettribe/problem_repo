@@ -1,10 +1,12 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{
-    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, RemovedProblem,
-    Removing,
+    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
+    RemovedProblem, Removing,
 };
-use domain::problems::{CapsInForce, Hiding, Problem, RemovalRecord, Remover, StoredPosts};
+use domain::problems::{
+    CapsInForce, Hiding, Problem, ProblemError, ProblemText, RemovalRecord, Remover, StoredPosts,
+};
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -86,7 +88,15 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if !lock_member(&mut transaction, posted_by).await? {
                 return Ok(Posting::NoMember);
             }
-            if let Some(earlier) = earlier_post(&mut transaction, problem, posted_by).await? {
+            let earlier = earlier_post(
+                &mut transaction,
+                posted_by,
+                problem.title(),
+                problem.description(),
+                None,
+            )
+            .await?;
+            if let Some(earlier) = earlier {
                 return Ok(Posting::AlreadyPosted(earlier));
             }
             let counted_after = caps.counted_after();
@@ -181,6 +191,79 @@ impl ProblemRepository for PgProblemRepository<'_> {
             Ok(Removing::Removed(removed))
         };
         remove.await.map_err(failed("remove the Problem"))
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Result<&ProblemText, ProblemError>,
+        edited_at: OffsetDateTime,
+    ) -> Result<Editing, RepositoryError> {
+        let edit = async {
+            let mut transaction = self.pool.begin().await?;
+            // Locking the Member's row serialises their edits with their posts, so two of them
+            // at once cannot both make the same Problem twice; a Member who just left is
+            // answered as one, and not as someone else.
+            if !lock_member(&mut transaction, edited_by).await? {
+                return Ok(Editing::NoMember);
+            }
+            // Locking the Problem's row makes a hide or a removal wait for the edit, so a
+            // Problem is never edited once it is Hidden. Only theirs.
+            let problem = sqlx::query!(
+                r#"SELECT id, title, description, place, hidden_at IS NOT NULL AS "hidden!"
+                   FROM problems
+                   WHERE number = $1 AND posted_by = $2
+                   FOR UPDATE"#,
+                number,
+                edited_by.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem) = problem else {
+                return Ok(Editing::NoProblem);
+            };
+            if problem.hidden {
+                return Ok(Editing::Hidden);
+            }
+            let text = match text {
+                Ok(text) => text,
+                Err(error) => return Ok(Editing::Refused(error)),
+            };
+            if text.is_stored_as(
+                &problem.title,
+                &problem.description,
+                problem.place.as_deref(),
+            ) {
+                return Ok(Editing::Unchanged);
+            }
+            let duplicate = earlier_post(
+                &mut transaction,
+                edited_by,
+                text.title(),
+                text.description(),
+                Some(number),
+            )
+            .await?;
+            if let Some(duplicate) = duplicate {
+                return Ok(Editing::Duplicate(duplicate.number));
+            }
+            sqlx::query!(
+                "UPDATE problems
+                 SET title = $2, description = $3, place = $4, edited_at = $5, updated_at = $5
+                 WHERE id = $1",
+                problem.id,
+                text.title(),
+                text.description(),
+                text.place(),
+                edited_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(Editing::Edited)
+        };
+        edit.await.map_err(failed("edit the Problem"))
     }
 
     async fn forget_posters_before(
@@ -290,22 +373,26 @@ async fn lock_member(
     Ok(locked.is_some())
 }
 
-/// The latest **Problem** `posted_by` posted with the same title and description as
-/// `problem`, as stored, a **Hidden** one included: every stored Problem is still on the site,
-/// until a **Removed** one is not (ADR 0022).
+/// The latest **Problem** `posted_by` posted with `title` and `description`, as stored, a
+/// **Hidden** one included, other than the one numbered `except`: every stored Problem is still
+/// on the site, and a **Removed** one has no row (ADR 0022).
 async fn earlier_post(
     connection: &mut PgConnection,
-    problem: &Problem,
     posted_by: MemberId,
+    title: &str,
+    description: &str,
+    except: Option<i64>,
 ) -> Result<Option<EarlierProblem>, sqlx::Error> {
     let earlier = sqlx::query!(
         "SELECT number, created_at FROM problems
          WHERE posted_by = $1 AND title = $2 AND description = $3
+           AND ($4::bigint IS NULL OR number <> $4)
          ORDER BY created_at DESC, id DESC
          LIMIT 1",
         posted_by.as_uuid(),
-        problem.title(),
-        problem.description(),
+        title,
+        description,
+        except,
     )
     .fetch_optional(connection)
     .await?;

@@ -47,14 +47,19 @@ pub fn blocked() -> Response {
 
 /// Back to the form, naming the rule what was typed breaks.
 pub fn refused(error: ProblemError) -> Response {
-    let outcome = match error {
+    back_to_posting_page(refusal_code(error))
+}
+
+/// The code that names the rule of the entity what was typed breaks, which the edit form
+/// shares with the posting form.
+pub const fn refusal_code(error: ProblemError) -> &'static str {
+    match error {
         ProblemError::BlankTitle => "titulo",
         ProblemError::TitleTooLong => "titulo-largo",
         ProblemError::BlankDescription => "descripcion",
         ProblemError::DescriptionTooLong => "descripcion-larga",
         ProblemError::PlaceTooLong => "lugar-largo",
-    };
-    back_to_posting_page(outcome)
+    }
 }
 
 /// Back to the form, which links to the **Problem** numbered `number`: the **Member** posted

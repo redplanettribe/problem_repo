@@ -1,0 +1,511 @@
+use time::OffsetDateTime;
+
+use super::ports::{Editing, ProblemRepository};
+use crate::members::Member;
+use crate::members::application::{MemberRepository, RepositoryError, may_write};
+use crate::problems::{ProblemError, ProblemText};
+
+/// A **Member** saving the edit form of a **Problem**.
+#[derive(Debug, Clone, Copy)]
+pub struct EditRequest<'a> {
+    /// The **Member** who edits it, logged in.
+    pub member: &'a Member,
+    /// The version of the **Privacy notice** in force.
+    pub consent_version: u32,
+    /// The public number of the **Problem** edited (ADR 0018).
+    pub number: i64,
+    /// The title, as typed.
+    pub title: &'a str,
+    /// The description, as typed.
+    pub description: &'a str,
+    /// The **Place**, as typed, if the form had one.
+    pub place: Option<&'a str>,
+}
+
+/// A **Problem** an edit leads back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditedProblem {
+    /// Its public number (ADR 0018).
+    pub number: i64,
+    /// Its title, as stored after the edit, which the slug of its address is derived from.
+    pub title: String,
+}
+
+/// What became of an edit that was not refused. Either way the **Member** is told it was saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProblemEdited {
+    /// The text was written over the stored one, and the **Problem** marked edited.
+    Saved(EditedProblem),
+    /// The text, once cleaned, is exactly what was stored: nothing was written and no mark set.
+    Unchanged(EditedProblem),
+}
+
+/// Why a **Problem** was not edited. Nothing was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EditProblemError {
+    /// The **Member's** consent is to an older **Privacy notice**, which they must accept again
+    /// first (ADR 0014).
+    #[error("the Member's consent is to an older Privacy notice")]
+    ConsentNotCurrent,
+    /// The **Member** is **Blocked** (ADR 0020).
+    #[error("the Member is Blocked")]
+    Blocked,
+    /// No **Problem** the **Member** posted has the number, whoever else can see one there.
+    #[error("no Problem the Member posted has that number")]
+    NoProblem,
+    /// The **Problem** is **Hidden**, so what a maintainer reviews does not change under them.
+    #[error("the Problem is Hidden")]
+    Hidden,
+    /// What was typed breaks a rule of the **Problem** entity.
+    #[error(transparent)]
+    Refused(#[from] ProblemError),
+    /// The **Member** posted another **Problem** with the same title and description, as
+    /// stored, that is still on the site; this is its number.
+    #[error("the Member already posted this Problem")]
+    Duplicate(i64),
+    /// The **Member** left the site while editing.
+    #[error("the Member left the site")]
+    NoMember,
+    /// Storage failed.
+    #[error(transparent)]
+    Repository(#[from] RepositoryError),
+}
+
+/// A **Member** edits the title, description and **Place** of a **Problem** they posted, at
+/// `now` (spec #249). The new text overwrites the old, which is kept nowhere (ADR 0022).
+///
+/// The checks run in this order, and the first that fails answers: the Member's consent is to
+/// the **Privacy notice** in force; they may write, as [`may_write`] answers; the number names
+/// a **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules,
+/// once cleaned as posting cleans it; it changes something; and no other Problem they posted
+/// that is still on the site has the same title and description. The repository runs the last
+/// five in one step. An edit that changes nothing writes nothing and sets no mark, and is a
+/// success.
+///
+/// There is no time window, no lock once the Problem has **Votes**, and no cap: an edit is no
+/// post (ADR 0019). The last save wins.
+///
+/// # Errors
+///
+/// [`EditProblemError`], naming the first check that failed, or that the Member left the site
+/// meanwhile, or that storage failed.
+pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
+    members: &M,
+    problems: &P,
+    request: EditRequest<'_>,
+    now: OffsetDateTime,
+) -> Result<ProblemEdited, EditProblemError> {
+    let member = request.member;
+    if !member.consent_is_current(request.consent_version) {
+        return Err(EditProblemError::ConsentNotCurrent);
+    }
+    if !may_write(members, member.id(), now).await? {
+        return Err(EditProblemError::Blocked);
+    }
+    let text = ProblemText::new(request.title, request.description, request.place);
+    let editing = problems
+        .edit(
+            request.number,
+            member.id(),
+            text.as_ref().map_err(|error| *error),
+            now,
+        )
+        .await?;
+    // A repository answers a saved edit only for a text the entity accepted, so `text?` never
+    // refuses after it; if one did, nothing that breaks a rule would be reported as saved.
+    let edited = |text: ProblemText| EditedProblem {
+        number: request.number,
+        title: text.title().to_owned(),
+    };
+    match editing {
+        Editing::Edited => Ok(ProblemEdited::Saved(edited(text?))),
+        Editing::Unchanged => Ok(ProblemEdited::Unchanged(edited(text?))),
+        Editing::Refused(error) => Err(EditProblemError::Refused(error)),
+        Editing::Duplicate(number) => Err(EditProblemError::Duplicate(number)),
+        Editing::Hidden => Err(EditProblemError::Hidden),
+        Editing::NoProblem => Err(EditProblemError::NoProblem),
+        Editing::NoMember => Err(EditProblemError::NoMember),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use pollster::block_on;
+    use time::Duration;
+    use uuid::Uuid;
+
+    use super::super::fakes::{
+        IN_FORCE, InMemoryProblems, TITLE, ana, beto, betos_problem, blocked_ana, hide_the_first,
+        site,
+    };
+    use super::super::ports::ProblemState;
+    use super::super::post_problem::{PostingRequest, post_problem};
+    use super::*;
+    use crate::members::Block;
+    use crate::members::application::fakes::{InMemoryOperator, NOW, address};
+    use crate::problems::Problem;
+    use crate::reports::ReportReason;
+
+    const DESCRIPTION: &str = "The nearest one is an hour away.";
+    const NEW_TITLE: &str = "No pharmacy opens on Sundays in Guamani";
+
+    /// A moment after Beto posted, when he edits.
+    fn later() -> OffsetDateTime {
+        NOW + Duration::days(3)
+    }
+
+    fn blocked_beto() -> crate::members::application::fakes::InMemoryMembers {
+        let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
+        site().with_block(&address("beto"), block)
+    }
+
+    /// `member` retitling the **Problem** numbered `number` [`NEW_TITLE`], keeping the
+    /// description Beto posted.
+    fn request(member: &Member, number: i64) -> EditRequest<'_> {
+        EditRequest {
+            member,
+            consent_version: IN_FORCE,
+            number,
+            title: NEW_TITLE,
+            description: DESCRIPTION,
+            place: None,
+        }
+    }
+
+    fn edit(
+        members: &crate::members::application::fakes::InMemoryMembers,
+        problems: &InMemoryProblems,
+        request: EditRequest<'_>,
+    ) -> Result<ProblemEdited, EditProblemError> {
+        block_on(edit_problem(members, problems, request, later()))
+    }
+
+    fn edited(title: &str) -> EditedProblem {
+        EditedProblem {
+            number: 1,
+            title: title.to_owned(),
+        }
+    }
+
+    /// Beto's **Problem** numbered 1, as stored now.
+    fn the_first(problems: &InMemoryProblems) -> Problem {
+        problems.posts()[0].problem.clone()
+    }
+
+    /// Beto posts a second **Problem**, numbered 2, titled `title`, a day after the first.
+    fn beto_posts_another(problems: &InMemoryProblems, title: &str) {
+        let beto = beto();
+        let posting = PostingRequest {
+            member: &beto,
+            consent_version: IN_FORCE,
+            id: Uuid::from_u128(2),
+            title,
+            description: DESCRIPTION,
+            place: None,
+        };
+        let operator = InMemoryOperator::default();
+        let posted_at = NOW + Duration::days(1);
+        block_on(post_problem(
+            &site(),
+            problems,
+            &operator,
+            posting,
+            posted_at,
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn the_poster_edits_their_problem_which_is_stored_cleaned_and_marked_edited() {
+        let beto = beto();
+        let problems = betos_problem().with_vote(1, ana().id());
+        let typed = EditRequest {
+            title: "  No pharmacy opens\ton Sundays in Guamani ",
+            description: "The nearest one\r\n\r\n\r\nis an hour away.  ",
+            place: Some("  Guamaní,   Quito "),
+            ..request(&beto, 1)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(NEW_TITLE))));
+        let stored = the_first(&problems);
+        assert_eq!(stored.title(), NEW_TITLE);
+        assert_eq!(stored.description(), "The nearest one\n\nis an hour away.");
+        assert_eq!(stored.place(), Some("Guamaní, Quito"));
+        assert_eq!(stored.created_at(), NOW);
+        assert_eq!(stored.updated_at(), later());
+        assert_eq!(problems.edited_at(1), Some(later()));
+        assert_eq!(problems.votes(), [(1, ana().id())]);
+    }
+
+    #[test]
+    fn a_blocked_member_on_an_older_privacy_notice_hears_about_the_privacy_notice() {
+        let beto = beto();
+        let problems = betos_problem();
+        let typed = EditRequest {
+            consent_version: IN_FORCE + 1,
+            ..request(&beto, 1)
+        };
+
+        let refused = edit(&blocked_beto(), &problems, typed);
+
+        assert_eq!(refused, Err(EditProblemError::ConsentNotCurrent));
+        assert_eq!(the_first(&problems).title(), TITLE);
+    }
+
+    #[test]
+    fn a_blocked_member_editing_a_problem_that_is_not_theirs_hears_about_the_block() {
+        let ana = ana();
+        let problems = betos_problem();
+
+        let refused = edit(&blocked_ana(), &problems, request(&ana, 1));
+
+        assert_eq!(refused, Err(EditProblemError::Blocked));
+        assert_eq!(the_first(&problems).title(), TITLE);
+    }
+
+    #[test]
+    fn a_blocked_poster_edits_nothing() {
+        let beto = beto();
+        let problems = betos_problem();
+
+        let refused = edit(&blocked_beto(), &problems, request(&beto, 1));
+
+        assert_eq!(refused, Err(EditProblemError::Blocked));
+        assert_eq!(problems.edited_at(1), None);
+    }
+
+    #[test]
+    fn a_poster_editing_their_hidden_problem_with_a_blank_title_hears_that_it_is_hidden() {
+        let beto = beto();
+        let problems = betos_problem();
+        hide_the_first(&problems);
+        let typed = EditRequest {
+            title: " ",
+            ..request(&beto, 1)
+        };
+
+        let refused = edit(&site(), &problems, typed);
+
+        assert_eq!(refused, Err(EditProblemError::Hidden));
+        assert_eq!(the_first(&problems).title(), TITLE);
+        assert_eq!(problems.edited_at(1), None);
+    }
+
+    #[test]
+    fn each_broken_rule_of_the_entity_is_refused_with_the_error_posting_gives() {
+        let beto = beto();
+        let long = "a".repeat(121);
+        let cases = [
+            (" ", DESCRIPTION, None, ProblemError::BlankTitle),
+            (long.as_str(), DESCRIPTION, None, ProblemError::TitleTooLong),
+            (NEW_TITLE, "\n \n", None, ProblemError::BlankDescription),
+            (
+                NEW_TITLE,
+                &"a".repeat(5_001),
+                None,
+                ProblemError::DescriptionTooLong,
+            ),
+            (
+                NEW_TITLE,
+                DESCRIPTION,
+                Some(&long[..81]),
+                ProblemError::PlaceTooLong,
+            ),
+        ];
+        for (title, description, place, error) in cases {
+            let problems = betos_problem();
+            let typed = EditRequest {
+                title,
+                description,
+                place,
+                ..request(&beto, 1)
+            };
+
+            let refused = edit(&site(), &problems, typed);
+
+            assert_eq!(refused, Err(EditProblemError::Refused(error)));
+            assert_eq!(the_first(&problems).title(), TITLE);
+            assert_eq!(problems.edited_at(1), None);
+        }
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_once_cleaned_is_a_success_that_writes_nothing() {
+        let beto = beto();
+        let problems = betos_problem();
+        let before = the_first(&problems);
+        let typed = EditRequest {
+            title: &format!("  {TITLE}  "),
+            description: &format!("{DESCRIPTION}\r\n\r\n"),
+            place: Some("   "),
+            ..request(&beto, 1)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Unchanged(edited(TITLE))));
+        assert_eq!(the_first(&problems), before);
+        assert_eq!(problems.edited_at(1), None);
+    }
+
+    #[test]
+    fn an_edit_that_changes_only_the_place_is_saved() {
+        let beto = beto();
+        let problems = betos_problem();
+        let typed = EditRequest {
+            title: TITLE,
+            place: Some("Quito"),
+            ..request(&beto, 1)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(the_first(&problems).place(), Some("Quito"));
+        assert_eq!(problems.edited_at(1), Some(later()));
+    }
+
+    #[test]
+    fn an_edit_making_the_problem_another_one_the_member_posted_is_refused_with_its_number() {
+        let beto = beto();
+        let problems = betos_problem();
+        beto_posts_another(&problems, NEW_TITLE);
+        let typed = EditRequest {
+            place: Some("Another place is not compared"),
+            ..request(&beto, 1)
+        };
+
+        let refused = edit(&site(), &problems, typed);
+
+        assert_eq!(refused, Err(EditProblemError::Duplicate(2)));
+        assert_eq!(the_first(&problems).title(), TITLE);
+        assert_eq!(problems.edited_at(1), None);
+    }
+
+    #[test]
+    fn a_hidden_problem_of_the_member_still_counts_as_a_duplicate() {
+        let beto = beto();
+        let problems = betos_problem();
+        beto_posts_another(&problems, NEW_TITLE);
+        let problems = problems.with_problem(
+            2,
+            ProblemState::Hidden(crate::problems::Hiding::new(ReportReason::Other, "", NOW)),
+        );
+
+        let refused = edit(&site(), &problems, request(&beto, 1));
+
+        assert_eq!(refused, Err(EditProblemError::Duplicate(2)));
+    }
+
+    #[test]
+    fn the_same_text_another_member_posted_is_no_duplicate() {
+        let beto = beto();
+        let problems = betos_problem();
+        let ana = ana();
+        let posting = PostingRequest {
+            member: &ana,
+            consent_version: IN_FORCE,
+            id: Uuid::from_u128(2),
+            title: NEW_TITLE,
+            description: DESCRIPTION,
+            place: None,
+        };
+        let operator = InMemoryOperator::default();
+        block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();
+
+        let saved = edit(&site(), &problems, request(&beto, 1));
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(NEW_TITLE))));
+    }
+
+    #[test]
+    fn the_problem_edited_is_not_its_own_duplicate() {
+        let beto = beto();
+        let problems = betos_problem();
+        let typed = EditRequest {
+            title: TITLE,
+            place: Some("Guamaní"),
+            ..request(&beto, 1)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+    }
+
+    #[test]
+    fn someone_elses_problem_is_no_problem_and_stays_as_it_was() {
+        let ana = ana();
+        let problems = betos_problem();
+
+        let refused = edit(&site(), &problems, request(&ana, 1));
+
+        assert_eq!(refused, Err(EditProblemError::NoProblem));
+        assert_eq!(the_first(&problems).title(), TITLE);
+        assert_eq!(problems.edited_at(1), None);
+    }
+
+    #[test]
+    fn a_problem_posted_by_nobody_is_no_problem() {
+        let beto = beto();
+        let problems = InMemoryProblems::default().with_problem(1, ProblemState::Shown);
+
+        let refused = edit(&site(), &problems, request(&beto, 1));
+
+        assert_eq!(refused, Err(EditProblemError::NoProblem));
+        assert_eq!(problems.edited_at(1), None);
+    }
+
+    #[test]
+    fn someone_elses_problem_is_no_problem_even_with_a_blank_title() {
+        let ana = ana();
+        let problems = betos_problem();
+        let typed = EditRequest {
+            title: "",
+            ..request(&ana, 1)
+        };
+
+        let refused = edit(&site(), &problems, typed);
+
+        assert_eq!(refused, Err(EditProblemError::NoProblem));
+    }
+
+    #[test]
+    fn a_member_who_left_the_site_meanwhile_edits_nothing() {
+        let beto = beto();
+        let problems = betos_problem().without_member(beto.id());
+
+        let refused = edit(&site(), &problems, request(&beto, 1));
+
+        assert_eq!(refused, Err(EditProblemError::NoMember));
+        assert_eq!(the_first(&problems).title(), TITLE);
+    }
+
+    #[test]
+    fn a_repository_that_fails_is_an_error() {
+        let beto = beto();
+        let problems = betos_problem();
+        problems.fail();
+
+        let failed = edit(&site(), &problems, request(&beto, 1));
+
+        assert_eq!(failed, Err(EditProblemError::Repository(RepositoryError)));
+    }
+
+    #[test]
+    fn a_member_repository_that_fails_is_an_error_and_writes_nothing() {
+        let beto = beto();
+        let problems = betos_problem();
+        let members = site();
+        members.fail();
+
+        let failed = edit(&members, &problems, request(&beto, 1));
+
+        assert_eq!(failed, Err(EditProblemError::Repository(RepositoryError)));
+        assert_eq!(the_first(&problems).title(), TITLE);
+    }
+}

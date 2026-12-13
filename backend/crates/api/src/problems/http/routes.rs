@@ -5,8 +5,8 @@ use axum::{Form, Json};
 use domain::members::MemberId;
 use domain::problems::Remover;
 use domain::problems::application::{
-    self, PostProblemError, PostingRequest, ProblemPosted, ProblemRemoved, RemoveProblemError,
-    VoteError, VoteRequest, VotedProblem,
+    self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
+    ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
 };
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -14,6 +14,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::address::problem_number;
+use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
 use super::requests::{ListOrderParams, ProblemForm, VoteForm};
@@ -36,6 +37,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(posting_state))
         .routes(routes!(cast_vote))
         .routes(routes!(withdraw_vote))
+        .routes(routes!(edit_problem))
         .routes(routes!(remove_problem))
 }
 
@@ -350,6 +352,153 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
         PostProblemError::NoMember => Ok(posting_outcome::log_in_first()),
         PostProblemError::Repository(error) => Err(error.into()),
     }
+}
+
+/// The logged-in Member edits the title, description and Place of a Problem they posted, then
+/// the browser is sent back to its page.
+///
+/// The edit form is a plain HTML form that posts the posting form's three fields here, so
+/// every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
+/// The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
+/// text, keeps no earlier version, marks the Problem edited and moves its last change; there is
+/// no time window, no lock once it has Votes and no cap, and the last save wins. The checks run
+/// in this order, and the first that fails answers; nothing is written on any refusal. Nobody
+/// is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to
+/// an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit page,
+/// `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
+/// Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
+/// anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
+/// `error=edicion-oculto`. What was typed breaks a rule: the edit page with the posting form's
+/// `error` (`titulo`, `titulo-largo`, `descripcion`, `descripcion-larga` or `lugar-largo`). The
+/// Member posted another Problem with the same title and description, as stored, that is still
+/// on the site, a Hidden one included, whatever its Place: the edit page with
+/// `error=duplicado&numero=<number>`. Saved, or the text once cleaned is exactly what is stored,
+/// which writes nothing and marks nothing: the Problem's page, its slug from the title now
+/// stored, with `aviso=editado`.
+#[utoipa::path(
+    post,
+    path = "/{number}/edit",
+    tag = "problems",
+    operation_id = "editProblem",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    request_body(content = ProblemForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The edit was saved, or changed nothing, and `Location` is the \
+                           Problem's page with `aviso=editado`; or it was refused and \
+                           `Location` is the login page, the page that asks to accept the \
+                           Privacy notice, the edit page with an `error`, the Problem's page \
+                           with an `error`, or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn edit_problem(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<ProblemForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| problem_number(&number))
+        .ok_or(AppError::NoProblem)?;
+    // Nobody logged in answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return Ok(edit_outcome::log_in_first(number));
+    };
+    let Form(form) = form?;
+    let request = EditRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        number,
+        title: &form.title,
+        description: &form.description,
+        place: Some(&form.place),
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let problems = PgProblemRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let edited = application::edit_problem(&members, &problems, request, now).await;
+    let member_id = member.id();
+    match edited {
+        Ok(ProblemEdited::Saved(problem)) => {
+            // The number alone, never a title or any text, before or after: no earlier version
+            // is kept anywhere, the logs included (ADR 0022).
+            tracing::info!(%member_id, number, "a Member edited a Problem");
+            Ok(edit_outcome::saved(&problem))
+        }
+        Ok(ProblemEdited::Unchanged(problem)) => Ok(edit_outcome::saved(&problem)),
+        Err(EditProblemError::ConsentNotCurrent) => {
+            Ok(posting_outcome::accept_privacy_notice_first())
+        }
+        Err(EditProblemError::Blocked) => {
+            // Their id alone, as for posting and voting.
+            tracing::info!(%member_id, "a Blocked Member's edit was refused");
+            at_stored_title(&state, number, member_id, edit_outcome::blocked).await
+        }
+        Err(EditProblemError::NoProblem) => Ok(edit_outcome::no_problem(number)),
+        Err(EditProblemError::Hidden) => {
+            at_stored_title(&state, number, member_id, edit_outcome::hidden).await
+        }
+        Err(EditProblemError::Refused(error)) => {
+            at_stored_title(&state, number, member_id, |number, title| {
+                edit_outcome::refused(number, title, error)
+            })
+            .await
+        }
+        Err(EditProblemError::Duplicate(other)) => {
+            at_stored_title(&state, number, member_id, |number, title| {
+                edit_outcome::duplicate(number, title, other)
+            })
+            .await
+        }
+        Err(EditProblemError::NoMember) => Ok(edit_outcome::log_in_first(number)),
+        Err(EditProblemError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// The page of a refused edit, named by the **Problem's** title as stored, which the refusal
+/// left as it was; read as `member_id` sees it, so a **Hidden** Problem of theirs is found.
+/// With no such **Problem**, as when a **Blocked** Member edits one that is not theirs, it is
+/// the bare number, which shows the Problem if anyone may see it.
+async fn at_stored_title(
+    state: &AppState,
+    number: i64,
+    member_id: MemberId,
+    page: impl FnOnce(i64, &str) -> Response,
+) -> Result<Response, AppError> {
+    let problem = infrastructure::by_number(&state.pool, number, Some(member_id)).await?;
+    Ok(problem.map_or_else(
+        || edit_outcome::no_problem(number),
+        |problem| page(number, &problem.title),
+    ))
 }
 
 /// A logged-in Member casts a Vote on a Problem, then the browser is sent back where the pill

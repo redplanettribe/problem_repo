@@ -357,6 +357,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member edits the title, description and Place of a Problem they posted, then
+         *     the browser is sent back to its page.
+         * @description The edit form is a plain HTML form that posts the posting form's three fields here, so
+         *     every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
+         *     The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
+         *     text, keeps no earlier version, marks the Problem edited and moves its last change; there is
+         *     no time window, no lock once it has Votes and no cap, and the last save wins. The checks run
+         *     in this order, and the first that fails answers; nothing is written on any refusal. Nobody
+         *     is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to
+         *     an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit page,
+         *     `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
+         *     Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
+         *     anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
+         *     `error=edicion-oculto`. What was typed breaks a rule: the edit page with the posting form's
+         *     `error` (`titulo`, `titulo-largo`, `descripcion`, `descripcion-larga` or `lugar-largo`). The
+         *     Member posted another Problem with the same title and description, as stored, that is still
+         *     on the site, a Hidden one included, whatever its Place: the edit page with
+         *     `error=duplicado&numero=<number>`. Saved, or the text once cleaned is exactly what is stored,
+         *     which writes nothing and marks nothing: the Problem's page, its slug from the title now
+         *     stored, with `aviso=editado`.
+         */
+        post: operations["editProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/remove": {
         parameters: {
             query?: never;
@@ -1511,6 +1549,69 @@ export interface operations {
                 };
             };
             /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    editProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ProblemForm"];
+            };
+        };
+        responses: {
+            /** @description The edit was saved, or changed nothing, and `Location` is the Problem's page with `aviso=editado`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Problem's page with an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
             404: {
                 headers: {
                     [name: string]: unknown;

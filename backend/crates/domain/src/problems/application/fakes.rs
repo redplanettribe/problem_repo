@@ -13,15 +13,17 @@ use uuid::Uuid;
 
 use super::hide_problem::hide_problem;
 use super::ports::{
-    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, RemovedProblem,
-    Removing, VoteRepository, VotedProblem, Voting,
+    CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
+    RemovedProblem, Removing, VoteRepository, VotedProblem, Voting,
 };
 use super::post_problem::{PostingRequest, post_problem};
 use super::vote_request::VoteRequest;
 use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
-use crate::problems::{CapsInForce, Hiding, Problem, RemovalRecord, Remover};
+use crate::problems::{
+    CapsInForce, Hiding, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
+};
 use crate::reports::ReportReason;
 
 /// A **Problem** a **Member** posted, as the fake keeps it.
@@ -42,6 +44,7 @@ pub struct InMemoryProblems {
     votes: RefCell<Vec<(i64, MemberId)>>,
     reports: RefCell<Vec<i64>>,
     records: RefCell<Vec<RemovalRecord>>,
+    edited: RefCell<BTreeMap<i64, OffsetDateTime>>,
     departed: RefCell<Vec<MemberId>>,
     failing: Cell<bool>,
 }
@@ -80,6 +83,11 @@ impl InMemoryProblems {
     /// The record of every **Removed** **Problem**, in the order it was removed.
     pub fn records(&self) -> Vec<RemovalRecord> {
         self.records.borrow().clone()
+    }
+
+    /// When the **Problem** numbered `number` was last edited, or `None` when it never was.
+    pub fn edited_at(&self, number: i64) -> Option<OffsetDateTime> {
+        self.edited.borrow().get(&number).copied()
     }
 
     /// Every **Problem** posted, in the order it was stored.
@@ -291,6 +299,60 @@ impl ProblemRepository for InMemoryProblems {
         let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
         let reports = drop_where(&mut self.reports.borrow_mut(), |about| *about == number);
         Ok(Removing::Removed(RemovedProblem { votes, reports }))
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Result<&ProblemText, ProblemError>,
+        edited_at: OffsetDateTime,
+    ) -> Result<Editing, RepositoryError> {
+        self.check()?;
+        if self.departed.borrow().contains(&edited_by) {
+            return Ok(Editing::NoMember);
+        }
+        let mut posts = self.posts.borrow_mut();
+        let Some(index) = posts
+            .iter()
+            .position(|post| post.number == number && post.posted_by == edited_by)
+        else {
+            return Ok(Editing::NoProblem);
+        };
+        if matches!(
+            self.states.borrow().get(&number),
+            Some(ProblemState::Hidden(_))
+        ) {
+            return Ok(Editing::Hidden);
+        }
+        let text = match text {
+            Ok(text) => text,
+            Err(error) => return Ok(Editing::Refused(error)),
+        };
+        let stored = &posts[index].problem;
+        if text.is_stored_as(stored.title(), stored.description(), stored.place()) {
+            return Ok(Editing::Unchanged);
+        }
+        let duplicate = posts.iter().rev().find(|post| {
+            post.number != number
+                && post.posted_by == edited_by
+                && post.problem.title() == text.title()
+                && post.problem.description() == text.description()
+        });
+        if let Some(duplicate) = duplicate {
+            return Ok(Editing::Duplicate(duplicate.number));
+        }
+        let edited = Problem::from_storage(
+            stored.id(),
+            text.title().to_owned(),
+            text.description().to_owned(),
+            text.place().map(str::to_owned),
+            stored.created_at(),
+            edited_at,
+        );
+        posts[index].problem = edited;
+        self.edited.borrow_mut().insert(number, edited_at);
+        Ok(Editing::Edited)
     }
 
     async fn forget_posters_before(

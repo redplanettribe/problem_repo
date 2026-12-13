@@ -32,21 +32,18 @@ pub enum ProblemError {
     PlaceTooLong,
 }
 
-/// A concrete need someone in the community has.
+/// What a **Member** types for a **Problem**, its title, description and **Place**, cleaned
+/// and held to the entity's rules: what posting stores and what an edit writes over it, so the
+/// two cannot drift.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Problem {
-    id: Uuid,
+pub struct ProblemText {
     title: String,
     description: String,
     place: Option<String>,
-    created_at: OffsetDateTime,
-    updated_at: OffsetDateTime,
 }
 
-impl Problem {
-    /// A new **Problem**, posted at `now`, holding its texts cleaned.
-    ///
-    /// The caller supplies the id and the clock reading, so the entity stays pure.
+impl ProblemText {
+    /// The text typed, cleaned.
     ///
     /// The title and the **Place** are trimmed and every inner run of whitespace becomes one
     /// space. The description is trimmed, its line endings become `\n`, and two or more blank
@@ -55,25 +52,11 @@ impl Problem {
     /// it is cleaned, in characters as a **Username** is, so what is refused is what would have
     /// been stored.
     ///
-    /// The blank-title rule here is stricter than the schema's `problems_title_not_blank`.
-    /// The entity rejects a title made only of Unicode whitespace (tabs, line breaks, no-break
-    /// spaces), while the constraint is `btrim(title) <> ''`, and one-argument `btrim` strips
-    /// spaces only, so the database accepts those titles. The entity is the gate and the
-    /// constraint is the backstop: do not loosen this check to match the schema, and do not
-    /// take the constraint for proof that a stored title passes this check. The schema checks
-    /// no length and nothing of the description at all.
-    ///
     /// # Errors
     ///
     /// [`ProblemError`] naming the first rule broken: a blank or too long title, a blank or too
     /// long description, or a too long **Place**.
-    pub fn new(
-        id: Uuid,
-        title: &str,
-        description: &str,
-        place: Option<&str>,
-        now: OffsetDateTime,
-    ) -> Result<Self, ProblemError> {
+    pub fn new(title: &str, description: &str, place: Option<&str>) -> Result<Self, ProblemError> {
         let title = one_line(title);
         if title.is_empty() {
             return Err(ProblemError::BlankTitle);
@@ -95,6 +78,79 @@ impl Problem {
         {
             return Err(ProblemError::PlaceTooLong);
         }
+        Ok(Self {
+            title,
+            description,
+            place,
+        })
+    }
+
+    /// The title, cleaned.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    /// The description, cleaned.
+    #[must_use]
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    /// The **Place**, cleaned, if there is one.
+    #[must_use]
+    pub fn place(&self) -> Option<&str> {
+        self.place.as_deref()
+    }
+
+    /// Whether this text is exactly what is stored as `title`, `description` and `place`, so
+    /// writing it would change nothing.
+    #[must_use]
+    pub fn is_stored_as(&self, title: &str, description: &str, place: Option<&str>) -> bool {
+        self.title == title && self.description == description && self.place() == place
+    }
+}
+
+/// A concrete need someone in the community has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    id: Uuid,
+    title: String,
+    description: String,
+    place: Option<String>,
+    created_at: OffsetDateTime,
+    updated_at: OffsetDateTime,
+}
+
+impl Problem {
+    /// A new **Problem**, posted at `now`, holding its texts cleaned as [`ProblemText::new`]
+    /// cleans them.
+    ///
+    /// The caller supplies the id and the clock reading, so the entity stays pure.
+    ///
+    /// The blank-title rule here is stricter than the schema's `problems_title_not_blank`.
+    /// The entity rejects a title made only of Unicode whitespace (tabs, line breaks, no-break
+    /// spaces), while the constraint is `btrim(title) <> ''`, and one-argument `btrim` strips
+    /// spaces only, so the database accepts those titles. The entity is the gate and the
+    /// constraint is the backstop: do not loosen this check to match the schema, and do not
+    /// take the constraint for proof that a stored title passes this check. The schema checks
+    /// no length and nothing of the description at all.
+    ///
+    /// # Errors
+    ///
+    /// [`ProblemError`] naming the first rule broken, as [`ProblemText::new`] answers it.
+    pub fn new(
+        id: Uuid,
+        title: &str,
+        description: &str,
+        place: Option<&str>,
+        now: OffsetDateTime,
+    ) -> Result<Self, ProblemError> {
+        let ProblemText {
+            title,
+            description,
+            place,
+        } = ProblemText::new(title, description, place)?;
         Ok(Self {
             id,
             title,
@@ -546,5 +602,31 @@ mod tests {
 
         assert_eq!(problem.title(), "  ");
         assert_eq!(problem.description(), "");
+    }
+
+    #[test]
+    fn a_text_is_stored_as_what_it_cleans_to_and_not_as_anything_else() {
+        let Ok(text) = ProblemText::new(&format!("  {TITLE} "), DESCRIPTION, Some(" Quito "))
+        else {
+            panic!("the text keeps every rule");
+        };
+
+        assert!(text.is_stored_as(TITLE, DESCRIPTION, Some("Quito")));
+        assert!(!text.is_stored_as("Another title", DESCRIPTION, Some("Quito")));
+        assert!(!text.is_stored_as(TITLE, "Another description.", Some("Quito")));
+        assert!(!text.is_stored_as(TITLE, DESCRIPTION, None));
+        assert!(!text.is_stored_as(TITLE, DESCRIPTION, Some("Guamaní")));
+    }
+
+    #[test]
+    fn a_text_is_refused_by_the_rules_a_new_problem_is() {
+        assert_eq!(
+            ProblemText::new(" ", DESCRIPTION, None),
+            Err(ProblemError::BlankTitle)
+        );
+        assert_eq!(
+            ProblemText::new(TITLE, DESCRIPTION, Some(&"a".repeat(81))),
+            Err(ProblemError::PlaceTooLong)
+        );
     }
 }
