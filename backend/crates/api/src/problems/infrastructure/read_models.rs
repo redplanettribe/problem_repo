@@ -19,6 +19,10 @@ pub struct ProblemReadModel {
     pub hidden: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+    /// How many **Votes** it holds, a **Blocked** **Member's** included, counted from their rows.
+    pub votes: i64,
+    /// Whether the **Member** reading holds one of them; false for nobody.
+    pub voted_by_me: bool,
 }
 
 /// A Problem as the sitemap needs it: what its address is built from and when it last changed.

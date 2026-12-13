@@ -1,16 +1,21 @@
 //! A **Member** casting and withdrawing a **Vote**, on a freshly migrated Postgres per test: the
-//! two form routes, where they send the browser, and what the `votes` table keeps.
+//! two form routes, where they send the browser, and what the `votes` table keeps; then what
+//! the reads say of **Votes**, and the list ordered by them.
 //!
-//! The reads do not show **Votes** yet, so the tests read the table itself. What a **Vote**
-//! leaves in the logs is in `vote_logging.rs`.
+//! The casting tests read the table itself, for who holds each **Vote**, which no read shows.
+//! What a **Vote** leaves in the logs is in `vote_logging.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
+use api::{
+    MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number, problem_number_given,
+    unhide_problem_by_number,
+};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use serde_json::Value;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -454,4 +459,244 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_eq!(vote_count(&pool).await, 0);
+}
+
+// Reading Votes: the count and whether the Member asking holds one, in the read of one Problem
+// and in the list, and the list ordered by Votes.
+
+/// Stores `count` more **Problems** posted by `poster`, titled `Problema <number>`, the newest
+/// last, a day apart and all older than a day.
+async fn problems_posted_by(pool: &PgPool, poster: &LoggedIn, count: i32) {
+    sqlx::query(
+        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
+         SELECT 'Problema', '', $1, now() - ($2 + 2 - n) * interval '1 day',
+                now() - ($2 + 2 - n) * interval '1 day'
+         FROM generate_series(1, $2) AS n",
+    )
+    .bind(poster.member.id().as_uuid())
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// `member` casts a **Vote** on the **Problem** numbered `number`, from its page.
+async fn cast_on(pool: &PgPool, member: &LoggedIn, number: i64) {
+    let request = pressing(&cast_path(&number.to_string()), "", Some(&member.cookie));
+    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+}
+
+/// The read of the **Problem** numbered 1, by whoever's `cookie` it is.
+async fn read_as(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
+    common::send(pool, Method::GET, "/api/v1/problems/1", cookie).await
+}
+
+/// `votes` and `votedByMe` of a **Problem** as a read answers it.
+fn votes_of(problem: &Value) -> (i64, bool) {
+    (
+        problem["votes"].as_i64().unwrap(),
+        problem["votedByMe"].as_bool().unwrap(),
+    )
+}
+
+/// The list at `query`, by whoever's `cookie` it is.
+async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
+    let uri = format!("/api/v1/problems{query}");
+    common::send(pool, Method::GET, &uri, cookie).await
+}
+
+/// Each listed **Problem's** number, `votes` and `votedByMe`, in the list's order.
+fn listed(response: &TestResponse) -> Vec<(i64, i64, bool)> {
+    assert_eq!(response.status, StatusCode::OK);
+    response.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            let (votes, voted_by_me) = votes_of(item);
+            (item["number"].as_i64().unwrap(), votes, voted_by_me)
+        })
+        .collect()
+}
+
+/// The numbers the list at `query` shows to nobody, in its order.
+async fn numbers_listed(pool: &PgPool, query: &str) -> Vec<i64> {
+    let response = list_as(pool, query, None).await;
+    listed(&response)
+        .into_iter()
+        .map(|(number, ..)| number)
+        .collect()
+}
+
+/// Four **Problems** posted by Ana, numbered 1 (oldest) to 4, with 2, 0, 2 and 1 **Votes**:
+/// the two with 2 tie. Answers the three voters, Ana among them.
+async fn four_problems_with_votes(pool: &PgPool) -> [LoggedIn; 3] {
+    let ana = logged_in_member(pool, "Ana").await;
+    let jose = logged_in_member(pool, "José").await;
+    let bea = logged_in_member(pool, "bea").await;
+    problems_posted_by(pool, &ana, 4).await;
+    for (member, number) in [(&jose, 1), (&bea, 1), (&ana, 3), (&jose, 3), (&bea, 4)] {
+        cast_on(pool, member, number).await;
+    }
+    [ana, jose, bea]
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_with_one_vote_reads_voted_by_me_only_to_the_member_who_holds_it(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+    let bea = logged_in_member(&pool, "bea").await;
+    cast(&pool, &jose).await;
+
+    let to_the_voter = read_as(&pool, Some(&jose.cookie)).await;
+    let to_another_member = read_as(&pool, Some(&bea.cookie)).await;
+    let to_nobody = read_as(&pool, None).await;
+
+    assert_eq!(votes_of(&to_the_voter.body), (1, true));
+    assert_eq!(votes_of(&to_another_member.body), (1, false));
+    assert_eq!(votes_of(&to_nobody.body), (1, false));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_with_no_votes_reads_none_to_anyone(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+
+    let to_a_member = read_as(&pool, Some(&jose.cookie)).await;
+    let to_nobody = read_as(&pool, None).await;
+    let listed_to_nobody = list_as(&pool, "", None).await;
+
+    assert_eq!(votes_of(&to_a_member.body), (0, false));
+    assert_eq!(votes_of(&to_nobody.body), (0, false));
+    assert_eq!(listed(&listed_to_nobody), [(1, 0, false)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_withdrawn_vote_no_longer_counts(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+    cast(&pool, &jose).await;
+
+    withdraw(&pool, &jose).await;
+
+    assert_eq!(
+        votes_of(&read_as(&pool, Some(&jose.cookie)).await.body),
+        (0, false)
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_members_vote_still_counts(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+    cast(&pool, &jose).await;
+
+    block(&pool, "José").await;
+
+    assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
+    assert_eq!(listed(&list_as(&pool, "", None).await), [(1, 1, false)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn each_item_of_the_list_carries_votes_and_voted_by_me_for_whoever_asks(pool: PgPool) {
+    let [ana, jose, _] = four_problems_with_votes(&pool).await;
+
+    let to_ana = list_as(&pool, "", Some(&ana.cookie)).await;
+    let to_jose = list_as(&pool, "", Some(&jose.cookie)).await;
+    let to_nobody = list_as(&pool, "", None).await;
+
+    assert_eq!(
+        listed(&to_ana),
+        [(4, 1, false), (3, 2, true), (2, 0, false), (1, 2, false)]
+    );
+    assert_eq!(
+        listed(&to_jose),
+        [(4, 1, false), (3, 2, true), (2, 0, false), (1, 2, true)]
+    );
+    assert_eq!(
+        listed(&to_nobody),
+        [(4, 1, false), (3, 2, false), (2, 0, false), (1, 2, false)]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn ordered_by_votes_the_list_puts_more_votes_first_and_ties_newest_first(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+
+    assert_eq!(numbers_listed(&pool, "?order=votes").await, [3, 1, 4, 2]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_list_stays_newest_first_by_default_and_when_asked(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+
+    assert_eq!(numbers_listed(&pool, "").await, [4, 3, 2, 1]);
+    assert_eq!(numbers_listed(&pool, "?order=newest").await, [4, 3, 2, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_unknown_order_is_a_bad_request(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+
+    for query in ["?order=", "?order=Votes", "?order=oldest", "?order=votos"] {
+        let response = list_as(&pool, query, None).await;
+
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(
+            response.header(header::CONTENT_TYPE),
+            "application/problem+json",
+            "{query}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_total_and_the_paging_are_the_same_in_either_order(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+
+    let by_votes = list_as(&pool, "?order=votes&page=2&perPage=3", None).await;
+    let newest = list_as(&pool, "?page=2&perPage=3", None).await;
+
+    assert_eq!(listed(&by_votes), [(2, 0, false)]);
+    assert_eq!(listed(&newest), [(1, 2, false)]);
+    for response in [&by_votes, &newest] {
+        assert_eq!(response.body["total"], 4);
+        assert_eq!(response.body["page"], 2);
+        assert_eq!(response.body["perPage"], 3);
+    }
+    assert_eq!(
+        numbers_listed(&pool, "?order=votes&perPage=3").await,
+        [3, 1, 4]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_problem_is_in_neither_order_and_comes_back_with_its_votes(pool: PgPool) {
+    four_problems_with_votes(&pool).await;
+    let hide = ProblemToHide::read("3", "spam", None).unwrap();
+    hide_problem_by_number(&pool, &hide).await.unwrap();
+
+    let hidden_by_votes = numbers_listed(&pool, "?order=votes").await;
+    let hidden_newest = numbers_listed(&pool, "").await;
+    unhide_problem_by_number(&pool, problem_number_given("3").unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(hidden_by_votes, [1, 4, 2]);
+    assert_eq!(hidden_newest, [4, 2, 1]);
+    assert_eq!(
+        listed(&list_as(&pool, "?order=votes", None).await),
+        [(3, 2, false), (1, 2, false), (4, 1, false), (2, 0, false)]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn after_a_member_who_voted_leaves_the_site_the_counts_drop(pool: PgPool) {
+    let [ana, jose, _] = four_problems_with_votes(&pool).await;
+
+    let left = common::send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
+
+    assert_eq!(left.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        listed(&list_as(&pool, "?order=votes", Some(&ana.cookie)).await),
+        [(4, 1, false), (3, 1, true), (1, 1, false), (2, 0, false)]
+    );
+    assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
 }

@@ -1,5 +1,7 @@
 use serde::Deserialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
+
+use crate::problems::infrastructure::ListOrder;
 
 /// What the form at `/publicar` posts. A field the form leaves out is read as empty, so it is
 /// answered by the rule it then breaks.
@@ -25,4 +27,34 @@ pub struct VoteForm {
     /// **Problem's** own page.
     #[serde(default, rename = "desde")]
     pub from: String,
+}
+
+/// The list's query parameter beside the page's.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListOrderParams {
+    /// The order of the list; `newest` when left out. Any other value is a `400`.
+    #[param(inline)]
+    order: Option<ListOrderParam>,
+}
+
+/// How the list is ordered.
+// Inlined in the contract as the parameter's own schema: utoipa registers no schema a
+// parameter alone names.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ListOrderParam {
+    /// Newest first; the id breaks ties between equal timestamps.
+    Newest,
+    /// Most **Votes** first; equal counts go newest first, then by id.
+    Votes,
+}
+
+impl From<ListOrderParams> for ListOrder {
+    fn from(params: ListOrderParams) -> Self {
+        match params.order {
+            None | Some(ListOrderParam::Newest) => Self::Newest,
+            Some(ListOrderParam::Votes) => Self::Votes,
+        }
+    }
 }

@@ -557,7 +557,8 @@
         "tags": [
           "problems"
         ],
-        "summary": "One page of Problems, newest first, each with its excerpt rather than its whole description.",
+        "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, and whether the logged-in Member asking holds one.",
+        "description": "A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either\norder, so a Problem may move between pages while someone pages.",
         "operationId": "listProblems",
         "parameters": [
           {
@@ -580,6 +581,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order of the list; `newest` when left out. Any other value is a `400`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How the list is ordered.",
+              "enum": [
+                "newest",
+                "votes"
+              ]
             }
           }
         ],
@@ -614,7 +629,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
       },
       "post": {
         "tags": [
@@ -770,7 +791,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One Problem in full, by the public number its address carries (ADR 0018).",
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one.",
         "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
@@ -1298,7 +1319,9 @@
                 "place",
                 "postedBy",
                 "createdAt",
-                "updatedAt"
+                "updatedAt",
+                "votes",
+                "votedByMe"
               ],
               "properties": {
                 "createdAt": {
@@ -1345,6 +1368,16 @@
                   "type": "string",
                   "format": "date-time",
                   "description": "RFC 3339."
+                },
+                "votedByMe": {
+                  "type": "boolean",
+                  "description": "Whether the logged-in Member asking holds one of its **Votes**; false when nobody is\nlogged in."
+                },
+                "votes": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many **Votes** it holds, from 0, a **Blocked** Member's included.",
+                  "minimum": 0
                 }
               }
             }
@@ -1433,7 +1466,9 @@
           "postedBy",
           "hidden",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "votes",
+          "votedByMe"
         ],
         "properties": {
           "createdAt": {
@@ -1488,6 +1523,16 @@
             "type": "string",
             "format": "date-time",
             "description": "RFC 3339."
+          },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in Member asking holds one of its **Votes**; false when nobody is\nlogged in."
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** Member's included.",
+            "minimum": 0
           }
         }
       },
@@ -1550,7 +1595,9 @@
           "place",
           "postedBy",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "votes",
+          "votedByMe"
         ],
         "properties": {
           "createdAt": {
@@ -1597,6 +1644,16 @@
             "type": "string",
             "format": "date-time",
             "description": "RFC 3339."
+          },
+          "votedByMe": {
+            "type": "boolean",
+            "description": "Whether the logged-in Member asking holds one of its **Votes**; false when nobody is\nlogged in."
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Votes** it holds, from 0, a **Blocked** Member's included.",
+            "minimum": 0
           }
         }
       },

@@ -245,7 +245,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One page of Problems, newest first, each with its excerpt rather than its whole description. */
+        /**
+         * One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
+         *     whole description, its count of **Votes**, and whether the logged-in Member asking holds one.
+         * @description A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
+         *     order, so a Problem may move between pages while someone pages.
+         */
         get: operations["listProblems"];
         put?: never;
         /**
@@ -337,7 +342,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One Problem in full, by the public number its address carries (ADR 0018).
+         * One Problem in full, by the public number its address carries (ADR 0018), with its count of
+         *     **Votes** and whether the logged-in Member asking holds one.
          * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
          *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
          *     hidden is never sent.
@@ -591,6 +597,16 @@ export interface components {
                  * @description RFC 3339.
                  */
                 updatedAt: string;
+                /**
+                 * @description Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+                 *     logged in.
+                 */
+                votedByMe: boolean;
+                /**
+                 * Format: int64
+                 * @description How many **Votes** it holds, from 0, a **Blocked** Member's included.
+                 */
+                votes: number;
             }[];
             /** Format: int32 */
             page: number;
@@ -674,6 +690,16 @@ export interface components {
              * @description RFC 3339.
              */
             updatedAt: string;
+            /**
+             * @description Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+             *     logged in.
+             */
+            votedByMe: boolean;
+            /**
+             * Format: int64
+             * @description How many **Votes** it holds, from 0, a **Blocked** Member's included.
+             */
+            votes: number;
         };
         /** @description An RFC 9457 problem with the `about:blank` type, so `title` is the HTTP status phrase. */
         ProblemDetails: {
@@ -746,6 +772,16 @@ export interface components {
              * @description RFC 3339.
              */
             updatedAt: string;
+            /**
+             * @description Whether the logged-in Member asking holds one of its **Votes**; false when nobody is
+             *     logged in.
+             */
+            votedByMe: boolean;
+            /**
+             * Format: int64
+             * @description How many **Votes** it holds, from 0, a **Blocked** Member's included.
+             */
+            votes: number;
         };
         /**
          * @description What the sitemap lists for a Problem: what its address is built from, and when it last
@@ -1262,6 +1298,8 @@ export interface operations {
                 page?: number;
                 /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
                 perPage?: number;
+                /** @description The order of the list; `newest` when left out. Any other value is a `400`. */
+                order?: "newest" | "votes";
             };
             header?: never;
             path?: never;

@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::address::problem_number;
 use super::posting_outcome;
-use super::requests::{ProblemForm, VoteForm};
+use super::requests::{ListOrderParams, ProblemForm, VoteForm};
 use super::responses::{
     PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse,
 };
@@ -22,7 +22,7 @@ use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
-use crate::problems::infrastructure::{self, PgProblemRepository, PgVoteRepository};
+use crate::problems::infrastructure::{self, ListOrder, PgProblemRepository, PgVoteRepository};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -35,13 +35,18 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(withdraw_vote))
 }
 
-/// One page of Problems, newest first, each with its excerpt rather than its whole description.
+/// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
+/// whole description, its count of **Votes**, and whether the logged-in Member asking holds one.
+///
+/// A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
+/// order, so a Problem may move between pages while someone pages.
 #[utoipa::path(
     get,
     path = "",
     tag = "problems",
     operation_id = "listProblems",
-    params(PageParams),
+    security((), ("sessionCookie" = [])),
+    params(PageParams, ListOrderParams),
     responses(
         (status = OK, description = "A page of Problems", body = Page<ProblemListItemResponse>),
         (
@@ -60,11 +65,22 @@ pub fn routes() -> OpenApiRouter<AppState> {
 )]
 async fn list(
     State(state): State<AppState>,
+    member: Option<CurrentMember>,
     params: Result<Query<PageParams>, QueryRejection>,
+    order: Result<Query<ListOrderParams>, QueryRejection>,
 ) -> Result<Json<Page<ProblemListItemResponse>>, AppError> {
     let Query(params) = params?;
+    let Query(order) = order?;
     let page = PageRequest::try_from(params)?;
-    let problems = infrastructure::list(&state.pool, page.limit(), page.offset()).await?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let problems = infrastructure::list(
+        &state.pool,
+        ListOrder::from(order),
+        page.limit(),
+        page.offset(),
+        reader,
+    )
+    .await?;
     let total = infrastructure::count(&state.pool).await?;
     let items = problems
         .into_iter()
@@ -73,7 +89,8 @@ async fn list(
     Ok(Json(Page::new(page, items, total)))
 }
 
-/// One Problem in full, by the public number its address carries (ADR 0018).
+/// One Problem in full, by the public number its address carries (ADR 0018), with its count of
+/// **Votes** and whether the logged-in Member asking holds one.
 ///
 /// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
 /// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was

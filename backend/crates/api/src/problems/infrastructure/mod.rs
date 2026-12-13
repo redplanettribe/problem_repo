@@ -12,5 +12,5 @@ mod vote_repository;
 pub use problem_repository::PgProblemRepository;
 pub use vote_repository::PgVoteRepository;
 
-pub use queries::{by_number, count, list, sitemap};
+pub use queries::{ListOrder, by_number, count, list, sitemap};
 pub use read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};

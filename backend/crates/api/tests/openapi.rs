@@ -233,6 +233,48 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
 }
 
 #[test]
+fn the_list_takes_an_order_and_the_session_cookie_without_needing_one() {
+    let document = document();
+    let list = &document["paths"]["/api/v1/problems"]["get"];
+    let order = list["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|parameter| parameter["name"] == "order")
+        .unwrap();
+
+    assert_eq!(order["in"], "query");
+    assert_eq!(order["required"], false);
+    assert_eq!(order["schema"]["enum"], json!(["newest", "votes"]));
+    assert_eq!(list["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(list["responses"]["400"].is_object());
+}
+
+#[test]
+fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for schema in ["Problem", "ProblemListItem"] {
+        let required = schemas[schema]["required"].as_array().unwrap();
+
+        assert_eq!(
+            schemas[schema]["properties"]["votes"]["type"], "integer",
+            "{schema}"
+        );
+        assert_eq!(
+            schemas[schema]["properties"]["votes"]["minimum"], 0,
+            "{schema}"
+        );
+        assert_eq!(
+            schemas[schema]["properties"]["votedByMe"]["type"], "boolean",
+            "{schema}"
+        );
+        assert!(required.contains(&json!("votes")), "{schema}");
+        assert!(required.contains(&json!("votedByMe")), "{schema}");
+    }
+}
+
+#[test]
 fn cancelling_a_pending_login_takes_the_login_cookie_without_needing_one() {
     let document = document();
     let cancel = &document["paths"]["/api/v1/login/attempt/cancel"]["post"];

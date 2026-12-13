@@ -436,6 +436,8 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
             "slug",
             "title",
             "updatedAt",
+            "votedByMe",
+            "votes",
         ]
     );
     let body = response.body.to_string();

@@ -36,21 +36,43 @@ macro_rules! visible_problems {
     };
 }
 
-/// At most `limit` visible Problems after skipping `offset`, newest first; the id breaks ties
+/// The order of the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListOrder {
+    /// Newest first.
+    Newest,
+    /// Most **Votes** first, equal counts newest first.
+    Votes,
+}
+
+/// At most `limit` visible Problems after skipping `offset`, in `order`, each with whether
+/// `reader` holds a **Vote** on it. Either order ends newest first, and the id breaks ties
 /// between equal timestamps.
 pub async fn list(
     pool: &PgPool,
+    order: ListOrder,
     limit: i64,
     offset: i64,
+    reader: Option<MemberId>,
 ) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    // One query for both orders, since sqlx checks only literals: ordered newest first, the
+    // first key is null for every row and orders nothing.
     visible_problems!(query_as!(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at"#,
-        "ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2",
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
+            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)
+                AS "voted_by_me!""#,
+        "ORDER BY CASE WHEN $4 THEN (SELECT count(*) FROM votes WHERE problem_id = problems.id)
+            END DESC NULLS LAST, created_at DESC, id DESC
+         LIMIT $1 OFFSET $2",
         limit,
         offset,
+        reader,
+        order == ListOrder::Votes,
     ))
     .fetch_all(pool)
     .await
@@ -63,9 +85,9 @@ pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
         .await
 }
 
-/// The Problem with the public `number` as `reader` sees it, or `None` when they see no Problem
-/// with it. `reader` is the Member asking, or `None` for someone logged out or a write that
-/// must only reach what anyone sees.
+/// The Problem with the public `number` as `reader` sees it, with whether they hold a **Vote**
+/// on it, or `None` when they see no Problem with it. `reader` is the Member asking, or `None`
+/// for someone logged out or a write that must only reach what anyone sees.
 pub async fn by_number(
     pool: &PgPool,
     number: i64,
@@ -76,7 +98,10 @@ pub async fn by_number(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at"#,
+            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
+            EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $1)
+                AS "voted_by_me!""#,
         "AND number = $2",
         number,
     ))

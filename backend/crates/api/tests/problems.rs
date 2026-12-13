@@ -114,6 +114,28 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     assert_eq!(response.body["total"], 5);
 }
 
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first(pool: PgPool) {
+    let response = get(pool, "/api/v1/problems?order=votes").await;
+
+    assert_eq!(response.status, StatusCode::OK);
+    let listed: Vec<(i64, i64)> = response.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["number"].as_i64().unwrap(),
+                item["votes"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(listed, [(1, 3), (4, 2), (2, 2), (5, 1), (3, 0)]);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(pool: PgPool) {
     sqlx::query(
@@ -140,6 +162,8 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "postedBy": null,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
+            "votes": 0,
+            "votedByMe": false,
         })
     );
 }
@@ -502,6 +526,8 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "hidden": false,
             "createdAt": "2026-11-02T13:30:00Z",
             "updatedAt": "2026-11-03T14:00:00.5Z",
+            "votes": 0,
+            "votedByMe": false,
         })
     );
 }
