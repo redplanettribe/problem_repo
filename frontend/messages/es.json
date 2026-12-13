@@ -168,6 +168,19 @@
     "emptyOwn": "Todavía no has publicado nada.",
     "post": "Publicar un Problema"
   },
+  "SearchPage": {
+    "emptyTitle": "Buscar",
+    "emptyIntro": "Busca entre los Problemas publicados.",
+    "label": "Buscar Problemas",
+    "placeholder": "Un tema, un barrio…",
+    "search": "Buscar",
+    "resultsTitle": "Resultados para «{query}»",
+    "problems": "Problemas ({count})",
+    "similar": "No encontramos «{query}». Resultados parecidos:",
+    "nothing": "No encontramos nada con «{query}».",
+    "askForIt": "Si es algo que hace falta en tu comunidad, cuéntalo: publicar el Problema es la forma de pedir una Solución.",
+    "post": "Publicar un Problema"
+  },
   "PageLinks": {
     "label": "Páginas",
     "previous": "← Anterior",

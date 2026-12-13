@@ -29,11 +29,13 @@ E2E_BODY=""
 # The path of the last page `open_page` or `follow` landed on, after any redirect.
 E2E_PAGE=""
 
-# The form `read_form` found: where it posts, and its fields in order. A field's kind is
+# The form `read_form` found: where it goes, `post` or `get` as its method says, and its fields
+# in order. A field's kind is
 # `checkbox` for a box, which is sent only when ticked, `hidden` for a value the page sets and a
 # person cannot change, and `value` for anything a person types into. <select>, radio buttons and
 # files are not read yet: the first form that has one teaches read_fields about it.
 E2E_FORM_ACTION=""
+E2E_FORM_METHOD=""
 E2E_FORM_NAMES=()
 E2E_FORM_VALUES=()
 E2E_FORM_KINDS=()
@@ -170,8 +172,9 @@ read_form() {
         if [[ -z "${field}" ]] || form_has "${field}"; then
             E2E_FORM_ACTION="$(attribute "${form%%>*}>" action)"
             [[ -n "${E2E_FORM_ACTION}" ]] || fail "${which} on ${E2E_PAGE} has no action"
-            [[ "$(attribute "${form%%>*}>" method)" == post ]] ||
-                fail "${which} on ${E2E_PAGE} is not a POST"
+            E2E_FORM_METHOD="$(attribute "${form%%>*}>" method)"
+            [[ "${E2E_FORM_METHOD}" == post || "${E2E_FORM_METHOD}" == get ]] ||
+                fail "${which} on ${E2E_PAGE} names no method, post or get"
             return
         fi
     done
@@ -244,14 +247,47 @@ tick() {
     E2E_FORM_TICKED[E2E_FIELD]=yes
 }
 
-# Presses the form read last: posts exactly its action and fields, as the browser does, with the
-# site's Origin, and expects the 303 every form of the site answers. Sets E2E_LOCATION.
-press() {
-    local args=(-H "Origin: ${E2E_URL}") i sent=0
+# A text percent-encoded byte by byte, as a browser encodes a GET form's field: letters, digits
+# and `-._~` as they are, anything else, an accented letter's bytes included, as %XX.
+url_encode() {
+    local LC_ALL=C text="$1" encoded="" char i
+    for ((i = 0; i < ${#text}; i++)); do
+        char="${text:i:1}"
+        case "${char}" in
+            [a-zA-Z0-9.~_-]) encoded+="${char}" ;;
+            *) encoded+="$(printf '%%%02X' "'${char}")" ;;
+        esac
+    done
+    printf '%s' "${encoded}"
+}
+
+# The indexes of the fields of the form read last that a browser sends, one per line: a box only
+# when it is ticked.
+sent_fields() {
+    local i
     for i in "${!E2E_FORM_NAMES[@]}"; do
         if [[ "${E2E_FORM_KINDS[${i}]}" == checkbox && "${E2E_FORM_TICKED[${i}]}" != yes ]]; then
             continue
         fi
+        printf '%s\n' "${i}"
+    done
+}
+
+# Presses the form read last, as the browser does. A GET form, such as the header's search box,
+# opens the page at its action with its fields in the query string, as open_page does. A POST
+# form posts exactly its action and fields with the site's Origin, and expects the 303 every
+# posting form of the site answers; it sets E2E_LOCATION.
+press() {
+    if [[ "${E2E_FORM_METHOD}" == get ]]; then
+        local query="" i
+        for i in $(sent_fields); do
+            query+="${query:+&}$(url_encode "${E2E_FORM_NAMES[${i}]}")=$(url_encode "${E2E_FORM_VALUES[${i}]}")"
+        done
+        open_page "${E2E_FORM_ACTION}?${query}"
+        return
+    fi
+    local args=(-H "Origin: ${E2E_URL}") i sent=0
+    for i in $(sent_fields); do
         args+=(--data-urlencode "${E2E_FORM_NAMES[${i}]}=${E2E_FORM_VALUES[${i}]}")
         sent=$((sent + 1))
     done

@@ -773,6 +773,56 @@ a {
   margin: 0 0 0.5rem;
 }
 
+/* The words searched are whatever was typed, a long unbroken one included. */
+.search-heading {
+  overflow-wrap: anywhere;
+}
+
+/* /buscar with no words: a box of the page's width with the site's filled button beside it. */
+.search-page-form {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search-page-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.search-page-form button {
+  padding: 0.625rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+/* Between the count and the cards, quiet: these are a hint, not matches. */
+.search-similar {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
+/* Where the cards would be, with no box and no icon: what was not found, then the way to ask. */
+.search-nothing p {
+  margin: 0 0 0.75rem;
+}
+
+.search-nothing .search-nothing-found {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+
 /* Beside a card's title, quiet: only the poster sees it, and the card reads as any other. */
 .hidden-badge {
   display: inline-block;

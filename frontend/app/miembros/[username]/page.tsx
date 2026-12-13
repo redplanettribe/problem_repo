@@ -6,7 +6,8 @@ import { PageLinks } from "@/components/page-links";
 import { publicPagePath } from "@/lib/api/problems";
 import { currentMember } from "@/lib/api/members";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
-import { lastPage, pageNumber, publicPageAt } from "@/lib/public-page-address";
+import { pageNumber } from "@/lib/page-number";
+import { lastPage, publicPageAt } from "@/lib/public-page-address";
 import { ProblemList } from "@/components/problem-list";
 
 export async function generateMetadata({
