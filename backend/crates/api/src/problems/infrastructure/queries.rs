@@ -151,21 +151,33 @@ pub async fn posted_by_member(
     .await
 }
 
-/// The number of Problems `member` posted that `reader` sees, across every page of
-/// [`posted_by_member`].
+/// How many of the Problems `member` posted `reader` sees, across every page of
+/// [`posted_by_member`], and whether any of those is **Hidden**: only when `reader` is `member`
+/// can it be, as nobody else sees a **Hidden** one.
 pub async fn count_posted_by_member(
     pool: &PgPool,
     member: MemberId,
     reader: Option<MemberId>,
-) -> Result<i64, sqlx::Error> {
+) -> Result<PostedByMemberCount, sqlx::Error> {
     let reader = reader.map(|member| member.as_uuid());
-    visible_problems!(to reader, query_scalar!(
-        r#"SELECT count(*) AS "count!""#,
+    visible_problems!(to reader, query_as!(
+        PostedByMemberCount,
+        r#"SELECT count(*) AS "total!",
+            COALESCE(bool_or(hidden_at IS NOT NULL), false) AS "any_hidden!""#,
         "AND posted_by = $2",
         member.as_uuid(),
     ))
     .fetch_one(pool)
     .await
+}
+
+/// What [`count_posted_by_member`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostedByMemberCount {
+    /// How many the reader sees.
+    pub total: i64,
+    /// Whether any of them is **Hidden**.
+    pub any_hidden: bool,
 }
 
 /// Every visible Problem's address and last change, in order of number, all at once.

@@ -42,13 +42,10 @@ export default async function PublicPage({
     currentMember(),
     getTranslations("PublicPage"),
   ]);
-  const { isMe, problems } = publicPage;
+  const { isMe, anyHidden, problems } = publicPage;
   // A Member who declines a new Privacy notice still reads their own page, to remove what they
   // posted before leaving.
   requireCurrentConsentUnlessTheirs(member, isMe);
-  // The marks the second line explains are those on the page being read, which is all the API
-  // says about what is Hidden.
-  const anyHidden = problems.items.some((problem) => problem.hidden);
 
   return (
     <main className="page">
@@ -61,6 +58,7 @@ export default async function PublicPage({
               ),
             })}
           </p>
+          {/* Whenever one of theirs is Hidden, on whatever page it sits. */}
           {anyHidden && <p>{t("ownHidden")}</p>}
         </div>
       )}

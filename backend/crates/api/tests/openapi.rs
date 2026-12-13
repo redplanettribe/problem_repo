@@ -374,16 +374,23 @@ fn the_public_pages_read_takes_a_username_and_a_page_and_the_session_cookie_with
 }
 
 #[test]
-fn the_public_pages_read_carries_the_username_whether_it_is_mine_and_a_page_of_problems() {
+fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_and_a_page() {
     let document = document();
     let schemas = &document["components"]["schemas"];
     let page = &schemas["PublicPage"];
 
     assert_eq!(
         page["required"],
-        json!(["username", "usernameFolded", "isMe", "problems"])
+        json!([
+            "username",
+            "usernameFolded",
+            "isMe",
+            "anyHidden",
+            "problems"
+        ])
     );
     assert_eq!(page["properties"]["isMe"]["type"], "boolean");
+    assert_eq!(page["properties"]["anyHidden"]["type"], "boolean");
     let problems = &schemas["Page_PublicPageProblem"];
     assert_eq!(
         problems["required"],

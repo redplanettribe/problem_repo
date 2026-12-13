@@ -946,6 +946,11 @@ export interface components {
          */
         PublicPage: {
             /**
+             * @description Whether any of the Problems they posted is **Hidden**, on whatever page is asked: always
+             *     false unless `isMe`, as only they are told of their **Hidden** Problems.
+             */
+            anyHidden: boolean;
+            /**
              * @description Whether the logged-in **Member** asking is the one the page is of, who alone is sent
              *     their **Hidden** Problems; false when nobody is logged in.
              */

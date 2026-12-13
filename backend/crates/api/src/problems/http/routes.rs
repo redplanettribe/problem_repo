@@ -110,7 +110,7 @@ async fn public_page(
     let problems =
         infrastructure::posted_by_member(&state.pool, owner, page.limit(), page.offset(), reader)
             .await?;
-    let total = infrastructure::count_posted_by_member(&state.pool, owner, reader).await?;
+    let count = infrastructure::count_posted_by_member(&state.pool, owner, reader).await?;
     let items = problems
         .into_iter()
         .map(PublicPageProblemResponse::from)
@@ -119,7 +119,10 @@ async fn public_page(
     Ok(Json(PublicPageResponse::new(
         &username,
         is_me,
-        Page::new(page, items, total),
+        // Only the Member themselves is sent a Hidden Problem, so to anyone else it is false;
+        // `is_me` says so here too rather than leaving it to the query alone.
+        is_me && count.any_hidden,
+        Page::new(page, items, count.total),
     )))
 }
 

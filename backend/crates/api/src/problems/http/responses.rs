@@ -300,6 +300,9 @@ pub struct PublicPageResponse {
     /// Whether the logged-in **Member** asking is the one the page is of, who alone is sent
     /// their **Hidden** Problems; false when nobody is logged in.
     pub is_me: bool,
+    /// Whether any of the Problems they posted is **Hidden**, on whatever page is asked: always
+    /// false unless `isMe`, as only they are told of their **Hidden** Problems.
+    pub any_hidden: bool,
     /// One page of the Problems they posted, newest first. `total` counts what the asker sees,
     /// so the Member's own **Hidden** ones only to them.
     pub problems: Page<PublicPageProblemResponse>,
@@ -309,12 +312,14 @@ impl PublicPageResponse {
     pub fn new(
         username: &Username,
         is_me: bool,
+        any_hidden: bool,
         problems: Page<PublicPageProblemResponse>,
     ) -> Self {
         Self {
             username: username.as_typed().to_owned(),
             username_folded: username.folded().to_owned(),
             is_me,
+            any_hidden,
             problems,
         }
     }

@@ -174,6 +174,49 @@ async fn the_owner_sees_their_hidden_problems_marked_and_counted_and_is_told_the
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_owner_is_told_something_is_hidden_on_every_page_and_nobody_else_is(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let jose = logged_in_member(&pool, "José").await;
+    for n in 1..=21 {
+        posts(&pool, &ana, &format!("Problema {n}")).await;
+    }
+    // The oldest, so the only Hidden one is on page 2 and not on page 1.
+    hide(&pool, 1).await;
+
+    for path in ["ana/problems", "ana/problems?page=2"] {
+        let to_ana = public_page_at(&pool, path, Some(&ana)).await;
+        assert_eq!(to_ana.status, StatusCode::OK);
+        assert_eq!(to_ana.body["anyHidden"], true, "{path}");
+    }
+    let first = public_page(&pool, "ana", Some(&ana)).await;
+    assert!(
+        first["problems"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["hidden"] == false)
+    );
+    for reader in [Some(&jose), None] {
+        let page = public_page(&pool, "ana", reader).await;
+        assert_eq!(page["anyHidden"], false);
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_owner_is_told_nothing_is_hidden_when_nothing_is(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    for n in 1..=21 {
+        posts(&pool, &ana, &format!("Problema {n}")).await;
+    }
+
+    for path in ["ana/problems", "ana/problems?page=2"] {
+        let to_ana = public_page_at(&pool, path, Some(&ana)).await;
+        assert_eq!(to_ana.status, StatusCode::OK);
+        assert_eq!(to_ana.body["anyHidden"], false, "{path}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_problem_carries_its_votes_and_whether_the_member_asking_holds_one(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
@@ -354,7 +397,16 @@ async fn the_read_says_nothing_else_about_the_member(pool: PgPool) {
         .map(String::as_str)
         .collect();
     fields.sort_unstable();
-    assert_eq!(fields, ["isMe", "problems", "username", "usernameFolded"]);
+    assert_eq!(
+        fields,
+        [
+            "anyHidden",
+            "isMe",
+            "problems",
+            "username",
+            "usernameFolded"
+        ]
+    );
 }
 
 /// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is

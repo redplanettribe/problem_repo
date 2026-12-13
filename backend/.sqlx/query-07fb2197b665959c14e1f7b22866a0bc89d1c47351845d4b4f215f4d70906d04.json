@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"total!\",\n            COALESCE(bool_or(hidden_at IS NOT NULL), false) AS \"any_hidden!\" FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) AND posted_by = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "any_hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "07fb2197b665959c14e1f7b22866a0bc89d1c47351845d4b4f215f4d70906d04"
+}
