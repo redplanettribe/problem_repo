@@ -8,7 +8,7 @@ use crate::problems::POSTER_KEPT_FOR;
 /// ADR 0022): the poster is cleared from the record of each Problem posted more than
 /// [`POSTER_KEPT_FOR`] ago, the longest window a posting cap looks back, so a record names a
 /// **Member** exactly as long as a cap can count it toward them. The records themselves are
-/// never deleted. Answers how many posters it cleared.
+/// never deleted.
 ///
 /// The hourly cleanup runs it (ADR 0011).
 ///
@@ -18,7 +18,7 @@ use crate::problems::POSTER_KEPT_FOR;
 pub async fn forget_old_posters<P: ProblemRepository>(
     problems: &P,
     now: OffsetDateTime,
-) -> Result<u64, RepositoryError> {
+) -> Result<(), RepositoryError> {
     problems.forget_posters_before(now - POSTER_KEPT_FOR).await
 }
 
@@ -87,9 +87,8 @@ mod tests {
 
         // The first was posted a day and two minutes ago, the second exactly a day ago.
         let now = NOW + Duration::minutes(2) + POSTER_KEPT_FOR;
-        let forgotten = block_on(forget_old_posters(&problems, now)).unwrap();
+        block_on(forget_old_posters(&problems, now)).unwrap();
 
-        assert_eq!(forgotten, 1);
         assert_eq!(posters(&problems), [(1, false), (2, true)]);
     }
 

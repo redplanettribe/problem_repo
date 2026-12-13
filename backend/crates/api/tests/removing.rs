@@ -113,7 +113,12 @@ fn pressing(number: &str, cookie: Option<&str>) -> Request<Body> {
 
 /// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
 async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    let request = pressing("1", Some(&member.cookie));
+    remove_number(pool, member, "1").await
+}
+
+/// `member` presses "Sí, eliminar" on the **Problem** at `number`.
+async fn remove_number(pool: &PgPool, member: &LoggedIn, number: &str) -> TestResponse {
+    let request = pressing(number, Some(&member.cookie));
     Site::new(pool).send_from(NODE_PEER, request).await
 }
 
@@ -452,7 +457,7 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
 // A Removed Problem still counts toward the posting caps (ADR 0019).
 
 /// The body of a **Problem** of its own, titled `Problema <n>`.
-fn problem_number_of(n: u32) -> String {
+fn problem_form(n: u32) -> String {
     format!("title=Problema+{n}&description=Lo+que+pasa+{n}.")
 }
 
@@ -479,13 +484,12 @@ async fn let_posts_age(pool: &PgPool, interval: &str) {
 
 /// `member` posts the **Problem** numbered `n`, titled `Problema <n>`, and removes it.
 async fn posts_and_removes(pool: &PgPool, member: &LoggedIn, n: u32) {
-    let posted = post(pool, member, &problem_number_of(n)).await;
+    let posted = post(pool, member, &problem_form(n)).await;
     assert_sent_to(
         &posted,
         &format!("/problemas/{n}-problema-{n}?aviso=publicado"),
     );
-    let request = pressing(&n.to_string(), Some(&member.cookie));
-    let removed = Site::new(pool).send_from(NODE_PEER, request).await;
+    let removed = remove_number(pool, member, &n.to_string()).await;
     assert_sent_to(&removed, REMOVED);
 }
 
@@ -527,7 +531,7 @@ async fn a_problem_posted_and_removed_within_the_minute_still_holds_the_minutes_
     let_posts_age(&pool, "59 seconds").await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let second = post(&pool, &jose, &problem_number_of(2)).await;
+    let second = post(&pool, &jose, &problem_form(2)).await;
 
     assert_eq!(
         state,
@@ -543,7 +547,7 @@ async fn two_problems_posted_and_removed_on_the_first_day_still_hold_its_cap(poo
     posted_and_removed_hourly(&pool, &jose, 2).await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let third = post(&pool, &jose, &problem_number_of(3)).await;
+    let third = post(&pool, &jose, &problem_form(3)).await;
 
     // The first was posted 2 hours ago, so it leaves the day in 22.
     assert_eq!(
@@ -561,7 +565,7 @@ async fn five_problems_posted_and_removed_in_a_day_still_hold_the_daily_cap(pool
     posted_and_removed_hourly(&pool, &jose, 5).await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let sixth = post(&pool, &jose, &problem_number_of(6)).await;
+    let sixth = post(&pool, &jose, &problem_form(6)).await;
 
     // The first was posted 5 hours ago, so it leaves the day in 19.
     assert_eq!(
@@ -589,7 +593,7 @@ async fn a_removed_problem_still_counts_toward_the_sites_cap(pool: PgPool) {
     posts_and_removes(&pool, &ana, 60).await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let response = post(&pool, &jose, &problem_number_of(61)).await;
+    let response = post(&pool, &jose, &problem_form(61)).await;
 
     // The 59 others were posted 30 minutes ago, so the hour lets one more in 30 minutes.
     assert_eq!(
@@ -646,8 +650,7 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     problem_posted_by(&pool, Some(&ana), "1 hour").await;
     problem_posted_by(&pool, Some(&ana), "1 hour").await;
     for number in ["1", "2"] {
-        let request = pressing(number, Some(&ana.cookie));
-        Site::new(&pool).send_from(NODE_PEER, request).await;
+        remove_number(&pool, &ana, number).await;
     }
     recorded_as_posted(&pool, 1, "24 hours 1 minute").await;
     recorded_as_posted(&pool, 2, "23 hours 59 minutes").await;
@@ -661,7 +664,6 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     assert_eq!(after.len(), 2);
     assert_eq!(after[0]["posted_by"], Value::Null);
     assert_eq!(after[1]["posted_by"], id_of(&ana).as_str());
-    // Nothing else of either record changed.
     let mut forgotten = before[0].clone();
     forgotten["posted_by"] = Value::Null;
     assert_eq!(after, [forgotten, before[1].clone()]);

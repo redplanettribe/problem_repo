@@ -17,6 +17,5 @@ use crate::cleanup::CleanUpError;
 pub async fn clean_up(pool: &PgPool) -> Result<(), CleanUpError> {
     forget_old_posters(&PgProblemRepository::new(pool), OffsetDateTime::now_utc())
         .await
-        .map(|_| ())
         .map_err(|_| CleanUpError)
 }

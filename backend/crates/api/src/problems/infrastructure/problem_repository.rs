@@ -186,8 +186,8 @@ impl ProblemRepository for PgProblemRepository<'_> {
     async fn forget_posters_before(
         &self,
         posted_before: OffsetDateTime,
-    ) -> Result<u64, RepositoryError> {
-        let forgotten = sqlx::query!(
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
             "UPDATE removed_posts SET posted_by = NULL
              WHERE kind = 'problem' AND posted_by IS NOT NULL AND posted_at < $1",
             posted_before,
@@ -195,7 +195,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
         .execute(self.pool)
         .await
         .map_err(failed("forget the posters of Removed Problems"))?;
-        Ok(forgotten.rows_affected())
+        Ok(())
     }
 }
 

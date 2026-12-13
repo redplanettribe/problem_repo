@@ -151,12 +151,12 @@ pub trait ProblemRepository {
     ) -> Result<Removing, RepositoryError>;
 
     /// Clears the poster on the record of every **Removed** **Problem** posted before
-    /// `posted_before`, and answers how many it cleared. The records themselves stay: each
+    /// `posted_before`. The records themselves stay: each
     /// keeps its number taken (ADR 0018) and is what the **Operator** shows of a removal.
     async fn forget_posters_before(
         &self,
         posted_before: OffsetDateTime,
-    ) -> Result<u64, RepositoryError>;
+    ) -> Result<(), RepositoryError>;
 }
 
 /// The **Problem** a **Vote** was cast on or withdrawn from.

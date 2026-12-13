@@ -296,16 +296,14 @@ impl ProblemRepository for InMemoryProblems {
     async fn forget_posters_before(
         &self,
         posted_before: OffsetDateTime,
-    ) -> Result<u64, RepositoryError> {
+    ) -> Result<(), RepositoryError> {
         self.check()?;
-        let mut forgotten = 0;
         for record in self.records.borrow_mut().iter_mut() {
-            if record.posted_by().is_some() && record.posted_at() < posted_before {
+            if record.posted_at() < posted_before {
                 record.forget_poster();
-                forgotten += 1;
             }
         }
-        Ok(forgotten)
+        Ok(())
     }
 }
 
