@@ -5,7 +5,8 @@
 # log; it cannot run against production, where codes are emailed.
 #
 # Each run logs in a fresh Member, with a fresh address and Username, so a run never depends on
-# the one before on the same stack, and asks for one Login code, under the login limits.
+# the one before on the same stack, and a second fresh Member to see a Problem it did not post:
+# two Login codes per run, under the login limits (ADR 0015).
 #
 # A change that adds a form the browser posts adds at least one check here that presses it from
 # the rendered page (read_form, fill, press) and follows the 303 (follow). The helpers are in
@@ -36,6 +37,8 @@ E2E_COMPOSE=("$@")
 run="$(date +%s)$(printf '%05d' "${RANDOM}")"
 email="e2e-${run}@example.test"
 username="e2e_${run}"
+other_email="e2e-${run}-otra@example.test"
+other_username="e2f_${run}"
 
 check "the site answers"
 request GET /api/health/ready
@@ -129,7 +132,7 @@ expect_page "<p>${INVITE}</p>" "line \"${INVITE}\""
 pass
 
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
-# tests check; this run spends its one Login code on the way back from a pill.
+# tests check; this run spends its first Login code on the way back from a pill.
 check "a new Member logs in through the pill on a Problem's page and lands back on it, having cast nothing"
 log_in_new_member "${email}" "${username}" "${seeded_login}"
 [[ "${E2E_PAGE}" == "${seeded_page}" ]] ||
@@ -158,6 +161,83 @@ pass
 number="${problem#/problemas/}"
 number="${number%%-*}"
 card="id=\"problema-${number}\""
+
+# The line under a Problem's description that holds "Reportar este Problema", and "Editar" for
+# its poster, as `look_within` takes it.
+ACTIONS=('<p class="problem-actions">' '</p>' "line of links under the description")
+
+# The page fetched last, a Problem's page, shows no "Editar".
+expect_no_edit_link() {
+    [[ "${E2E_BODY}" != *'>Editar</a>'* ]] || fail "${E2E_PAGE} shows \"Editar\" to $1"
+}
+
+# The field $1 of the form read last holds $2.
+expect_field() {
+    form_has "$1" || fail "the form on ${E2E_PAGE} has no field named $1"
+    [[ "${E2E_FORM_VALUES[${E2E_FIELD}]}" == "$2" ]] ||
+        fail "the field $1 on ${E2E_PAGE} holds \"${E2E_FORM_VALUES[${E2E_FIELD}]}\", not \"$2\""
+}
+
+check "a Member follows \"Editar\" from a Problem they posted, saves a new title and lands on its new address"
+open_page "${problem}"
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Editar\</a\> ]] || fail "${problem} shows its poster no \"Editar\""
+edit_page="${BASH_REMATCH[1]}"
+[[ "${edit_page}" == "${problem}/editar" ]] || fail "\"Editar\" leads to ${edit_page}, not ${problem}/editar"
+open_page "${edit_page}"
+expect_page '<h1>Editar tu Problema</h1>' 'heading "Editar tu Problema"'
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+read_form title
+expect_field title "${title}"
+expect_field description "Una prueba automática del sitio: publica un problema desde el formulario."
+expect_field place "Quito"
+expect_page '>Guardar cambios</button>' 'button "Guardar cambios"'
+edited_title="Prueba editada ${run}"
+fill title "${edited_title}"
+press
+expect_location "^/problemas/${number}-prueba-editada-${run}\\?aviso=editado$"
+edited="${E2E_LOCATION%%\?*}"
+follow
+[[ "${E2E_PAGE}" == "${edited}?aviso=editado" ]] || fail "the edited Problem's address redirected to ${E2E_PAGE}"
+# Each text as rendered markup: the page also carries every message of the site, as text, for
+# the client.
+expect_page 'role="status">Tus cambios fueron guardados.</p>' 'notice "Tus cambios fueron guardados."'
+expect_page "<h1>${edited_title}</h1>" "<h1> with the edited title"
+expect_page 'Editado el <time dateTime="' 'mark "Editado el" with its date'
+[[ "${E2E_BODY}" =~ \<link\ rel=\"canonical\"\ href=\"([^\"]*)\" && "${BASH_REMATCH[1]}" == *"${edited}" ]] ||
+    fail "${E2E_PAGE}'s canonical link is not ${edited}, with no outcome code"
+request GET "${problem}"
+[[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${edited}" ]] ||
+    fail "the old address ${problem} answered ${E2E_STATUS} to ${E2E_LOCATION}, not 308 to ${edited}"
+problem="${edited}"
+edit_page="${problem}/editar"
+pass
+
+check "a press of the edit form left open after the session ended answers 303 to /entrar?destino=problema-${number}"
+open_page "${edit_page}"
+read_form title
+press_without_cookies
+expect_location "^/entrar\\?destino=problema-${number}\$"
+pass
+
+check "nobody logged in sees no \"Editar\" on the Problem, and its edit address leads to login"
+put_session_aside
+open_page "${problem}"
+expect_no_edit_link nobody
+request GET "${edit_page}"
+[[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=problema-${number}" ]] ||
+    fail "${edit_page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}, not a redirect to /entrar?destino=problema-${number}"
+pass
+
+check "another Member sees no \"Editar\" on the Problem, and its edit address answers 404"
+log_in_new_member "${other_email}" "${other_username}"
+open_page "${problem}"
+expect_page "<a href=\"/perfil\">${other_username}</a>" "link to /perfil named ${other_username}"
+expect_no_edit_link "another Member"
+request GET "${edit_page}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${edit_page} answered another Member ${E2E_STATUS}, not 404"
+take_session_back
+pass
 
 # Narrows the page fetched last to the card of the Problem this run posted, and checks its pill
 # is in the state $1 names, "Votar" or "Quitar mi voto", with the accessible name $2.
@@ -283,6 +363,12 @@ before_back_link="${E2E_BODY%%<p class=\"back-link\">*}"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
 pass
 
+check "a Blocked Member's edit page shows the block in place of the form"
+open_page "${edit_page}"
+expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está bloqueado." "notice that editing is blocked"
+[[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
+pass
+
 check "a Hidden Problem's page, read by its poster, shows no pill and no line"
 "${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number "${number}" --reason spam >/dev/null ||
     fail "'backend problem hide' failed in the prod container"
@@ -291,6 +377,12 @@ expect_page "Este problema fue ocultado por el equipo del sitio." "notice that t
 count_pills
 [[ "${E2E_PILLS}" == 0 ]] || fail "${problem}, Hidden, shows ${E2E_PILLS} pills"
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
+pass
+
+check "a Hidden Problem shows its poster no \"Editar\", and its edit address answers 404"
+expect_no_edit_link "its poster once Hidden"
+request GET "${edit_page}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${edit_page}, Hidden, answered its poster ${E2E_STATUS}, not 404"
 pass
 
 echo "e2e: every check passed"

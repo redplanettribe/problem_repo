@@ -278,6 +278,28 @@ press_without_cookies() {
     done
 }
 
+# Sets the browser's cookies aside, so the checks that follow run as nobody, or as another Member
+# who logs in, until `take_session_back` restores them. One session aside at a time.
+declare -A E2E_ASIDE=()
+
+put_session_aside() {
+    local name
+    E2E_ASIDE=()
+    for name in "${!E2E_COOKIES[@]}"; do
+        E2E_ASIDE["${name}"]="${E2E_COOKIES[${name}]}"
+    done
+    E2E_COOKIES=()
+}
+
+take_session_back() {
+    local name
+    E2E_COOKIES=()
+    for name in "${!E2E_ASIDE[@]}"; do
+        E2E_COOKIES["${name}"]="${E2E_ASIDE[${name}]}"
+    done
+    E2E_ASIDE=()
+}
+
 # Follows the 303 just answered: fetches the page its Location names, as open_page does.
 follow() {
     # A helper that fails inside "$(...)" exits only that subshell, so its answer is assigned on

@@ -393,19 +393,29 @@ frontend/
                            the person who reported it and links to its Report form; it shows
                            the Vote pill, words spelled out, beside the title and again under
                            the description with a line inviting the reader to vote, sending no
-                           `desde`, and a Blocked Member's refused Vote above the back link; a
-                           Hidden one, which only its poster reads, is noindex and says it was
-                           hidden instead of showing the pills and linking to the form
+                           `desde`, and a Blocked Member's refused Vote above the back link;
+                           to its poster it links to the edit page beside the Report form and
+                           says the changes were saved; once edited, "Editado el" and the date
+                           follow Posted by; a Hidden one, which only its poster reads, is
+                           noindex and says it was hidden instead of showing the pills and
+                           linking to either form, and that it cannot be edited when an edit was
+                           refused for it
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
+    problemas/[address]/editar/page.tsx  the edit page, the posting form filled with the Problem
+                           as stored and posted to the API, noindex; its address answers 308 and
+                           404 as the Problem's page does, nobody logged in is sent to the login
+                           page, anyone but its poster gets the 404 page, a Hidden one too, and a
+                           Blocked Member sees the block in place of the form
     privacidad/page.tsx    the Privacy notice; its text is in messages/es.json
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
     publicar/page.tsx      the form a Member posts a Problem with, a plain form posted to the API,
                            noindex and wider than the other pages: three numbered questions
-                           and the guidance column (_components/), one summary of why a post
-                           was refused and that Back recovers the text, and in place of the form
+                           and the guidance column (components/problem-form/), one summary of
+                           why a post was refused and that Back recovers the text, and in place
+                           of the form
                            the block or the cap the API's posting state names, below that summary
                            when a refused post came back to it; nobody logged in is sent to the
                            login page
@@ -427,7 +437,10 @@ frontend/
                            it was pressed, and for anybody else a link to the login page; with
                            `spelled` it shows "Votar" or "Quitar mi voto" beside the count;
                            vote-blocked-notice.tsx, the notice that a Blocked Member's Vote
-                           was not counted, on the list and on a Problem's page
+                           was not counted, on the list and on a Problem's page;
+                           problem-form/, the posting form's three questions, its guidance
+                           column and its one summary of a refusal, which /publicar posts a
+                           Problem with and the edit page edits one with
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it

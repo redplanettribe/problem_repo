@@ -33,6 +33,23 @@ export function problemPath({
   return slug ? `/problemas/${number}-${slug}` : `/problemas/${number}`;
 }
 
+// Where the edit form posts, which the browser itself requests as it does the posting form.
+const EDIT_PROBLEM_PATH =
+  "/api/v1/problems/{number}/edit" satisfies keyof paths;
+
+/** Where the edit form of the Problem with the public `number` posts. */
+export function editProblemPath(number: number): string {
+  return EDIT_PROBLEM_PATH.replace("{number}", String(number));
+}
+
+/**
+ * The address of a Problem's edit page, which hangs from the address of its page; the API
+ * sends a refused edit back to the same address, built from the title as stored.
+ */
+export function editFormPath(problem: { number: number; slug: string }) {
+  return `${problemPath(problem)}/editar`;
+}
+
 /** The orders of the list: newest first, or by Votes, most first, ties newest first. */
 export type ListOrder = NonNullable<
   NonNullable<paths["/api/v1/problems"]["get"]["parameters"]["query"]>["order"]

@@ -42,8 +42,12 @@
     "back": "← Problemas",
     "reported": "Gracias. Recibimos tu reporte.",
     "posted": "Tu Problema fue publicado.",
+    "edited": "Tus cambios fueron guardados.",
+    "editHidden": "Un problema oculto no se puede editar.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
-    "report": "Reportar este Problema"
+    "report": "Reportar este Problema",
+    "edit": "Editar",
+    "editedOn": "Editado el <time>{date}</time>"
   },
   "ReportPage": {
     "title": "Reportar «{title}»",
@@ -132,6 +136,18 @@
       "minutes": "{count, plural, one {# minuto} other {# minutos}}",
       "hours": "{count, plural, one {# hora} other {# horas}}",
       "toList": "Volver a los Problemas"
+    }
+  },
+  "EditPage": {
+    "title": "Editar tu Problema",
+    "submit": "Guardar cambios",
+    "cancel": "Cancelar",
+    "blocked": "No puedes editar: tu acceso para publicar, votar y editar está bloqueado. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+    "back": "Volver al Problema",
+    "refused": {
+      "heading": "No se guardaron tus cambios",
+      "recover": "El formulario muestra el texto guardado. Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.",
+      "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
     }
   },
   "ServerError": {
