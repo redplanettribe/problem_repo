@@ -222,10 +222,9 @@ pass
 check "a Problem's page shows its poster \"Eliminar\" beside \"Editar\""
 open_page "${problem}"
 look_within "${ACTIONS[@]}"
+removal_page="${problem}/eliminar"
 expect_page "<a href=\"${edit_page}\">Editar</a>" "\"Editar\" leading to ${edit_page}"
-[[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Eliminar\</a\> ]] || fail "${problem} shows its poster no \"Eliminar\""
-removal_page="${BASH_REMATCH[1]}"
-[[ "${removal_page}" == "${problem}/eliminar" ]] || fail "\"Eliminar\" leads to ${removal_page}, not ${problem}/eliminar"
+expect_page "<a href=\"${removal_page}\">Eliminar</a>" "\"Eliminar\" leading to ${removal_page}"
 pass
 
 check "a press of the edit form left open after the session ended answers 303 to /entrar?destino=problema-${number}"
@@ -259,8 +258,7 @@ for page in "${edit_page}" "${removal_page}"; do
 done
 # Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
 # a count of 0 are done.
-declare -A other_session=()
-copy_session_to other_session
+keep_session other
 take_session_back
 pass
 
@@ -396,7 +394,7 @@ pass
 
 check "another Member casts a Vote for the Problem, which its poster's confirmation page will count"
 put_session_aside
-browse_as other_session
+browse_as other
 open_page "${problem}"
 press_problem_pill "${HEADING[@]}"
 expect_problem_pills "Quitar mi voto" 1 "${VOTED}"

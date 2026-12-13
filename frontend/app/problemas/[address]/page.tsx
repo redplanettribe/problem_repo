@@ -78,8 +78,9 @@ export default async function ProblemPage({
   const edited = query.aviso === "editado";
   const editHidden = problem.hidden && query.error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
-  // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
   const editable = problem.postedByMe && !problem.hidden;
+  // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
+  const removable = problem.postedByMe;
   const { editedAt } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
@@ -174,13 +175,13 @@ export default async function ProblemPage({
           <p>{invitation}</p>
         </div>
       )}
-      {(!problem.hidden || problem.postedByMe) && (
+      {(!problem.hidden || removable) && (
         <p className="problem-actions">
           {!problem.hidden && (
             <Link href={reportFormPath(problem)}>{t("report")}</Link>
           )}
           {editable && <Link href={editFormPath(problem)}>{t("edit")}</Link>}
-          {problem.postedByMe && (
+          {removable && (
             <Link href={removalFormPath(problem)}>{t("remove")}</Link>
           )}
         </p>
