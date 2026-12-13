@@ -351,7 +351,8 @@ crates/api/src/
     infrastructure/
       mod.rs
       queries.rs           the read queries (list, in its ListOrder, count, by_number, sitemap,
-                           posted_by_member and count_posted_by_member for a Public page;
+                           posted_by_member for a Public page, and count_posted_by_member, its
+                           total and whether any of it is Hidden;
                            removed and removals_since, which read the records of Removed
                            Problems for the Operator's commands)
                            and visible_problems!, the one place that decides which Problems a
@@ -370,7 +371,7 @@ crates/api/src/
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem
       read_models.rs       the structs the read queries fill (ProblemReadModel,
-                           ProblemSitemapEntryReadModel)
+                           ProblemSitemapEntryReadModel, PostedByMemberCountReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
                            merged into the Problems' in app.rs, since a Report hangs from one
     mod.rs                 re-exports routes(), clean_up and the Operator's command
@@ -469,7 +470,9 @@ frontend/
                            0021): the Username as typed, "Problemas (N)" and the Problems they
                            posted on the list's cards, newest first, 20 to a page with the page
                            links under them at `?pagina=N`; to its own Member a notice linking
-                           to /perfil, and their Hidden Problems marked "Oculto" with no pill;
+                           to /perfil, whose second line explains "Oculto" on every page while
+                           any of theirs is Hidden (the read's `anyHidden`), and their Hidden
+                           Problems marked "Oculto" with no pill;
                            pills send no `desde`, so a Vote lands on the Problem's page;
                            noindex, follow, and not in the sitemap; any other spelling of the
                            Username redirects with a 308, and no such Member, a `pagina` that is
@@ -677,7 +680,7 @@ The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::N
 On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the order, and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`, and whose **Usernames** link to each poster's **Public page** through `publicPagePath()`, and whose pills, `components/vote-pill.tsx`, show each count of **Votes** and whether the **Member** reading holds one.
 A failed call throws, so the error page renders rather than an empty list.
 `readProblem()` answers null for the API's `404` only, so `problemAt()` of `lib/problem-address.ts`, which `app/problemas/[address]/page.tsx`, its Report form and its edit page call, renders the `404` page for that and the error page for any other failure.
-`app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards.
+`app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards; whether the notice explains "Oculto" comes from the read's `anyHidden`, which is true only to the **Member** themselves while any of their **Problems** is **Hidden**, whatever page is read.
 `/perfil` and the leave confirmation count the **Member's** **Problems** through `countOwnProblems()`, the total of the same read asked as its own **Member**, **Hidden** ones included, so the three numbers cannot disagree; any failure throws.
 `app/sitemap.ts` lists every visible **Problem's** address through `listProblemSitemapEntries()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`; a failed read fails the sitemap rather than answering a short one.
 

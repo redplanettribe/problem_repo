@@ -58,7 +58,6 @@ export default async function PublicPage({
               ),
             })}
           </p>
-          {/* Whenever one of theirs is Hidden, on whatever page it sits. */}
           {anyHidden && <p>{t("ownHidden")}</p>}
         </div>
       )}

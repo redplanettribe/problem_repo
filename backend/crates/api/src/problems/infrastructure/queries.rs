@@ -4,7 +4,9 @@ use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use super::read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
+use super::read_models::{
+    PostedByMemberCountReadModel, ProblemReadModel, ProblemSitemapEntryReadModel,
+};
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
 /// are, so every read of a Problem agrees on it. Anyone sees every Problem not **Hidden**; the
@@ -158,10 +160,10 @@ pub async fn count_posted_by_member(
     pool: &PgPool,
     member: MemberId,
     reader: Option<MemberId>,
-) -> Result<PostedByMemberCount, sqlx::Error> {
+) -> Result<PostedByMemberCountReadModel, sqlx::Error> {
     let reader = reader.map(|member| member.as_uuid());
     visible_problems!(to reader, query_as!(
-        PostedByMemberCount,
+        PostedByMemberCountReadModel,
         r#"SELECT count(*) AS "total!",
             COALESCE(bool_or(hidden_at IS NOT NULL), false) AS "any_hidden!""#,
         "AND posted_by = $2",
@@ -169,15 +171,6 @@ pub async fn count_posted_by_member(
     ))
     .fetch_one(pool)
     .await
-}
-
-/// What [`count_posted_by_member`] reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PostedByMemberCount {
-    /// How many the reader sees.
-    pub total: i64,
-    /// Whether any of them is **Hidden**.
-    pub any_hidden: bool,
 }
 
 /// Every visible Problem's address and last change, in order of number, all at once.

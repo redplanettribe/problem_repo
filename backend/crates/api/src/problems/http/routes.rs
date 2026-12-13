@@ -119,8 +119,8 @@ async fn public_page(
     Ok(Json(PublicPageResponse::new(
         &username,
         is_me,
-        // Only the Member themselves is sent a Hidden Problem, so to anyone else it is false;
-        // `is_me` says so here too rather than leaving it to the query alone.
+        // visible_problems! already counts no Hidden Problem for anyone else; `is_me` guards
+        // it a second time, as this field exists only to tell a Member about their own.
         is_me && count.any_hidden,
         Page::new(page, items, count.total),
     )))

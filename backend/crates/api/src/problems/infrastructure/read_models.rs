@@ -40,3 +40,12 @@ pub struct ProblemSitemapEntryReadModel {
     pub title: String,
     pub updated_at: OffsetDateTime,
 }
+
+/// What a **Public page** counts of the Problems a Member posted, across every page.
+#[derive(Debug)]
+pub struct PostedByMemberCountReadModel {
+    /// How many of them the reader sees.
+    pub total: i64,
+    /// Whether any of those is **Hidden**, which only the Member they were posted by sees.
+    pub any_hidden: bool,
+}
