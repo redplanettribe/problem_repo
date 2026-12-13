@@ -231,16 +231,15 @@ async fn search(
     let page = PageRequest::try_from(params)?;
     let query = text::searched_words(&words.q);
     let reader = member.map(|CurrentMember(member)| member.id());
-    let found = if query.is_empty() {
-        None
+    // An empty query matches nothing, so words that clean to nothing never reach the database.
+    let (problems, total) = if query.is_empty() {
+        (Vec::new(), 0)
     } else {
-        Some(
+        let found =
             infrastructure::search(&state.pool, &query, page.limit(), page.offset(), reader)
-                .await?,
-        )
+                .await?;
+        (found.problems, found.total)
     };
-    let (problems, total) =
-        found.map_or_else(|| (Vec::new(), 0), |found| (found.problems, found.total));
     tracing::info!(matched = total, "a search ran");
     let items = problems
         .into_iter()

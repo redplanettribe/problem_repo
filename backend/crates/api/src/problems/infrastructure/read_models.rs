@@ -53,7 +53,7 @@ pub struct PostedByMemberCountReadModel {
 /// What a search found: one page of the Problems that match, best first, and how many match
 /// across every page.
 #[derive(Debug)]
-pub struct SearchReadModel {
+pub struct ProblemSearchReadModel {
     pub problems: Vec<ProblemReadModel>,
     pub total: i64,
 }

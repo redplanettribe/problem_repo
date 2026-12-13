@@ -5,7 +5,8 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use super::read_models::{
-    PostedByMemberCountReadModel, ProblemReadModel, ProblemSitemapEntryReadModel, SearchReadModel,
+    PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
+    ProblemSitemapEntryReadModel,
 };
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
@@ -107,6 +108,9 @@ const SEARCH_STATEMENT_TIMEOUT: &str = "2s";
 /// `offset`, best match first, and how many there are across every page, each with whether
 /// `reader` holds a **Vote** on it and posted it, which is all the reader changes.
 ///
+/// A Problem matching either query is found, so `-palabra` typed with an accent leaves out
+/// only the Problems that wrote it with one: `agua -árbol` still finds "arbol" written bare.
+///
 /// `words` are read with `websearch_to_tsquery`, so a quoted phrase and `-palabra` work, twice:
 /// lowercased with `pg_unicode_fast` and folded with `search_fold`, the two ways the `search`
 /// column holds a Problem's words, and a Problem matching either is found. The better of the
@@ -121,7 +125,7 @@ pub async fn search(
     limit: i64,
     offset: i64,
     reader: Option<MemberId>,
-) -> Result<SearchReadModel, sqlx::Error> {
+) -> Result<ProblemSearchReadModel, sqlx::Error> {
     let reader = reader.map(|member| member.as_uuid());
     let mut transaction = pool.begin().await?;
     // `set_config` with `true` is `SET LOCAL`, which takes no parameter.
@@ -163,7 +167,7 @@ pub async fn search(
     .fetch_one(&mut *transaction)
     .await?;
     transaction.commit().await?;
-    Ok(SearchReadModel { problems, total })
+    Ok(ProblemSearchReadModel { problems, total })
 }
 
 /// The Problem with the public `number` as `reader` sees it, with whether they hold a **Vote**
