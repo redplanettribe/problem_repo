@@ -30,7 +30,6 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{
     self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
-    SIMILAR_PROBLEMS_MAX,
 };
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
@@ -247,34 +246,14 @@ async fn search(
     } else {
         infrastructure::search(&state.pool, &query, page.limit(), page.offset(), reader).await?
     };
-    let (problems, total, fell_back) = match found {
-        ProblemSearchReadModel::Matched { problems, total } => (problems, total, false),
-        ProblemSearchReadModel::Similar(problems) => {
-            let listed = i64::try_from(problems.len()).unwrap_or(i64::MAX);
-            (problems, listed, true)
-        }
-    };
-    let matched = if fell_back { 0 } else { total };
-    tracing::info!(matched, fell_back, "a search ran");
-    let similar = fell_back && total > 0;
-    // Similar Problems are one page, whatever page was asked for.
-    let page = if similar {
-        PageRequest {
-            page: 1,
-            per_page: SIMILAR_PROBLEMS_MAX,
-        }
-    } else {
-        page
-    };
-    let items = problems
-        .into_iter()
-        .map(ProblemListItemResponse::from)
-        .collect();
-    Ok(Json(ProblemSearchResultsResponse {
-        page: Page::new(page, items, total),
-        query,
-        similar,
-    }))
+    tracing::info!(
+        matched = found.matched(),
+        fell_back = found.fell_back(),
+        "a search ran"
+    );
+    Ok(Json(ProblemSearchResultsResponse::from((
+        found, page, query,
+    ))))
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of

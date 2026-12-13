@@ -63,3 +63,18 @@ pub enum ProblemSearchReadModel {
     /// one page of them and perhaps none.
     Similar(Vec<ProblemReadModel>),
 }
+
+impl ProblemSearchReadModel {
+    /// How many Problems matched exactly across every page: 0 when it fell back.
+    pub fn matched(&self) -> i64 {
+        match self {
+            Self::Matched { total, .. } => *total,
+            Self::Similar(_) => 0,
+        }
+    }
+
+    /// Whether nothing matched and the similar Problems were looked for, found or not.
+    pub fn fell_back(&self) -> bool {
+        matches!(self, Self::Similar(_))
+    }
+}
