@@ -63,6 +63,10 @@ votes_of() {
     if [[ "$1" == 1 ]]; then printf '1 voto'; else printf '%s votos' "$1"; fi
 }
 
+# The two parts of a Problem's page that hold a pill, as `look_within` takes them.
+HEADING=('<header class="page-header">' '</header>' "heading of the Problem")
+LINE=('<div class="vote-line">' '</div>' "line under the description")
+
 # On a Problem's page fetched last, both pills, beside the title and under the description, are
 # buttons in the state $1 names, "Votar" or "Quitar mi voto", for the count $2, and the line
 # under the description reads $3.
@@ -71,10 +75,10 @@ expect_problem_pills() {
     [[ "$1" == "Quitar mi voto" ]] && class+=" vote-pill-voted"
     votes="$(votes_of "$2")"
     pill="<button type=\"submit\" class=\"${class}\" aria-label=\"$1 (${votes})\">"
-    look_within '<header class="page-header">' '</header>' "heading of the Problem"
+    look_within "${HEADING[@]}"
     expect_page "${pill}" "pill beside the title, ${pill}"
     E2E_BODY="${body}"
-    look_within '<div class="vote-line">' '</div>' "line under the description"
+    look_within "${LINE[@]}"
     expect_page "${pill}" "pill under the description, ${pill}"
     expect_page "<p>$3</p>" "line \"$3\""
     E2E_BODY="${body}"
@@ -120,7 +124,7 @@ every_pill_links_to "${seeded_login}"
 [[ "${E2E_BODY}" =~ aria-label=\"Votar\ \(([0-9]+)\ votos?\)\" ]] || fail "${seeded_page}'s pill names no count"
 seeded_votes="${BASH_REMATCH[1]}"
 [[ "${seeded_votes}" -gt 0 ]] || fail "the most voted Problem has no Vote; seed the stack with 'just prod-local --seed'"
-look_within '<div class="vote-line">' '</div>' "line under the description"
+look_within "${LINE[@]}"
 expect_page "<p>${INVITE}</p>" "line \"${INVITE}\""
 pass
 
@@ -207,15 +211,19 @@ press_problem_pill() {
     follow
 }
 
-HEADING=('<header class="page-header">' '</header>' "heading of the Problem")
-LINE=('<div class="vote-line">' '</div>' "line under the description")
+# The page's description and Open Graph tags, one per line.
+metadata() {
+    grep -oE '<meta (name|property)="(description|og:[a-z:]+)" content="[^"]*"' <<<"${E2E_BODY}" || true
+}
 
 check "the pills on the page of a Problem nobody voted for invite the first Vote"
 open_page "${problem}"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
+metadata_at_0="$(metadata)"
+[[ "${metadata_at_0}" == *'<meta name="description"'* ]] || fail "${problem} has no description"
 pass
 
-check "a press of a pill whose session ended answers 303 to /entrar?destino=problema-${number}"
+check "a press of a pill on a page left open after the session ended answers 303 to /entrar?destino=problema-${number}"
 look_within "${HEADING[@]}"
 read_form
 press_without_cookies
@@ -229,10 +237,8 @@ expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
 pass
 
 check "the page's description and Open Graph tags do not carry the count"
-expect_page '<meta name="description" content="' "description"
-if grep -oE '<meta (name|property)="(description|og:[a-z:]+)" content="[^"]*"' <<<"${E2E_BODY}" | grep -qiE 'voto|▲'; then
-    fail "the description or an Open Graph tag of ${problem} names the Votes"
-fi
+[[ "$(metadata)" == "${metadata_at_0}" ]] ||
+    fail "the description or an Open Graph tag of ${problem} changed when its count went from 0 to 1"
 pass
 
 check "a Member withdraws the Vote from the pill under a Problem's description and lands back on its page, outlined"
@@ -272,7 +278,7 @@ follow
 before_back_link="${E2E_BODY%%<p class=\"back-link\">*}"
 [[ "${before_back_link}" == *"No se contó tu voto: tu acceso para publicar y votar está bloqueado."* ]] ||
     fail "${E2E_PAGE} shows no notice that the Vote was not counted above the back link"
-grep -oE '<link rel="canonical" href="[^"]*"' <<<"${E2E_BODY}" | grep -qE "${problem}\"\$" ||
+[[ "${E2E_BODY}" =~ \<link\ rel=\"canonical\"\ href=\"([^\"]*)\" && "${BASH_REMATCH[1]}" == *"${problem}" ]] ||
     fail "${E2E_PAGE}'s canonical link is not ${problem}, with no outcome code"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
 pass

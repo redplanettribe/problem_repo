@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { PostedBy } from "@/components/posted-by";
+import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
 import { problemPath } from "@/lib/api/problems";
 import { reportFormPath } from "@/lib/api/reports";
@@ -106,16 +107,7 @@ export default async function ProblemPage({
           })}
         </p>
       )}
-      {voteBlocked && (
-        <p className="form-status" role="status">
-          {tVote.rich("blocked", {
-            email: OPERATOR_EMAIL,
-            contact: (chunks: ReactNode) => (
-              <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
-            ),
-          })}
-        </p>
-      )}
+      {voteBlocked && <VoteBlockedNotice />}
       <p className="back-link">
         <Link href="/">{t("back")}</Link>
       </p>

@@ -418,7 +418,9 @@ frontend/
                            Problem's count of Votes, which for a Member is a plain form posted
                            to the API to cast a Vote or withdraw it, with `desde` naming where
                            it was pressed, and for anybody else a link to the login page; with
-                           `spelled` it shows "Votar" or "Quitar mi voto" beside the count
+                           `spelled` it shows "Votar" or "Quitar mi voto" beside the count;
+                           vote-blocked-notice.tsx, the notice that a Blocked Member's Vote
+                           was not counted, on the list and on a Problem's page
   lib/
     api/
       client.ts            the raw typed client; only lib/api/ imports it

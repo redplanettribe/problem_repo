@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
+import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { listProblems } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { EmptyState } from "./_components/empty-state";
 import { OrderLinks } from "./_components/order-links";
@@ -44,11 +43,10 @@ export default async function HomePage({
   const query = await searchParams;
   // Any `orden` but `votos` is the default order, newest first.
   const byVotes = query.orden === "votos";
-  const [problems, member, t, tVote] = await Promise.all([
+  const [problems, member, t] = await Promise.all([
     listProblems(byVotes ? "votes" : "newest"),
     currentMemberWithCurrentConsent(),
     getTranslations("HomePage"),
-    getTranslations("Vote"),
   ]);
 
   // The API sends a person here just after they became a Member, naming which of the two ways
@@ -74,16 +72,7 @@ export default async function HomePage({
           {notice}
         </p>
       )}
-      {voteBlocked && (
-        <p className="form-status" role="status">
-          {tVote.rich("blocked", {
-            email: OPERATOR_EMAIL,
-            contact: (chunks: ReactNode) => (
-              <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
-            ),
-          })}
-        </p>
-      )}
+      {voteBlocked && <VoteBlockedNotice />}
       <header className="page-header list-header">
         <div>
           <h1>{t("heading")}</h1>
