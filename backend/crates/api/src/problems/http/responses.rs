@@ -304,10 +304,10 @@ pub struct ProblemSearchResultsResponse {
     pub similar: bool,
 }
 
-/// What a search found, on the page asked for, for the words as cleaned. Similar Problems are
-/// one page whatever page was asked for, with `total` the number listed, so the answer
-/// describes what it holds.
 impl From<(ProblemSearchReadModel, PageRequest, String)> for ProblemSearchResultsResponse {
+    /// What a search found, on the page asked for, for the words as cleaned. Similar Problems are
+    /// one page whatever page was asked for, with `total` the number listed, so the answer
+    /// describes what it holds.
     fn from((found, page, query): (ProblemSearchReadModel, PageRequest, String)) -> Self {
         let (page, problems, total, similar) = match found {
             ProblemSearchReadModel::Matched { problems, total } => (page, problems, total, false),
