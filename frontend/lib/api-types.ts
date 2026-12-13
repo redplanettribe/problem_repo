@@ -357,6 +357,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member removes a Problem they posted, which is erased at once, then the
+         *     browser is sent to the list.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
+         *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
+         *     The Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes
+         *     it has and whether or not it is Hidden, and a record with none of its text is kept, so its
+         *     number is never given again; its address answers the `404` of a number never assigned from
+         *     then on. Neither consent to the Privacy notice in force nor the absence of a block is
+         *     asked: a Blocked Member and one on an older consent remove too. The Problem was removed,
+         *     or this Member removed it a moment before, as when the button is pressed twice: `Location`
+         *     is `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.
+         *     No Problem this Member posted has the number, as when someone else posted it or it was
+         *     removed long enough ago that its record no longer names them: `/problemas/<number>`, which
+         *     shows the Problem if anyone may see it and renders the `404` page otherwise. Nothing
+         *     changes on any refusal.
+         */
+        post: operations["removeProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/reports": {
         parameters: {
             query?: never;
@@ -1478,6 +1511,56 @@ export interface operations {
                 };
             };
             /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeProblem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Problem was removed, or already was by this Member, and `Location` is the list with `aviso=problema-eliminado`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
             404: {
                 headers: {
                     [name: string]: unknown;

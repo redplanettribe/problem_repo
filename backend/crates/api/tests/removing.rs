@@ -1,0 +1,440 @@
+//! A **Member** removing a **Problem** they posted, on a freshly migrated Postgres per test:
+//! the form route, where it sends the browser, that the reads no longer have the **Problem**,
+//! and what the database keeps of it, which only the tables show: no row holding its text, and
+//! the record of the removal.
+//!
+//! What a removal leaves in the logs is in `removal_logging.rs`.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod common;
+
+use api::{MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use serde_json::Value;
+use sqlx::PgPool;
+
+use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
+
+const FORM: &str = "application/x-www-form-urlencoded";
+
+/// The title of the **Problem** each test removes, numbered 1.
+const TITLE: &str = "Falta alumbrado en el parque";
+
+/// Its description.
+const DESCRIPTION: &str = "Desde marzo no hay luz.";
+
+/// Its **Place**.
+const PLACE: &str = "Parque de Chillogallo";
+
+/// Where the browser is sent once the **Problem** is removed.
+const REMOVED: &str = "/?aviso=problema-eliminado";
+
+/// Stores the next **Problem**, titled [`TITLE`], posted by `poster` (nobody when `None`)
+/// `age` ago (Postgres syntax, such as `1 hour`).
+async fn problem_posted_by(pool: &PgPool, poster: Option<&LoggedIn>, age: &str) {
+    sqlx::query(
+        "INSERT INTO problems (title, description, place, posted_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, now() - $5::interval, now() - $5::interval)",
+    )
+    .bind(TITLE)
+    .bind(DESCRIPTION)
+    .bind(PLACE)
+    .bind(poster.map(|poster| poster.member.id().as_uuid()))
+    .bind(age)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Ana, logged in, and the **Problem** numbered 1, posted by her an hour ago.
+async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
+    let ana = logged_in_member(pool, "Ana").await;
+    problem_posted_by(pool, Some(&ana), "1 hour").await;
+    ana
+}
+
+/// A **Vote** by `voter` on the **Problem** numbered `number`.
+async fn vote(pool: &PgPool, voter: &LoggedIn, number: i64) {
+    sqlx::query(
+        "INSERT INTO votes (problem_id, member_id, cast_at)
+         SELECT id, $2, now() FROM problems WHERE number = $1",
+    )
+    .bind(number)
+    .bind(voter.member.id().as_uuid())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A **Report** about the **Problem** numbered `number`, quoting it.
+async fn report(pool: &PgPool, number: i64) {
+    sqlx::query(
+        "INSERT INTO reports (problem_id, reason, text, received_at)
+         SELECT id, 'personal-data', $2, now() FROM problems WHERE number = $1",
+    )
+    .bind(number)
+    .bind(format!("Dice «{TITLE}» y da mi nombre"))
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// What `backend problem hide --number 1 --reason personal-data --note <note>` runs.
+async fn hide_the_first(pool: &PgPool, note: &str) {
+    let problem = ProblemToHide::read("1", "personal-data", Some(note)).unwrap();
+    hide_problem_by_number(pool, &problem).await.unwrap();
+}
+
+async fn block(pool: &PgPool, username: &str) {
+    let block = MemberToBlock::read(username, "spam", None).unwrap();
+    block_by_username(pool, &common::block_list_key(), &block)
+        .await
+        .unwrap();
+}
+
+fn remove_path(number: &str) -> String {
+    format!("/api/v1/problems/{number}/remove")
+}
+
+/// A browser on the site pressing "Sí, eliminar" on the **Problem** at `number`, as
+/// `cookie`'s Member, or as nobody.
+fn pressing(number: &str, cookie: Option<&str>) -> Request<Body> {
+    let mut request =
+        from_the_site(Method::POST, &remove_path(number)).header(header::CONTENT_TYPE, FORM);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+/// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
+async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
+    let request = pressing("1", Some(&member.cookie));
+    Site::new(pool).send_from(NODE_PEER, request).await
+}
+
+fn assert_sent_to(response: &TestResponse, location: &str) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.header(header::LOCATION), location);
+}
+
+async fn count(pool: &PgPool, query: &'static str) -> i64 {
+    sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
+}
+
+/// How many **Problems**, **Votes**, **Reports** and records of removals are stored.
+async fn stored(pool: &PgPool) -> [i64; 4] {
+    [
+        count(pool, "SELECT count(*) FROM problems").await,
+        count(pool, "SELECT count(*) FROM votes").await,
+        count(pool, "SELECT count(*) FROM reports").await,
+        count(pool, "SELECT count(*) FROM removed_posts").await,
+    ]
+}
+
+/// Every record of a removal, each as one JSON object of its columns, in order of number.
+async fn records(pool: &PgPool) -> Vec<Value> {
+    sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Whether the record of the **Problem** numbered 1 says it was removed within the last
+/// minute and posted `age` ago, give or take a minute.
+async fn recorded_dates_are(pool: &PgPool, age: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT removed_at > now() - interval '1 minute'
+                AND posted_at BETWEEN now() - $1::interval - interval '1 minute'
+                                  AND now() - $1::interval + interval '1 minute'
+         FROM removed_posts WHERE number = 1",
+    )
+    .bind(age)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+fn id_of(member: &LoggedIn) -> String {
+    member.member.id().as_uuid().to_string()
+}
+
+/// Asserts that no column of any record holds a word of the **Problem**.
+fn assert_no_text(records: &[Value]) {
+    let records = serde_json::to_string(records).unwrap();
+    for text in [TITLE, DESCRIPTION, PLACE, "alumbrado", "Chillogallo"] {
+        assert!(!records.contains(text), "{text:?} in {records}");
+    }
+}
+
+// The poster removes.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_poster_removes_their_problem_and_is_sent_to_the_list_with_the_notice(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+
+    let response = remove(&pool, &ana).await;
+
+    assert_sent_to(&response, REMOVED);
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_count_and_the_sitemap(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    problem_posted_by(&pool, Some(&jose), "2 hours").await;
+    vote(&pool, &jose, 1).await;
+
+    remove(&pool, &ana).await;
+
+    for reader in [None, Some(ana.cookie.as_str())] {
+        let read = send(&pool, Method::GET, "/api/v1/problems/1", reader).await;
+        assert_eq!(read.status, StatusCode::NOT_FOUND);
+        for order in ["newest", "votes"] {
+            let uri = format!("/api/v1/problems?order={order}");
+            let list = send(&pool, Method::GET, &uri, reader).await;
+            let numbers: Vec<&Value> = list.body["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| &item["number"])
+                .collect();
+            assert_eq!(numbers, [2], "{order}");
+            assert_eq!(list.body["total"], 1, "{order}");
+        }
+    }
+    let sitemap = send(&pool, Method::GET, "/api/v1/problems/sitemap", None).await;
+    let numbers: Vec<&Value> = sitemap
+        .body
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| &entry["number"])
+        .collect();
+    assert_eq!(numbers, [2]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no_text(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    problem_posted_by(&pool, Some(&jose), "2 hours").await;
+    vote(&pool, &jose, 1).await;
+    vote(&pool, &ana, 1).await;
+    vote(&pool, &jose, 2).await;
+    report(&pool, 1).await;
+    report(&pool, 2).await;
+
+    remove(&pool, &ana).await;
+
+    let about_another = "SELECT count(*) FROM votes JOIN problems ON problems.id = problem_id
+                         WHERE number <> 2";
+    let reported_another = "SELECT count(*) FROM reports JOIN problems ON problems.id = problem_id
+                            WHERE number <> 2";
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM problems WHERE number = 1").await,
+        0
+    );
+    assert_eq!(count(&pool, about_another).await, 0);
+    assert_eq!(count(&pool, reported_another).await, 0);
+    assert_eq!(stored(&pool).await, [1, 1, 1, 1]);
+    let records = records(&pool).await;
+    let record = records[0].as_object().unwrap();
+    assert_eq!(record["kind"], "problem");
+    assert_eq!(record["number"], 1);
+    assert_eq!(record["posted_by"], id_of(&ana).as_str());
+    assert_eq!(record["removed_reason"], Value::Null);
+    assert_eq!(record["hidden_at"], Value::Null);
+    assert_eq!(record["hidden_reason"], Value::Null);
+    assert!(recorded_dates_are(&pool, "1 hour").await, "{record:?}");
+    assert_no_text(&records);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_posted_more_than_a_day_before_its_removal_is_recorded_with_no_poster(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    problem_posted_by(&pool, Some(&ana), "25 hours").await;
+
+    let response = remove(&pool, &ana).await;
+
+    assert_sent_to(&response, REMOVED);
+    assert_eq!(records(&pool).await[0]["posted_by"], Value::Null);
+    assert!(recorded_dates_are(&pool, "25 hours").await);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_press_is_answered_as_the_first_and_changes_nothing(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    remove(&pool, &ana).await;
+    let first = records(&pool).await;
+
+    let again = remove(&pool, &ana).await;
+
+    assert_sent_to(&again, REMOVED);
+    assert_eq!(records(&pool).await, first);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_press_once_the_record_forgot_the_poster_is_sent_to_the_bare_address(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    problem_posted_by(&pool, Some(&ana), "25 hours").await;
+    remove(&pool, &ana).await;
+
+    let again = remove(&pool, &ana).await;
+
+    assert_sent_to(&again, "/problemas/1");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_member_removes_what_they_posted(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    block(&pool, "ana").await;
+
+    let response = remove(&pool, &ana).await;
+
+    assert_sent_to(&response, REMOVED);
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_on_an_older_privacy_notice_removes_without_accepting_it(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let response = remove(&pool, &ana).await;
+
+    assert_sent_to(&response, REMOVED);
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_poster_removes_a_hidden_problem_and_the_record_keeps_the_hide_but_not_its_note(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    let note = "Nombra a una vecina";
+    hide_the_first(&pool, note).await;
+
+    let response = remove(&pool, &ana).await;
+
+    assert_sent_to(&response, REMOVED);
+    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    let records = records(&pool).await;
+    assert_eq!(records[0]["hidden_reason"], "personal-data");
+    let hidden_recently: bool = sqlx::query_scalar(
+        "SELECT hidden_at > now() - interval '1 minute' FROM removed_posts WHERE number = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(hidden_recently, "{records:?}");
+    let all = serde_json::to_string(&records).unwrap();
+    assert!(!all.contains(note), "{all}");
+    assert_no_text(&records);
+}
+
+// Nothing changes.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: PgPool) {
+    ana_and_her_problem(&pool).await;
+    let jose = logged_in_member(&pool, "José").await;
+    vote(&pool, &jose, 1).await;
+
+    let response = remove(&pool, &jose).await;
+
+    assert_sent_to(&response, "/problemas/1");
+    assert_eq!(stored(&pool).await, [1, 1, 0, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
+    problem_posted_by(&pool, None, "1 hour").await;
+    let jose = logged_in_member(&pool, "José").await;
+
+    let response = remove(&pool, &jose).await;
+
+    assert_sent_to(&response, "/problemas/1");
+    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
+    ana_and_her_problem(&pool).await;
+
+    let response = Site::new(&pool)
+        .send_from(NODE_PEER, pressing("1", None))
+        .await;
+
+    assert_sent_to(&response, "/entrar?destino=problema-1");
+    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(remove_path("1"))
+        .header("sec-fetch-site", "cross-site")
+        .header(header::CONTENT_TYPE, FORM)
+        .header(header::COOKIE, &ana.cookie)
+        .body(Body::empty())
+        .unwrap();
+
+    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+
+    for number in ["uno", "01", "-1", "1-falta-alumbrado"] {
+        let request = pressing(number, Some(&ana.cookie));
+        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
+    }
+    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+}
+
+// After a removal.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    remove(&pool, &ana).await;
+
+    let request = from_the_site(Method::POST, "/api/v1/problems")
+        .header(header::CONTENT_TYPE, FORM)
+        .header(header::COOKIE, &ana.cookie)
+        .body(Body::from(
+            "title=Baches+en+la+calle&description=Desde+enero.",
+        ))
+        .unwrap();
+    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+
+    assert_sent_to(&response, "/problemas/2-baches-en-la-calle?aviso=publicado");
+    let numbers: Vec<i64> = sqlx::query_scalar("SELECT number FROM problems")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(numbers, [2]);
+}

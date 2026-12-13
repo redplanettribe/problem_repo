@@ -3,8 +3,10 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::MemberId;
+use domain::problems::Remover;
 use domain::problems::application::{
-    self, PostProblemError, PostingRequest, ProblemPosted, VoteError, VoteRequest, VotedProblem,
+    self, PostProblemError, PostingRequest, ProblemPosted, ProblemRemoved, RemoveProblemError,
+    VoteError, VoteRequest, VotedProblem,
 };
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -13,6 +15,7 @@ use uuid::Uuid;
 
 use super::address::problem_number;
 use super::posting_outcome;
+use super::removal_outcome;
 use super::requests::{ListOrderParams, ProblemForm, VoteForm};
 use super::responses::{
     PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSitemapEntryResponse,
@@ -33,6 +36,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(posting_state))
         .routes(routes!(cast_vote))
         .routes(routes!(withdraw_vote))
+        .routes(routes!(remove_problem))
 }
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
@@ -558,4 +562,92 @@ async fn blocked(state: &AppState, from: VotedFrom, number: i64) -> Result<Respo
         title: Some(&problem.title),
     };
     Ok(vote_outcome::blocked(from, &problem))
+}
+
+/// The logged-in Member removes a Problem they posted, which is erased at once, then the
+/// browser is sent to the list.
+///
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
+/// fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
+/// The Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes
+/// it has and whether or not it is Hidden, and a record with none of its text is kept, so its
+/// number is never given again; its address answers the `404` of a number never assigned from
+/// then on. Neither consent to the Privacy notice in force nor the absence of a block is
+/// asked: a Blocked Member and one on an older consent remove too. The Problem was removed,
+/// or this Member removed it a moment before, as when the button is pressed twice: `Location`
+/// is `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.
+/// No Problem this Member posted has the number, as when someone else posted it or it was
+/// removed long enough ago that its record no longer names them: `/problemas/<number>`, which
+/// shows the Problem if anyone may see it and renders the `404` page otherwise. Nothing
+/// changes on any refusal.
+#[utoipa::path(
+    post,
+    path = "/{number}/remove",
+    tag = "problems",
+    operation_id = "removeProblem",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Problem was removed, or already was by this Member, and \
+                           `Location` is the list with `aviso=problema-eliminado`; or nothing \
+                           changed and `Location` is the login page or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn remove_problem(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Response, AppError> {
+    let number = number
+        .ok()
+        .and_then(|Path(number)| problem_number(&number))
+        .ok_or(AppError::NoProblem)?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(removal_outcome::log_in_first(number));
+    };
+    let member_id = member.id();
+    let problems = PgProblemRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let removal =
+        application::remove_problem(&problems, number, Remover::Poster(member_id), now).await;
+    match removal {
+        Ok(ProblemRemoved::Removed(removed)) => {
+            // The number and the counts, never the title or any text: the log is not a copy of
+            // what was erased (spec #249).
+            tracing::info!(
+                %member_id,
+                number,
+                votes = removed.votes,
+                reports = removed.reports,
+                "a Member removed a Problem"
+            );
+            Ok(removal_outcome::removed())
+        }
+        Ok(ProblemRemoved::AlreadyRemoved) => Ok(removal_outcome::removed()),
+        Err(RemoveProblemError::NoProblem) => Ok(removal_outcome::no_problem(number)),
+        Err(RemoveProblemError::NoMember) => Ok(removal_outcome::log_in_first(number)),
+        Err(RemoveProblemError::Repository(error)) => Err(error.into()),
+    }
 }

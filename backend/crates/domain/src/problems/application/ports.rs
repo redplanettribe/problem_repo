@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem, StoredPosts};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Problem, Remover, StoredPosts};
 
 /// Whether a stored **Problem** is in view or **Hidden**.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,29 @@ impl CountedPosts {
     }
 }
 
+/// What went with a **Problem** that was removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedProblem {
+    /// How many **Votes** it held, deleted with it.
+    pub votes: u64,
+    /// How many **Reports** were about it, deleted with it.
+    pub reports: u64,
+}
+
+/// What became of a removal handed to [`ProblemRepository::remove`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removing {
+    /// The **Problem** was deleted with its **Votes** and **Reports**, and its record stored.
+    Removed(RemovedProblem),
+    /// Nothing changed: the **Member** removing already removed it, and its record still names
+    /// them, as when "Sí, eliminar" is pressed twice.
+    AlreadyRemoved,
+    /// Nothing changed: no **Problem** this remover may remove has the number.
+    NoProblem,
+    /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
+    NoMember,
+}
+
 /// Where **Problems** are kept. A **Problem** is named by its public number (ADR 0018), as
 /// the Operator names one.
 #[expect(
@@ -109,6 +132,21 @@ pub trait ProblemRepository {
         member_id: MemberId,
         after: OffsetDateTime,
     ) -> Result<CountedPosts, RepositoryError>;
+
+    /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
+    /// (ADR 0022): its row, its **Votes** and its **Reports** are deleted and its record, as
+    /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
+    /// step, so the number is never reused and nothing of its text is left.
+    ///
+    /// A **Member** may remove only a **Problem** they posted, **Hidden** or not; a number
+    /// whose record still names them answers [`Removing::AlreadyRemoved`]. A maintainer may
+    /// remove any **Problem**, posted by a Member or by nobody.
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<Removing, RepositoryError>;
 }
 
 /// The **Problem** a **Vote** was cast on or withdrawn from.

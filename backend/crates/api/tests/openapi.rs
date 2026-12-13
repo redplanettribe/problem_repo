@@ -85,6 +85,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/posting",
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
+            "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
@@ -230,6 +231,20 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
         assert!(vote["responses"]["303"].is_object(), "{path}");
         assert!(vote["responses"]["404"].is_object(), "{path}");
     }
+}
+
+#[test]
+fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let remove = &document["paths"]["/api/v1/problems/{number}/remove"]["post"];
+
+    // "Sí, eliminar" posts a form with no fields, so no body is read, as for leaving the site.
+    assert!(remove["requestBody"].is_null());
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(remove["responses"]["303"].is_object());
+    assert!(remove["responses"]["403"].is_object());
+    assert!(remove["responses"]["404"].is_object());
 }
 
 #[test]

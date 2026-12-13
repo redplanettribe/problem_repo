@@ -846,6 +846,77 @@
         ]
       }
     },
+    "/api/v1/problems/{number}/remove": {
+      "post": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "The logged-in Member removes a Problem they posted, which is erased at once, then the\nbrowser is sent to the list.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes\nit has and whether or not it is Hidden, and a record with none of its text is kept, so its\nnumber is never given again; its address answers the `404` of a number never assigned from\nthen on. Neither consent to the Privacy notice in force nor the absence of a block is\nasked: a Blocked Member and one on an older consent remove too. The Problem was removed,\nor this Member removed it a moment before, as when the button is pressed twice: `Location`\nis `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.\nNo Problem this Member posted has the number, as when someone else posted it or it was\nremoved long enough ago that its record no longer names them: `/problemas/<number>`, which\nshows the Problem if anyone may see it and renders the `404` page otherwise. Nothing\nchanges on any refusal.",
+        "operationId": "removeProblem",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "The Problem was removed, or already was by this Member, and `Location` is the list with `aviso=problema-eliminado`; or nothing changed and `Location` is the login page or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems/{number}/reports": {
       "post": {
         "tags": [

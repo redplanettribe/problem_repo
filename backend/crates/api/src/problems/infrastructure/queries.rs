@@ -6,8 +6,8 @@ use super::read_models::{ProblemReadModel, ProblemSitemapEntryReadModel};
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
 /// are, so every read of a Problem agrees on it. Anyone sees every Problem not **Hidden**; the
 /// **Member** a **Hidden** one is **posted by** sees it too, and nobody else does, so once they
-/// leave the site and `posted_by` is cleared nobody sees it at all. The edit spec leaves out
-/// **Removed** ones here too.
+/// leave the site and `posted_by` is cleared nobody sees it at all. A **Removed** Problem needs
+/// no condition here: its row is deleted, and only a record with no content is left (ADR 0022).
 ///
 /// Written `visible_problems!(query_as!(...))`, it is what anyone sees. Written
 /// `visible_problems!(to reader, query_as!(...))`, with `reader` the `Option<Uuid>` of the

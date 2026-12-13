@@ -13,15 +13,15 @@ use uuid::Uuid;
 
 use super::hide_problem::hide_problem;
 use super::ports::{
-    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, VoteRepository,
-    VotedProblem, Voting,
+    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, RemovedProblem,
+    Removing, VoteRepository, VotedProblem, Voting,
 };
 use super::post_problem::{PostingRequest, post_problem};
 use super::vote_request::VoteRequest;
 use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
-use crate::problems::{CapsInForce, Hiding, Problem};
+use crate::problems::{CapsInForce, Hiding, Problem, RemovalRecord, Remover};
 use crate::reports::ReportReason;
 
 /// A **Problem** a **Member** posted, as the fake keeps it.
@@ -32,13 +32,16 @@ pub struct Post {
     pub posted_by: MemberId,
 }
 
-/// The state of each **Problem**, by number, the ones **Members** posted and the **Votes** on
-/// them, kept in memory. It can be told to fail, and that a **Member** left the site.
+/// The state of each **Problem**, by number, the ones **Members** posted, the **Votes** and
+/// **Reports** on them and the records of the **Removed** ones, kept in memory. It can be told
+/// to fail, and that a **Member** left the site.
 #[derive(Default)]
 pub struct InMemoryProblems {
     states: RefCell<BTreeMap<i64, ProblemState>>,
     posts: RefCell<Vec<Post>>,
     votes: RefCell<Vec<(i64, MemberId)>>,
+    reports: RefCell<Vec<i64>>,
+    records: RefCell<Vec<RemovalRecord>>,
     departed: RefCell<Vec<MemberId>>,
     failing: Cell<bool>,
 }
@@ -61,6 +64,22 @@ impl InMemoryProblems {
     pub fn with_vote(self, number: i64, member_id: MemberId) -> Self {
         self.votes.borrow_mut().push((number, member_id));
         self
+    }
+
+    /// Keeps a **Report** about the **Problem** numbered `number`.
+    pub fn with_report(self, number: i64) -> Self {
+        self.reports.borrow_mut().push(number);
+        self
+    }
+
+    /// The number of the **Problem** each **Report** is about, in the order it was sent.
+    pub fn reports(&self) -> Vec<i64> {
+        self.reports.borrow().clone()
+    }
+
+    /// The record of every **Removed** **Problem**, in the order it was removed.
+    pub fn records(&self) -> Vec<RemovalRecord> {
+        self.records.borrow().clone()
     }
 
     /// Every **Problem** posted, in the order it was stored.
@@ -191,7 +210,15 @@ impl ProblemRepository for InMemoryProblems {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(Posting::CapReached(reached)),
         };
-        let number = self.states.borrow().keys().max().map_or(1, |last| last + 1);
+        // A Removed Problem's number stays taken, as a sequence keeps it (ADR 0018).
+        let last_stored = self.states.borrow().keys().max().copied();
+        let last_removed = self
+            .records
+            .borrow()
+            .iter()
+            .map(RemovalRecord::number)
+            .max();
+        let number = last_stored.max(last_removed).map_or(1, |last| last + 1);
         self.states.borrow_mut().insert(number, ProblemState::Shown);
         self.posts.borrow_mut().push(Post {
             number,
@@ -212,6 +239,59 @@ impl ProblemRepository for InMemoryProblems {
         self.check()?;
         Ok(self.counted(member_id, after))
     }
+
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<Removing, RepositoryError> {
+        self.check()?;
+        let post = self
+            .posts
+            .borrow()
+            .iter()
+            .find(|post| post.number == number)
+            .cloned();
+        let posted_by = post.as_ref().map(|post| post.posted_by);
+        if let Remover::Poster(member_id) = remover {
+            if self.departed.borrow().contains(&member_id) {
+                return Ok(Removing::NoMember);
+            }
+            let recorded =
+                self.records.borrow().iter().any(|record| {
+                    record.number() == number && record.posted_by() == Some(member_id)
+                });
+            if recorded {
+                return Ok(Removing::AlreadyRemoved);
+            }
+            if posted_by != Some(member_id) {
+                return Ok(Removing::NoProblem);
+            }
+        }
+        let Some(state) = self.states.borrow_mut().remove(&number) else {
+            return Ok(Removing::NoProblem);
+        };
+        let hiding = match &state {
+            ProblemState::Shown => None,
+            ProblemState::Hidden(hiding) => Some(hiding),
+        };
+        // A Problem only `with_problem` stored was posted by nobody, at `NOW`.
+        let posted_at = post.map_or(NOW, |post| post.problem.created_at());
+        let record = RemovalRecord::new(number, posted_at, posted_by, hiding, remover, removed_at);
+        self.records.borrow_mut().push(record);
+        self.posts.borrow_mut().retain(|post| post.number != number);
+        let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
+        let reports = drop_where(&mut self.reports.borrow_mut(), |about| *about == number);
+        Ok(Removing::Removed(RemovedProblem { votes, reports }))
+    }
+}
+
+/// Drops every item of `kept` that is `gone`, and answers how many it dropped.
+fn drop_where<T>(kept: &mut Vec<T>, gone: impl Fn(&T) -> bool) -> u64 {
+    let before = kept.len();
+    kept.retain(|item| !gone(item));
+    u64::try_from(before - kept.len()).unwrap()
 }
 
 impl VoteRepository for InMemoryProblems {

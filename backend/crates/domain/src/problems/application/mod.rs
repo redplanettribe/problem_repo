@@ -10,6 +10,7 @@ mod hide_problem;
 mod ports;
 mod post_problem;
 mod posting_state;
+mod remove_problem;
 mod remove_votes;
 mod unhide_problem;
 mod vote_request;
@@ -18,13 +19,14 @@ mod withdraw_vote;
 pub use cast_vote::cast_vote;
 pub use hide_problem::{HideProblemError, hide_problem};
 pub use ports::{
-    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, VoteRepository,
-    VotedProblem, Voting,
+    CountedPosts, EarlierProblem, Posting, ProblemRepository, ProblemState, RemovedProblem,
+    Removing, VoteRepository, VotedProblem, Voting,
 };
 pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
 };
 pub use posting_state::{PostingState, posting_state};
+pub use remove_problem::{ProblemRemoved, RemoveProblemError, remove_problem};
 pub use remove_votes::{RemoveVotesError, remove_votes};
 pub use unhide_problem::{UnhideProblemError, unhide_problem};
 pub use vote_request::{VoteError, VoteRequest};
