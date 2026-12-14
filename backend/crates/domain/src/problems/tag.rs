@@ -24,7 +24,15 @@ pub enum TagError {
         /// The **Tag** out of shape.
         tag: String,
     },
-    /// The field holds more than six **Tags** once repeats are merged.
+    /// A **Tag** a maintainer refused, or one merged into a refused one. `tag` is the first
+    /// such **Tag** of the field, as the site would display it. The person is not told why.
+    #[error("the Tag {tag:?} is not available")]
+    Unavailable {
+        /// The **Tag** refused.
+        tag: String,
+    },
+    /// The field holds more than six **Tags** once repeats are merged and merged **Tags** are
+    /// followed to their target.
     #[error("a Problem carries at most six Tags")]
     TooMany,
 }
@@ -116,12 +124,22 @@ impl Tags {
     /// [`TagError::OutOfShape`] naming the first piece out of shape, else what [`Tags::new`]
     /// answers.
     pub fn from_field(field: &str) -> Result<Self, TagError> {
-        let tags = field
+        Self::new(Self::typed(field)?)
+    }
+
+    /// Every **Tag** of the field, cleaned as [`Tags::from_field`] cleans them, in the order
+    /// typed, repeats and all: what is judged against the refusals and merges maintainers
+    /// recorded (see [`TagRulings`](crate::problems::TagRulings)) before the six are counted.
+    ///
+    /// # Errors
+    ///
+    /// [`TagError::OutOfShape`] naming the first piece out of shape.
+    pub fn typed(field: &str) -> Result<Vec<Tag>, TagError> {
+        field
             .split(',')
             .filter(|piece| !one_line(piece).is_empty())
             .map(Tag::new)
-            .collect::<Result<Vec<_>, _>>()?;
-        Self::new(tags)
+            .collect()
     }
 
     /// `tags` with each repeat merged into the first that folds alike, which keeps its
@@ -386,6 +404,27 @@ mod tests {
     }
 
     #[test]
+    fn the_tags_typed_keep_their_order_and_repeats() {
+        assert_eq!(
+            Tags::typed(" Basura, ,metro, basura").map(|typed| typed
+                .iter()
+                .map(|tag| tag.display().to_owned())
+                .collect::<Vec<_>>()),
+            Ok(vec![
+                "basura".to_owned(),
+                "metro".to_owned(),
+                "basura".to_owned()
+            ])
+        );
+        assert_eq!(
+            Tags::typed("buses, #metro"),
+            Err(TagError::OutOfShape {
+                tag: "#metro".to_owned()
+            })
+        );
+    }
+
+    #[test]
     fn a_blank_field_is_no_tags() {
         for field in ["", "  ", " , ,"] {
             assert_eq!(Tags::from_field(field), Ok(Tags::default()), "{field:?}");
@@ -466,6 +505,13 @@ mod tests {
             }
             .to_string(),
             "the Tag \"#metro\" is out of shape"
+        );
+        assert_eq!(
+            TagError::Unavailable {
+                tag: "basura".to_owned()
+            }
+            .to_string(),
+            "the Tag \"basura\" is not available"
         );
         assert_eq!(
             TagError::TooMany.to_string(),

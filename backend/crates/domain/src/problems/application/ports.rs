@@ -5,7 +5,7 @@ use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
     CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
-    ProblemText, Remover, StoredPosts, TagCapReached, Tags,
+    ProblemText, Remover, StoredPosts, Tag, TagCapReached, TagRulings, Tags,
 };
 
 /// Whether a stored **Problem** is in view or **Hidden**.
@@ -234,6 +234,35 @@ pub trait ProblemRepository {
         edited_at: OffsetDateTime,
         new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError>;
+
+    /// What maintainers decided about each of `typed`, and about each **Tag** one of them was
+    /// merged into: whether it is refused, and the Tag it stands for. Read outside a post or an
+    /// edit, as the list of **Categories** is.
+    async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError>;
+
+    /// Takes `tag` off every **Problem** that carries it, a **Hidden** one included, deletes
+    /// its row, records its folded form as refused and rewrites the searched words of each
+    /// Problem it was on, in one step, and answers how many Problems it was on. A word no
+    /// Problem carries is refused all the same. No Problem's edit mark moves: its poster did not
+    /// edit.
+    async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError>;
+
+    /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
+    /// the **Tag** back on no **Problem**.
+    async fn allow_tag(&self, tag: &Tag) -> Result<bool, RepositoryError>;
+
+    /// Puts `into` in the place of `from` on every **Problem** that carries `from`, a **Hidden**
+    /// one included, once on one that carried both, and answers how many Problems carried
+    /// `from`, in one step that also rewrites the searched words of every Problem that carries
+    /// `into` after it. No Problem's edit mark moves.
+    ///
+    /// `into` is created with the display form given when a Problem carries `from` and it has no
+    /// row, since a Tag no Problem carries has none; an existing one takes that display form, which is how a maintainer fixes the spelling of a **Tag**:
+    /// `from` and `into` may fold alike. `from's` row, when they do not, is deleted.
+    ///
+    /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
+    /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
+    async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError>;
 
     /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
     /// which no cap counts any more.

@@ -562,9 +562,12 @@ async fn posting_state(
 /// dropped and repeats that differ only in capitals or accents merged into the first:
 /// `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
 /// spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to 40
-/// characters) or `etiquetas-demasiadas` (more than six). No Tags at all is no refusal. A Tag
-/// nobody has used comes into being with the post; one that exists is reused, whatever spelling was
-/// typed, and keeps the display form it has. The Member already posted a Problem with the same
+/// characters), `etiqueta-no-disponible&etiqueta=<tag>` (the first Tag a maintainer refused, or
+/// merged into one since refused, encoded and cut alike) or `etiquetas-demasiadas` (more than six,
+/// once each Tag a maintainer merged into another is read as that one). No Tags at all is no
+/// refusal. A Tag nobody has used comes into being with the post; one that exists is reused,
+/// whatever spelling was typed, and keeps the display form it has; one a maintainer merged into
+/// another is stored as that one, silently, and creates nothing. The Member already posted a Problem with the same
 /// title and description, as stored, that is still on the site, a Hidden one included, and whatever
 /// its Place: within the last 10 minutes, the post is answered as a success that leads to that
 /// Problem; before that, `Location` is `/publicar?error=duplicado&numero=<number>`. Then the caps,
@@ -724,7 +727,8 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
 /// `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting form's
 /// `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
 /// `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
-/// `etiqueta-forma&etiqueta=<tag>` or `etiquetas-demasiadas`. A Problem posted before Categories
+/// `etiqueta-forma&etiqueta=<tag>`, `etiqueta-no-disponible&etiqueta=<tag>` or
+/// `etiquetas-demasiadas`, a merged Tag read as posting reads it. A Problem posted before Categories
 /// existed is filed under none, so its edit is refused with `categoria` until one is ticked. The
 /// Member posted another Problem with the same title and description, as stored, that is still on
 /// the site, a Hidden one included, whatever its Place and however it is filed: the edit page with

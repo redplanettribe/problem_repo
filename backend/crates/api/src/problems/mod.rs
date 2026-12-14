@@ -18,6 +18,7 @@ mod cleanup;
 mod http;
 mod infrastructure;
 mod operator;
+mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
@@ -27,4 +28,8 @@ pub use operator::{
     RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,
     problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
     unhide_problem_by_number,
+};
+pub use tag_operator::{
+    NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
+    tag_given,
 };

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folded, display FROM merged_tags WHERE folded = ANY($1::text[])",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folded",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "merged_tags",
+            "name": "folded"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "merged_tags",
+            "name": "display"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a213899b7a66bad7a2aa792eb6093bd1023438ff4a434303c138e8ef6f175622"
+}

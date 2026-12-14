@@ -1,5 +1,6 @@
 use time::OffsetDateTime;
 
+use super::judged_tags::judged_tags;
 use super::ports::{Editing, ProblemRepository, Revision};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
@@ -95,7 +96,8 @@ pub enum EditProblemError {
 /// **Privacy notice** in force; they may write, as [`may_write`] answers; the number names a
 /// **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules, once
 /// cleaned as posting cleans it, then the Categories ticked are a choice [`CategoryChoice`] accepts
-/// and the Tags typed are ones [`Tags::from_field`] accepts, as posting judges them; it changes
+/// and the Tags typed are ones [`Tags::from_field`] accepts, refused and merged ones judged as
+/// posting judges them; it changes
 /// something; no other Problem they posted that is still on the site has the same title and
 /// description; and the Tags that do not exist yet fit the [`NewTagCap`], as for a post. The
 /// repository runs the last six in one step. A **Problem** posted before Categories existed is
@@ -126,7 +128,8 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
         return Err(EditProblemError::Blocked);
     }
     let known = problems.category_slugs().await?;
-    let judged = JudgedForm::new(&request, &known);
+    let tags = judged_tags(problems, request.tags).await?;
+    let judged = JudgedForm::new(&request, &known, tags);
     let revision = judged.as_ref().ok().map(JudgedForm::revision);
     let editing = problems
         .edit(
@@ -165,12 +168,16 @@ struct JudgedForm {
 
 impl JudgedForm {
     /// The parts of `request`, the text, then the **Categories** against `known`, then the
-    /// **Tags**, or the first rule one breaks.
-    fn new(request: &EditRequest<'_>, known: &[String]) -> Result<Self, EditProblemError> {
+    /// **Tags**, already judged, or the first rule one breaks.
+    fn new(
+        request: &EditRequest<'_>,
+        known: &[String],
+        tags: Result<Tags, TagError>,
+    ) -> Result<Self, EditProblemError> {
         Ok(Self {
             text: ProblemText::new(request.title, request.description, request.place)?,
             categories: CategoryChoice::new(request.categories, known)?,
-            tags: Tags::from_field(request.tags)?,
+            tags: tags?,
         })
     }
 
@@ -816,6 +823,68 @@ mod tests {
 
         assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
         assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_refused_tag_refuses_the_edit_naming_it_and_writes_nothing() {
+        let beto = beto();
+        let problems = betos_problem().with_refused_tag("pelado");
+        let before = problems.posts();
+        let typed = EditRequest {
+            tags: "farmacia, Pelado",
+            ..request(&beto, 1)
+        };
+
+        let refused = edit(&site(), &problems, typed);
+
+        assert_eq!(
+            refused,
+            Err(TagError::Unavailable {
+                tag: "pelado".to_owned()
+            }
+            .into())
+        );
+        assert_eq!(problems.posts(), before);
+        assert_eq!(problems.edited_at(1), None);
+        assert!(problems.tags().is_empty());
+    }
+
+    #[test]
+    fn a_merged_tag_is_stored_as_its_target_free_of_the_cap_and_may_make_a_repeat() {
+        let beto = beto();
+        let problems = beto_created_tags(20).with_merged_tag("farmacias", "farmacia");
+        let typed = EditRequest {
+            tags: "Farmacias, farmacia",
+            ..as_posted(&beto)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.posts()[0].tags, ["farmacia"]);
+        assert_eq!(problems.tags(), ["farmacia"]);
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn six_after_merging_pass_an_edit_and_seven_do_not() {
+        let beto = beto();
+        let problems = betos_problem().with_merged_tag("farmacias", "uno");
+        let seven_making_six = EditRequest {
+            tags: "uno, dos, tres, cuatro, cinco, seis, farmacias",
+            ..as_posted(&beto)
+        };
+        let seven = EditRequest {
+            tags: "uno, dos, tres, cuatro, cinco, seis, siete",
+            ..as_posted(&beto)
+        };
+
+        let refused = edit(&site(), &problems, seven);
+        let saved = edit(&site(), &problems, seven_making_six);
+
+        assert_eq!(refused, Err(TagError::TooMany.into()));
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.posts()[0].tags.len(), 6);
     }
 
     #[test]

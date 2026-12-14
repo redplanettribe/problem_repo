@@ -8,6 +8,7 @@ mod posting_cap;
 mod problem;
 mod removal;
 mod tag;
+mod tag_rulings;
 
 pub use category_choice::{CategoryChoice, CategoryError, MAX_CATEGORIES, OTHER_CATEGORY};
 pub use hiding::Hiding;
@@ -18,3 +19,4 @@ pub use posting_cap::{
 pub use problem::{Problem, ProblemError, ProblemText};
 pub use removal::{ListedRemoval, POSTER_KEPT_FOR, RecordedHide, RemovalRecord, Remover};
 pub use tag::{MAX_TAGS, Tag, TagError, Tags};
+pub use tag_rulings::TagRulings;

@@ -1,6 +1,7 @@
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
+use super::judged_tags::judged_tags;
 use super::ports::{Posting, ProblemRepository};
 use crate::members::Member;
 use crate::members::application::{
@@ -8,7 +9,7 @@ use crate::members::application::{
 };
 use crate::problems::{
     CapReached, CategoryChoice, CategoryError, NewTagCap, PostingCap, PostingCaps, Problem,
-    ProblemError, TagCapReached, TagError, Tags,
+    ProblemError, TagCapReached, TagError,
 };
 
 /// How long after a **Member** posts a **Problem** the same one posted again is taken for the
@@ -103,7 +104,8 @@ pub enum PostProblemError {
 /// keeps the entity's rules, once cleaned, the title's, the description's and the **Place's**
 /// in that order; the **Categories** ticked are a choice [`CategoryChoice`] accepts, a slug the
 /// list does not hold counting as not ticked; the **Tags** typed are ones [`Tags::from_field`]
-/// accepts, none at all included; and they have not already posted a **Problem** with
+/// accepts, none at all included, once a refused one has refused the form and each merged one
+/// is followed to its target (spec #311), so a merged one may make a repeat; and they have not already posted a **Problem** with
 /// the same title and description, as stored, that is still on the site, a **Hidden** one
 /// included. Such a Problem posted within the [`REPEAT_WINDOW`] is answered as
 /// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The
@@ -142,7 +144,7 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
     )?;
     let known = problems.category_slugs().await?;
     let categories = CategoryChoice::new(request.categories, &known)?;
-    let tags = Tags::from_field(request.tags)?;
+    let tags = judged_tags(problems, request.tags).await??;
     let posted = |number| PostedProblem {
         number,
         title: problem.title().to_owned(),
@@ -1045,6 +1047,105 @@ mod tests {
 
         assert_eq!(posted, Ok(stored(1, TITLE)));
         assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_refused_tag_in_any_spelling_refuses_the_form_naming_the_first_and_stores_nothing() {
+        let ana = ana();
+        let problems = InMemoryProblems::default()
+            .with_refused_tag("pelado")
+            .with_refused_tag("feo");
+
+        let posted = post(&site(), &problems, tagged(&ana, "agua, PELADO, feo"), NOW);
+
+        assert_eq!(
+            posted,
+            Err(PostProblemError::Tags(TagError::Unavailable {
+                tag: "pelado".to_owned()
+            }))
+        );
+        assert_eq!(problems.posts(), []);
+        assert!(problems.tags().is_empty());
+        assert!(problems.tag_creations().is_empty());
+    }
+
+    #[test]
+    fn a_tag_out_of_shape_is_told_before_a_refused_one() {
+        let ana = ana();
+        let problems = InMemoryProblems::default().with_refused_tag("pelado");
+
+        let posted = post(&site(), &problems, tagged(&ana, "pelado, #agua"), NOW);
+
+        assert_eq!(
+            posted,
+            Err(PostProblemError::Tags(TagError::OutOfShape {
+                tag: "#agua".to_owned()
+            }))
+        );
+    }
+
+    #[test]
+    fn a_merged_tag_is_stored_as_its_target_and_may_make_a_repeat() {
+        let ana = ana();
+        let problems = InMemoryProblems::default().with_merged_tag("basuras", "basura");
+
+        post(
+            &site(),
+            &problems,
+            tagged(&ana, "Basuras, agua, basura"),
+            NOW,
+        )
+        .unwrap();
+
+        assert_eq!(problems.posts()[0].tags, ["basura", "agua"]);
+        assert_eq!(problems.tags(), ["agua", "basura"]);
+    }
+
+    #[test]
+    fn a_merged_tag_creates_no_tag_and_counts_nothing_toward_the_cap() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 20).with_merged_tag("basuras", "basura");
+
+        let posted = post(&site(), &problems, tagged(&ana, "basuras"), NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+        assert_eq!(problems.tags(), ["basura"]);
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn six_after_merging_pass_and_seven_do_not() {
+        let ana = ana();
+        let seven_making_six = tagged(&ana, "uno, dos, tres, cuatro, cinco, seis, basuras");
+        let seven = tagged(&ana, "uno, dos, tres, cuatro, cinco, seis, basura, siete");
+        let merged = || InMemoryProblems::default().with_merged_tag("basuras", "uno");
+
+        let passed_problems = merged();
+        let passed = post(&site(), &passed_problems, seven_making_six, NOW);
+        let refused_problems = merged();
+        let refused = post(&site(), &refused_problems, seven, NOW);
+
+        assert_eq!(passed, Ok(stored(1, TITLE)));
+        assert_eq!(passed_problems.posts()[0].tags.len(), 6);
+        assert_eq!(refused, Err(PostProblemError::Tags(TagError::TooMany)));
+        assert_eq!(refused_problems.posts(), []);
+    }
+
+    #[test]
+    fn a_tag_merged_into_one_since_refused_refuses_the_form_naming_what_was_typed() {
+        let ana = ana();
+        let problems = InMemoryProblems::default()
+            .with_merged_tag("basuras", "basura")
+            .with_refused_tag("basura");
+
+        let posted = post(&site(), &problems, tagged(&ana, "Basuras"), NOW);
+
+        assert_eq!(
+            posted,
+            Err(PostProblemError::Tags(TagError::Unavailable {
+                tag: "basuras".to_owned()
+            }))
+        );
     }
 
     #[test]

@@ -87,14 +87,17 @@ pub fn tags_refused(error: &TagError) -> Response {
     back_to_posting_page(&tag_refusal(error))
 }
 
-/// The code that names the rule the **Tags** break, with the first **Tag** out of shape as
-/// `etiqueta=<tag>`, percent-encoded, which the edit form shares with the posting form.
+/// The code that names the rule the **Tags** break, with the first **Tag** out of shape or
+/// refused as `etiqueta=<tag>`, percent-encoded, which the edit form shares with the posting
+/// form. A refused Tag is told only that it is not available, never why.
 pub fn tag_refusal(error: &TagError) -> String {
+    let named = |code: &str, tag: &str| {
+        let named: String = tag.chars().take(NAMED_TAG_CHARACTERS).collect();
+        format!("{code}&etiqueta={}", percent_encoded(&named))
+    };
     match error {
-        TagError::OutOfShape { tag } => {
-            let named: String = tag.chars().take(NAMED_TAG_CHARACTERS).collect();
-            format!("etiqueta-forma&etiqueta={}", percent_encoded(&named))
-        }
+        TagError::OutOfShape { tag } => named("etiqueta-forma", tag),
+        TagError::Unavailable { tag } => named("etiqueta-no-disponible", tag),
         TagError::TooMany => "etiquetas-demasiadas".to_owned(),
     }
 }
@@ -158,6 +161,18 @@ mod tests {
         assert_eq!(
             location(&tags_refused(&error)),
             "/publicar?error=etiqueta-forma&etiqueta=%23Pe%C3%B1%C3%B3n%20%26%20co"
+        );
+    }
+
+    #[test]
+    fn a_refused_tag_travels_back_percent_encoded() {
+        let error = TagError::Unavailable {
+            tag: "peñón feo".to_owned(),
+        };
+
+        assert_eq!(
+            location(&tags_refused(&error)),
+            "/publicar?error=etiqueta-no-disponible&etiqueta=pe%C3%B1%C3%B3n%20feo"
         );
     }
 

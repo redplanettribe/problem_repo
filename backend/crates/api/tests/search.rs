@@ -8,8 +8,9 @@
 mod common;
 
 use api::{
-    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, hide_problem_by_number,
-    problem_number_given, remove_problem_by_number, unhide_problem_by_number,
+    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, TagToMerge, hide_problem_by_number,
+    merge_tag_by_name, problem_number_given, refuse_tag_by_name, remove_problem_by_number,
+    tag_given, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -1138,4 +1139,61 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
     )
     .await;
     assert_eq!(second.body["items"].as_array().unwrap().len(), 2);
+}
+
+// After a maintainer's command on a Tag (spec #311, "Refusing, allowing and merging").
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_included(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud&tags=groseria%2C+norte",
+    )
+    .await;
+    posted(
+        &pool,
+        "Beto",
+        "title=Basura+en+la+plaza&description=Nada.&category=salud&tags=Groser%C3%ADa",
+    )
+    .await;
+    hide(&pool, "2").await;
+    assert_eq!(found(&pool, "groseria").await, ["Falta una rampa"]);
+
+    refuse_tag_by_name(&pool, &tag_given("groseria").unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        search(&pool, "groseria").await.body,
+        nothing_found("groseria")
+    );
+    assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
+    unhide_problem_by_number(&pool, 2).await.unwrap();
+    assert_eq!(
+        search(&pool, "groseria").await.body,
+        nothing_found("groseria")
+    );
+    assert_eq!(found(&pool, "salud").await.len(), 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_merged_away_tag_no_longer_finds_the_problem_and_the_target_does(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud&tags=basuras",
+    )
+    .await;
+    Stored::titled("Hay escombros").store(&pool).await;
+
+    merge_tag_by_name(&pool, &TagToMerge::read("basuras", "residuos").unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        search(&pool, "basuras").await.body,
+        nothing_found("basuras")
+    );
+    assert_eq!(found(&pool, "residuos").await, ["Falta una rampa"]);
 }
