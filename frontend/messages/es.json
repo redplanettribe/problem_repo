@@ -28,7 +28,9 @@
   "Problem": {
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
-    "hidden": "Oculto"
+    "hidden": "Oculto",
+    "categories": "Categorías:",
+    "tags": "Etiquetas:"
   },
   "Vote": {
     "cast": "Votar",

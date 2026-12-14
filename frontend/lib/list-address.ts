@@ -32,6 +32,25 @@ export function listPath(view: ListView, page = 1): string {
   return search === "" ? "/" : `/?${search}`;
 }
 
+// The address of the list narrowed by a Category or a Tag (ADR 0026); the home list is `/`.
+const NARROWED_LIST_PATH = "/problemas";
+
+/**
+ * The list narrowed by what `narrowing` names: the slug of a Category, or a Tag in its display
+ * form, which `?etiqueta=` matches folded. Every link to a narrowed list is built here, so a
+ * Tag with a space or an accent is always encoded the one way.
+ */
+export function narrowedListPath(
+  narrowing: { category: string } | { tag: string },
+): string {
+  const query = new URLSearchParams(
+    "category" in narrowing
+      ? { categoria: narrowing.category }
+      : { etiqueta: narrowing.tag },
+  );
+  return `${NARROWED_LIST_PATH}?${query}`;
+}
+
 /**
  * Page `page` of `view`, read once per request for the metadata and the page. A page past the
  * last is the 404 page, thrown before anything renders, as /buscar's is; an empty list has its

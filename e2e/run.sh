@@ -456,6 +456,34 @@ read_problem "${number}"
 expect_filed_under "movilidad espacio-publico" "\"buses\",\"${TAG}\""
 pass
 
+# The links a Category and a Tag lead to, as the site writes them: the Tag in its display form,
+# encoded, so the space in this run's Tag is a `+`.
+CATEGORY_LINKS='<span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/problemas?categoria=movilidad">Movilidad y transporte</a> · <a href="/problemas?categoria=espacio-publico">Espacio público</a></span>'
+TAG_LINKS="<span class=\"tag-links\"><span class=\"visually-hidden\">Etiquetas: </span><a href=\"/problemas?etiqueta=buses\">buses</a> · <a href=\"/problemas?etiqueta=prueba+${run}\">prueba ${run}</a></span>"
+
+check "the Problem's page links its Categories, then its Tags, the one with a space encoded"
+open_page "${problem}"
+expect_page "<p class=\"problem-filing\">${CATEGORY_LINKS}${TAG_LINKS}</p>" "line of its Categories, then its Tags, as links"
+pass
+
+check "a card of the list and a row of the search results link the Problem's Categories on the meta line"
+open_page /
+look_within "${CARD[@]}"
+expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the posting date"
+open_page "/buscar?q=${run}"
+look_within "${CARD[@]}"
+expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the posting date"
+pass
+
+# The seed's Problem 16 is filed under nothing and carries no Tag, as one from before
+# Categories; 6 is filed under one Category and carries no Tag.
+check "a Problem's page with neither Categories nor Tags has no such line, and one with Categories only links those"
+open_page /problemas/16
+[[ "${E2E_BODY}" != *'class="problem-filing"'* ]] || fail "${E2E_PAGE} shows a line of Categories and Tags"
+open_page /problemas/6
+expect_page '<p class="problem-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/problemas?categoria=servicios-basicos">Agua y servicios básicos</a></span></p>' 'line of its one Category, with no Tag'
+pass
+
 # The poster's Public page: the Username this run picked is already in its folded form.
 public_page="/miembros/${username}"
 OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'
@@ -469,7 +497,7 @@ open_page "${problem}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to ${public_page}"
 pass
 
-check "a Public page lists its Member's Problem and its count, is noindex, and shows its own Member the notice"
+check "a Public page lists its Member's Problem with no Categories, and its count, is noindex, and shows its own Member the notice"
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
 expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
@@ -480,6 +508,7 @@ expect_page "${OWN_NOTICE}" "notice to its own Member"
 look_within "${CARD[@]}"
 expect_page ">${title}</a>" "title of Problem ${number}"
 expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to the page it is on"
+[[ "${E2E_BODY}" != *'category-links'* ]] || fail "the card of Problem ${number} on ${public_page} shows its Categories"
 pass
 
 # "Lo que publicaste" on /perfil and the paragraph of the leave confirmation, each counting the

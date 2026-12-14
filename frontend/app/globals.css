@@ -85,6 +85,27 @@ a {
   gap: 0.25rem 1rem;
 }
 
+/* The meta line keeps only a small gap to the line of Categories and Tags under it. */
+.page-header .problem-meta:has(+ .problem-filing) {
+  margin-bottom: 0.5rem;
+}
+
+/* The Categories, then the Tags in a quieter face, wrapping as the meta line does. */
+.page-header .problem-filing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.problem-filing .tag-links {
+  font-size: 0.875rem;
+}
+
+.problem-filing .tag-links a {
+  color: var(--muted);
+}
+
 .problem-list {
   display: grid;
   gap: 1rem;

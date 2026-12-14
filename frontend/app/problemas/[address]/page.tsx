@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { PostedBy } from "@/components/posted-by";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
@@ -68,14 +69,14 @@ export async function generateMetadata({
 }
 
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
-// and when it was last edited if it ever was, its Images if it has any, with "Eliminar esta foto"
-// under each for its poster, a description, the count again with a line inviting the reader to
-// vote, and the way to report it, with "Editar", "Agregar una foto" and "Eliminar" beside it for
-// its poster, and above them the notice that it was just posted, its changes saved or an Image
-// added or deleted. A Hidden one, which only its poster reads, says so instead of offering a
-// Vote, the Report or an edit: nobody else could see a Vote counted, and what a maintainer is
-// reviewing must not change under them. Its poster may still remove it, and delete its Images,
-// so "Eliminar" and "Eliminar esta foto" stay.
+// and when it was last edited if it ever was, the Categories and Tags it is filed under, its
+// Images if it has any, with "Eliminar esta foto" under each for its poster, a description, the
+// count again with a line inviting the reader to vote, and the way to report it, with "Editar",
+// "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it
+// was just posted, its changes saved or an Image added or deleted. A Hidden one, which only its
+// poster reads, says so instead of offering a Vote, the Report or an edit: nobody else could see
+// a Vote counted, and what a maintainer is reviewing must not change under them. Its poster may
+// still remove it, and delete its Images, so "Eliminar" and "Eliminar esta foto" stay.
 // What later specs add (Solutions) has no placeholder here.
 //
 // The count is not in the metadata: the description and the Open Graph tags are the excerpt,
@@ -126,7 +127,7 @@ export default async function ProblemPage({
     problem.imageAdding !== null &&
     problem.imageAdding.refusal !== "three" &&
     problem.imageAdding.refusal !== "hidden";
-  const { editedAt } = problem;
+  const { editedAt, categories, tags } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
   // no notice: both pills and the line under the description say it.
@@ -230,6 +231,13 @@ export default async function ProblemPage({
             </span>
           )}
         </p>
+        {/* How it is filed: the Categories, then the Tags; with neither, no line. */}
+        {(categories.length > 0 || tags.length > 0) && (
+          <p className="problem-filing">
+            {categories.length > 0 && <CategoryLinks categories={categories} />}
+            {tags.length > 0 && <TagLinks tags={tags} />}
+          </p>
+        )}
       </header>
       <ProblemImages
         images={problem.images}

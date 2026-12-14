@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { CategoryLinks } from "@/components/filed-under";
 import { PostedBy } from "@/components/posted-by";
 import { VotePill } from "@/components/vote-pill";
 import {
+  type Category,
   type ProblemSummary,
   logInToProblemPath,
   problemPath,
@@ -18,13 +20,19 @@ import type { VotedFrom } from "@/lib/api/votes";
 // no pill, since nobody else could see a Vote counted. Without `from` a press of a pill lands
 // on the Problem's page; without `loginPath` the logged-out pill leads to the login that comes
 // back to that Problem.
+//
+// The home list and the search results send each Problem's Categories, which its card names on
+// its meta line; a Public page sends none, so its cards stay as they were.
 export async function ProblemList({
   problems,
   loggedIn,
   from,
   loginPath,
 }: {
-  problems: (ProblemSummary & { hidden?: boolean })[];
+  problems: (ProblemSummary & {
+    hidden?: boolean;
+    categories?: Category[];
+  })[];
   loggedIn: boolean;
   from?: VotedFrom;
   loginPath?: string;
@@ -60,6 +68,13 @@ export async function ProblemList({
                 postedBy={problem.postedBy}
                 createdAt={problem.createdAt}
               />
+              {problem.categories !== undefined &&
+                problem.categories.length > 0 && (
+                  <>
+                    {" · "}
+                    <CategoryLinks categories={problem.categories} />
+                  </>
+                )}
             </p>
           </article>
         </li>
