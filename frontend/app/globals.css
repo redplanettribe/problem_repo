@@ -527,6 +527,34 @@ a {
   color: var(--accent);
 }
 
+/* The form that adds an Image: a field's label stands apart from the hint or field above it. */
+.image-form label:not(:first-child) {
+  margin-top: 0.75rem;
+}
+
+.image-form button {
+  justify-self: start;
+}
+
+/* The browser's own file control, with the site's type, in a dashed field; its button stays
+   the system's. */
+.form .file-field {
+  max-width: 100%;
+  padding: 0.5rem;
+  font-size: 0.925rem;
+  border-style: dashed;
+}
+
+/* What not to upload: read before the button, so it stands out from the hints. */
+.image-guidance {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.9rem;
+  background: var(--surface);
+  border-left: 0.3rem solid var(--muted);
+  border-radius: 0.3rem;
+}
+
 .form-notice {
   margin-top: 2rem;
   font-size: 0.875rem;

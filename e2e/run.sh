@@ -20,8 +20,10 @@
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
 # back to an older Privacy notice in the `prod-db` container for that removal.
 #
-# The Problem the run posts gets one Image, added through the API, which its page then shows; once
-# it is Hidden, the Image's address answers its poster alone.
+# The Problem the run posts gets its Images from the form its page links to: a text file and a
+# file over 8 MB come back refused, then a JPEG of the repository is added, which its page then
+# shows, then two more, after which the form says the Problem holds three. Once it is Hidden, an
+# Image's address answers its poster alone.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -341,6 +343,10 @@ expect_page "<h1>${title}</h1>" "<h1> with the posted title"
 expect_page 'Quito' 'place it was posted with'
 pass
 
+check "the notice after posting asks \"¿Quieres agregar fotos?\" as a link to the Problem's form that adds an Image"
+expect_page "role=\"status\">Tu Problema fue publicado. <a href=\"${problem}/foto\">¿Quieres agregar fotos?</a></p>" "notice linking \"¿Quieres agregar fotos?\" to ${problem}/foto"
+pass
+
 number="${problem#/problemas/}"
 number="${number%%-*}"
 card="id=\"problema-${number}\""
@@ -470,6 +476,7 @@ pass
 # The file of the Image the run adds: one of the seed's sample files, drawn for the repository.
 IMAGE_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
 IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
+IMAGE_DESCRIPTION="Una parada de bus alta, de la prueba ${run}"
 
 # The Image fetched last answered 200 as a JPEG the browser may not sniff and must revalidate.
 expect_served_image() {
@@ -479,14 +486,88 @@ expect_served_image() {
     grep -qE '^cache-control: .*no-cache' <<<"${E2E_HEADERS}" || fail "$1 is not served with no-cache"
 }
 
-# The run adds its Image straight through the API, as the form the site will have does: the
-# seed `just prod-local --seed` loads has no pictures, as production's image holds neither cargo
-# nor the sample files. With no description, the page gives its own alt text.
-check "a Problem's page shows its Image, whose address answers 200 as image/jpeg with nosniff and no-cache"
-request POST "/api/v1/problems/${number}/images" -H "Origin: ${E2E_URL}" -F "file=@${IMAGE_FILE};type=image/jpeg"
-[[ "${E2E_STATUS}" == 303 ]] || fail "adding an Image answered ${E2E_STATUS}, not 303: ${E2E_BODY:0:300}"
+# The Problem's page shows its poster the link named $1 to the form that adds an Image, between
+# "Editar" and "Eliminar" on the line under the description; sets image_form to where it leads.
+expect_image_link() {
+    image_form="${problem}/foto"
+    open_page "${problem}"
+    look_within "${ACTIONS[@]}"
+    expect_page "<a href=\"${problem}/editar\">Editar</a><a href=\"${image_form}\">$1</a><a href=\"${problem}/eliminar\">Eliminar</a>" \
+        "\"$1\" leading to ${image_form} between \"Editar\" and \"Eliminar\""
+}
+
+# The page fetched last shows no link to the form that adds an Image, to $1.
+expect_no_image_link() {
+    [[ "${E2E_BODY}" != *'>Agregar una foto'* ]] || fail "${E2E_PAGE} shows \"Agregar una foto\" to $1"
+}
+
+# Opens the form that adds an Image and reads it, with its file attached as $1 of type $2.
+read_image_form() {
+    open_page "${image_form}"
+    [[ "${E2E_PAGE}" == "${image_form}" ]] || fail "${image_form} sent its poster to ${E2E_PAGE}"
+    read_form file
+    attach file "$1" "$2"
+}
+
+check "its poster follows \"Agregar una foto\" from the Problem's page to a form that posts a multipart body, the description first"
+expect_image_link "Agregar una foto"
+open_page "${image_form}"
+expect_page '<h1>Agregar una foto</h1>' 'heading "Agregar una foto"'
+expect_page "<p>A «${edited_title}». Tiene 0 de 3.</p>" "line \"A «${edited_title}». Tiene 0 de 3.\""
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page "<a href=\"${problem}\">← Volver al Problema</a>" "\"← Volver al Problema\" leading to ${problem}"
+expect_page "<a href=\"${problem}\">Cancelar</a>" "\"Cancelar\" leading to ${problem}"
+expect_page '<p class="image-guidance">No subas fotos donde se reconozca a personas, se lean placas o documentos, o aparezcan menores de edad.</p>' 'guidance on what not to upload'
+expect_page '>Subir la foto</button>' 'button "Subir la foto"'
+read_form file
+[[ "${E2E_FORM_ACTION}" == "/api/v1/problems/${number}/images" && "${E2E_FORM_METHOD}" == post && "${E2E_FORM_ENCODING}" == multipart ]] ||
+    fail "the form on ${image_form} sends ${E2E_FORM_METHOD} ${E2E_FORM_ENCODING} to ${E2E_FORM_ACTION}"
+[[ "${E2E_FORM_NAMES[*]}" == "description file" ]] || fail "the form on ${image_form} has the fields ${E2E_FORM_NAMES[*]}, not description then file"
+[[ "${E2E_BODY}" =~ \<input[^\>]*name=\"description\"[^\>]*\> && "$(attribute "${BASH_REMATCH[0]}" maxLength)" == 200 ]] ||
+    fail "the description on ${image_form} has no maxlength of 200"
+[[ "${E2E_BODY}" =~ \<input[^\>]*name=\"file\"[^\>]*\> && "$(attribute "${BASH_REMATCH[0]}" accept)" == "image/jpeg,image/png,image/webp" ]] ||
+    fail "the file field on ${image_form} does not accept JPEG, PNG and WebP"
+pass
+
+check "the sitemap lists no form that adds an Image"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/foto<'* ]] || fail "/sitemap.xml lists a form that adds an Image"
+pass
+
+# A file refused by its reason comes back to the form with the sentence above the file field.
+expect_refused() {
+    local code="$1" sentence="$2"
+    expect_location "^${image_form}\\?error=${code}\$"
+    follow
+    local before_file="${E2E_BODY%%name=\"file\"*}"
+    [[ "${before_file}" == *"<p id=\"image-file-error\" class=\"form-error\" role=\"alert\">${sentence}</p>"* &&
+        "${before_file}" == *'name="description"'* ]] ||
+        fail "${E2E_PAGE} shows no \"${sentence}\" above the file field"
+}
+
+check "a text file comes back to the form with the sentence that it is no image the site reads"
+printf 'Esto no es una foto.\n' >"${E2E_TMP}/not-a-picture.txt"
+read_image_form "${E2E_TMP}/not-a-picture.txt" text/plain
+fill description "${IMAGE_DESCRIPTION}"
+press
+expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
+pass
+
+check "a file over 8 MB comes back to the form with the sentence that it is too heavy"
+head -c $((9 * 1000 * 1000)) /dev/zero >"${E2E_TMP}/heavy.jpg"
+read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
+press
+expect_refused pesada "La foto pesa más de 8 MB."
+pass
+
+check "its poster attaches a JPEG with a description, presses \"Subir la foto\" and lands on the Problem, which shows the Image"
+read_image_form "${IMAGE_FILE}" image/jpeg
+fill description "${IMAGE_DESCRIPTION}"
+press
 expect_location "^${problem}\\?aviso=foto-agregada\$"
-open_page "${problem}"
+follow
+expect_page 'role="status">La foto fue agregada.</p>' 'notice "La foto fue agregada."'
 images_on="${E2E_BODY#*<div class=\"problem-images\">}"
 [[ "${images_on}" != "${E2E_BODY}" ]] || fail "${problem} shows no Images"
 before_images="${E2E_BODY%%<div class=\"problem-images\">*}"
@@ -498,8 +579,8 @@ before_images="${E2E_BODY%%<div class=\"problem-images\">*}"
 image="${BASH_REMATCH[1]}"
 image_tag="${BASH_REMATCH[3]}"
 [[ "${BASH_REMATCH[2]}" == "${image}" ]] || fail "${problem}'s <img> shows ${BASH_REMATCH[2]}, not ${image}"
-[[ "$(attribute "${image_tag}" alt)" == "Foto del Problema: ${edited_title}" ]] ||
-    fail "${problem}'s <img> has the alt \"$(attribute "${image_tag}" alt)\""
+[[ "$(attribute "${image_tag}" alt)" == "${IMAGE_DESCRIPTION}" ]] ||
+    fail "${problem}'s <img> has the alt \"$(attribute "${image_tag}" alt)\", not its description"
 [[ "$(attribute "${image_tag}" width)" == 600 && "$(attribute "${image_tag}" height)" == 900 ]] ||
     fail "${problem}'s <img> is not 600 by 900"
 expect_page "<meta property=\"og:image\" content=\"${E2E_URL}${image}\"/>" "Open Graph image at ${E2E_URL}${image}"
@@ -513,6 +594,33 @@ for page in / "/buscar?q=${run}" "${public_page}"; do
     [[ "${E2E_BODY}" == *"${card}"* ]] || fail "${page} does not list Problem ${number}"
     [[ "${E2E_BODY}" != *"${image}"* ]] || fail "${page} shows the Image ${image}"
 done
+pass
+
+check "with one Image, the link says \"Agregar una foto (1 de 3)\", and the form counts it"
+expect_image_link "Agregar una foto (1 de 3)"
+open_page "${image_form}"
+expect_page "<p>A «${edited_title}». Tiene 1 de 3.</p>" "line \"A «${edited_title}». Tiene 1 de 3.\""
+pass
+
+THREE='<p class="form-status" role="status">Este Problema ya tiene 3 fotos. Para agregar otra, elimina una primero.</p>'
+
+check "with three Images the Problem's page has no link to the form, which says so in place of the form"
+for _ in 2 3; do
+    read_image_form "${IMAGE_FILE}" image/jpeg
+    press
+    expect_location "^${problem}\\?aviso=foto-agregada\$"
+done
+follow
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 3 ]] || fail "${problem} shows ${count} Images, not 3"
+# With no description, the page gives the Image its own alt text, which names the Problem.
+expect_page "alt=\"Foto del Problema: ${edited_title}\"" "alt \"Foto del Problema: ${edited_title}\" of an Image with no description"
+look_within "${ACTIONS[@]}"
+expect_no_image_link "its poster at three Images"
+open_page "${image_form}"
+expect_page "<p>A «${edited_title}». Tiene 3 de 3.</p>" "line \"A «${edited_title}». Tiene 3 de 3.\""
+expect_page "${THREE}" "sentence that the Problem holds three Images"
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "${image_form} shows the form at three Images"
 pass
 
 check "a Problem's page shows its poster \"Eliminar\" beside \"Editar\""
@@ -530,12 +638,13 @@ press_without_cookies
 expect_location "^/entrar\\?destino=problema-${number}\$"
 pass
 
-check "nobody logged in sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses lead to login"
+check "nobody logged in sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses lead to login"
 put_session_aside
 open_page "${problem}"
 expect_no_edit_link nobody
+expect_no_image_link nobody
 expect_no_removal_link nobody
-for page in "${edit_page}" "${removal_page}"; do
+for page in "${edit_page}" "${image_form}" "${removal_page}"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=problema-${number}" ]] ||
         fail "${page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}, not a redirect to /entrar?destino=problema-${number}"
@@ -550,13 +659,14 @@ look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
 
-check "another Member sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses answer 404"
+check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
 log_in_new_member "${other_email}" "${other_username}"
 open_page "${problem}"
 expect_page "<a href=\"/perfil\">${other_username}</a>" "link to /perfil named ${other_username}"
 expect_no_edit_link "another Member"
+expect_no_image_link "another Member"
 expect_no_removal_link "another Member"
-for page in "${edit_page}" "${removal_page}"; do
+for page in "${edit_page}" "${image_form}" "${removal_page}"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
 done
@@ -771,10 +881,14 @@ expect_page '<p>Todavía no ha publicado nada.</p>' 'sentence "Todavía no ha pu
 take_session_back
 pass
 
-check "a Hidden Problem shows its poster no \"Editar\", and its edit address answers 404"
+check "a Hidden Problem shows its poster neither \"Editar\" nor \"Agregar una foto\", and both their addresses answer 404"
+open_page "${problem}"
 expect_no_edit_link "its poster once Hidden"
-request GET "${edit_page}"
-[[ "${E2E_STATUS}" == 404 ]] || fail "${edit_page}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+expect_no_image_link "its poster once Hidden"
+for page in "${edit_page}" "${image_form}"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+done
 pass
 
 check "a Hidden Problem shows its poster \"Eliminar\" alone on the line of links"

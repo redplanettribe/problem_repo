@@ -29,13 +29,16 @@ E2E_BODY=""
 # The path of the last page `open_page` or `follow` landed on, after any redirect.
 E2E_PAGE=""
 
-# The form `read_form` found: where it goes, `post` or `get` as its method says, and its fields
-# in order. A field's kind is
-# `checkbox` for a box, which is sent only when ticked, `hidden` for a value the page sets and a
-# person cannot change, and `value` for anything a person types into. <select>, radio buttons and
-# files are not read yet: the first form that has one teaches read_fields about it.
+# The form `read_form` found: where it goes, `post` or `get` as its method says, whether its
+# enctype is `multipart/form-data` (`multipart`) or the default (`urlencoded`), and its fields in
+# order. A field's kind is `checkbox` for a box, which is sent only when ticked, `hidden` for a
+# value the page sets and a person cannot change, `file` for a file control, whose value is the
+# path of the file `attach` chose and its type, and `value` for anything a person types into.
+# <select> and radio buttons are not read yet: the first form that has one teaches read_fields
+# about it.
 E2E_FORM_ACTION=""
 E2E_FORM_METHOD=""
+E2E_FORM_ENCODING=""
 E2E_FORM_NAMES=()
 E2E_FORM_VALUES=()
 E2E_FORM_KINDS=()
@@ -207,6 +210,14 @@ read_form() {
             E2E_FORM_METHOD="$(attribute "${form%%>*}>" method)"
             [[ "${E2E_FORM_METHOD}" == post || "${E2E_FORM_METHOD}" == get ]] ||
                 fail "${which} on ${E2E_PAGE} names no method, post or get"
+            # React writes the attribute in its own case, `encType`, as it does `noValidate`.
+            case "$(attribute "${form%%>*}>" encType)" in
+                "" | application/x-www-form-urlencoded) E2E_FORM_ENCODING=urlencoded ;;
+                multipart/form-data) E2E_FORM_ENCODING=multipart ;;
+                *) fail "${which} on ${E2E_PAGE} has an enctype press cannot send" ;;
+            esac
+            [[ "${E2E_FORM_ENCODING}" == urlencoded || "${E2E_FORM_METHOD}" == post ]] ||
+                fail "${which} on ${E2E_PAGE} is a multipart form sent with GET"
             return
         fi
     done
@@ -239,7 +250,9 @@ read_fields() {
                     [[ -n "${value}" ]] || value=on
                     ;;
                 hidden) kind=hidden ;;
-                radio | file) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
+                # No file is chosen until `attach` chooses one.
+                file) kind="file" ;;
+                radio) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
             esac
         fi
         E2E_FORM_NAMES+=("${name}")
@@ -271,6 +284,15 @@ fill() {
     [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == value ]] ||
         fail "$1 is a ${E2E_FORM_KINDS[${E2E_FIELD}]} field, which a person cannot type into"
     E2E_FORM_VALUES[E2E_FIELD]="$2"
+}
+
+# Chooses the file at the path $2 in the file control $1 of the form read last, as a person
+# picks one, which the browser sends with the type $3 its name tells.
+attach() {
+    form_has "$1" || fail "the form posting to ${E2E_FORM_ACTION} has no file field named $1"
+    [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == file ]] || fail "$1 is not a file field"
+    [[ -f "$2" ]] || fail "there is no file $2 to attach"
+    E2E_FORM_VALUES[E2E_FIELD]="$2;type=$3"
 }
 
 tick() {
@@ -307,8 +329,9 @@ sent_fields() {
 
 # Presses the form read last, as the browser does. A GET form, such as the header's search box,
 # opens the page at its action with its fields in the query string, as open_page does. A POST
-# form posts exactly its action and fields with the site's Origin, and expects the 303 every
-# posting form of the site answers; it sets E2E_LOCATION.
+# form posts exactly its action and fields with the site's Origin, urlencoded or as a multipart
+# body in the order of its fields as its enctype says, and expects the 303 every posting form of
+# the site answers; it sets E2E_LOCATION.
 press() {
     if [[ "${E2E_FORM_METHOD}" == get ]]; then
         local query="" i
@@ -318,9 +341,20 @@ press() {
         open_page "${E2E_FORM_ACTION}?${query}"
         return
     fi
-    local args=(-H "Origin: ${E2E_URL}") i sent=0
+    local args=(-H "Origin: ${E2E_URL}") i sent=0 name value
     for i in $(sent_fields); do
-        args+=(--data-urlencode "${E2E_FORM_NAMES[${i}]}=${E2E_FORM_VALUES[${i}]}")
+        name="${E2E_FORM_NAMES[${i}]}"
+        value="${E2E_FORM_VALUES[${i}]}"
+        if [[ "${E2E_FORM_ENCODING}" == urlencoded ]]; then
+            args+=(--data-urlencode "${name}=${value}")
+        elif [[ "${E2E_FORM_KINDS[${i}]}" == file ]]; then
+            # The control is `required`, so a browser sends no form whose file is not chosen.
+            [[ -n "${value}" ]] || fail "no file is attached to ${name} of the form posting to ${E2E_FORM_ACTION}"
+            args+=(-F "${name}=@${value}")
+        else
+            # Taken as text, so a value that starts with `@` or `<` is not read as a file.
+            args+=(--form-string "${name}=${value}")
+        fi
         sent=$((sent + 1))
     done
     # A form with nothing to send still posts an empty form body.

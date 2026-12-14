@@ -43,12 +43,15 @@
   "ProblemPage": {
     "back": "← Problemas",
     "reported": "Gracias. Recibimos tu reporte.",
-    "posted": "Tu Problema fue publicado.",
+    "posted": "Tu Problema fue publicado. <images>¿Quieres agregar fotos?</images>",
+    "postedNoImages": "Tu Problema fue publicado.",
+    "imageAdded": "La foto fue agregada.",
     "edited": "Tus cambios fueron guardados.",
     "editHidden": "Un problema oculto no se puede editar.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema",
     "edit": "Editar",
+    "addImage": "{count, plural, =0 {Agregar una foto} other {Agregar una foto (# de {max})}}",
     "remove": "Eliminar",
     "editedOn": "Editado el <time>{date}</time>",
     "imageAlt": "Foto del Problema: {title}"
@@ -160,6 +163,32 @@
     "question": "¿Eliminar este problema? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
+  },
+  "ImagePage": {
+    "title": "Agregar una foto",
+    "back": "← Volver al Problema",
+    "lead": "A «{title}». Tiene {count} de {max}.",
+    "descriptionLabel": "Qué se ve en la foto <optional>(opcional)</optional>",
+    "descriptionHint": "Para quien no puede verla: un lector de pantalla lo lee en su lugar. Máximo 200 caracteres.",
+    "fileLabel": "Elige una foto",
+    "fileHint": "JPG, PNG o WebP, hasta 8 MB. Una a la vez.",
+    "guidance": "No subas fotos donde se reconozca a personas, se lean placas o documentos, o aparezcan menores de edad.",
+    "submit": "Subir la foto",
+    "cancel": "Cancelar",
+    "refused": {
+      "tooHeavy": "La foto pesa más de 8 MB.",
+      "unreadable": "No pudimos leer esa imagen. Usa JPG, PNG o WebP.",
+      "busy": "Hay muchas fotos subiendo en este momento. Intenta de nuevo en un minuto.",
+      "descriptionTooLong": "La descripción tiene más de 200 caracteres."
+    },
+    "closed": {
+      "three": "Este Problema ya tiene 3 fotos. Para agregar otra, elimina una primero.",
+      "perDay": "Hoy ya subiste 10 fotos, que es el límite diario. Podrás subir otra en {wait}.",
+      "firstDay": "En tu primer día puedes subir 3 fotos, y ya las subiste. Podrás subir otra en {wait}.",
+      "siteWide": "En este momento no se pueden subir fotos. Intenta más tarde.",
+      "minutes": "{count, plural, one {# minuto} other {# minutos}}",
+      "hours": "{count, plural, one {# hora} other {# horas}}"
+    }
   },
   "PublicPage": {
     "own": "Esta es tu página pública. <profile>Tu perfil</profile>",

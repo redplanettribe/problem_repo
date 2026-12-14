@@ -5,7 +5,11 @@ import type { ReactNode } from "react";
 import { PostedBy } from "@/components/posted-by";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
-import { largeImagePath } from "@/lib/api/images";
+import {
+  IMAGES_PER_PROBLEM_MAX,
+  imageFormPath,
+  largeImagePath,
+} from "@/lib/api/images";
 import {
   editFormPath,
   logInToProblemPath,
@@ -64,8 +68,9 @@ export async function generateMetadata({
 
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
 // and when it was last edited if it ever was, its Images if it has any, a description, the count
-// again with a line inviting the reader to vote, and the way to report it, with "Editar" and "Eliminar" beside it
-// for its poster, and above them the notice that it was just posted or its changes saved. A
+// again with a line inviting the reader to vote, and the way to report it, with "Editar",
+// "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it
+// was just posted, its changes saved or an Image added. A
 // Hidden one, which only its poster reads, says so instead of offering a Vote, the Report or an
 // edit: nobody else could see a Vote counted, and what a maintainer is reviewing must not change
 // under them. Its poster may still remove it, so "Eliminar" stays.
@@ -98,11 +103,21 @@ export default async function ProblemPage({
   // `error=edicion-oculto` when the edit was refused because the Problem is Hidden, which only
   // its poster reads.
   const edited = query.aviso === "editado";
+  // And with `aviso=foto-agregada` once its poster added an Image from the form at /foto.
+  const imageAdded = query.aviso === "foto-agregada";
   const editHidden = problem.hidden && query.error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
   const editable = problem.postedByMe && !problem.hidden;
   // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
   const removable = problem.postedByMe;
+  // The way to add an Image, while it holds fewer than the most it may; the API reads it only
+  // for its poster, and never offers it on a Hidden one. A cap leaves the link, and the form
+  // says why.
+  const imageAddable =
+    editable &&
+    problem.imageAdding !== null &&
+    problem.imageAdding.refusal !== "three" &&
+    problem.imageAdding.refusal !== "hidden";
   const { editedAt } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
@@ -133,14 +148,27 @@ export default async function ProblemPage({
           {t("reported")}
         </p>
       )}
+      {/* Its poster is asked straight away whether to add Images, at the moment they would
+          want to. */}
       {posted && (
         <p className="form-status" role="status">
-          {t("posted")}
+          {imageAddable
+            ? t.rich("posted", {
+                images: (chunks: ReactNode) => (
+                  <Link href={imageFormPath(problem)}>{chunks}</Link>
+                ),
+              })
+            : t("postedNoImages")}
         </p>
       )}
       {edited && (
         <p className="form-status" role="status">
           {t("edited")}
+        </p>
+      )}
+      {imageAdded && (
+        <p className="form-status" role="status">
+          {t("imageAdded")}
         </p>
       )}
       {editHidden && (
@@ -207,6 +235,14 @@ export default async function ProblemPage({
             <Link href={reportFormPath(problem)}>{t("report")}</Link>
           )}
           {editable && <Link href={editFormPath(problem)}>{t("edit")}</Link>}
+          {imageAddable && (
+            <Link href={imageFormPath(problem)}>
+              {t("addImage", {
+                count: problem.images.length,
+                max: IMAGES_PER_PROBLEM_MAX,
+              })}
+            </Link>
+          )}
           {removable && (
             <Link href={removalFormPath(problem)}>{t("remove")}</Link>
           )}
