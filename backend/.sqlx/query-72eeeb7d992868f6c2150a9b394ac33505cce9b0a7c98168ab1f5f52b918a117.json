@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM tags\n         WHERE id = ANY($1)\n           AND NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72eeeb7d992868f6c2150a9b394ac33505cce9b0a7c98168ab1f5f52b918a117"
+}

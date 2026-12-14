@@ -1,6 +1,8 @@
 //! A **Member** editing a **Problem** they posted, on a freshly migrated Postgres per test: the
 //! form route, where each outcome sends the browser, what the read of the **Problem** then
-//! shows, its edit date and last change. Time moves by rewriting the timestamps; nothing sleeps.
+//! shows, its **Categories** and **Tags**, its edit date and last change. Time moves by
+//! rewriting the timestamps; nothing sleeps. What an edit does to a Tag's own row is in
+//! `tags.rs`.
 //!
 //! What an edit leaves in the logs is in `edit_logging.rs`.
 
@@ -11,7 +13,7 @@ mod common;
 use api::{MemberToBlock, block_by_username};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
@@ -36,17 +38,25 @@ const PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
 const EDIT_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque/editar";
 
 /// The form that changes the title to `Baches en la calle Larga` and keeps the rest.
-const RETITLED: &str = "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&place=Parque+de+Chillogallo";
+const RETITLED: &str = "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&place=Parque+de+Chillogallo&category=salud";
+
+/// The form as the **Problem** numbered 1 is stored, filed under `salud` and with no **Tags**,
+/// which the tests of Categories and Tags add to.
+const AS_STORED: &str = "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&place=Parque+de+Chillogallo";
 
 /// Where the browser is sent once [`RETITLED`] is saved.
 const RETITLED_SAVED: &str = "/problemas/1-baches-en-la-calle-larga?aviso=editado";
 
-/// Stores the next **Problem**, titled `title` with [`DESCRIPTION`] and [`PLACE`], posted by
-/// `poster` (nobody when `None`) an hour ago.
+/// Stores the next **Problem**, titled `title` with [`DESCRIPTION`] and [`PLACE`], filed under
+/// `salud`, posted by `poster` (nobody when `None`) an hour ago.
 async fn problem_titled(pool: &PgPool, poster: Option<&LoggedIn>, title: &str) {
     sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, now() - interval '1 hour', now() - interval '1 hour')",
+        "WITH problem AS (
+             INSERT INTO problems (title, description, place, posted_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, now() - interval '1 hour', now() - interval '1 hour')
+             RETURNING id)
+         INSERT INTO problem_categories (problem_id, category_slug)
+         SELECT id, 'salud' FROM problem",
     )
     .bind(title)
     .bind(DESCRIPTION)
@@ -148,7 +158,7 @@ async fn the_poster_saves_and_is_sent_to_the_address_of_the_new_title_with_the_n
     let response = edit(
         &pool,
         &ana,
-        "title=++Baches+en+la+calle%09Larga+&description=Hay+baches.%0D%0A%0D%0A%0D%0AGrandes.&place=+Quito+",
+        "title=++Baches+en+la+calle%09Larga+&description=Hay+baches.%0D%0A%0D%0A%0D%0AGrandes.&place=+Quito+&category=salud",
     )
     .await;
 
@@ -229,7 +239,7 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
     let response = edit(
         &pool,
         &ana,
-        "title=+Falta++alumbrado+en+el+parque+&description=Desde+marzo+no+hay+luz.%0D%0A&place=Parque+de+Chillogallo",
+        "title=+Falta++alumbrado+en+el+parque+&description=Desde+marzo+no+hay+luz.%0D%0A&place=Parque+de+Chillogallo&category=salud&tags=+",
     )
     .await;
 
@@ -247,7 +257,7 @@ async fn the_last_save_wins(pool: PgPool) {
     let response = edit(
         &pool,
         &ana,
-        "title=Sin+luz+en+el+parque&description=Desde+abril.",
+        "title=Sin+luz+en+el+parque&description=Desde+abril.&category=salud",
     )
     .await;
 
@@ -256,6 +266,206 @@ async fn the_last_save_wins(pool: PgPool) {
     assert_eq!(problem["title"], "Sin luz en el parque");
     assert_eq!(problem["description"], "Desde abril.");
     assert_eq!(problem["place"], Value::Null);
+}
+
+// The Categories and the Tags.
+
+/// The **Categories** and **Tags** of the **Problem** numbered 1, as `member` reads them.
+async fn filed(pool: &PgPool, member: &LoggedIn) -> (Value, Value) {
+    let problem = read(pool, member).await;
+    (problem["categories"].clone(), problem["tags"].clone())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_that_changes_only_the_categories_is_saved_and_marked_edited(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+
+    let response = edit(
+        &pool,
+        &ana,
+        &format!("{AS_STORED}&category=educacion&category=movilidad"),
+    )
+    .await;
+
+    assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
+    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
+    let (categories, _) = filed(&pool, &ana).await;
+    assert_eq!(
+        categories,
+        json!([
+            { "slug": "movilidad", "name": "Movilidad y transporte" },
+            { "slug": "educacion", "name": "Educación" },
+        ])
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_that_changes_only_the_tags_is_saved_and_marked_edited(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+
+    let response = edit(
+        &pool,
+        &ana,
+        &format!("{AS_STORED}&category=salud&tags=Parque%2C+Alumbrado+P%C3%BAblico"),
+    )
+    .await;
+
+    assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
+    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
+    let (_, tags) = filed(&pool, &ana).await;
+    assert_eq!(tags, json!(["alumbrado público", "parque"]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_same_categories_and_tags_in_another_order_or_spelling_write_nothing(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    edit(
+        &pool,
+        &ana,
+        &format!("{AS_STORED}&category=salud&category=educacion&tags=parque%2C+alumbrado"),
+    )
+    .await;
+    // As if the first edit was a day ago, so a second mark would show.
+    sqlx::query(
+        "UPDATE problems SET edited_at = edited_at - interval '1 day',
+                             updated_at = updated_at - interval '1 day'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before = stored(&pool).await;
+
+    let response = edit(
+        &pool,
+        &ana,
+        &format!("{AS_STORED}&category=educacion&category=salud&tags=ALUMBRADO%2CP%C3%A1rque"),
+    )
+    .await;
+
+    assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
+    assert_eq!(stored(&pool).await, before);
+    let (categories, tags) = filed(&pool, &ana).await;
+    assert_eq!(categories.as_array().unwrap().len(), 2);
+    assert_eq!(tags, json!(["alumbrado", "parque"]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn each_refusal_of_posting_lands_on_the_edit_page_with_its_code_and_stores_nothing(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    let before = stored(&pool).await;
+    let filed_before = filed(&pool, &ana).await;
+    let cases = [
+        (String::new(), "categoria"),
+        ("&category=no-existe".to_owned(), "categoria"),
+        (
+            "&category=salud&category=educacion&category=basura&category=movilidad".to_owned(),
+            "categorias-demasiadas",
+        ),
+        ("&category=otro&category=salud".to_owned(), "categoria-otro"),
+        (
+            "&category=salud&tags=uno%2Cdos%2Ctres%2Ccuatro%2Ccinco%2Cseis%2Csiete".to_owned(),
+            "etiquetas-demasiadas",
+        ),
+        (
+            "&category=salud&tags=parque%2C+%23Chillogallo".to_owned(),
+            "etiqueta-forma&etiqueta=%23Chillogallo",
+        ),
+    ];
+    for (fields, code) in cases {
+        let response = edit(&pool, &ana, &format!("{AS_STORED}{fields}")).await;
+
+        assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
+        assert_eq!(stored(&pool).await, before, "{code}");
+        assert_eq!(filed(&pool, &ana).await, filed_before, "{code}");
+    }
+    assert_eq!(tag_rows(&pool).await, 0);
+}
+
+/// How many **Tags** have a row.
+async fn tag_rows(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM tags")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_from_before_categories_reads_with_none_and_its_edit_waits_for_one(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    sqlx::query("DELETE FROM problem_categories")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before = stored(&pool).await;
+
+    assert_eq!(filed(&pool, &ana).await, (json!([]), json!([])));
+    let unchanged_text = edit(&pool, &ana, AS_STORED).await;
+    let retitled = edit(
+        &pool,
+        &ana,
+        "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.",
+    )
+    .await;
+
+    assert_sent_to(&unchanged_text, &format!("{EDIT_PAGE}?error=categoria"));
+    assert_sent_to(&retitled, &format!("{EDIT_PAGE}?error=categoria"));
+    assert_eq!(stored(&pool).await, before);
+
+    let ticked = edit(&pool, &ana, &format!("{AS_STORED}&category=comunidad")).await;
+
+    assert_sent_to(&ticked, &format!("{PAGE}?aviso=editado"));
+    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
+    assert_eq!(
+        filed(&pool, &ana).await.0,
+        json!([{ "slug": "comunidad", "name": "Comunidad y cultura" }])
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_edits_at_once_leave_the_problem_as_one_of_them_within_the_limits(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let first = format!(
+        "{AS_STORED}&category=salud&category=educacion&category=basura\
+         &tags=uno%2Cdos%2Ctres%2Ccuatro%2Ccinco%2Cseis"
+    );
+    let second = format!(
+        "{AS_STORED}&category=movilidad&category=seguridad&category=tramites\
+         &tags=siete%2Cocho%2Cnueve%2Cdiez%2Conce%2Cdoce"
+    );
+
+    let (one, other) = tokio::join!(edit(&pool, &ana, &first), edit(&pool, &ana, &second));
+
+    assert_eq!(one.status, StatusCode::SEE_OTHER);
+    assert_eq!(other.status, StatusCode::SEE_OTHER);
+    let (categories, tags) = filed(&pool, &ana).await;
+    let slugs: Vec<&str> = categories
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|category| category["slug"].as_str().unwrap())
+        .collect();
+    let tags: Vec<&str> = tags
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tag| tag.as_str().unwrap())
+        .collect();
+    let as_first = (
+        vec!["basura", "salud", "educacion"],
+        vec!["cinco", "cuatro", "dos", "seis", "tres", "uno"],
+    );
+    let as_second = (
+        vec!["movilidad", "seguridad", "tramites"],
+        vec!["diez", "doce", "nueve", "ocho", "once", "siete"],
+    );
+    assert!(
+        (slugs.clone(), tags.clone()) == as_first || (slugs.clone(), tags.clone()) == as_second,
+        "{slugs:?} {tags:?}"
+    );
+    // The Tags the first save put on and the second took off have no row left.
+    assert_eq!(tag_rows(&pool).await, 6);
 }
 
 // Each refusal stores nothing.
@@ -371,7 +581,7 @@ async fn an_edit_making_the_problem_another_the_member_posted_names_that_one_and
     let response = edit(
         &pool,
         &ana,
-        "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&place=Quito",
+        "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&place=Quito&category=salud",
     )
     .await;
 
@@ -501,7 +711,12 @@ async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alo
 async fn an_edit_counts_toward_no_posting_cap(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     edit(&pool, &ana, RETITLED).await;
-    edit(&pool, &ana, "title=Sin+luz&description=Desde+abril.").await;
+    edit(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Desde+abril.&category=salud",
+    )
+    .await;
 
     let state = send(
         &pool,

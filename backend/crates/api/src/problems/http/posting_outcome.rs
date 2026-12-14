@@ -68,8 +68,9 @@ pub fn categories_refused(error: CategoryError) -> Response {
     back_to_posting_page(category_refusal_code(error))
 }
 
-/// The code that names the rule the choice of **Categories** breaks.
-const fn category_refusal_code(error: CategoryError) -> &'static str {
+/// The code that names the rule the choice of **Categories** breaks, which the edit form
+/// shares with the posting form.
+pub const fn category_refusal_code(error: CategoryError) -> &'static str {
     match error {
         CategoryError::NoneChosen => "categoria",
         CategoryError::TooMany => "categorias-demasiadas",
@@ -87,8 +88,8 @@ pub fn tags_refused(error: &TagError) -> Response {
 }
 
 /// The code that names the rule the **Tags** break, with the first **Tag** out of shape as
-/// `etiqueta=<tag>`, percent-encoded.
-fn tag_refusal(error: &TagError) -> String {
+/// `etiqueta=<tag>`, percent-encoded, which the edit form shares with the posting form.
+pub fn tag_refusal(error: &TagError) -> String {
     match error {
         TagError::OutOfShape { tag } => {
             let named: String = tag.chars().take(NAMED_TAG_CHARACTERS).collect();

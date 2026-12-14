@@ -1,6 +1,7 @@
-//! The **Tags** a **Member** types when posting a **Problem**, on a freshly migrated Postgres
-//! per test: the ones created and the ones reused, the form's refusals, the read that carries
-//! them, and the order the form's checks come in.
+//! The **Tags** a **Member** types when posting or editing a **Problem**, on a freshly migrated
+//! Postgres per test: the ones created and the ones reused, the form's refusals, the read that
+//! carries them, the order the form's checks come in, and a Tag's row going with the last
+//! Problem that carried it. What a removal does to a Tag's row is in `removing.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -10,7 +11,9 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
 
-use common::{TestResponse, logged_in_member, post_problem_as, send};
+use common::{
+    TestResponse, edit_problem_as, hide_the_first, logged_in_member, post_problem_as, send,
+};
 
 /// A Problem's text and Category, which every post here adds its Tags to.
 const FILED: &str = "title=Falta+alumbrado+en+el+parque\
@@ -189,4 +192,93 @@ async fn two_posts_at_once_with_the_same_new_tags_leave_one_row_each_and_both_ca
     assert_eq!(count(&pool, "problems").await, 2);
     assert_eq!(count(&pool, "tags").await, 2);
     assert_eq!(count(&pool, "problem_tags").await, 4);
+}
+
+// A Tag's row goes with the last Problem that carried it.
+
+/// The first Problem's form, as [`FILED`] posts it, with `tags`.
+fn tagged(tags: &str) -> String {
+    format!("{FILED}&tags={tags}")
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_taking_a_tag_off_the_last_problem_that_carried_it_deletes_its_row(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    post_problem_as(&pool, &ana, &tagged("Ciclov%C3%ADa%2C+buses")).await;
+    post_problem_as(
+        &pool,
+        &beto,
+        "title=Sin+buses&description=Nada.&category=movilidad&tags=Buses",
+    )
+    .await;
+
+    let response = edit_problem_as(&pool, &ana, 1, &tagged("parque")).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        stored_tags(&pool).await,
+        [
+            ("buses".to_owned(), "buses".to_owned()),
+            ("parque".to_owned(), "parque".to_owned()),
+        ]
+    );
+    let read = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    assert_eq!(read.body["tags"], json!(["buses"]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_tag_a_hidden_problem_still_carries_keeps_its_row(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    post_problem_as(
+        &pool,
+        &beto,
+        "title=Sin+buses&description=Nada.&category=movilidad&tags=buses",
+    )
+    .await;
+    post_problem_as(&pool, &ana, &tagged("buses")).await;
+    hide_the_first(&pool).await;
+
+    let response = edit_problem_as(&pool, &ana, 2, FILED).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(
+        stored_tags(&pool).await,
+        [("buses".to_owned(), "buses".to_owned())]
+    );
+    assert_eq!(count(&pool, "problem_tags").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_typing_a_tag_in_another_spelling_keeps_it_and_its_display_form(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    post_problem_as(&pool, &ana, &tagged("Ciclov%C3%ADa")).await;
+
+    let response = edit_problem_as(&pool, &ana, 1, &tagged("CICLOVIA%2C+buses")).await;
+
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    assert_eq!(read.body["tags"], json!(["buses", "ciclovía"]));
+    assert_eq!(count(&pool, "tags").await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_and_a_post_at_once_over_the_same_tag_leave_its_row_for_the_post(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    post_problem_as(&pool, &ana, &tagged("buses")).await;
+    let betos = "title=Sin+buses&description=Nada.&category=movilidad&tags=Buses";
+
+    // Ana's edit takes "buses" off its only Problem while Beto's post puts it on another.
+    let (edited, posted) = tokio::join!(
+        edit_problem_as(&pool, &ana, 1, FILED),
+        post_problem_as(&pool, &beto, betos),
+    );
+
+    assert_eq!(edited.status, StatusCode::SEE_OTHER);
+    assert_eq!(posted.status, StatusCode::SEE_OTHER);
+    assert_eq!(count(&pool, "tags").await, 1);
+    let read = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    assert_eq!(read.body["tags"], json!(["buses"]));
 }

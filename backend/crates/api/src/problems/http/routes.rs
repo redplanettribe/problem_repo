@@ -18,7 +18,7 @@ use super::address::problem_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
-use super::requests::{ListOrderParams, ProblemForm, ProblemTextForm, SearchParams, VoteForm};
+use super::requests::{ListOrderParams, ProblemForm, SearchParams, VoteForm};
 use super::responses::{
     CategoryResponse, PostingStateResponse, ProblemListItemResponse, ProblemResponse,
     ProblemSearchResultsResponse, ProblemSitemapEntryResponse, PublicPageProblemResponse,
@@ -591,27 +591,34 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
     }
 }
 
-/// The logged-in Member edits the title, description and Place of a Problem they posted, then
-/// the browser is sent back to its page.
+/// The logged-in Member edits the title, description, Place, Categories and Tags of a Problem
+/// they posted, then the browser is sent back to its page.
 ///
-/// The edit form is a plain HTML form that posts a Problem's title, description and Place here, so
-/// every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
-/// The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
-/// text, keeps no earlier version, marks the Problem edited and moves its last change; there is
-/// no time window, no lock once it has Votes and no cap, and the last save wins. The checks run
-/// in this order, and the first that fails answers; nothing is written on any refusal. Nobody
-/// is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to
-/// an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit page,
-/// `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
-/// Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
-/// anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
-/// `error=edicion-oculto`. What was typed breaks a rule: the edit page with the posting form's
-/// `error` (`titulo`, `titulo-largo`, `descripcion`, `descripcion-larga` or `lugar-largo`). The
-/// Member posted another Problem with the same title and description, as stored, that is still
-/// on the site, a Hidden one included, whatever its Place: the edit page with
-/// `error=duplicado&numero=<number>`. Saved, or the text once cleaned is exactly what is stored,
-/// which writes nothing and marks nothing: the Problem's page, its slug from the title now
-/// stored, with `aviso=editado`.
+/// The edit form is a plain HTML form that posts the posting form's fields here, `category`
+/// once per box ticked, so every answer but a malformed or cross-site request, or a number that
+/// is not one, is a `303`. What was sent is cleaned and held to the rules posting holds it to.
+/// A saved edit overwrites the text, how the Problem is filed and its Tags, keeps no earlier
+/// version, marks the Problem edited and moves its last change; a change to the Categories or
+/// the Tags alone is an edit. A Tag nobody has used comes into being with the edit, and a Tag
+/// the edit takes off the last Problem that carried it, a Hidden one counted, is deleted. There
+/// is no time window, no lock once it has Votes and no cap, and the last save wins. The checks
+/// run in this order, and the first that fails answers; nothing is written on any refusal.
+/// Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
+/// is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit
+/// page, `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored.
+/// No Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem
+/// if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page
+/// with `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting
+/// form's `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
+/// `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
+/// `etiqueta-forma&etiqueta=<tag>` or `etiquetas-demasiadas`. A Problem posted before
+/// Categories existed is filed under none, so its edit is refused with `categoria` until one is
+/// ticked. The Member posted another Problem with the same title and description, as stored,
+/// that is still on the site, a Hidden one included, whatever its Place and however it is
+/// filed: the edit page with `error=duplicado&numero=<number>`. Saved, or the form once cleaned
+/// is exactly what is stored, the Categories and Tags compared as sets and a Tag whatever its
+/// capitals or accents, which writes nothing and marks nothing: the Problem's page, its slug
+/// from the title now stored, with `aviso=editado`.
 #[utoipa::path(
     post,
     path = "/{number}/edit",
@@ -619,7 +626,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
     operation_id = "editProblem",
     security((), ("sessionCookie" = [])),
     params(("number" = i64, Path, description = "The Problem's public number, from 1")),
-    request_body(content = ProblemTextForm, content_type = "application/x-www-form-urlencoded"),
+    request_body(content = ProblemForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (
             status = SEE_OTHER,
@@ -660,7 +667,8 @@ async fn edit_problem(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    form: Result<Form<ProblemTextForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
@@ -670,7 +678,9 @@ async fn edit_problem(
     let Some(CurrentMember(member)) = member else {
         return Ok(edit_outcome::log_in_first(number));
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = ProblemForm::from_fields(fields);
+    let categories: Vec<&str> = form.category.iter().map(String::as_str).collect();
     let request = EditRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -678,6 +688,8 @@ async fn edit_problem(
         title: &form.title,
         description: &form.description,
         place: Some(&form.place),
+        categories: &categories,
+        tags: &form.tags,
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
@@ -707,6 +719,19 @@ async fn edit_problem(
         Err(EditProblemError::Refused(error)) => {
             at_stored_title(&state, number, member_id, |number, title| {
                 edit_outcome::refused(number, title, error)
+            })
+            .await
+        }
+        // Logged nowhere, since a Tag can hold a name; only the form is told which Tag.
+        Err(EditProblemError::Categories(error)) => {
+            at_stored_title(&state, number, member_id, |number, title| {
+                edit_outcome::categories_refused(number, title, error)
+            })
+            .await
+        }
+        Err(EditProblemError::Tags(error)) => {
+            at_stored_title(&state, number, member_id, |number, title| {
+                edit_outcome::tags_refused(number, title, &error)
             })
             .await
         }

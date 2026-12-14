@@ -1,5 +1,6 @@
 //! What editing a **Problem** leaves in the logs, through the router and the same subscriber
-//! the `backend` binary installs, writing to a buffer.
+//! the `backend` binary installs, writing to a buffer: never its text, **Categories** or
+//! **Tags**.
 //!
 //! A binary of its own with one test: the subscriber is the test thread's default, and tracing
 //! caches per call site whether anything listens, so tests running beside it on other threads
@@ -46,13 +47,30 @@ async fn an_edit_is_logged_with_the_member_and_the_number_and_never_the_text_bef
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header(header::COOKIE, &ana.cookie)
         .body(Body::from(
-            "title=Baches+en+la+calle+Larga&description=Hay+baches+grandes.&place=Quito+Sur",
+            "title=Baches+en+la+calle+Larga&description=Hay+baches+grandes.&place=Quito+Sur\
+             &category=medio-ambiente&category=tramites&tags=Ciclov%C3%ADa+Norte%2C+Floresta",
         ))
         .unwrap();
     let status = Site::new(&pool).send_from(NODE_PEER, request).await.status;
+    let refused = from_the_site(Method::POST, "/api/v1/problems/1/edit")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::COOKIE, &ana.cookie)
+        .body(Body::from(
+            "title=Baches&description=Hay+baches.&category=tramites\
+             &tags=Rinc%C3%B3n+Sur%2C+%23Mariscal",
+        ))
+        .unwrap();
+    let refused = Site::new(&pool).send_from(NODE_PEER, refused).await;
     drop(guard);
 
     assert_eq!(status, StatusCode::SEE_OTHER);
+    assert!(
+        refused
+            .header(header::LOCATION)
+            .ends_with("/editar?error=etiqueta-forma&etiqueta=%23Mariscal"),
+        "{}",
+        refused.header(header::LOCATION)
+    );
     let logs = buffer.text();
     for text in [
         TITLE,
@@ -63,6 +81,18 @@ async fn an_edit_is_logged_with_the_member_and_the_number_and_never_the_text_bef
         "Baches",
         "baches",
         "Quito Sur",
+        "medio-ambiente",
+        "Medio ambiente",
+        "tramites",
+        "Trámites",
+        "Ciclov",
+        "ciclov",
+        "Floresta",
+        "floresta",
+        "Rinc",
+        "rinc",
+        "Mariscal",
+        "mariscal",
     ] {
         assert!(!logs.contains(text), "{text:?} in {logs}");
     }

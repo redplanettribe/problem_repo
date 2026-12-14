@@ -253,7 +253,7 @@ fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_re
 
     assert_eq!(
         edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
-        json!({ "$ref": "#/components/schemas/ProblemTextForm" })
+        json!({ "$ref": "#/components/schemas/ProblemForm" })
     );
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));

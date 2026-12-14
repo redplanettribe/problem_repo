@@ -280,6 +280,72 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_leaves_none_of_its_links_and_no_row_for_a_tag_it_alone_carried(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let jose = logged_in_member(&pool, "José").await;
+    post(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Nada.&category=seguridad&category=servicios-basicos\
+         &tags=Chillogallo%2C+buses",
+    )
+    .await;
+    post(
+        &pool,
+        &jose,
+        "title=Sin+buses&description=Nada.&category=movilidad&tags=Buses",
+    )
+    .await;
+
+    remove(&pool, &ana).await;
+
+    let links_of_another = "SELECT count(*) FROM problem_categories
+                            JOIN problems ON problems.id = problem_id WHERE number <> 2";
+    let tags_of_another = "SELECT count(*) FROM problem_tags
+                           JOIN problems ON problems.id = problem_id WHERE number <> 2";
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM problem_categories").await,
+        1
+    );
+    assert_eq!(count(&pool, links_of_another).await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM problem_tags").await, 1);
+    assert_eq!(count(&pool, tags_of_another).await, 0);
+    let tags: Vec<String> = sqlx::query_scalar("SELECT display FROM tags")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(tags, ["buses"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainers_removal_of_a_hidden_problem_deletes_the_tag_only_it_carried(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    post(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Nada.&category=seguridad&tags=Chillogallo",
+    )
+    .await;
+    hide_the_first(&pool, "").await;
+
+    let problem = ProblemToRemove::read("1", "personal-data").unwrap();
+    remove_problem_by_number(
+        &pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(count(&pool, "SELECT count(*) FROM tags").await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM problem_tags").await, 0);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM problem_categories").await,
+        0
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_posted_more_than_a_day_before_its_removal_is_recorded_with_no_poster(
     pool: PgPool,
 ) {

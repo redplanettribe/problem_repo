@@ -3,8 +3,8 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::problems::infrastructure::ListOrder;
 
-/// What the form at `/publicar` posts. A field the form leaves out is read as empty, so it is
-/// answered by the rule it then breaks.
+/// What the form at `/publicar` posts, and the edit form of a **Problem**. A field the form
+/// leaves out is read as empty, so it is answered by the rule it then breaks.
 // `category` comes once per box ticked, which axum's `Form` cannot read into a list: the route
 // reads every field as a pair and builds this with `from_fields`, so it is described to the
 // contract but not deserialised, and each field is marked optional by hand.
@@ -48,22 +48,6 @@ impl ProblemForm {
         }
         form
     }
-}
-
-/// What the edit form posts: the posting form's text, without how the **Problem** is filed. A
-/// field the form leaves out is read as empty, so it is answered by the rule it then breaks.
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct ProblemTextForm {
-    /// The title: required, at most 120 characters once cleaned.
-    #[serde(default)]
-    pub title: String,
-    /// The description: required, at most 5,000 characters once cleaned.
-    #[serde(default)]
-    pub description: String,
-    /// The Place, in the Member's own words, at most 80 characters once cleaned; it may be
-    /// empty or absent, and is then no Place.
-    #[serde(default)]
-    pub place: String,
 }
 
 /// What the pill of a **Problem** posts, to cast a **Vote** or withdraw one.

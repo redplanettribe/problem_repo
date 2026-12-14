@@ -1,9 +1,9 @@
 use time::OffsetDateTime;
 
-use super::ports::{Editing, ProblemRepository};
+use super::ports::{Editing, ProblemRepository, Revision};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::{ProblemError, ProblemText};
+use crate::problems::{CategoryChoice, CategoryError, ProblemError, ProblemText, TagError, Tags};
 
 /// A **Member** saving the edit form of a **Problem**.
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +20,10 @@ pub struct EditRequest<'a> {
     pub description: &'a str,
     /// The **Place**, as typed, if the form had one.
     pub place: Option<&'a str>,
+    /// The slugs of the **Categories** ticked, in any order.
+    pub categories: &'a [&'a str],
+    /// The **Tags**, as typed in their one field, separated by commas.
+    pub tags: &'a str,
 }
 
 /// A **Problem** an edit leads back to.
@@ -34,14 +38,14 @@ pub struct EditedProblem {
 /// What became of an edit that was not refused. Either way the **Member** is told it was saved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProblemEdited {
-    /// The text was written over the stored one, and the **Problem** marked edited.
+    /// The form was written over what was stored, and the **Problem** marked edited.
     Saved(EditedProblem),
-    /// The text, once cleaned, is exactly what was stored: nothing was written and no mark set.
+    /// The form, once cleaned, is exactly what was stored: nothing was written and no mark set.
     Unchanged(EditedProblem),
 }
 
 /// Why a **Problem** was not edited. Nothing was written.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EditProblemError {
     /// The **Member's** consent is to an older **Privacy notice**, which they must accept again
     /// first (ADR 0014).
@@ -59,6 +63,12 @@ pub enum EditProblemError {
     /// What was typed breaks a rule of the **Problem** entity.
     #[error(transparent)]
     Refused(#[from] ProblemError),
+    /// The choice of **Categories** breaks a rule (ADR 0026).
+    #[error(transparent)]
+    Categories(#[from] CategoryError),
+    /// What was typed as **Tags** breaks a rule (ADR 0026).
+    #[error(transparent)]
+    Tags(#[from] TagError),
     /// The **Member** posted another **Problem** with the same title and description, as
     /// stored, that is still on the site; this is its number.
     #[error("the Member already posted this Problem")]
@@ -71,16 +81,22 @@ pub enum EditProblemError {
     Repository(#[from] RepositoryError),
 }
 
-/// A **Member** edits the title, description and **Place** of a **Problem** they posted, at
-/// `now` (spec #249). The new text overwrites the old, which is kept nowhere (ADR 0022).
+/// A **Member** edits the title, description, **Place**, **Categories** and **Tags** of a
+/// **Problem** they posted, at `now` (spec #249, spec #311). What they send overwrites what was
+/// stored, which is kept nowhere (ADR 0022).
 ///
 /// The checks run in this order, and the first that fails answers: the Member's consent is to
 /// the **Privacy notice** in force; they may write, as [`may_write`] answers; the number names
 /// a **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules,
-/// once cleaned as posting cleans it; it changes something; and no other Problem they posted
-/// that is still on the site has the same title and description. The repository runs the last
-/// five in one step. An edit that changes nothing writes nothing and sets no mark, and is a
-/// success.
+/// once cleaned as posting cleans it, then the Categories ticked are a choice
+/// [`CategoryChoice`] accepts and the Tags typed are ones [`Tags::from_field`] accepts, as
+/// posting judges them; it changes something; and no other Problem they posted that is still
+/// on the site has the same title and description. The repository runs the last five in one
+/// step. A **Problem** posted before Categories existed is filed under none, so its edit is
+/// refused until one is ticked.
+///
+/// A change to the Categories or the Tags alone is an edit and sets the edit mark. An edit
+/// that changes nothing writes nothing and sets no mark, and is a success.
 ///
 /// There is no time window, no lock once the Problem has **Votes**, and no cap: an edit is no
 /// post (ADR 0019). The last save wins.
@@ -102,29 +118,54 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
     if !may_write(members, member.id(), now).await? {
         return Err(EditProblemError::Blocked);
     }
-    let text = ProblemText::new(request.title, request.description, request.place);
+    let known = problems.category_slugs().await?;
+    let judged = Judged::new(&request, &known);
+    let revision = judged.as_ref().ok().map(Judged::revision);
     let editing = problems
-        .edit(
-            request.number,
-            member.id(),
-            text.as_ref().map_err(|error| *error),
-            now,
-        )
+        .edit(request.number, member.id(), revision, now)
         .await?;
-    // A repository answers a saved edit only for a text the entity accepted, so `text?` never
-    // refuses after it; if one did, nothing that breaks a rule would be reported as saved.
-    let edited = |text: ProblemText| EditedProblem {
+    // A repository answers a saved edit only for a form that was judged sound, and a refusal
+    // only for one that was not, so `judged` agrees with it; if one did not, nothing that breaks
+    // a rule would be reported as saved, and a sound form refused is a storage failure.
+    let edited = |judged: Judged| EditedProblem {
         number: request.number,
-        title: text.title().to_owned(),
+        title: judged.text.title().to_owned(),
     };
     match editing {
-        Editing::Edited => Ok(ProblemEdited::Saved(edited(text?))),
-        Editing::Unchanged => Ok(ProblemEdited::Unchanged(edited(text?))),
-        Editing::Refused(error) => Err(EditProblemError::Refused(error)),
+        Editing::Edited => Ok(ProblemEdited::Saved(edited(judged?))),
+        Editing::Unchanged => Ok(ProblemEdited::Unchanged(edited(judged?))),
+        Editing::Refused => Err(judged.err().unwrap_or(RepositoryError.into())),
         Editing::Duplicate(number) => Err(EditProblemError::Duplicate(number)),
         Editing::Hidden => Err(EditProblemError::Hidden),
         Editing::NoProblem => Err(EditProblemError::NoProblem),
         Editing::NoMember => Err(EditProblemError::NoMember),
+    }
+}
+
+/// The edit form, every part of it judged as posting judges it.
+struct Judged {
+    text: ProblemText,
+    categories: CategoryChoice,
+    tags: Tags,
+}
+
+impl Judged {
+    /// The parts of `request`, the text, then the **Categories** against `known`, then the
+    /// **Tags**, or the first rule one breaks.
+    fn new(request: &EditRequest<'_>, known: &[String]) -> Result<Self, EditProblemError> {
+        Ok(Self {
+            text: ProblemText::new(request.title, request.description, request.place)?,
+            categories: CategoryChoice::new(request.categories, known)?,
+            tags: Tags::from_field(request.tags)?,
+        })
+    }
+
+    const fn revision(&self) -> Revision<'_> {
+        Revision {
+            text: &self.text,
+            categories: &self.categories,
+            tags: &self.tags,
+        }
     }
 }
 
@@ -145,7 +186,7 @@ mod tests {
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address};
-    use crate::problems::Problem;
+    use crate::problems::{CategoryError, Problem, TagError};
     use crate::reports::ReportReason;
 
     const DESCRIPTION: &str = "The nearest one is an hour away.";
@@ -171,6 +212,16 @@ mod tests {
             title: NEW_TITLE,
             description: DESCRIPTION,
             place: None,
+            categories: &["salud"],
+            tags: "",
+        }
+    }
+
+    /// Beto's own form for the **Problem** numbered 1, as he posted it.
+    fn as_posted(beto: &Member) -> EditRequest<'_> {
+        EditRequest {
+            title: TITLE,
+            ..request(beto, 1)
         }
     }
 
@@ -369,6 +420,206 @@ mod tests {
         assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
         assert_eq!(the_first(&problems).place(), Some("Quito"));
         assert_eq!(problems.edited_at(1), Some(later()));
+    }
+
+    #[test]
+    fn an_edit_that_changes_only_the_categories_is_saved_and_marked_edited() {
+        let beto = beto();
+        let problems = betos_problem();
+        let typed = EditRequest {
+            categories: &["educacion", "salud"],
+            ..as_posted(&beto)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        // In the list's order, whatever the order ticked.
+        assert_eq!(problems.posts()[0].categories, ["salud", "educacion"]);
+        assert_eq!(problems.edited_at(1), Some(later()));
+        assert_eq!(the_first(&problems).updated_at(), later());
+    }
+
+    #[test]
+    fn an_edit_that_changes_only_the_tags_is_saved_and_marked_edited() {
+        let beto = beto();
+        let problems = betos_problem();
+        let typed = EditRequest {
+            tags: "Farmacia, guamaní",
+            ..as_posted(&beto)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.posts()[0].tags, ["farmacia", "guamaní"]);
+        assert_eq!(problems.edited_at(1), Some(later()));
+    }
+
+    #[test]
+    fn taking_every_tag_off_is_an_edit() {
+        let beto = beto();
+        let problems = betos_problem();
+        edit(
+            &site(),
+            &problems,
+            EditRequest {
+                tags: "farmacia",
+                ..as_posted(&beto)
+            },
+        )
+        .unwrap();
+        let much_later = later() + Duration::days(1);
+
+        let saved = block_on(edit_problem(
+            &site(),
+            &problems,
+            as_posted(&beto),
+            much_later,
+        ));
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.posts()[0].tags, Vec::<String>::new());
+        assert_eq!(problems.edited_at(1), Some(much_later));
+    }
+
+    #[test]
+    fn the_same_categories_and_tags_in_another_order_or_spelling_change_nothing() {
+        let beto = beto();
+        let problems = betos_problem();
+        let filed = EditRequest {
+            categories: &["salud", "educacion"],
+            tags: "farmacia, guamaní",
+            ..as_posted(&beto)
+        };
+        edit(&site(), &problems, filed).unwrap();
+        let before = problems.posts();
+        let edited_at = problems.edited_at(1);
+        let typed = EditRequest {
+            categories: &["educacion", "salud", "salud"],
+            tags: " GUAMANI ,Farmacia, farmacia",
+            ..as_posted(&beto)
+        };
+
+        let saved = block_on(edit_problem(
+            &site(),
+            &problems,
+            typed,
+            later() + Duration::days(1),
+        ));
+
+        assert_eq!(saved, Ok(ProblemEdited::Unchanged(edited(TITLE))));
+        assert_eq!(problems.posts(), before);
+        assert_eq!(problems.edited_at(1), edited_at);
+    }
+
+    #[test]
+    fn each_broken_rule_of_the_categories_and_tags_is_refused_with_the_error_posting_gives() {
+        let beto = beto();
+        let cases: [(&[&str], &str, EditProblemError); 6] = [
+            (&[], "", CategoryError::NoneChosen.into()),
+            (&["no-such-category"], "", CategoryError::NoneChosen.into()),
+            (
+                &["salud", "educacion", "seguridad", "basura"],
+                "",
+                CategoryError::TooMany.into(),
+            ),
+            (
+                &["otro", "salud"],
+                "",
+                CategoryError::OtherWithAnother.into(),
+            ),
+            (
+                &["salud"],
+                "uno,dos,tres,cuatro,cinco,seis,siete",
+                TagError::TooMany.into(),
+            ),
+            (
+                &["salud"],
+                "farmacia, #Guamaní",
+                TagError::OutOfShape {
+                    tag: "#Guamaní".to_owned(),
+                }
+                .into(),
+            ),
+        ];
+        for (categories, tags, error) in cases {
+            let problems = betos_problem();
+            let before = problems.posts();
+            let typed = EditRequest {
+                categories,
+                tags,
+                ..request(&beto, 1)
+            };
+
+            let refused = edit(&site(), &problems, typed);
+
+            assert_eq!(refused, Err(error));
+            assert_eq!(problems.posts(), before);
+            assert_eq!(problems.edited_at(1), None);
+        }
+    }
+
+    #[test]
+    fn the_checks_come_in_the_order_text_categories_tags() {
+        let beto = beto();
+        let problems = betos_problem();
+        let cases: [(&str, &[&str], EditProblemError); 3] = [
+            (" ", &[], ProblemError::BlankTitle.into()),
+            (NEW_TITLE, &[], CategoryError::NoneChosen.into()),
+            (
+                NEW_TITLE,
+                &["salud"],
+                TagError::OutOfShape {
+                    tag: "x".to_owned(),
+                }
+                .into(),
+            ),
+        ];
+        for (title, categories, error) in cases {
+            let typed = EditRequest {
+                title,
+                categories,
+                tags: "x",
+                ..request(&beto, 1)
+            };
+
+            assert_eq!(edit(&site(), &problems, typed), Err(error));
+        }
+    }
+
+    #[test]
+    fn someone_elses_problem_and_a_hidden_one_answer_before_the_categories() {
+        let beto = beto();
+        let ana = ana();
+        let problems = betos_problem();
+        let unfiled = |member| EditRequest {
+            categories: &[],
+            ..request(member, 1)
+        };
+
+        let not_hers = edit(&site(), &problems, unfiled(&ana));
+        hide_the_first(&problems);
+        let hidden = edit(&site(), &problems, unfiled(&beto));
+
+        assert_eq!(not_hers, Err(EditProblemError::NoProblem));
+        assert_eq!(hidden, Err(EditProblemError::Hidden));
+    }
+
+    #[test]
+    fn a_change_to_the_tags_alone_still_meets_the_duplicate_check_on_title_and_description() {
+        let beto = beto();
+        let problems = betos_problem();
+        beto_posts_another(&problems, NEW_TITLE);
+        let typed = EditRequest {
+            tags: "farmacia",
+            ..request(&beto, 1)
+        };
+
+        let refused = edit(&site(), &problems, typed);
+
+        assert_eq!(refused, Err(EditProblemError::Duplicate(2)));
+        assert_eq!(problems.posts()[0].tags, Vec::<String>::new());
     }
 
     #[test]

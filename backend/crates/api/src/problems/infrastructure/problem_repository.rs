@@ -3,11 +3,11 @@ use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing,
+    RemovedProblem, Removing, Revision,
 };
 use domain::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, ProblemError, ProblemText,
-    RemovalRecord, Remover, StoredPosts, Tags,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, RemovalRecord, Remover,
+    StoredPosts, Tag, Tags,
 };
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
@@ -212,7 +212,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Result<&ProblemText, ProblemError>,
+        revision: Option<Revision<'_>>,
         edited_at: OffsetDateTime,
     ) -> Result<Editing, RepositoryError> {
         let edit = async {
@@ -223,9 +223,10 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if !lock_member(&mut transaction, edited_by).await? {
                 return Ok(Editing::NoMember);
             }
-            // Locking the Problem's row makes a hide or a removal wait for the edit, so a
-            // Problem is never edited once it is Hidden. Someone else's is not locked: it is
-            // answered as no Problem, whoever can see it.
+            // Locking the Problem's row makes a hide, a removal or another edit wait for this
+            // one, so a Problem is never edited once it is Hidden, and two edits at once each
+            // leave it within the limits. Someone else's is not locked: it is answered as no
+            // Problem, whoever can see it.
             let problem = sqlx::query!(
                 r#"SELECT id, title, description, place, hidden_at IS NOT NULL AS "hidden!"
                    FROM problems
@@ -242,15 +243,16 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if problem.hidden {
                 return Ok(Editing::Hidden);
             }
-            let text = match text {
-                Ok(text) => text,
-                Err(error) => return Ok(Editing::Refused(error)),
+            let Some(revision) = revision else {
+                return Ok(Editing::Refused);
             };
-            if text.is_stored_as(
+            let text = revision.text;
+            let same_text = text.is_stored_as(
                 &problem.title,
                 &problem.description,
                 problem.place.as_deref(),
-            ) {
+            );
+            if same_text && filed_as(&mut transaction, problem.id, &revision).await? {
                 return Ok(Editing::Unchanged);
             }
             let duplicate = earlier_post(
@@ -276,6 +278,16 @@ impl ProblemRepository for PgProblemRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
+            sqlx::query!(
+                "DELETE FROM problem_categories WHERE problem_id = $1",
+                problem.id
+            )
+            .execute(&mut *transaction)
+            .await?;
+            file_under(&mut transaction, problem.id, revision.categories).await?;
+            let carried = untag(&mut transaction, problem.id).await?;
+            tag_with(&mut transaction, problem.id, revision.tags).await?;
+            delete_unused_tags(&mut transaction, &carried).await?;
             transaction.commit().await?;
             Ok(Editing::Edited)
         };
@@ -377,9 +389,10 @@ async fn removed_by(
     Ok(recorded.is_some())
 }
 
-/// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes**, its **Reports**
-/// and the rows of its **Images** first, by themselves rather than through the references, as
-/// the erase of a **Member** handles every reference itself; then stores `record`. Answers what
+/// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes**, its **Reports**,
+/// the rows of its **Images** and its links to its **Categories** and **Tags** first, by
+/// themselves rather than through the references, as the erase of a **Member** handles every
+/// reference itself, and every Tag no other Problem carries; then stores `record`. Answers what
 /// went, the keys of the Images included, whose objects the caller deletes once this commits.
 async fn erase(
     connection: &mut PgConnection,
@@ -407,6 +420,14 @@ async fn erase(
             .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
     })
     .collect::<Result<Vec<_>, _>>()?;
+    sqlx::query!(
+        "DELETE FROM problem_categories WHERE problem_id = $1",
+        problem_id
+    )
+    .execute(&mut *connection)
+    .await?;
+    let carried = untag(connection, problem_id).await?;
+    delete_unused_tags(connection, &carried).await?;
     sqlx::query!("DELETE FROM problems WHERE id = $1", problem_id)
         .execute(&mut *connection)
         .await?;
@@ -595,25 +616,94 @@ async fn tag_with(
         .into_iter()
         .map(|tag| (Uuid::now_v7(), (tag.folded(), tag.display())))
         .unzip();
-    sqlx::query!(
+    // The no-op update locks a Tag that exists until this commits, so an edit or a removal
+    // taking it off its last other Problem waits, then sees this link and keeps the row; if
+    // that one deleted the row first, this waits for it and creates the Tag again.
+    let tag_ids = sqlx::query_scalar!(
         "INSERT INTO tags (id, folded, display)
          SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])
-         ON CONFLICT (folded) DO NOTHING",
+         ON CONFLICT (folded) DO UPDATE SET folded = EXCLUDED.folded
+         RETURNING id",
         &ids,
         &folded as &[&str],
         &display as &[&str],
     )
-    .execute(&mut *connection)
+    .fetch_all(&mut *connection)
     .await?;
     sqlx::query!(
-        "INSERT INTO problem_tags (problem_id, tag_id)
-         SELECT $1, id FROM tags WHERE folded = ANY($2::text[])",
+        "INSERT INTO problem_tags (problem_id, tag_id) SELECT $1, unnest($2::uuid[])",
         problem_id,
-        &folded as &[&str],
+        &tag_ids,
     )
     .execute(connection)
     .await?;
     Ok(())
+}
+
+/// Takes every **Tag** off the **Problem** `problem_id`, and answers the ids of the Tags it
+/// carried.
+async fn untag(connection: &mut PgConnection, problem_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "DELETE FROM problem_tags WHERE problem_id = $1 RETURNING tag_id",
+        problem_id
+    )
+    .fetch_all(connection)
+    .await
+}
+
+/// Deletes each **Tag** of `tag_ids` that no **Problem** carries now, a **Hidden** one counted:
+/// a Tag can hold a name, so it does not outlive its last Problem (spec #311).
+async fn delete_unused_tags(
+    connection: &mut PgConnection,
+    tag_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    if tag_ids.is_empty() {
+        return Ok(());
+    }
+    // Locked first, in order of folded form, by a statement of its own: a post or an edit
+    // putting one of them on another Problem holds its row until it commits, so this waits,
+    // and the delete's own later snapshot then sees that Problem's link.
+    sqlx::query!(
+        "SELECT id FROM tags WHERE id = ANY($1) ORDER BY folded FOR UPDATE",
+        tag_ids,
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM tags
+         WHERE id = ANY($1)
+           AND NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)",
+        tag_ids,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Whether the **Problem** `problem_id` is filed under exactly the **Categories** of
+/// `revision` and carries exactly its **Tags**, each compared as a set, a Tag by its folded
+/// form.
+async fn filed_as(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+    revision: &Revision<'_>,
+) -> Result<bool, sqlx::Error> {
+    let folded: Vec<&str> = revision.tags.as_slice().iter().map(Tag::folded).collect();
+    sqlx::query_scalar!(
+        r#"SELECT
+               ARRAY(SELECT category_slug FROM problem_categories
+                     WHERE problem_id = $1 ORDER BY category_slug)
+                   = ARRAY(SELECT unnest($2::text[]) ORDER BY 1)
+               AND ARRAY(SELECT folded FROM problem_tags JOIN tags ON id = tag_id
+                         WHERE problem_id = $1 ORDER BY folded)
+                   = ARRAY(SELECT unnest($3::text[]) ORDER BY 1)
+               AS "same!""#,
+        problem_id,
+        revision.categories.slugs(),
+        &folded as &[&str],
+    )
+    .fetch_one(connection)
+    .await
 }
 
 /// Logs why storage failed, since the use case is told only that it did.

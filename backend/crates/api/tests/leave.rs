@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, log_in, logged_in_member,
-    pending_login, send,
+    pending_login, post_problem_as, send,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -324,6 +324,29 @@ async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool
     assert_eq!(read.body["place"], "Chillogallo");
     assert_eq!(listed.body["items"][0]["postedBy"], serde_json::Value::Null);
     assert_eq!(listed.body["items"][0]["place"], "Chillogallo");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_keeps_its_categories_and_tags_once_its_member_leaves(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    post_problem_as(
+        &pool,
+        &jose,
+        "title=Sin+agua&description=Nada.&category=servicios-basicos&tags=Chillogallo",
+    )
+    .await;
+
+    leave(&pool, &jose.cookie).await;
+
+    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let listed = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    assert_eq!(read.body["postedBy"], serde_json::Value::Null);
+    let filed = serde_json::json!([
+        { "slug": "servicios-basicos", "name": "Agua y servicios básicos" }
+    ]);
+    assert_eq!(read.body["categories"], filed);
+    assert_eq!(read.body["tags"], serde_json::json!(["chillogallo"]));
+    assert_eq!(listed.body["items"][0]["categories"], filed);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

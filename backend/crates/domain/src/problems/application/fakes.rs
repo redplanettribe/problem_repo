@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::hide_problem::hide_problem;
 use super::ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, Removing, Revision, VoteRepository, VotedProblem, Voting,
 };
 use super::post_problem::{PostingRequest, post_problem};
 use super::vote_request::VoteRequest;
@@ -23,10 +23,10 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, ProblemError, ProblemText,
-    RemovalRecord, Remover, Tags,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, RemovalRecord, Remover, Tags,
 };
 use crate::reports::ReportReason;
+use crate::text::fold_all;
 
 /// A **Problem** a **Member** posted, as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -318,11 +318,7 @@ impl ProblemRepository for InMemoryProblems {
             number,
             problem: problem.clone(),
             categories: categories.slugs().to_vec(),
-            tags: tags
-                .as_slice()
-                .iter()
-                .map(|tag| tag.display().to_owned())
-                .collect(),
+            tags: displays(tags),
             posted_by,
         });
         Ok(Posting::Posted {
@@ -381,7 +377,7 @@ impl ProblemRepository for InMemoryProblems {
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Result<&ProblemText, ProblemError>,
+        revision: Option<Revision<'_>>,
         edited_at: OffsetDateTime,
     ) -> Result<Editing, RepositoryError> {
         self.check()?;
@@ -401,12 +397,20 @@ impl ProblemRepository for InMemoryProblems {
         ) {
             return Ok(Editing::Hidden);
         }
-        let text = match text {
-            Ok(text) => text,
-            Err(error) => return Ok(Editing::Refused(error)),
+        let Some(revision) = revision else {
+            return Ok(Editing::Refused);
         };
-        let stored = &posts[index].problem;
-        if text.is_stored_as(stored.title(), stored.description(), stored.place()) {
+        let text = revision.text;
+        let stored = &posts[index];
+        let categories = revision.categories.slugs().to_vec();
+        let tags = displays(revision.tags);
+        if text.is_stored_as(
+            stored.problem.title(),
+            stored.problem.description(),
+            stored.problem.place(),
+        ) && sorted(categories.clone()) == sorted(stored.categories.clone())
+            && folded(&tags) == folded(&stored.tags)
+        {
             return Ok(Editing::Unchanged);
         }
         let duplicate = posts.iter().rev().find(|post| {
@@ -418,6 +422,7 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(duplicate) = duplicate {
             return Ok(Editing::Duplicate(duplicate.number));
         }
+        let stored = &posts[index].problem;
         let edited = Problem::from_storage(
             stored.id(),
             text.title().to_owned(),
@@ -426,7 +431,10 @@ impl ProblemRepository for InMemoryProblems {
             stored.created_at(),
             edited_at,
         );
-        posts[index].problem = edited;
+        let post = &mut posts[index];
+        post.problem = edited;
+        post.categories = categories;
+        post.tags = tags;
         self.edited.borrow_mut().insert(number, edited_at);
         Ok(Editing::Edited)
     }
@@ -475,6 +483,25 @@ impl ProblemRepository for InMemoryProblems {
         self.numbers_taken_through.set(taken);
         Ok(())
     }
+}
+
+/// The display forms of `tags`, in the order they were handed over.
+fn displays(tags: &Tags) -> Vec<String> {
+    tags.as_slice()
+        .iter()
+        .map(|tag| tag.display().to_owned())
+        .collect()
+}
+
+/// The folded forms of the **Tags** whose display forms are `displays`, sorted: what tells two
+/// sets of Tags apart.
+fn folded(displays: &[String]) -> Vec<String> {
+    sorted(displays.iter().map(|display| fold_all(display)).collect())
+}
+
+fn sorted(mut items: Vec<String>) -> Vec<String> {
+    items.sort_unstable();
+    items
 }
 
 /// Drops every item of `kept` that is `gone`, and answers how many it dropped.

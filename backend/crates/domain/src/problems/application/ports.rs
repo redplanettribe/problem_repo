@@ -5,7 +5,7 @@ use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
     CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, PostingCap, Problem,
-    ProblemError, ProblemText, Remover, StoredPosts, Tags,
+    ProblemText, Remover, StoredPosts, Tags,
 };
 
 /// Whether a stored **Problem** is in view or **Hidden**.
@@ -93,6 +93,17 @@ pub enum Removing {
     NoMember,
 }
 
+/// What the poster's edit form asks a **Problem** to become, every part of it judged.
+#[derive(Debug, Clone, Copy)]
+pub struct Revision<'a> {
+    /// The title, description and **Place**, cleaned.
+    pub text: &'a ProblemText,
+    /// The **Categories** to file it under.
+    pub categories: &'a CategoryChoice,
+    /// The **Tags** to put on it, none included.
+    pub tags: &'a Tags,
+}
+
 /// What became of an edit handed to [`ProblemRepository::edit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editing {
@@ -100,8 +111,8 @@ pub enum Editing {
     Edited,
     /// Nothing was written: the text is exactly what is stored.
     Unchanged,
-    /// Nothing was written: the text breaks this rule of the entity.
-    Refused(ProblemError),
+    /// Nothing was written: what was typed breaks a rule, which the caller knows.
+    Refused,
     /// Nothing was written: the **Member** posted another **Problem**, still on the site, with
     /// the same title and description; this is its number.
     Duplicate(i64),
@@ -173,8 +184,9 @@ pub trait ProblemRepository {
     ) -> Result<CountedPosts, RepositoryError>;
 
     /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
-    /// (ADR 0022): its row, its **Votes**, its **Reports** and the rows of its **Images** are
-    /// deleted and its record, as
+    /// (ADR 0022): its row, its **Votes**, its **Reports**, the rows of its **Images**, its
+    /// links to its **Categories** and **Tags**, and every Tag no other **Problem** carries, a
+    /// **Hidden** one counted, are deleted and its record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
     /// step, so the number is never reused and nothing of its text is left. The objects of its
     /// Images are left to the caller, which answers their keys.
@@ -189,21 +201,26 @@ pub trait ProblemRepository {
         removed_at: OffsetDateTime,
     ) -> Result<Removing, RepositoryError>;
 
-    /// Writes `text` over the title, description and **Place** of the **Problem** numbered
-    /// `number`, and marks it edited at `edited_at`, moving its last change too (ADR 0022). No
-    /// earlier version is kept.
+    /// Writes `revision` over the title, description, **Place**, **Categories** and **Tags** of
+    /// the **Problem** numbered `number`, and marks it edited at `edited_at`, moving its last
+    /// change too (ADR 0022). No earlier version is kept.
     ///
-    /// `text` is the entity's verdict on what was typed. The checks run in this order, in one
-    /// step that locks the **Problem**, and the first that fails answers: the **Member**
-    /// `edited_by` posted it; it is not **Hidden**; `text` keeps the entity's rules; it changes
-    /// something; and no other **Problem** they posted that is still on the site, a **Hidden**
-    /// one included, has the same title and description. The **Place** is not compared for a
-    /// duplicate, and the Problem edited is not its own.
+    /// `revision` is `None` when what was typed breaks a rule. The checks run in this order, in
+    /// one step that locks the **Problem**, and the first that fails answers: the **Member**
+    /// `edited_by` posted it; it is not **Hidden**; there is a `revision`; it changes
+    /// something, the Categories and the Tags compared as sets, a Tag by its folded form; and
+    /// no other **Problem** they posted that is still on the site, a **Hidden** one included,
+    /// has the same title and description. The **Place** is not compared for a duplicate, nor
+    /// how a Problem is filed, and the Problem edited is not its own.
+    ///
+    /// A **Tag** nobody has used comes into being with the edit, as with a post. A Tag the edit
+    /// takes off the last **Problem** that carried it, a **Hidden** one counted, is deleted in
+    /// the same step, since a Tag can hold a name.
     async fn edit(
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Result<&ProblemText, ProblemError>,
+        revision: Option<Revision<'_>>,
         edited_at: OffsetDateTime,
     ) -> Result<Editing, RepositoryError>;
 
@@ -216,8 +233,8 @@ pub trait ProblemRepository {
     ) -> Result<(), RepositoryError>;
 
     /// Erases again the **Problem** `removal` names, which a restored database backup holds
-    /// although it was removed after the backup was taken (ADR 0017): its row, its **Votes**,
-    /// its **Reports** and the rows of its **Images** are deleted and its record, as
+    /// although it was removed after the backup was taken (ADR 0017): what
+    /// [`ProblemRepository::remove`] deletes is deleted and its record, as
     /// [`RemovalRecord::again`](crate::problems::RemovalRecord::again) builds it, stored, in
     /// one step. A number already recorded, and one no **Problem** has, are left alone.
     /// Answers whether the Problem was erased again.

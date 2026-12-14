@@ -599,26 +599,33 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * The logged-in Member edits the title, description and Place of a Problem they posted, then
-         *     the browser is sent back to its page.
-         * @description The edit form is a plain HTML form that posts a Problem's title, description and Place here, so
-         *     every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
-         *     The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
-         *     text, keeps no earlier version, marks the Problem edited and moves its last change; there is
-         *     no time window, no lock once it has Votes and no cap, and the last save wins. The checks run
-         *     in this order, and the first that fails answers; nothing is written on any refusal. Nobody
-         *     is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to
-         *     an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit page,
-         *     `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
-         *     Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
-         *     anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
-         *     `error=edicion-oculto`. What was typed breaks a rule: the edit page with the posting form's
-         *     `error` (`titulo`, `titulo-largo`, `descripcion`, `descripcion-larga` or `lugar-largo`). The
-         *     Member posted another Problem with the same title and description, as stored, that is still
-         *     on the site, a Hidden one included, whatever its Place: the edit page with
-         *     `error=duplicado&numero=<number>`. Saved, or the text once cleaned is exactly what is stored,
-         *     which writes nothing and marks nothing: the Problem's page, its slug from the title now
-         *     stored, with `aviso=editado`.
+         * The logged-in Member edits the title, description, Place, Categories and Tags of a Problem
+         *     they posted, then the browser is sent back to its page.
+         * @description The edit form is a plain HTML form that posts the posting form's fields here, `category`
+         *     once per box ticked, so every answer but a malformed or cross-site request, or a number that
+         *     is not one, is a `303`. What was sent is cleaned and held to the rules posting holds it to.
+         *     A saved edit overwrites the text, how the Problem is filed and its Tags, keeps no earlier
+         *     version, marks the Problem edited and moves its last change; a change to the Categories or
+         *     the Tags alone is an edit. A Tag nobody has used comes into being with the edit, and a Tag
+         *     the edit takes off the last Problem that carried it, a Hidden one counted, is deleted. There
+         *     is no time window, no lock once it has Votes and no cap, and the last save wins. The checks
+         *     run in this order, and the first that fails answers; nothing is written on any refusal.
+         *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
+         *     is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit
+         *     page, `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored.
+         *     No Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem
+         *     if anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page
+         *     with `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting
+         *     form's `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
+         *     `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
+         *     `etiqueta-forma&etiqueta=<tag>` or `etiquetas-demasiadas`. A Problem posted before
+         *     Categories existed is filed under none, so its edit is refused with `categoria` until one is
+         *     ticked. The Member posted another Problem with the same title and description, as stored,
+         *     that is still on the site, a Hidden one included, whatever its Place and however it is
+         *     filed: the edit page with `error=duplicado&numero=<number>`. Saved, or the form once cleaned
+         *     is exactly what is stored, the Categories and Tags compared as sets and a Tag whatever its
+         *     capitals or accents, which writes nothing and marks nothing: the Problem's page, its slug
+         *     from the title now stored, with `aviso=editado`.
          */
         post: operations["editProblem"];
         delete?: never;
@@ -1163,8 +1170,8 @@ export interface components {
             type: string;
         };
         /**
-         * @description What the form at `/publicar` posts. A field the form leaves out is read as empty, so it is
-         *     answered by the rule it then breaks.
+         * @description What the form at `/publicar` posts, and the edit form of a **Problem**. A field the form
+         *     leaves out is read as empty, so it is answered by the rule it then breaks.
          */
         ProblemForm: {
             /**
@@ -1313,21 +1320,6 @@ export interface components {
              * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
              */
             votes: number;
-        };
-        /**
-         * @description What the edit form posts: the posting form's text, without how the **Problem** is filed. A
-         *     field the form leaves out is read as empty, so it is answered by the rule it then breaks.
-         */
-        ProblemTextForm: {
-            /** @description The description: required, at most 5,000 characters once cleaned. */
-            description?: string;
-            /**
-             * @description The Place, in the Member's own words, at most 80 characters once cleaned; it may be
-             *     empty or absent, and is then no Place.
-             */
-            place?: string;
-            /** @description The title: required, at most 120 characters once cleaned. */
-            title?: string;
         };
         /**
          * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
@@ -2515,7 +2507,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/x-www-form-urlencoded": components["schemas"]["ProblemTextForm"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProblemForm"];
             };
         };
         responses: {

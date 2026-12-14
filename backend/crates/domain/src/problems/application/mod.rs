@@ -25,7 +25,7 @@ pub use forget_old_posters::forget_old_posters;
 pub use hide_problem::{HideProblemError, hide_problem};
 pub use ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, Removing, Revision, VoteRepository, VotedProblem, Voting,
 };
 pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
