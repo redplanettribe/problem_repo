@@ -4,7 +4,7 @@ import { CategoryLinks } from "@/components/filed-under";
 import { PostedBy } from "@/components/posted-by";
 import { VotePill } from "@/components/vote-pill";
 import {
-  type Category,
+  type ProblemListItem,
   type ProblemSummary,
   logInToProblemPath,
   problemPath,
@@ -22,17 +22,19 @@ import type { VotedFrom } from "@/lib/api/votes";
 // back to that Problem.
 //
 // The home list and the search results send each Problem's Categories, which its card names on
-// its meta line; a Public page sends none, so its cards stay as they were.
+// its meta line; a Public page sends none, so its cards stay as they were. Each kind of card is
+// typed whole, so a read that stops sending what its cards show fails to compile.
+type Card = ProblemSummary & { hidden?: boolean } & Partial<
+    Pick<ProblemListItem, "categories">
+  >;
+
 export async function ProblemList({
   problems,
   loggedIn,
   from,
   loginPath,
 }: {
-  problems: (ProblemSummary & {
-    hidden?: boolean;
-    categories?: Category[];
-  })[];
+  problems: ProblemListItem[] | (ProblemSummary & { hidden: boolean })[];
   loggedIn: boolean;
   from?: VotedFrom;
   loginPath?: string;
@@ -40,7 +42,7 @@ export async function ProblemList({
   const t = await getTranslations("Problem");
   return (
     <ol className="problem-list">
-      {problems.map((problem) => (
+      {problems.map((problem: Card) => (
         <li key={problem.id}>
           <article className="problem" id={`problema-${problem.number}`}>
             <div className="problem-head">

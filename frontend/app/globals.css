@@ -90,7 +90,8 @@ a {
   margin-bottom: 0.5rem;
 }
 
-/* The Categories, then the Tags in a quieter face, wrapping as the meta line does. */
+/* Wraps between the Categories and the Tags, as the meta line between its parts, so a phone
+   breaks the line where its meaning breaks. The Tags are quieter: the poster typed them. */
 .page-header .problem-filing {
   display: flex;
   flex-wrap: wrap;

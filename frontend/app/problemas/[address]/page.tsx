@@ -231,11 +231,11 @@ export default async function ProblemPage({
             </span>
           )}
         </p>
-        {/* How it is filed: the Categories, then the Tags; with neither, no line. */}
+        {/* An empty paragraph would still take the meta line's margin. */}
         {(categories.length > 0 || tags.length > 0) && (
           <p className="problem-filing">
-            {categories.length > 0 && <CategoryLinks categories={categories} />}
-            {tags.length > 0 && <TagLinks tags={tags} />}
+            <CategoryLinks categories={categories} />
+            <TagLinks tags={tags} />
           </p>
         )}
       </header>

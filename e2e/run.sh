@@ -476,12 +476,14 @@ expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the po
 pass
 
 # The seed's Problem 16 is filed under nothing and carries no Tag, as one from before
-# Categories; 6 is filed under one Category and carries no Tag.
-check "a Problem's page with neither Categories nor Tags has no such line, and one with Categories only links those"
+# Categories; 6 is filed under one Category and carries no Tag; 4 carries "alumbrado público".
+check "a Problem's page with neither Categories nor Tags has no such line, one with Categories only links those, and a Tag's accent is encoded"
 open_page /problemas/16
 [[ "${E2E_BODY}" != *'class="problem-filing"'* ]] || fail "${E2E_PAGE} shows a line of Categories and Tags"
 open_page /problemas/6
 expect_page '<p class="problem-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/problemas?categoria=servicios-basicos">Agua y servicios básicos</a></span></p>' 'line of its one Category, with no Tag'
+open_page /problemas/4
+expect_page '<a href="/problemas?etiqueta=alumbrado+p%C3%BAblico">alumbrado público</a>' 'Tag "alumbrado público" linking to its encoded address'
 pass
 
 # The poster's Public page: the Username this run picked is already in its folded form.

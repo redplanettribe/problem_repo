@@ -37,8 +37,9 @@ const NARROWED_LIST_PATH = "/problemas";
 
 /**
  * The list narrowed by what `narrowing` names: the slug of a Category, or a Tag in its display
- * form, which `?etiqueta=` matches folded. Every link to a narrowed list is built here, so a
- * Tag with a space or an accent is always encoded the one way.
+ * form, which `?etiqueta=` matches folded. A link from a Problem to its Category's or Tag's
+ * list starts that list afresh, with no order or page, so it needs no `ListView`; it is built
+ * here so a Tag with a space or an accent is always encoded the one way.
  */
 export function narrowedListPath(
   narrowing: { category: string } | { tag: string },
