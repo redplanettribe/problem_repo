@@ -35,6 +35,11 @@ output "database_id" {
   value       = sevalla_database.main.id
 }
 
+output "images_bucket_id" {
+  description = "The images bucket, which infra/access/ scopes the CI keys' read to."
+  value       = sevalla_object_storage.images.id
+}
+
 output "site_url" {
   description = "The canonical origin, which the deploy smoke-checks."
   value       = local.site_url

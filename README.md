@@ -70,6 +70,18 @@ It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and 
 - On a first setup, `production-apply` applies the application alone, imports the web process Sevalla created with it as `sevalla_application_process.web`, then applies the rest; once the process is in the state it runs the full apply only.
 - No secret is written to disk: the broad key is read hidden into the process's environment, and each CI key's token goes from `terraform output` straight into `gh secret set`.
 
+The images bucket, where the API keeps the pictures **Members** upload ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)), is created, and changed, only by a maintainer-local apply: no CI key may create, update or delete it ([ADR 0004](docs/adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)).
+On a production set up before it existed:
+
+1. With a short-lived broad Sevalla key in `SEVALLA_API_KEY` and the AWS account's admin SSO session, run `terraform apply` in `infra/production/`.
+   It creates the bucket and sets `IMAGE_STORE` (`bucket`), `IMAGE_STORE_ENDPOINT`, `IMAGE_STORE_BUCKET`, `IMAGE_STORE_ACCESS_KEY_ID` and the secret `IMAGE_STORE_SECRET_ACCESS_KEY` on the application from it.
+2. Run `terraform apply` in `infra/access/`, which gives `ci-plan` and `ci-apply` `OBJECT_STORAGE:READ` on the bucket alone.
+   Until it has run, every CI plan of `infra/production/` fails refreshing the bucket.
+   If its plan replaces a key, copy the new token into the key's GitHub secret, as for a rotation.
+3. Delete the broad key, and check that the next CI plan of `infra/production/` shows no changes.
+
+The bucket's S3 keys live in state, and the provider has no way to roll them.
+
 ## Deploys
 
 Every merge to `main` deploys the merged tree to `https://soluciones.redplanettribe.org` through `.github/workflows/deploy.yml` ([ADR 0008](docs/adr/0008-every-merge-to-main-deploys-the-tested-tree.md)).
@@ -94,7 +106,7 @@ Open the failed run under **Actions** > **deploy** and start from the first red 
 | Failed job | What is live | What to do |
 |---|---|---|
 | build-push | The previous version; nothing changed. | Read the build log. A broken build is fixed in a pull request; a registry or network error is a **Re-run failed jobs**. |
-| apply | The previous version, with any infra change the apply made before it stopped. | Read the plan and the error in the log. A refused permission means the change needs a maintainer-local apply (the CI keys and the AWS role cannot create or destroy resources, and the role cannot touch the SES sending user, its policy or its key). If the state lock is left held by a cancelled run, a maintainer releases it with `terraform force-unlock <lock id>` in `infra/production/`. Then fix forward in a pull request, or re-run the failed jobs. |
+| apply | The previous version, with any infra change the apply made before it stopped. | Read the plan and the error in the log. A refused permission means the change needs a maintainer-local apply (the CI keys and the AWS role cannot create or destroy resources, the CI keys cannot change the images bucket, and the role cannot touch the SES sending user, its policy or its key). If the state lock is left held by a cancelled run, a maintainer releases it with `terraform force-unlock <lock id>` in `infra/production/`. Then fix forward in a pull request, or re-run the failed jobs. |
 | deploy | The previous version, unless Sevalla finished after the 40 minute timeout. | If **Check Sevalla can pull the image** failed, the GHCR package is private: make it public under the package's settings (when Public is disabled there, an organization owner first allows public packages under the organization's **Settings** > **Packages**), then **Re-run failed jobs**. Otherwise open the deployment in the Sevalla dashboard: the `migrate` job's logs show a failed migration, the web process's logs a failed start. Fix forward with a new migration or code change ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md): applied migrations are never edited). A Sevalla outage is a **Re-run failed jobs**, which deploys the same digest again. |
 | smoke | The new version, failing a check. | The log names the failing check. Read the Sevalla runtime logs, then fix forward in a pull request, or [roll back](#rolling-back) to the last good commit while the fix is reviewed. |
 
@@ -127,7 +139,7 @@ It waits behind a running deploy like any other run, and of the runs waiting, th
 
 | Failed check | What to do |
 |---|---|
-| Terraform drift | Read the plan. A change made in the Sevalla dashboard is undone by the next merge's apply, or by a maintainer-local apply; a change worth keeping goes into `infra/production/` in a pull request. |
+| Terraform drift | Read the plan. A change made in the Sevalla dashboard is undone by the next merge's apply, or by a maintainer-local apply, the only one that can undo it on the images bucket; a change worth keeping goes into `infra/production/` in a pull request. |
 | DNS records | Restore the record the log names on Namecheap, with the type, host and value from `terraform output dns_records` in `infra/production/`. |
 | SES sending key | Rotate it with a maintainer-local apply in `infra/production/`, with the AWS account's admin SSO session and a short-lived broad Sevalla key: `terraform apply -replace=aws_iam_access_key.ses_sender`. The apply puts the new key in the app's env vars; redeploy from the Sevalla dashboard so the running version picks it up. |
 | Key expiry | Rotate the key the log names as `infra/access/main.tf`'s header says: bump its `expires_at` 12 months out, apply `infra/access/` locally and copy the new token into its GitHub secret. |

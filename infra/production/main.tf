@@ -6,6 +6,8 @@
 # configuration set and the IAM user the API sends as, in the dedicated AWS account. AWS
 # credentials come from the environment: CI's OIDC role, or a maintainer's SSO session.
 #
+# And it holds the private bucket of ADR 0024, where the API keeps the pictures Members upload.
+#
 # Terraform does not manage deployments: CI deploys each image by digest with
 # sevalla/sevalla-deploy (ADR 0008). Creating or destroying any resource here is a
 # maintainer-local apply with a short-lived broad key; CI's keys and roles can only read and update.
@@ -33,6 +35,11 @@ locals {
 
   db_name = "problem_repo"
   db_user = "problem_repo"
+
+  # Sevalla's object storage names its locations as Cloudflare R2 does, not as its clusters; the
+  # bucket goes where the application runs. A location missing here fails the plan rather than
+  # putting the pictures far from the API.
+  object_storage_locations = { "us-ashburn-1" = "enam" }
 
   # Alphanumeric, so the password needs no escaping in the URL.
   database_url = "postgres://${sevalla_database.main.db_user}:${random_password.db.result}@${sevalla_database.main.internal_hostname}:${sevalla_database.main.internal_port}/${sevalla_database.main.db_name}"
@@ -87,6 +94,13 @@ locals {
     # The Operator's email goes out the way LOGIN_CODE_SENDER says Login codes do (spec #202).
     OPERATOR_EMAIL_TO   = local.operator_email_to
     OPERATOR_EMAIL_FROM = local.operator_email_from
+    # The API keeps pictures in the images bucket (ADR 0024), under names of their own: the AWS_*
+    # ones belong to SES. The key ID is no secret, as AWS_ACCESS_KEY_ID is none, but the provider
+    # marks it sensitive, so plans redact its value.
+    IMAGE_STORE               = "bucket"
+    IMAGE_STORE_ENDPOINT      = sevalla_object_storage.images.endpoint
+    IMAGE_STORE_BUCKET        = sevalla_object_storage.images.bucket_name
+    IMAGE_STORE_ACCESS_KEY_ID = sevalla_object_storage.images.access_key
     # The Rust API inside the same container (ADR 0003).
     API_INTERNAL_URL = "http://127.0.0.1:8081"
     RUST_LOG         = "info"
@@ -94,11 +108,12 @@ locals {
   }
   # Secrets: runtime only, and never printed by a plan. The keys stay outside the sensitive map,
   # because Terraform refuses sensitive `for_each` keys.
-  secret_env_keys = toset(["DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "BLOCK_LIST_KEY"])
+  secret_env_keys = toset(["DATABASE_URL", "AWS_SECRET_ACCESS_KEY", "BLOCK_LIST_KEY", "IMAGE_STORE_SECRET_ACCESS_KEY"])
   secret_env = sensitive({
-    DATABASE_URL          = local.database_url
-    AWS_SECRET_ACCESS_KEY = aws_iam_access_key.ses_sender.secret
-    BLOCK_LIST_KEY        = random_password.block_list_key.result
+    DATABASE_URL                  = local.database_url
+    AWS_SECRET_ACCESS_KEY         = aws_iam_access_key.ses_sender.secret
+    BLOCK_LIST_KEY                = random_password.block_list_key.result
+    IMAGE_STORE_SECRET_ACCESS_KEY = sevalla_object_storage.images.secret_key
   })
 
   # Sevalla's dns_records is a JSON object: a list of `name`, `type` and `value` records per
@@ -248,6 +263,21 @@ resource "sevalla_database_internal_connection" "app" {
   database_id = sevalla_database.main.id
   target_id   = sevalla_application.app.id
   target_type = "app"
+}
+
+# The pictures Members upload, the only copy of each, with no backup (ADR 0024). Private, with no
+# CORS policy: only the API talks to it, with the S3 keys Sevalla returns once, when it creates the
+# bucket. They sit in state, and an imported bucket would have none, so Terraform creates it.
+# No CI key may create, change or delete it (ADR 0004): any change here is a maintainer-local
+# apply, and the provider has no way to roll its keys.
+resource "sevalla_object_storage" "images" {
+  display_name  = "problem_repo-images"
+  location      = local.object_storage_locations[module.placement.location]
+  public_access = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # Sevalla serves it through Cloudflare for SaaS once the maintainer adds the `dns_records` output
