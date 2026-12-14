@@ -891,28 +891,30 @@ async fn a_typo_beside_a_word_left_out_is_compared_without_it(pool: PgPool) {
 
 // Tags and the names of Categories (spec #311, "Search").
 
-/// A new **Member** named `username` posts the form `body` and is sent to its page; each post
-/// here is its own Member's, so no posting cap is reached.
+/// Asserts the form was saved: sent on with no `error=`.
+fn assert_saved(response: &TestResponse) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+    let location = response.header(header::LOCATION);
+    assert!(!location.contains("error="), "{location}");
+}
+
+/// A new **Member** named `username` posts the form `body`; each post here is its own
+/// Member's, so no posting cap is reached.
 async fn posted(pool: &PgPool, username: &str, body: &str) -> LoggedIn {
     let member = logged_in_member(pool, username).await;
-    let response = post_problem_as(pool, &member, body).await;
-    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
-    assert!(
-        !response.header(header::LOCATION).contains("error="),
-        "{}",
-        response.header(header::LOCATION)
-    );
+    assert_saved(&post_problem_as(pool, &member, body).await);
     member
 }
 
-/// Moves the **Problem** numbered `number` to `days_ago` days back, to order the matches.
-async fn post_days_ago(pool: &PgPool, number: i64, days_ago: i32) {
+/// Backdates the **Problem** titled `title` to `days_ago` days back, to order the matches as
+/// `Stored::posted_days_ago` does.
+async fn backdate(pool: &PgPool, title: &str, days_ago: i32) {
     sqlx::query(
         "UPDATE problems
          SET created_at = now() - $2 * interval '1 day', updated_at = now() - $2 * interval '1 day'
-         WHERE number = $1",
+         WHERE title = $1",
     )
-    .bind(number)
+    .bind(title)
     .bind(days_ago)
     .execute(pool)
     .await
@@ -974,8 +976,7 @@ async fn an_edit_takes_the_words_of_the_tags_and_categories_it_took_off_and_adds
          &tags=sem%C3%A1foro",
     )
     .await;
-    assert_eq!(edited.status, StatusCode::SEE_OTHER);
-    assert!(!edited.header(header::LOCATION).contains("error="));
+    assert_saved(&edited);
 
     for gone in ["ciclovia", "transporte", "movilidad"] {
         assert_eq!(
@@ -1006,7 +1007,7 @@ async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_ma
         "title=Botellas+rotas&description=Nadie+recoge.&category=otro&tags=vidrio",
     )
     .await;
-    post_days_ago(&pool, 3, 3).await;
+    backdate(&pool, "Botellas rotas", 3).await;
     Stored::titled("Basura en el parque")
         .at("Al lado del vidrio")
         .posted_days_ago(2)
@@ -1018,7 +1019,7 @@ async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_ma
         "title=Cristales+en+la+acera&description=Nadie+recoge.&category=otro&tags=vidrio",
     )
     .await;
-    post_days_ago(&pool, 5, 1).await;
+    backdate(&pool, "Cristales en la acera", 1).await;
     Stored::titled("Botellas en la calle")
         .described("Nadie recoge el vidrio.")
         .store(&pool)

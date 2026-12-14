@@ -680,13 +680,13 @@ async fn tag_with(
     Ok(created)
 }
 
-/// Writes the searched words of the **Problem** `problem_id` from the rows it mirrors: the
-/// names of its **Categories**, in the list's order, then the display forms of its **Tags**, by
-/// folded form, separated by spaces (spec #311 "Search", ADR 0023).
+/// Writes the searched words of the **Problem** `problem_id`, which the `search` column reads
+/// at the weight of **Place**, from the rows they mirror (spec #311 "Search", ADR 0023).
 ///
-/// Read from the tables, in the transaction that wrote them, so it holds each Tag's stored
-/// display form, not the spelling typed. No trigger writes it: a write the code cannot see is
-/// the kind ADR 0010 keeps out. Whatever changes a Problem's Categories or Tags calls this.
+/// Read from the tables, in the transaction that wrote them, so they hold each Tag's stored
+/// display form, not the spelling typed. No trigger writes them: spec #311 keeps out a write
+/// the code cannot see, as ADR 0010 does. Whatever changes a Problem's Categories or Tags calls
+/// this, or search goes stale without an error.
 async fn classify(connection: &mut PgConnection, problem_id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "UPDATE problems
