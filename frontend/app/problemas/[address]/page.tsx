@@ -8,6 +8,7 @@ import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_PROBLEM_MAX,
   imageFormPath,
+  imageRemovalPath,
   largeImagePath,
 } from "@/lib/api/images";
 import {
@@ -67,13 +68,14 @@ export async function generateMetadata({
 }
 
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
-// and when it was last edited if it ever was, its Images if it has any, a description, the count
-// again with a line inviting the reader to vote, and the way to report it, with "Editar",
-// "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it
-// was just posted, its changes saved or an Image added. A Hidden one, which only its poster
-// reads, says so instead of offering a Vote, the Report or an edit: nobody else could see a Vote
-// counted, and what a maintainer is reviewing must not change under them. Its poster may still
-// remove it, so "Eliminar" stays.
+// and when it was last edited if it ever was, its Images if it has any, with "Eliminar esta foto"
+// under each for its poster, a description, the count again with a line inviting the reader to
+// vote, and the way to report it, with "Editar", "Agregar una foto" and "Eliminar" beside it for
+// its poster, and above them the notice that it was just posted, its changes saved or an Image
+// added or deleted. A Hidden one, which only its poster reads, says so instead of offering a
+// Vote, the Report or an edit: nobody else could see a Vote counted, and what a maintainer is
+// reviewing must not change under them. Its poster may still remove it, and delete its Images,
+// so "Eliminar" and "Eliminar esta foto" stay.
 // What later specs add (Solutions) has no placeholder here.
 //
 // The count is not in the metadata: the description and the Open Graph tags are the excerpt,
@@ -106,6 +108,8 @@ export default async function ProblemPage({
   // And with `aviso=foto-agregada` once the form at /foto added an Image, so the poster knows
   // the upload worked.
   const imageAdded = query.aviso === "foto-agregada";
+  // And with `aviso=foto-eliminada` once its poster confirmed deleting one of its Images.
+  const imageDeleted = query.aviso === "foto-eliminada";
   const editHidden = problem.hidden && query.error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
   const editable = problem.postedByMe && !problem.hidden;
@@ -172,6 +176,11 @@ export default async function ProblemPage({
           {t("imageAdded")}
         </p>
       )}
+      {imageDeleted && (
+        <p className="form-status" role="status">
+          {t("imageDeleted")}
+        </p>
+      )}
       {editHidden && (
         <p className="form-status" role="status">
           {t("editHidden")}
@@ -222,6 +231,20 @@ export default async function ProblemPage({
       <ProblemImages
         images={problem.images}
         alt={t("imageAlt", { title: problem.title })}
+        poster={
+          // Deleting is theirs whether Hidden or not, as removing the Problem is.
+          removable
+            ? {
+                position: (position) =>
+                  t("imagePosition", {
+                    position,
+                    count: problem.images.length,
+                  }),
+                remove: t("deleteImage"),
+                removalPath: (key) => imageRemovalPath(problem, key),
+              }
+            : null
+        }
       />
       <ProblemDescription text={problem.description} />
       {!problem.hidden && (

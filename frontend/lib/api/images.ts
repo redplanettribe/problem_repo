@@ -47,3 +47,35 @@ export function imageFormPath(problem: {
 }): string {
   return `${problemPath(problem)}/foto`;
 }
+
+// An Image's 400 px file, the small version the page that confirms deleting it shows.
+const SMALL_IMAGE_PATH = "/api/v1/images/{key}/400.jpg" satisfies keyof paths;
+
+/** The address of an Image's 400 px file, the one the confirmation of deleting it shows. */
+export function smallImagePath(key: string): string {
+  return SMALL_IMAGE_PATH.replace("{key}", key);
+}
+
+// Where the confirmation page's "Sí, eliminar" posts, which the browser itself requests as it
+// does the confirmation of removing a Problem.
+const DELETE_IMAGE_PATH =
+  "/api/v1/problems/{number}/images/{key}/delete" satisfies keyof paths;
+
+/** Where "Sí, eliminar" posts to delete the Image `key` of the Problem with the public `number`. */
+export function deleteImagePath(number: number, key: string): string {
+  return DELETE_IMAGE_PATH.replace("{number}", String(number)).replace(
+    "{key}",
+    key,
+  );
+}
+
+/**
+ * The address of the page where a Problem's poster confirms deleting its Image `key`, which
+ * hangs from the address of the form that adds one.
+ */
+export function imageRemovalPath(
+  problem: { number: number; slug: string },
+  key: string,
+): string {
+  return `${imageFormPath(problem)}/${key}/eliminar`;
+}

@@ -206,7 +206,7 @@ a {
   margin: 0 0 2rem;
 }
 
-.problem-images a {
+.problem-image > a {
   display: block;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -214,12 +214,39 @@ a {
   overflow: hidden;
 }
 
-.problem-images img {
+.problem-image > a > img {
   display: block;
   width: 100%;
   height: auto;
   max-height: 32rem;
   object-fit: contain;
+}
+
+/* Its poster's line under each Image: where it stands among them at the left, and the link that
+   deletes it at the right. */
+.problem-image-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* The Image its poster is asked about, small: enough to tell it from the others. A tall one is
+   capped and centred on the bordered surface, never cropped. */
+.image-to-delete {
+  display: block;
+  width: 14rem;
+  max-width: 100%;
+  height: auto;
+  max-height: 14rem;
+  object-fit: contain;
+  margin: 0 0 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
 }
 
 /* The pill again under the description, with the line that invites the reader to vote. */

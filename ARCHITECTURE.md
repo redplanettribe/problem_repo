@@ -689,14 +689,15 @@ frontend/
                            to its poster it links to the edit page, the form that adds an Image
                            ("Agregar una foto (N de 3)", gone at three) and the confirmation
                            page beside the Report form, says the changes were saved or the
-                           Image added, and asks after posting "¿Quieres agregar fotos?" as a
+                           Image added or deleted, and asks after posting "¿Quieres agregar fotos?" as a
                            link to that form; once edited,
                            "Editado el" and the date follow Posted by; its Images, if it has
                            any, sit between the meta line and the description
                            (_components/problem-images.tsx), each a plain <img> of the API's
                            1600 px file with its stored width and height inside a link to it,
                            its alt the description or "Foto del Problema: <title>", and the
-                           first is its Open Graph image; a Hidden one, which only
+                           first is its Open Graph image; under each, its poster alone reads
+                           "Foto n de m" and "Eliminar esta foto", Hidden or not; a Hidden one, which only
                            its poster reads, is noindex and says it was hidden instead of
                            showing the pills and linking to either form, links its poster to
                            the confirmation page alone, and says it cannot be edited when an
@@ -714,6 +715,11 @@ frontend/
                            noindex; its address answers as the edit page's does, a refused file
                            comes back with its sentence above the file field, and the read's
                            refusal (three Images, a cap) replaces the form with one sentence
+    problemas/[address]/foto/[key]/eliminar/page.tsx  the confirmation of deleting an Image:
+                           "Eliminar una foto", the Problem's title, the Image's 400 px file and
+                           "Sí, eliminar", a plain form posted to the API, noindex; it answers
+                           as the Problem's confirmation page does, and a key that is not one
+                           of the Problem's Images gets the 404 page
     problemas/[address]/eliminar/page.tsx  the confirmation page: the Problem's title, its count
                            of Votes and "Sí, eliminar", a plain form posted to the API, noindex;
                            its address answers 308 and 404 as the Problem's page does, nobody
@@ -796,10 +802,12 @@ frontend/
                            searchProblems(), one page of a search;
                            countOwnProblems(), its total read as its own Member, which
                            /perfil and the leave confirmation show
-      images.ts            the Images API module: largeImagePath(), the address of an Image's
-                           1600 px file, which the browser fetches with its own cookies;
-                           addImagePath(), where the form that adds one posts, and
-                           imageFormPath(), the form's address below the Problem's; the
+      images.ts            the Images API module: largeImagePath() and smallImagePath(), the
+                           addresses of an Image's 1600 px and 400 px files, which the browser
+                           fetches with its own cookies; addImagePath(), where the form that
+                           adds one posts, and imageFormPath(), the form's address below the
+                           Problem's; deleteImagePath(), where "Sí, eliminar" posts, and
+                           imageRemovalPath(), the confirmation's address below the form's; the
                            domain's limits the form shows; the ProblemImage and ImageAdding
                            types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
@@ -932,7 +940,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
 | The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory. One more test, ignored, puts, gets, lists and deletes in the real bucket; a maintainer runs it by hand as its comment says, and no check runs it | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 
