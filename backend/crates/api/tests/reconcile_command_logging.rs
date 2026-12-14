@@ -11,6 +11,7 @@
 mod common;
 
 use api::{LogFormat, MemoryStore, StoreAdapter, reconcile_images, subscriber};
+use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
 use common::{Buffer, logged_in_member};
@@ -44,6 +45,15 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
         .execute(&pool)
         .await
         .unwrap();
+    // One object of no row's, so the store is not empty and both rows are dropped.
+    let store = StoreAdapter::Memory(MemoryStore::default());
+    store
+        .put(
+            "avatars/00000000000000000000000000000000.jpg",
+            b"jpeg".to_vec(),
+        )
+        .await
+        .unwrap();
     let buffer = Buffer::default();
     let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing the command logs at any level names
@@ -52,7 +62,7 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
         writer.clone()
     }));
 
-    let reconciled = reconcile_images(&pool, &StoreAdapter::Memory(MemoryStore::default())).await;
+    let reconciled = reconcile_images(&pool, &store).await;
     drop(guard);
 
     reconciled.unwrap();

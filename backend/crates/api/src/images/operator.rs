@@ -84,6 +84,13 @@ pub enum ReconcileCommandError {
     /// The store could not be listed, so no picture can be told missing; why is in the log.
     #[error("the store failed; nothing was dropped")]
     Store,
+    /// The store holds no object at all while rows point at pictures, which a store misnamed
+    /// or not mounted answers too.
+    #[error(
+        "the store holds no picture at all while rows point at some; check IMAGE_STORE and its \
+         variables; nothing was dropped"
+    )]
+    EmptyStore,
     /// The database refused; why is already in the log, and the rows are as they were.
     #[error("the database refused; nothing was dropped")]
     Failed,
@@ -99,7 +106,8 @@ pub enum ReconcileCommandError {
 ///
 /// # Errors
 ///
-/// [`ReconcileCommandError`] when the store or the database failed; nothing was dropped.
+/// [`ReconcileCommandError`] when the store or the database failed, or the store holds nothing
+/// while rows point at pictures; nothing was dropped.
 pub async fn reconcile_images(
     pool: &PgPool,
     store: &StoreAdapter,
@@ -108,6 +116,7 @@ pub async fn reconcile_images(
         .await
         .map_err(|error| match error {
             ReconcilePicturesError::Store => ReconcileCommandError::Store,
+            ReconcilePicturesError::EmptyStore => ReconcileCommandError::EmptyStore,
             ReconcilePicturesError::Repository(_) => ReconcileCommandError::Failed,
         })?;
     tracing::info!(

@@ -379,7 +379,8 @@ async fn image_remove(key: &str) -> anyhow::Result<()> {
 /// are applied again (spec #281). A picture deleted after the dump comes back as a row with no
 /// object; the row of an **Image** missing either object is deleted and an **Avatar** key whose
 /// object is missing is cleared. A store that fails drops nothing and fails the command, as
-/// "missing" is the store's answer, never its silence.
+/// "missing" is the store's answer, never its silence; so does a store that holds no object at
+/// all while rows point at pictures, which is what a misnamed or unmounted one answers.
 ///
 /// The log line, written by `api::reconcile_images`, is its output: how many **Image** rows it
 /// dropped and how many **Avatar** keys it cleared, nothing of whose they were.

@@ -9,6 +9,11 @@ pub enum ReconcilePicturesError {
     /// The store could not list its objects, so no object can be told missing.
     #[error("the store failed")]
     Store,
+    /// The store holds no object at all while rows point at pictures: more likely a store
+    /// misnamed or not mounted than every picture gone, so its empty answer is taken for
+    /// silence.
+    #[error("the store holds nothing while rows point at pictures")]
+    EmptyStore,
     /// The rows could not be read or changed.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
@@ -20,7 +25,8 @@ pub enum ReconcilePicturesError {
 /// broken. The row of an **Image** is deleted when either of its two objects is missing, and
 /// an **Avatar** key is cleared when its object is. Answers how many of each it dropped.
 ///
-/// "Missing" is the store's answer, never its silence: a store that fails drops nothing.
+/// "Missing" is the store's answer, never its silence: a store that fails drops nothing, and
+/// so does one that holds no object at all while rows point at pictures.
 ///
 /// # Errors
 ///
@@ -44,6 +50,9 @@ where
         .into_iter()
         .map(|object| object.key)
         .collect();
+    if stored.is_empty() && held != HeldPictures::default() {
+        return Err(ReconcilePicturesError::EmptyStore);
+    }
     let missing = HeldPictures {
         images: held
             .images
@@ -178,6 +187,27 @@ mod tests {
         assert_eq!(outcome, Err(ReconcilePicturesError::Store));
         assert_eq!(images.image_keys(), [ImageKey::from_bits(1)]);
         assert_eq!(images.avatars(), [AvatarKey::from_bits(1)]);
+    }
+
+    #[test]
+    fn a_store_that_holds_nothing_while_rows_point_at_pictures_drops_nothing() {
+        let images = images_holding(&[ImageKey::from_bits(1)]).with_avatar(AvatarKey::from_bits(1));
+
+        let outcome = block_on(reconcile_pictures(&images, &InMemoryStore::default()));
+
+        assert_eq!(outcome, Err(ReconcilePicturesError::EmptyStore));
+        assert_eq!(images.image_keys(), [ImageKey::from_bits(1)]);
+        assert_eq!(images.avatars(), [AvatarKey::from_bits(1)]);
+    }
+
+    #[test]
+    fn with_no_rows_an_empty_store_is_nothing_to_drop() {
+        let dropped = block_on(reconcile_pictures(
+            &InMemoryImages::default(),
+            &InMemoryStore::default(),
+        ));
+
+        assert_eq!(dropped, Ok(DroppedPictures::default()));
     }
 
     #[test]

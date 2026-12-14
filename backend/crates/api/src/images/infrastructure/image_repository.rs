@@ -11,8 +11,9 @@ use super::upload_log::{UploadKind, judge_upload, log_upload};
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
 /// case makes: adding an **Image**, deleting one, a maintainer erasing one, the hourly
-/// cleanup, and reconciling the rows with the store after a restore. It reads `problems` directly, since a **Hidden** **Problem** is one it must find to
-/// refuse it, and `members` for the **Avatars** the cleanup keeps.
+/// cleanup, and reconciling the rows with the store after a restore. It reads `problems`
+/// directly, since a **Hidden** **Problem** is one it must find to refuse it, and `members` for
+/// the **Avatars** the cleanup keeps and reconciling clears.
 pub struct PgImageRepository<'a> {
     pool: &'a PgPool,
 }

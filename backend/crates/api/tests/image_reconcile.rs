@@ -192,9 +192,10 @@ async fn an_avatar_whose_object_is_missing_is_cleared_and_one_whose_object_is_th
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_second_run_drops_nothing_more(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_images(&pool, &ana, &[GONE_IMAGE]).await;
+    problem_with_images(&pool, &ana, &[KEPT_IMAGE, GONE_IMAGE]).await;
     with_avatar(&pool, &ana, GONE_AVATAR).await;
     let store = MemoryStore::default();
+    put(&store, &image_objects(KEPT_IMAGE)).await;
     reconcile(&pool, &store).await.unwrap();
 
     let dropped = reconcile(&pool, &store).await.unwrap();
@@ -213,6 +214,19 @@ async fn a_store_that_fails_drops_nothing_and_fails_the_command(pool: PgPool) {
     let outcome = reconcile(&pool, &store).await;
 
     assert_eq!(outcome, Err(ReconcileCommandError::Store));
+    assert_eq!(image_rows(&pool).await, [GONE_IMAGE]);
+    assert_eq!(avatar_of(&pool, &ana).await.as_deref(), Some(GONE_AVATAR));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_store_that_holds_nothing_while_rows_point_at_pictures_drops_nothing(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    problem_with_images(&pool, &ana, &[GONE_IMAGE]).await;
+    with_avatar(&pool, &ana, GONE_AVATAR).await;
+
+    let outcome = reconcile(&pool, &MemoryStore::default()).await;
+
+    assert_eq!(outcome, Err(ReconcileCommandError::EmptyStore));
     assert_eq!(image_rows(&pool).await, [GONE_IMAGE]);
     assert_eq!(avatar_of(&pool, &ana).await.as_deref(), Some(GONE_AVATAR));
 }

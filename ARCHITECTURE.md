@@ -116,7 +116,9 @@ crates/domain/src/
                            reconcile_pictures: after a restore, reads the rows, then lists the
                            store, and drops the row of every Image missing either object and
                            the key of every Avatar missing its object, answering
-                           DroppedPictures; a store that fails drops nothing; and its unit tests
+                           DroppedPictures; a store that fails drops nothing, and so does one
+                           that holds nothing at all while rows point at pictures, an answer a
+                           misnamed or unmounted store also gives; and its unit tests
       ports.rs             ObjectStore, where the bytes of every picture are kept under a key:
                            put, get, delete, and the list of StoredObjects with when each was
                            written, which the hourly cleanup measures an object's age by; a
