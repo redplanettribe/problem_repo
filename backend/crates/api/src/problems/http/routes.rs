@@ -3,13 +3,14 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId, Username};
-use domain::problems::Remover;
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
 };
+use domain::problems::{Remover, Tag};
 use domain::text;
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -18,11 +19,11 @@ use super::address::problem_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
-use super::requests::{ListOrderParams, ProblemForm, SearchParams, VoteForm};
+use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
 use super::responses::{
-    CategoryResponse, PostingStateResponse, ProblemListItemResponse, ProblemResponse,
-    ProblemSearchResultsResponse, ProblemSitemapEntryResponse, PublicPageProblemResponse,
-    PublicPageResponse,
+    CategoryResponse, PostingStateResponse, ProblemListItemResponse, ProblemListResponse,
+    ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
+    ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
 };
 use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
@@ -31,17 +32,28 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::image_upload_cap_reached;
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{
-    self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
+    self, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
 };
+
+/// How many **Tags** the forms hint (spec #311, "The API").
+const POPULAR_TAGS: i64 = 20;
+
+/// The schemas the feature's routes name only inside another's, which utoipa then inlines:
+/// a list item is flattened into the list's answer and the search's, and the site names its
+/// type.
+#[derive(OpenApi)]
+#[openapi(components(schemas(ProblemListItemResponse)))]
+struct NamedSchemas;
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(NamedSchemas::openapi())
         .routes(routes!(list, post_problem))
         .routes(routes!(read))
         .routes(routes!(search))
         .routes(routes!(sitemap))
         .routes(routes!(categories))
+        .routes(routes!(popular_tags))
         .routes(routes!(posting_state))
         .routes(routes!(cast_vote))
         .routes(routes!(withdraw_vote))
@@ -144,6 +156,13 @@ async fn public_page(
 /// whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
 /// the **Categories** it is filed under, but not its **Tags**.
 ///
+/// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
+/// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
+/// by its display form. A Problem filed under no Category is in no list narrowed by one. A
+/// Category the list of them does not hold is a `404`; one that holds no Problems is an empty
+/// page. A Tag no visible Problem carries is a `404`, whether nobody ever used it or only
+/// Hidden Problems carry it, to their poster too.
+///
 /// A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
 /// order, so a Problem may move between pages while someone pages.
 #[utoipa::path(
@@ -152,12 +171,19 @@ async fn public_page(
     tag = "problems",
     operation_id = "listProblems",
     security((), ("sessionCookie" = [])),
-    params(PageParams, ListOrderParams),
+    params(PageParams, ListOrderParams, ListNarrowingParams),
     responses(
-        (status = OK, description = "A page of Problems", body = Page<ProblemListItemResponse>),
+        (status = OK, description = "A page of Problems, and what narrowed it", body = ProblemListResponse),
         (
             status = BAD_REQUEST,
             description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Category has the slug asked for, or no visible Problem carries the \
+                           Tag asked for",
             body = ProblemDetails,
             content_type = "application/problem+json",
         ),
@@ -174,23 +200,56 @@ async fn list(
     member: Option<CurrentMember>,
     params: Result<Query<PageParams>, QueryRejection>,
     order: Result<Query<ListOrderParams>, QueryRejection>,
-) -> Result<Json<Page<ProblemListItemResponse>>, AppError> {
+    narrowing: Result<Query<ListNarrowingParams>, QueryRejection>,
+) -> Result<Json<ProblemListResponse>, AppError> {
     let Query(params) = params?;
     let Query(order) = order?;
+    let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
+    let category = match narrowing.category {
+        Some(slug) => Some(
+            infrastructure::category_by_slug(&state.pool, &slug)
+                .await?
+                .ok_or(AppError::NoCategory)?,
+        ),
+        None => None,
+    };
+    // Folded by the `domain` crate, through a Tag's own cleaning: a text that could not be a
+    // Tag is carried by no Problem.
+    let tag = narrowing
+        .tag
+        .map(|typed| Tag::new(&typed).map_err(|_| AppError::NoTag))
+        .transpose()?;
+    let tag_display = match &tag {
+        Some(tag) => Some(
+            infrastructure::visible_tag(&state.pool, tag.folded())
+                .await?
+                .ok_or(AppError::NoTag)?,
+        ),
+        None => None,
+    };
+    let narrowed_by = ListNarrowing {
+        category: category.as_ref().map(|category| category.slug.as_str()),
+        tag: tag.as_ref().map(Tag::folded),
+    };
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::list(
         &state.pool,
         ListOrder::from(order),
+        narrowed_by,
         page.limit(),
         page.offset(),
         reader,
     )
     .await?;
-    let total = infrastructure::count(&state.pool).await?;
+    let total = infrastructure::count(&state.pool, narrowed_by).await?;
     let categories = infrastructure::categories_of(&state.pool, &problems).await?;
     let items = ProblemListItemResponse::each(problems, categories);
-    Ok(Json(Page::new(page, items, total)))
+    Ok(Json(ProblemListResponse {
+        page: Page::new(page, items, total),
+        category: category.map(CategoryResponse::from),
+        tag: tag_display,
+    }))
 }
 
 /// One page of the Problems that hold every word searched, in their title, their **Place** or
@@ -334,17 +393,18 @@ async fn read(
     )))
 }
 
-/// Every visible Problem's address and last change, in order of number, for the site's sitemap.
-/// Not paged: one sitemap file holds 50,000 addresses.
+/// What the site's sitemap lists from the Problems: every visible Problem's address and last
+/// change, in order of number, and the slug of each **Category** at least one visible Problem
+/// is filed under, in the list's order. Not paged: one sitemap file holds 50,000 addresses.
 // The router matches this static path before `/{number}`, so "sitemap" is never read as a
 // number.
 #[utoipa::path(
     get,
     path = "/sitemap",
     tag = "problems",
-    operation_id = "listProblemSitemapEntries",
+    operation_id = "readProblemSitemap",
     responses(
-        (status = OK, description = "Every visible Problem's sitemap entry", body = [ProblemSitemapEntryResponse]),
+        (status = OK, description = "What the sitemap lists from the Problems", body = ProblemSitemapResponse),
         (
             status = INTERNAL_SERVER_ERROR,
             description = "The server could not complete the request",
@@ -353,15 +413,16 @@ async fn read(
         ),
     ),
 )]
-async fn sitemap(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<ProblemSitemapEntryResponse>>, AppError> {
+async fn sitemap(State(state): State<AppState>) -> Result<Json<ProblemSitemapResponse>, AppError> {
     let problems = infrastructure::sitemap(&state.pool).await?;
-    let entries = problems
-        .into_iter()
-        .map(ProblemSitemapEntryResponse::from)
-        .collect();
-    Ok(Json(entries))
+    let categories = infrastructure::categories_holding_a_problem(&state.pool).await?;
+    Ok(Json(ProblemSitemapResponse {
+        problems: problems
+            .into_iter()
+            .map(ProblemSitemapEntryResponse::from)
+            .collect(),
+        categories,
+    }))
 }
 
 /// Every Category a Problem may be filed under, in the list's order, which the posting form
@@ -389,6 +450,31 @@ async fn categories(
     Ok(Json(
         categories.into_iter().map(CategoryResponse::from).collect(),
     ))
+}
+
+/// The **Tags** the forms hint under their field, so a Member reuses a word others chose: the
+/// display forms of the 20 carried by the most visible Problems, most used first, equal counts
+/// alphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only
+/// Hidden Problems carry is not among them. Empty when no visible Problem carries a Tag.
+// The router matches this static path before `/{number}`, as it does `/sitemap`.
+#[utoipa::path(
+    get,
+    path = "/tags/popular",
+    tag = "problems",
+    operation_id = "listPopularTags",
+    responses(
+        (status = OK, description = "The display forms of the most used Tags", body = [String]),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn popular_tags(State(state): State<AppState>) -> Result<Json<Vec<String>>, AppError> {
+    let tags = infrastructure::popular_tags(&state.pool, POPULAR_TAGS).await?;
+    Ok(Json(tags))
 }
 
 /// Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks

@@ -69,6 +69,19 @@ pub struct ListOrderParams {
     order: Option<ListOrderValue>,
 }
 
+/// What narrows the list, beside its order and its page: at most one **Category** and one
+/// **Tag**, both when both are given.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListNarrowingParams {
+    /// The slug of a **Category**: only the Problems filed under it, and none filed under no
+    /// Category. A slug the list of Categories does not hold is a `404`.
+    pub category: Option<String>,
+    /// A **Tag**, in any capitals and accents: only the Problems that carry it. A Tag no
+    /// visible Problem carries, or a text that could not be a Tag, is a `404`.
+    pub tag: Option<String>,
+}
+
 /// How the list is ordered.
 // Inlined in the contract as the parameter's own schema: utoipa registers no schema a
 // parameter alone names.

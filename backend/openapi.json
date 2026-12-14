@@ -1169,7 +1169,7 @@
           "problems"
         ],
         "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, whether the logged-in Member asking holds one, and\nthe **Categories** it is filed under, but not its **Tags**.",
-        "description": "A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either\norder, so a Problem may move between pages while someone pages.",
+        "description": "The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and\naccents, or by both, and the answer names them: the Category by its slug and name, the Tag\nby its display form. A Problem filed under no Category is in no list narrowed by one. A\nCategory the list of them does not hold is a `404`; one that holds no Problems is an empty\npage. A Tag no visible Problem carries is a `404`, whether nobody ever used it or only\nHidden Problems carry it, to their poster too.\n\nA **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either\norder, so a Problem may move between pages while someone pages.",
         "operationId": "listProblems",
         "parameters": [
           {
@@ -1207,21 +1207,49 @@
                 "votes"
               ]
             }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "The slug of a **Category**: only the Problems filed under it, and none filed under no\nCategory. A slug the list of Categories does not hold is a `404`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "A **Tag**, in any capitals and accents: only the Problems that carry it. A Tag no\nvisible Problem carries, or a text that could not be a Tag, is a `404`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of Problems",
+            "description": "A page of Problems, and what narrowed it",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_ProblemListItem"
+                  "$ref": "#/components/schemas/ProblemList"
                 }
               }
             }
           },
           "400": {
             "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No Category has the slug asked for, or no visible Problem carries the Tag asked for",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1483,17 +1511,48 @@
         "tags": [
           "problems"
         ],
-        "summary": "Every visible Problem's address and last change, in order of number, for the site's sitemap.\nNot paged: one sitemap file holds 50,000 addresses.",
-        "operationId": "listProblemSitemapEntries",
+        "summary": "What the site's sitemap lists from the Problems: every visible Problem's address and last\nchange, in order of number, and the slug of each **Category** at least one visible Problem\nis filed under, in the list's order. Not paged: one sitemap file holds 50,000 addresses.",
+        "operationId": "readProblemSitemap",
         "responses": {
           "200": {
-            "description": "Every visible Problem's sitemap entry",
+            "description": "What the sitemap lists from the Problems",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemSitemap"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/problems/tags/popular": {
+      "get": {
+        "tags": [
+          "problems"
+        ],
+        "summary": "The **Tags** the forms hint under their field, so a Member reuses a word others chose: the\ndisplay forms of the 20 carried by the most visible Problems, most used first, equal counts\nalphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only\nHidden Problems carry is not among them. Empty when no visible Problem carries a Tag.",
+        "operationId": "listPopularTags",
+        "responses": {
+          "200": {
+            "description": "The display forms of the most used Tags",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ProblemSitemapEntry"
+                    "type": "string"
                   }
                 }
               }
@@ -2914,6 +2973,41 @@
           }
         }
       },
+      "ProblemList": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Page_ProblemListItem"
+          },
+          {
+            "type": "object",
+            "required": [
+              "category",
+              "tag"
+            ],
+            "properties": {
+              "category": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Category",
+                    "description": "The **Category** the list was narrowed by; null when it was not."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "tag": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The display form of the **Tag** the list was narrowed by, whatever spelling was asked\nfor; null when it was not."
+              }
+            }
+          }
+        ],
+        "description": "One page of the list, and what narrowed it."
+      },
       "ProblemListItem": {
         "allOf": [
           {
@@ -2961,6 +3055,30 @@
           }
         ],
         "description": "What a search found: one page of Problems as the list shows them, best match first, with the\nwords searched."
+      },
+      "ProblemSitemap": {
+        "type": "object",
+        "description": "What the site's sitemap lists from the Problems: every visible Problem, and each\n**Category** whose narrowed list holds one.",
+        "required": [
+          "problems",
+          "categories"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The slug of each **Category** at least one visible Problem is filed under, in the\nlist's order. An empty Category's list is not one to index."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemSitemapEntry"
+            },
+            "description": "Every visible Problem, in order of number."
+          }
+        }
       },
       "ProblemSitemapEntry": {
         "type": "object",

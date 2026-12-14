@@ -94,6 +94,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/posting",
             "/api/v1/problems/search",
             "/api/v1/problems/sitemap",
+            "/api/v1/problems/tags/popular",
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/edit",
             "/api/v1/problems/{number}/images",
@@ -897,4 +898,88 @@ fn the_list_and_the_search_carry_categories_and_the_public_page_neither_field() 
             "{field}"
         );
     }
+}
+
+#[test]
+fn the_list_narrows_by_a_category_and_a_tag_and_says_which_or_answers_404() {
+    let document = document();
+    let list = &document["paths"]["/api/v1/problems"]["get"];
+    let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+                parameter["required"].as_bool().unwrap(),
+                parameter["schema"]["type"].as_str().unwrap_or_default(),
+            )
+        })
+        .filter(|(name, ..)| ["category", "tag"].contains(name))
+        .collect();
+
+    assert_eq!(
+        parameters,
+        [
+            ("category", "query", false, "string"),
+            ("tag", "query", false, "string"),
+        ]
+    );
+    assert_eq!(
+        list["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ProblemList"
+    );
+    assert!(list["responses"]["404"].is_object());
+    let answer = &document["components"]["schemas"]["ProblemList"];
+    assert_eq!(
+        answer["allOf"][0]["$ref"],
+        "#/components/schemas/Page_ProblemListItem"
+    );
+    let narrowed_by = &answer["allOf"][1];
+    assert_eq!(
+        narrowed_by["properties"]["category"]["oneOf"][0]["$ref"],
+        "#/components/schemas/Category"
+    );
+    assert_eq!(
+        narrowed_by["properties"]["tag"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(narrowed_by["required"], json!(["category", "tag"]));
+}
+
+#[test]
+fn the_popular_tags_are_read_by_anyone_as_their_display_forms() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/problems/tags/popular"]["get"];
+
+    assert_eq!(read["operationId"], "listPopularTags");
+    assert!(read["security"].is_null(), "{read}");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"],
+        json!({ "type": "array", "items": { "type": "string" } })
+    );
+}
+
+#[test]
+fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding_one() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/problems/sitemap"]["get"];
+    let sitemap = &document["components"]["schemas"]["ProblemSitemap"];
+
+    assert_eq!(read["operationId"], "readProblemSitemap");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/ProblemSitemap"
+    );
+    assert_eq!(
+        sitemap["properties"]["problems"]["items"]["$ref"],
+        "#/components/schemas/ProblemSitemapEntry"
+    );
+    assert_eq!(sitemap["properties"]["categories"]["type"], "array");
+    assert_eq!(
+        sitemap["properties"]["categories"]["items"],
+        json!({ "type": "string" })
+    );
+    assert_eq!(sitemap["required"], json!(["problems", "categories"]));
 }

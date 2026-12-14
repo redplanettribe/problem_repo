@@ -71,7 +71,7 @@ async fn listed(pool: &PgPool) -> (Vec<i64>, i64) {
 async fn in_the_sitemap(pool: &PgPool) -> Vec<i64> {
     let response = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
-    numbers(&response.body)
+    numbers(&response.body["problems"])
 }
 
 fn numbers(entries: &Value) -> Vec<i64> {
@@ -519,7 +519,7 @@ async fn a_hidden_problem_stays_out_of_the_list_its_count_and_the_sitemap_for_it
     assert_eq!(list.body["items"], serde_json::json!([]));
     assert_eq!(list.body["total"], 0);
     assert_eq!(sitemap.status, StatusCode::OK);
-    assert_eq!(sitemap.body, serde_json::json!([]));
+    assert_eq!(sitemap.body["problems"], serde_json::json!([]));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

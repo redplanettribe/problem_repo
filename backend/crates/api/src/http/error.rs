@@ -44,6 +44,14 @@ pub enum AppError {
     /// left looks as if they never existed (ADR 0021).
     #[error("no Member has this Username")]
     NoMember,
+    /// No **Category** has the slug a list was narrowed by.
+    #[error("no Category has this slug")]
+    NoCategory,
+    /// No visible **Problem** carries the **Tag** a list was narrowed by, or what was asked
+    /// for could not be one. Said the same way for a Tag never used, refused, merged away or
+    /// carried only by **Hidden** Problems, so a Tag taken down looks as if it never existed.
+    #[error("no Problem carries this Tag")]
+    NoTag,
     #[error("the method is not allowed on this route")]
     MethodNotAllowed,
     /// Logged in detail, answered generically.
@@ -117,9 +125,12 @@ impl IntoResponse for AppError {
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
             other @ Self::Unauthorized => (StatusCode::UNAUTHORIZED, other.to_string()),
             other @ Self::CrossSite => (StatusCode::FORBIDDEN, other.to_string()),
-            other @ (Self::NotFound | Self::NoLoginAttempt | Self::NoProblem | Self::NoMember) => {
-                (StatusCode::NOT_FOUND, other.to_string())
-            }
+            other @ (Self::NotFound
+            | Self::NoLoginAttempt
+            | Self::NoProblem
+            | Self::NoMember
+            | Self::NoCategory
+            | Self::NoTag) => (StatusCode::NOT_FOUND, other.to_string()),
             other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),
         };
         let body = ProblemDetails {

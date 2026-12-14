@@ -399,6 +399,20 @@ impl From<ProblemSitemapEntryReadModel> for ProblemSitemapEntryResponse {
     }
 }
 
+/// What the site's sitemap lists from the Problems: every visible Problem, and each
+/// **Category** whose narrowed list holds one.
+// Named `ProblemSitemap` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemSitemap)]
+pub struct ProblemSitemapResponse {
+    /// Every visible Problem, in order of number.
+    pub problems: Vec<ProblemSitemapEntryResponse>,
+    /// The slug of each **Category** at least one visible Problem is filed under, in the
+    /// list's order. An empty Category's list is not one to index.
+    pub categories: Vec<String>,
+}
+
 /// Whether the **Member** asking may post a **Problem** now, so the form at `/publicar` tells
 /// them before they write. Both fields are null when they may.
 // Named `PostingState` in the API contract, as the use case's answer is named in the domain.
@@ -511,6 +525,24 @@ impl ProblemSearchResultsResponse {
             similar,
         }
     }
+}
+
+/// One page of the list, and what narrowed it.
+// Named `ProblemList` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemList)]
+pub struct ProblemListResponse {
+    #[serde(flatten)]
+    pub page: Page<ProblemListItemResponse>,
+    /// The **Category** the list was narrowed by; null when it was not.
+    // Sent as null rather than left out, so the contract marks both required.
+    #[schema(required = true)]
+    pub category: Option<CategoryResponse>,
+    /// The display form of the **Tag** the list was narrowed by, whatever spelling was asked
+    /// for; null when it was not.
+    #[schema(required = true)]
+    pub tag: Option<String>,
 }
 
 /// What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page

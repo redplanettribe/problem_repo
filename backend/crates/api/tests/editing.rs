@@ -124,8 +124,7 @@ async fn edited_just_now(pool: &PgPool) -> bool {
 /// The `updatedAt` of the **Problem** numbered 1 in the sitemap.
 async fn sitemap_change(pool: &PgPool) -> Value {
     let sitemap = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
-    sitemap
-        .body
+    sitemap.body["problems"]
         .as_array()
         .unwrap()
         .iter()

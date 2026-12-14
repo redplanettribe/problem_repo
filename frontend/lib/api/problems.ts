@@ -6,14 +6,16 @@ export type Problem = components["schemas"]["Problem"];
 export type ProblemSummary = components["schemas"]["ProblemSummary"];
 /** A Problem as the list and the search results show it: a summary and its Categories. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
-/** One page of the list: its Problems, the page's number, how many a page holds and how many in all. */
-export type ProblemListPage = components["schemas"]["Page_ProblemListItem"];
+/** One page of the list: its Problems, the page's number, how many a page holds, how many in all,
+ * and the Category and the Tag that narrowed it, if any. */
+export type ProblemListPage = components["schemas"]["ProblemList"];
 /** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
 export type PostedBy = components["schemas"]["PostedBy"];
 /** What a Member's Public page shows: their Username and one page of the Problems they posted. */
 export type PublicPage = components["schemas"]["PublicPage"];
-/** A Problem as the sitemap lists it: its address's parts and when it last changed. */
-export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
+/** What the sitemap lists from the Problems: each visible one, by its address's parts and when it
+ * last changed, and the slug of each Category that holds one. */
+export type ProblemSitemap = components["schemas"]["ProblemSitemap"];
 /** What a search found: one page of Problems, the words as the API cleaned them, and whether
  * the Problems are similar ones rather than matches. */
 export type ProblemSearchResults =
@@ -221,14 +223,13 @@ export async function countOwnProblems(
 }
 
 /**
- * Every visible Problem's sitemap entry, in order of number.
+ * What the sitemap lists from the Problems: every visible one, in order of number, and the slug
+ * of each Category at least one of them is filed under, in the list's order.
  *
  * Any failure throws, so the sitemap fails rather than tell search engines that the Problems it
  * left out are gone.
  */
-export async function listProblemSitemapEntries(): Promise<
-  ProblemSitemapEntry[]
-> {
+export async function readProblemSitemap(): Promise<ProblemSitemap> {
   const { data, response } = await api.GET("/api/v1/problems/sitemap", {
     cache: "no-store",
   });

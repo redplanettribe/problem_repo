@@ -412,7 +412,14 @@ export interface paths {
          * One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
          *     whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
          *     the **Categories** it is filed under, but not its **Tags**.
-         * @description A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
+         * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
+         *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
+         *     by its display form. A Problem filed under no Category is in no list narrowed by one. A
+         *     Category the list of them does not hold is a `404`; one that holds no Problems is an empty
+         *     page. A Tag no visible Problem carries is a `404`, whether nobody ever used it or only
+         *     Hidden Problems carry it, to their poster too.
+         *
+         *     A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
          *     order, so a Problem may move between pages while someone pages.
          */
         get: operations["listProblems"];
@@ -549,10 +556,33 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every visible Problem's address and last change, in order of number, for the site's sitemap.
-         *     Not paged: one sitemap file holds 50,000 addresses.
+         * What the site's sitemap lists from the Problems: every visible Problem's address and last
+         *     change, in order of number, and the slug of each **Category** at least one visible Problem
+         *     is filed under, in the list's order. Not paged: one sitemap file holds 50,000 addresses.
          */
-        get: operations["listProblemSitemapEntries"];
+        get: operations["readProblemSitemap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/tags/popular": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The **Tags** the forms hint under their field, so a Member reuses a word others chose: the
+         *     display forms of the 20 carried by the most visible Problems, most used first, equal counts
+         *     alphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only
+         *     Hidden Problems carry is not among them. Empty when no visible Problem carries a Tag.
+         */
+        get: operations["listPopularTags"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1220,6 +1250,15 @@ export interface components {
              */
             width: number;
         };
+        /** @description One page of the list, and what narrowed it. */
+        ProblemList: components["schemas"]["Page_ProblemListItem"] & {
+            category: components["schemas"]["Category"] | null;
+            /**
+             * @description The display form of the **Tag** the list was narrowed by, whatever spelling was asked
+             *     for; null when it was not.
+             */
+            tag: string | null;
+        };
         /**
          * @description A Problem as the list and the search results show it: as every list does, with the
          *     **Categories** it is filed under, but not its **Tags**, which only its own page carries.
@@ -1247,6 +1286,19 @@ export interface components {
              *     matched exactly; then `total` is how many are listed.
              */
             similar: boolean;
+        };
+        /**
+         * @description What the site's sitemap lists from the Problems: every visible Problem, and each
+         *     **Category** whose narrowed list holds one.
+         */
+        ProblemSitemap: {
+            /**
+             * @description The slug of each **Category** at least one visible Problem is filed under, in the
+             *     list's order. An empty Category's list is not one to index.
+             */
+            categories: string[];
+            /** @description Every visible Problem, in order of number. */
+            problems: components["schemas"]["ProblemSitemapEntry"][];
         };
         /**
          * @description What the sitemap lists for a Problem: what its address is built from, and when it last
@@ -2224,6 +2276,16 @@ export interface operations {
                 perPage?: number;
                 /** @description The order of the list; `newest` when left out. Any other value is a `400`. */
                 order?: "newest" | "votes";
+                /**
+                 * @description The slug of a **Category**: only the Problems filed under it, and none filed under no
+                 *     Category. A slug the list of Categories does not hold is a `404`.
+                 */
+                category?: string;
+                /**
+                 * @description A **Tag**, in any capitals and accents: only the Problems that carry it. A Tag no
+                 *     visible Problem carries, or a text that could not be a Tag, is a `404`.
+                 */
+                tag?: string;
             };
             header?: never;
             path?: never;
@@ -2231,17 +2293,26 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description A page of Problems */
+            /** @description A page of Problems, and what narrowed it */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_ProblemListItem"];
+                    "application/json": components["schemas"]["ProblemList"];
                 };
             };
             /** @description Invalid query parameters */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Category has the slug asked for, or no visible Problem carries the Tag asked for */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2427,7 +2498,7 @@ export interface operations {
             };
         };
     };
-    listProblemSitemapEntries: {
+    readProblemSitemap: {
         parameters: {
             query?: never;
             header?: never;
@@ -2436,13 +2507,42 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every visible Problem's sitemap entry */
+            /** @description What the sitemap lists from the Problems */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProblemSitemapEntry"][];
+                    "application/json": components["schemas"]["ProblemSitemap"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listPopularTags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The display forms of the most used Tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             /** @description The server could not complete the request */

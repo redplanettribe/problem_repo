@@ -62,19 +62,32 @@ pub enum ListOrder {
     Votes,
 }
 
-/// At most `limit` visible Problems after skipping `offset`, in `order`, each with whether
-/// `reader` holds a **Vote** on it. Either order ends newest first, and the id breaks ties
-/// between equal timestamps.
+/// What narrows the list: at most one **Category** and one **Tag**, both when both are given.
+#[derive(Debug, Clone, Copy)]
+pub struct ListNarrowing<'a> {
+    /// The slug of the Category its Problems are filed under.
+    pub category: Option<&'a str>,
+    /// The folded form of the Tag its Problems carry, folded by the `domain` crate: SQL
+    /// compares stored folded forms and never folds a Tag.
+    pub tag: Option<&'a str>,
+}
+
+/// At most `limit` visible Problems `narrowing` keeps, after skipping `offset`, in `order`,
+/// each with whether `reader` holds a **Vote** on it. Either order ends newest first, and the
+/// id breaks ties between equal timestamps. A Problem filed under no **Category** is in no
+/// list narrowed by one.
 pub async fn list(
     pool: &PgPool,
     order: ListOrder,
+    narrowing: ListNarrowing<'_>,
     limit: i64,
     offset: i64,
     reader: Option<MemberId>,
 ) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
     let reader = reader.map(|member| member.as_uuid());
     // One query for both orders, since sqlx checks only literals: ordered newest first, the
-    // first key is null for every row and orders nothing.
+    // first key is null for every row and orders nothing. So with the narrowing: a condition
+    // left out is a null parameter, which keeps every row.
     visible_problems!(query_as!(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
@@ -84,23 +97,37 @@ pub async fn list(
             (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
             EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)
                 AS "voted_by_me!""#,
-        "ORDER BY CASE WHEN $4 THEN (SELECT count(*) FROM votes WHERE problem_id = problems.id)
+        "AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM problem_categories
+                WHERE problem_id = problems.id AND category_slug = $5))
+         AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM problem_tags JOIN tags ON tags.id = tag_id
+                WHERE problem_id = problems.id AND folded = $6))
+         ORDER BY CASE WHEN $4 THEN (SELECT count(*) FROM votes WHERE problem_id = problems.id)
             END DESC NULLS LAST, created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
         offset,
         reader,
         order == ListOrder::Votes,
+        narrowing.category,
+        narrowing.tag,
     ))
     .fetch_all(pool)
     .await
 }
 
-/// The number of visible Problems across every page.
-pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
-    visible_problems!(query_scalar!(r#"SELECT count(*) AS "count!""#, ""))
-        .fetch_one(pool)
-        .await
+/// The number of visible Problems `narrowing` keeps, across every page.
+pub async fn count(pool: &PgPool, narrowing: ListNarrowing<'_>) -> Result<i64, sqlx::Error> {
+    visible_problems!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM problem_categories
+                WHERE problem_id = problems.id AND category_slug = $1))
+         AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM problem_tags JOIN tags ON tags.id = tag_id
+                WHERE problem_id = problems.id AND folded = $2))",
+        narrowing.category,
+        narrowing.tag,
+    ))
+    .fetch_one(pool)
+    .await
 }
 
 /// How long the database may spend on one search, its count included, before it is cancelled
@@ -325,6 +352,51 @@ pub async fn categories(pool: &PgPool) -> Result<Vec<CategoryReadModel>, sqlx::E
     .await
 }
 
+/// The **Category** whose slug is `slug`, if the table holds one: the slug as stored, never
+/// another spelling of it.
+pub async fn category_by_slug(
+    pool: &PgPool,
+    slug: &str,
+) -> Result<Option<CategoryReadModel>, sqlx::Error> {
+    sqlx::query_as!(
+        CategoryReadModel,
+        "SELECT slug, name FROM categories WHERE slug = $1",
+        slug,
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// The display form of the **Tag** whose folded form is `folded`, if a visible Problem carries
+/// it. A Tag that only **Hidden** Problems carry has a row and is not found, for anyone.
+pub async fn visible_tag(pool: &PgPool, folded: &str) -> Result<Option<String>, sqlx::Error> {
+    // visible_problems! splices the Problems anyone sees into the subquery the first literal
+    // opens.
+    visible_problems!(query_scalar!(
+        "SELECT display FROM tags WHERE folded = $1 AND EXISTS (SELECT 1 FROM problem_tags
+            WHERE tag_id = tags.id AND problem_id IN (SELECT id",
+        "))",
+        folded,
+    ))
+    .fetch_optional(pool)
+    .await
+}
+
+/// The display forms of the at most `limit` **Tags** carried by the most visible Problems,
+/// most used first, equal counts alphabetical by folded form. A **Hidden** Problem counts for
+/// none of its Tags, so a Tag only Hidden ones carry is not among them.
+pub async fn popular_tags(pool: &PgPool, limit: i64) -> Result<Vec<String>, sqlx::Error> {
+    // As in `visible_tag`, visible_problems! closes the subquery the first literal opens.
+    visible_problems!(query_scalar!(
+        r#"SELECT tags.display AS "display!" FROM tags JOIN problem_tags ON tags.id = tag_id
+            WHERE problem_id IN (SELECT id"#,
+        ") GROUP BY tags.id ORDER BY count(*) DESC, tags.folded LIMIT $1",
+        limit,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
 /// The **Categories** each of `problems` is filed under, in the list's order, by the Problem's
 /// id; a Problem filed under none, as one posted before Categories existed, is not a key. The
 /// caller has already read the Problems, so whoever reads them sees them.
@@ -453,6 +525,19 @@ pub async fn count_posted_by_member(
         member.as_uuid(),
     ))
     .fetch_one(pool)
+    .await
+}
+
+/// The slugs of the **Categories** at least one visible Problem is filed under, in the list's
+/// order.
+pub async fn categories_holding_a_problem(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    // As in `visible_tag`, visible_problems! closes the subquery the first literal opens.
+    visible_problems!(query_scalar!(
+        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
+            WHERE category_slug = slug AND problem_id IN (SELECT id",
+        ")) ORDER BY position",
+    ))
+    .fetch_all(pool)
     .await
 }
 

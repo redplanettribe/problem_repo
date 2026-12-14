@@ -231,8 +231,7 @@ async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_cou
         }
     }
     let sitemap = send(&pool, Method::GET, "/api/v1/problems/sitemap", None).await;
-    let numbers: Vec<&Value> = sitemap
-        .body
+    let numbers: Vec<&Value> = sitemap.body["problems"]
         .as_array()
         .unwrap()
         .iter()
