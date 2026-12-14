@@ -545,7 +545,7 @@ async fn an_edited_problem_is_found_by_its_new_title_and_not_by_its_old(pool: Pg
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header(header::COOKIE, &ana.cookie)
         .body(Body::from(
-            "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.",
+            "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&category=salud",
         ))
         .unwrap();
     let edited = Site::new(&pool).send_from(NODE_PEER, edit).await;

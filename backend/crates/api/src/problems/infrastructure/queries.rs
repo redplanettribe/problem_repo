@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::problems::ListedRemoval;
@@ -7,8 +9,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    PostedByMemberCountReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
-    ProblemSitemapEntryReadModel,
+    CategoryReadModel, FiledCategoryReadModel, PostedByMemberCountReadModel, ProblemImageReadModel,
+    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
 };
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
@@ -310,6 +312,60 @@ pub async fn by_number(
         number,
     ))
     .fetch_optional(pool)
+    .await
+}
+
+/// Every **Category** maintainers defined, in the list's order.
+pub async fn categories(pool: &PgPool) -> Result<Vec<CategoryReadModel>, sqlx::Error> {
+    sqlx::query_as!(
+        CategoryReadModel,
+        "SELECT slug, name FROM categories ORDER BY position",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// The **Categories** each of the Problems `problem_ids` is filed under, in the list's order,
+/// by the Problem's id; a Problem filed under none, as one posted before Categories existed,
+/// is not a key. The caller has already read the Problems, so whoever reads them sees them.
+pub async fn categories_of(
+    pool: &PgPool,
+    problem_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<CategoryReadModel>>, sqlx::Error> {
+    let filed = sqlx::query_as!(
+        FiledCategoryReadModel,
+        "SELECT problem_id, slug, name
+         FROM problem_categories JOIN categories ON slug = category_slug
+         WHERE problem_id = ANY($1)
+         ORDER BY problem_id, position",
+        problem_ids,
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut by_problem: HashMap<Uuid, Vec<CategoryReadModel>> = HashMap::new();
+    for category in filed {
+        by_problem
+            .entry(category.problem_id)
+            .or_default()
+            .push(CategoryReadModel {
+                slug: category.slug,
+                name: category.name,
+            });
+    }
+    Ok(by_problem)
+}
+
+/// The display forms of the **Tags** the Problem `problem_id` carries, alphabetical by their
+/// folded form, so capitals and accents do not move a Tag. The caller has already read the
+/// Problem.
+pub async fn tags_of(pool: &PgPool, problem_id: Uuid) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT display FROM problem_tags JOIN tags ON id = tag_id
+         WHERE problem_id = $1
+         ORDER BY folded",
+        problem_id,
+    )
+    .fetch_all(pool)
     .await
 }
 

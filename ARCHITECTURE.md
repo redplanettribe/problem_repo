@@ -198,7 +198,8 @@ crates/domain/src/
                            the VotedProblem, NoProblem or NoMember), and remove_every_vote_of
                            deletes a Member's on every Problem
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
-                           is current, may_write lets them and the entity's rules hold, and
+                           is current, may_write lets them, the entity's rules hold, and the
+                           Categories ticked and the Tags typed keep theirs, and
                            answered with the latest one when they posted the same Problem
                            before, as a Repeat within 10 minutes (REPEAT_WINDOW) or a Duplicate
                            after, then refused when a cap is reached; the one that fills a
@@ -542,11 +543,13 @@ crates/api/src/
     http/
       mod.rs
       routes.rs            the handlers (list, search, post_problem, edit_problem, remove_problem,
-                           read, sitemap, posting_state, cast_vote, withdraw_vote; public_page, the
+                           read, sitemap, categories, posting_state, cast_vote, withdraw_vote;
+                           public_page, the
                            read of a Public page, served from public_page_routes() under
                            /api/v1/members) and their #[utoipa::path] annotations
-      requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts;
-                           VoteForm, what the pill posts, with `desde`; ListOrderParams, the
+      requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts,
+                           built from its fields as pairs since `category` repeats;
+                           ProblemTextForm, what the edit form posts; VoteForm, what the pill posts, with `desde`; ListOrderParams, the
                            list's `order`; SearchParams, a search's `q`); private to http
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
                            outcome codes their query strings carry
@@ -1115,7 +1118,7 @@ A write that spans several tables is one method of one port, which the adapter r
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
 So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem** they posted in one transaction.
 `VoteRepository::cast` and `withdraw` need no transaction: each is one statement that finds the **Problem** among those anyone can see and inserts or deletes, so a **Hidden** one answers `Voting::NoProblem`; `remove_every_vote_of` is one `DELETE`.
-So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name; the counts read the records of **Removed** **Problems** with the rows.
+So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts the **Problem**, the **Categories** it is filed under and its **Tags**, creating each **Tag** nobody has used yet, unique on its folded form, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name; the counts read the records of **Removed** **Problems** with the rows.
 So is `ProblemRepository::remove`: for a poster it locks the **Member's** row, then locks the **Problem's**, deletes its **Votes**, its **Reports** and the row, and inserts the record of the removal, all or nothing; `remove_again`, which applying a removal again runs, is the same transaction.
 So is `ProblemRepository::edit`: it locks the **Member's** row, so an edit and a post of theirs run one after the other for the duplicate check, then the **Problem's** row when it is theirs, and answers `Editing::Hidden`, `Refused`, `Unchanged` or `Duplicate` by name before it writes; a saved edit sets `edited_at` and `updated_at` to the same instant.
 
@@ -1131,10 +1134,10 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 A **Member's** next write from a form, such as a **Solution**, copies posting a **Problem**, as casting a **Vote** did, in `crates/domain/src/problems/` and `crates/api/src/problems/`:
 
 1. **The entity**: `Problem::new` (`problem.rs`) cleans what was typed and answers a `ProblemError` for each rule it breaks.
-2. **The use case**: `post_problem` (`application/post_problem.rs`) runs the checks in order, and the first that fails answers: the **Member's** consent is to the **Privacy notice** in force, `may_write` lets them, the entity's rules hold, then one call to the port's `post` does the rest.
+2. **The use case**: `post_problem` (`application/post_problem.rs`) runs the checks in order, and the first that fails answers: the **Member's** consent is to the **Privacy notice** in force, `may_write` lets them, the entity's rules hold, the **Categories** ticked are a `CategoryChoice` of those the port's `category_slugs` lists and the **Tags** typed are `Tags` (ADR 0026), then one call to the port's `post` does the rest.
 3. **The port**: `ProblemRepository::post`, the one transaction described above, which answers what became of the post by name (`Posting`).
 4. **The handler**: `post_problem` in `http/routes.rs` takes an `Option<CurrentMember>`, so a logged-out browser is answered before the body is read; it issues the id, reads the clock, builds `members::PgMemberRepository` beside `PgProblemRepository`, and calls the use case.
-5. **The answer**: `http/posting_outcome.rs` turns each outcome but a failed repository into a `303`: a success to the **Problem's** address with `?aviso=publicado`; a consent to an older **Privacy notice** to the re-consent page, and nobody logged in to the login page, remembering the form; and every other refusal to `/publicar` with an outcome code and, where it helps, the wait or the number of the **Problem** already posted, never what the **Member** typed.
+5. **The answer**: `http/posting_outcome.rs` turns each outcome but a failed repository into a `303`: a success to the **Problem's** address with `?aviso=publicado`; a consent to an older **Privacy notice** to the re-consent page, and nobody logged in to the login page, remembering the form; and every other refusal to `/publicar` with an outcome code and, where it helps, the wait, the number of the **Problem** already posted or the first **Tag** out of shape, never anything else the **Member** typed.
 
 It settles two questions every such write meets:
 

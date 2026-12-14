@@ -173,6 +173,7 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "updatedAt": "2026-11-03T14:00:00.5Z",
             "votes": 0,
             "votedByMe": false,
+            "categories": [],
         })
     );
 }
@@ -606,6 +607,8 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "editedAt": null,
             "votes": 0,
             "votedByMe": false,
+            "categories": [],
+            "tags": [],
             "images": [],
             "imageAdding": null,
         })

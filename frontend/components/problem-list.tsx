@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { PostedBy } from "@/components/posted-by";
 import { VotePill } from "@/components/vote-pill";
 import {
-  type ProblemListItem,
+  type ProblemSummary,
   logInToProblemPath,
   problemPath,
 } from "@/lib/api/problems";
@@ -24,7 +24,7 @@ export async function ProblemList({
   from,
   loginPath,
 }: {
-  problems: (ProblemListItem & { hidden?: boolean })[];
+  problems: (ProblemSummary & { hidden?: boolean })[];
   loggedIn: boolean;
   from?: VotedFrom;
   loginPath?: string;

@@ -204,6 +204,8 @@ mod tests {
             title,
             description: DESCRIPTION,
             place: None,
+            categories: &["salud"],
+            tags: "",
         };
         let operator = InMemoryOperator::default();
         let posted_at = NOW + Duration::days(1);
@@ -413,6 +415,8 @@ mod tests {
             title: NEW_TITLE,
             description: DESCRIPTION,
             place: None,
+            categories: &["salud"],
+            tags: "",
         };
         let operator = InMemoryOperator::default();
         block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();

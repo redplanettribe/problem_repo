@@ -49,6 +49,8 @@ mod tests {
             title,
             description: "What happens.",
             place: None,
+            categories: &["salud"],
+            tags: "",
         };
         let operator = InMemoryOperator::default();
         block_on(post_problem(&site(), problems, &operator, request, at)).unwrap();

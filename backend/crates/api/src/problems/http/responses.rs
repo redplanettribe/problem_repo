@@ -1,6 +1,8 @@
 //! The Problems' response DTOs. The slug, the excerpt and the folded **Username** are rules of the
 //! `domain` crate, applied in each `From` here because a read skips the domain otherwise.
 
+use std::collections::HashMap;
+
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -15,8 +17,8 @@ use domain::text;
 use crate::http::pagination::{Page, PageRequest};
 use crate::http::wait::WaitResponse;
 use crate::problems::infrastructure::{
-    ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
-    SIMILAR_PROBLEMS_MAX,
+    CategoryReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
+    ProblemSitemapEntryReadModel, SIMILAR_PROBLEMS_MAX,
 };
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
@@ -70,6 +72,12 @@ pub struct ProblemResponse {
     /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
+    /// The **Categories** it is filed under, one to three, in the list's order; none for a
+    /// Problem posted before Categories existed, until its poster edits it.
+    pub categories: Vec<CategoryResponse>,
+    /// The display form of each **Tag** it carries, at most six, alphabetical by folded form:
+    /// capitals and accents do not move a Tag.
+    pub tags: Vec<String>,
     /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
     pub images: Vec<ProblemImageResponse>,
     /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
@@ -79,10 +87,13 @@ pub struct ProblemResponse {
 }
 
 impl ProblemResponse {
-    /// The Problem `problem`, holding `images` in upload order, as read by a Member the
-    /// upload `cap` refuses one more **Image** from, if one does.
+    /// The Problem `problem`, filed under `categories` in the list's order, carrying `tags`
+    /// in their order and holding `images` in upload order, as read by a Member the upload
+    /// `cap` refuses one more **Image** from, if one does.
     pub fn new(
         problem: ProblemReadModel,
+        categories: Vec<CategoryReadModel>,
+        tags: Vec<String>,
         images: Vec<ProblemImageReadModel>,
         cap: Option<CapReached>,
     ) -> Self {
@@ -105,8 +116,31 @@ impl ProblemResponse {
             edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+            categories: categories.into_iter().map(CategoryResponse::from).collect(),
+            tags,
             images: images.into_iter().map(ProblemImageResponse::from).collect(),
             image_adding,
+        }
+    }
+}
+
+/// A **Category**: one of the subjects maintainers define, which a Problem is filed under.
+// Named `Category` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = Category)]
+pub struct CategoryResponse {
+    /// What names it in an address: lowercase words joined by hyphens; never changed.
+    pub slug: String,
+    /// Its name, in Spanish, as the site shows it; it may change.
+    pub name: String,
+}
+
+impl From<CategoryReadModel> for CategoryResponse {
+    fn from(category: CategoryReadModel) -> Self {
+        Self {
+            slug: category.slug,
+            name: category.name,
         }
     }
 }
@@ -241,13 +275,13 @@ impl From<String> for PostedByResponse {
     }
 }
 
-/// A Problem as the list shows it: the excerpt instead of the whole description, which only its
-/// own page carries.
-// Named `ProblemListItem` in the API contract, as `ProblemResponse` is named `Problem`.
+/// A Problem as every list shows it: the excerpt instead of the whole description, which only
+/// its own page carries.
+// Named `ProblemSummary` in the API contract, as `ProblemResponse` is named `Problem`.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[schema(as = ProblemListItem)]
-pub struct ProblemListItemResponse {
+#[schema(as = ProblemSummary)]
+pub struct ProblemSummaryResponse {
     /// A UUIDv7, so ids sort by creation time.
     pub id: Uuid,
     /// The public number its address carries, from 1; never changed and never given to
@@ -282,7 +316,7 @@ pub struct ProblemListItemResponse {
     pub voted_by_me: bool,
 }
 
-impl From<ProblemReadModel> for ProblemListItemResponse {
+impl From<ProblemReadModel> for ProblemSummaryResponse {
     fn from(problem: ProblemReadModel) -> Self {
         Self {
             id: problem.id,
@@ -297,6 +331,42 @@ impl From<ProblemReadModel> for ProblemListItemResponse {
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
         }
+    }
+}
+
+/// A Problem as the list and the search results show it: as every list does, with the
+/// **Categories** it is filed under, but not its **Tags**, which only its own page carries.
+// Named `ProblemListItem` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemListItem)]
+pub struct ProblemListItemResponse {
+    #[serde(flatten)]
+    pub summary: ProblemSummaryResponse,
+    /// The **Categories** it is filed under, in the list's order; none for a Problem posted
+    /// before Categories existed.
+    pub categories: Vec<CategoryResponse>,
+}
+
+impl ProblemListItemResponse {
+    /// Each of `problems`, in its order, with the **Categories** `categories` holds for it by
+    /// its id.
+    pub fn each(
+        problems: Vec<ProblemReadModel>,
+        mut categories: HashMap<Uuid, Vec<CategoryReadModel>>,
+    ) -> Vec<Self> {
+        problems
+            .into_iter()
+            .map(|problem| Self {
+                categories: categories
+                    .remove(&problem.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(CategoryResponse::from)
+                    .collect(),
+                summary: ProblemSummaryResponse::from(problem),
+            })
+            .collect()
     }
 }
 
@@ -408,11 +478,17 @@ pub struct ProblemSearchResultsResponse {
     pub similar: bool,
 }
 
-impl From<(ProblemSearchReadModel, PageRequest, String)> for ProblemSearchResultsResponse {
-    /// What a search found, on the page asked for, for the words as cleaned. Similar Problems are
-    /// one page whatever page was asked for, with `total` the number listed, so the answer
-    /// describes what it holds.
-    fn from((found, page, query): (ProblemSearchReadModel, PageRequest, String)) -> Self {
+impl ProblemSearchResultsResponse {
+    /// What a search found, on the page asked for, for the words as cleaned, each Problem with
+    /// the **Categories** `categories` holds for it by its id. Similar Problems are one page
+    /// whatever page was asked for, with `total` the number listed, so the answer describes
+    /// what it holds.
+    pub fn new(
+        found: ProblemSearchReadModel,
+        page: PageRequest,
+        query: String,
+        categories: HashMap<Uuid, Vec<CategoryReadModel>>,
+    ) -> Self {
         let (page, problems, total, similar) = match found {
             ProblemSearchReadModel::Matched { problems, total } => (page, problems, total, false),
             // Similar to nothing answers as a search that matched nothing, on the page asked for.
@@ -428,10 +504,7 @@ impl From<(ProblemSearchReadModel, PageRequest, String)> for ProblemSearchResult
                 (one_page, problems, listed, true)
             }
         };
-        let items = problems
-            .into_iter()
-            .map(ProblemListItemResponse::from)
-            .collect();
+        let items = ProblemListItemResponse::each(problems, categories);
         Self {
             page: Page::new(page, items, total),
             query,
@@ -488,15 +561,15 @@ impl PublicPageResponse {
     }
 }
 
-/// A Problem as a **Public page** lists it: as the list shows it, and whether a maintainer hid
-/// it.
+/// A Problem as a **Public page** lists it: as every list shows it, with neither its
+/// **Categories** nor its **Tags**, and whether a maintainer hid it.
 // Named `PublicPageProblem` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = PublicPageProblem)]
 pub struct PublicPageProblemResponse {
     #[serde(flatten)]
-    pub item: ProblemListItemResponse,
+    pub item: ProblemSummaryResponse,
     /// Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
     /// Problem, so only they are ever sent `true`; why it was hidden is never sent.
     pub hidden: bool,
@@ -506,7 +579,7 @@ impl From<ProblemReadModel> for PublicPageProblemResponse {
     fn from(problem: ProblemReadModel) -> Self {
         Self {
             hidden: problem.hidden,
-            item: ProblemListItemResponse::from(problem),
+            item: ProblemSummaryResponse::from(problem),
         }
     }
 }

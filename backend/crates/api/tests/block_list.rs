@@ -73,7 +73,7 @@ async fn post_a_problem(pool: &PgPool, cookie: &str) -> String {
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header(header::COOKIE, cookie)
         .body(Body::from(
-            "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.",
+            "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
         ))
         .unwrap();
     let posted = Site::new(pool).send_from(NODE_PEER, request).await;

@@ -23,7 +23,8 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
-    CapsInForce, Hiding, ListedRemoval, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, ProblemError, ProblemText,
+    RemovalRecord, Remover, Tags,
 };
 use crate::reports::ReportReason;
 
@@ -32,8 +33,28 @@ use crate::reports::ReportReason;
 pub struct Post {
     pub number: i64,
     pub problem: Problem,
+    /// The slugs of the **Categories** it is filed under, in the list's order.
+    pub categories: Vec<String>,
+    /// The display forms of the **Tags** it carries, as they were handed over.
+    pub tags: Vec<String>,
     pub posted_by: MemberId,
 }
+
+/// The slugs of the **Categories** the fake knows, in the list's order: the site's twelve.
+pub const CATEGORIES: [&str; 12] = [
+    "movilidad",
+    "seguridad",
+    "basura",
+    "servicios-basicos",
+    "espacio-publico",
+    "salud",
+    "educacion",
+    "medio-ambiente",
+    "tramites",
+    "economia",
+    "comunidad",
+    "otro",
+];
 
 /// The state of each **Problem**, by number, the ones **Members** posted, the **Votes**,
 /// **Reports** and **Images** on them and the records of the **Removed** ones, kept in memory. It can be told
@@ -257,9 +278,16 @@ impl ProblemRepository for InMemoryProblems {
         Ok(self.change(number, hidden, ProblemState::Shown))
     }
 
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
+        self.check()?;
+        Ok(CATEGORIES.map(str::to_owned).to_vec())
+    }
+
     async fn post(
         &self,
         problem: &Problem,
+        categories: &CategoryChoice,
+        tags: &Tags,
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError> {
@@ -289,6 +317,12 @@ impl ProblemRepository for InMemoryProblems {
         self.posts.borrow_mut().push(Post {
             number,
             problem: problem.clone(),
+            categories: categories.slugs().to_vec(),
+            tags: tags
+                .as_slice()
+                .iter()
+                .map(|tag| tag.display().to_owned())
+                .collect(),
             posted_by,
         });
         Ok(Posting::Posted {
@@ -524,6 +558,8 @@ pub fn betos_problem() -> InMemoryProblems {
         title: TITLE,
         description: "The nearest one is an hour away.",
         place: None,
+        categories: &["salud"],
+        tags: "",
     };
     let operator = InMemoryOperator::default();
     block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();

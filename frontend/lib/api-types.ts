@@ -410,7 +410,8 @@ export interface paths {
         };
         /**
          * One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
-         *     whole description, its count of **Votes**, and whether the logged-in Member asking holds one.
+         *     whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
+         *     the **Categories** it is filed under, but not its **Tags**.
          * @description A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
          *     order, so a Problem may move between pages while someone pages.
          */
@@ -428,7 +429,16 @@ export interface paths {
          *     `/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed
          *     breaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120
          *     characters), `descripcion` (blank description), `descripcion-larga` (over 5,000
-         *     characters) or `lugar-largo` (Place over 80 characters). The Member already posted a
+         *     characters) or `lugar-largo` (Place over 80 characters). The Categories ticked break a
+         *     rule, a slug the list does not hold counting as not ticked: `categoria` (none),
+         *     `categorias-demasiadas` (more than three) or `categoria-otro` ("otro" with another). The
+         *     Tags break a rule, once split on commas, cleaned as the title is, empty ones dropped and
+         *     repeats that differ only in capitals or accents merged into the first:
+         *     `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
+         *     spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to
+         *     40 characters) or `etiquetas-demasiadas` (more than six). No Tags at all is no refusal. A
+         *     Tag nobody has used comes into being with the post; one that exists is reused, whatever
+         *     spelling was typed, and keeps the display form it has. The Member already posted a
          *     Problem with the same title and description, as stored, that is still on the site, a
          *     Hidden one included, and whatever its Place: within the last 10 minutes, the post is
          *     answered as a success that leads to that Problem; before that, `Location` is
@@ -443,6 +453,26 @@ export interface paths {
          *     is also emailed to the Operator as a warning, and a failed email changes nothing.
          */
         post: operations["postProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every Category a Problem may be filed under, in the list's order, which the posting form
+         *     shows as its boxes. "Otro", for a Problem that fits no other, is the last.
+         */
+        get: operations["listCategories"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -539,7 +569,9 @@ export interface paths {
         };
         /**
          * One Problem in full, by the public number its address carries (ADR 0018), with its count of
-         *     **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+         *     **Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed
+         *     under in the list's order, its **Tags** alphabetical by folded form, its Images in upload
+         *     order,
          *     and, for the Member it was posted by, whether they may add one more and if not why: it is
          *     Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
          *     theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
@@ -569,7 +601,7 @@ export interface paths {
         /**
          * The logged-in Member edits the title, description and Place of a Problem they posted, then
          *     the browser is sent back to its page.
-         * @description The edit form is a plain HTML form that posts the posting form's three fields here, so
+         * @description The edit form is a plain HTML form that posts a Problem's title, description and Place here, so
          *     every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
          *     The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
          *     text, keeps no earlier version, marks the Problem edited and moves its last change; there is
@@ -833,6 +865,13 @@ export interface components {
          * @enum {string}
          */
         AvatarSettingRefusal: "blocked" | "siteWide" | "perDay";
+        /** @description A **Category**: one of the subjects maintainers define, which a Problem is filed under. */
+        Category: {
+            /** @description Its name, in Spanish, as the site shows it; it may change. */
+            name: string;
+            /** @description What names it in an address: lowercase words joined by hyphens; never changed. */
+            slug: string;
+        };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
             /**
@@ -961,54 +1000,13 @@ export interface components {
             username?: string;
         };
         Page_ProblemListItem: {
-            items: {
+            items: (components["schemas"]["ProblemSummary"] & {
                 /**
-                 * Format: date-time
-                 * @description RFC 3339.
+                 * @description The **Categories** it is filed under, in the list's order; none for a Problem posted
+                 *     before Categories existed.
                  */
-                createdAt: string;
-                /**
-                 * @description The start of the description read as one line: at most 280 characters, ending in "…"
-                 *     when anything was cut.
-                 */
-                excerpt: string;
-                /**
-                 * Format: uuid
-                 * @description A UUIDv7, so ids sort by creation time.
-                 */
-                id: string;
-                /**
-                 * Format: int64
-                 * @description The public number its address carries, from 1; never changed and never given to
-                 *     another Problem (ADR 0018).
-                 */
-                number: number;
-                /** @description Where it occurs, in the words of the Member who posted it; null when they gave none. */
-                place: string | null;
-                postedBy: components["schemas"]["PostedBy"] | null;
-                /**
-                 * @description The decorative part of its address, derived from the current title: lowercase `a` to
-                 *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
-                 *     nothing usable (ADR 0018).
-                 */
-                slug: string;
-                title: string;
-                /**
-                 * Format: date-time
-                 * @description RFC 3339.
-                 */
-                updatedAt: string;
-                /**
-                 * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
-                 *     logged in.
-                 */
-                votedByMe: boolean;
-                /**
-                 * Format: int64
-                 * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included.
-                 */
-                votes: number;
-            }[];
+                categories: components["schemas"]["Category"][];
+            })[];
             /** Format: int32 */
             page: number;
             /**
@@ -1023,7 +1021,7 @@ export interface components {
             total: number;
         };
         Page_PublicPageProblem: {
-            items: (components["schemas"]["ProblemListItem"] & {
+            items: (components["schemas"]["ProblemSummary"] & {
                 /**
                  * @description Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
                  *     Problem, so only they are ever sent `true`; why it was hidden is never sent.
@@ -1076,6 +1074,11 @@ export interface components {
         /** @description A concrete need someone in the community has, in full, as its own page shows it. */
         Problem: {
             /**
+             * @description The **Categories** it is filed under, one to three, in the list's order; none for a
+             *     Problem posted before Categories existed, until its poster edits it.
+             */
+            categories: components["schemas"]["Category"][];
+            /**
              * Format: date-time
              * @description RFC 3339.
              */
@@ -1126,6 +1129,11 @@ export interface components {
              *     nothing usable (ADR 0018).
              */
             slug: string;
+            /**
+             * @description The display form of each **Tag** it carries, at most six, alphabetical by folded form:
+             *     capitals and accents do not move a Tag.
+             */
+            tags: string[];
             title: string;
             /**
              * Format: date-time
@@ -1159,6 +1167,12 @@ export interface components {
          *     answered by the rule it then breaks.
          */
         ProblemForm: {
+            /**
+             * @description "¿De qué trata?": the slug of each **Category** ticked, the field repeated once per box.
+             *     One to three are required, and "otro" goes alone; a slug the list does not hold counts
+             *     as not ticked.
+             */
+            category?: string[];
             /** @description "Cuéntalo con detalle": required, at most 5,000 characters once cleaned. */
             description?: string;
             /**
@@ -1166,6 +1180,11 @@ export interface components {
              *     cleaned; it may be empty or absent, and is then no Place.
              */
             place?: string;
+            /**
+             * @description "Etiquetas (opcional)": the **Tags**, as typed, separated by commas; at most six once
+             *     repeats are merged, each 2 to 30 letters, digits, single spaces or hyphens.
+             */
+            tags?: string;
             /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
             title?: string;
         };
@@ -1193,10 +1212,61 @@ export interface components {
             width: number;
         };
         /**
-         * @description A Problem as the list shows it: the excerpt instead of the whole description, which only its
-         *     own page carries.
+         * @description A Problem as the list and the search results show it: as every list does, with the
+         *     **Categories** it is filed under, but not its **Tags**, which only its own page carries.
          */
-        ProblemListItem: {
+        ProblemListItem: components["schemas"]["ProblemSummary"] & {
+            /**
+             * @description The **Categories** it is filed under, in the list's order; none for a Problem posted
+             *     before Categories existed.
+             */
+            categories: components["schemas"]["Category"][];
+        };
+        /**
+         * @description What a search found: one page of Problems as the list shows them, best match first, with the
+         *     words searched.
+         */
+        ProblemSearchResults: components["schemas"]["Page_ProblemListItem"] & {
+            /**
+             * @description The words searched, as cleaned: control characters and line breaks made spaces, runs of
+             *     spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+             *     to search.
+             */
+            query: string;
+            /**
+             * @description Whether `items` are similar Problems rather than exact matches, offered when nothing
+             *     matched exactly; then `total` is how many are listed.
+             */
+            similar: boolean;
+        };
+        /**
+         * @description What the sitemap lists for a Problem: what its address is built from, and when it last
+         *     changed.
+         */
+        ProblemSitemapEntry: {
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1; never changed and never given to
+             *     another Problem (ADR 0018).
+             */
+            number: number;
+            /**
+             * @description The decorative part of its address, derived from the current title: lowercase `a` to
+             *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
+             *     nothing usable (ADR 0018).
+             */
+            slug: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            updatedAt: string;
+        };
+        /**
+         * @description A Problem as every list shows it: the excerpt instead of the whole description, which only
+         *     its own page carries.
+         */
+        ProblemSummary: {
             /**
              * Format: date-time
              * @description RFC 3339.
@@ -1245,44 +1315,19 @@ export interface components {
             votes: number;
         };
         /**
-         * @description What a search found: one page of Problems as the list shows them, best match first, with the
-         *     words searched.
+         * @description What the edit form posts: the posting form's text, without how the **Problem** is filed. A
+         *     field the form leaves out is read as empty, so it is answered by the rule it then breaks.
          */
-        ProblemSearchResults: components["schemas"]["Page_ProblemListItem"] & {
+        ProblemTextForm: {
+            /** @description The description: required, at most 5,000 characters once cleaned. */
+            description?: string;
             /**
-             * @description The words searched, as cleaned: control characters and line breaks made spaces, runs of
-             *     spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
-             *     to search.
+             * @description The Place, in the Member's own words, at most 80 characters once cleaned; it may be
+             *     empty or absent, and is then no Place.
              */
-            query: string;
-            /**
-             * @description Whether `items` are similar Problems rather than exact matches, offered when nothing
-             *     matched exactly; then `total` is how many are listed.
-             */
-            similar: boolean;
-        };
-        /**
-         * @description What the sitemap lists for a Problem: what its address is built from, and when it last
-         *     changed.
-         */
-        ProblemSitemapEntry: {
-            /**
-             * Format: int64
-             * @description The public number its address carries, from 1; never changed and never given to
-             *     another Problem (ADR 0018).
-             */
-            number: number;
-            /**
-             * @description The decorative part of its address, derived from the current title: lowercase `a` to
-             *     `z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves
-             *     nothing usable (ADR 0018).
-             */
-            slug: string;
-            /**
-             * Format: date-time
-             * @description RFC 3339.
-             */
-            updatedAt: string;
+            place?: string;
+            /** @description The title: required, at most 120 characters once cleaned. */
+            title?: string;
         };
         /**
          * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
@@ -2272,6 +2317,35 @@ export interface operations {
             };
         };
     };
+    listCategories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every Category, in the list's order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"][];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     readPostingState: {
         parameters: {
             query?: never;
@@ -2441,7 +2515,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/x-www-form-urlencoded": components["schemas"]["ProblemForm"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProblemTextForm"];
             };
         };
         responses: {

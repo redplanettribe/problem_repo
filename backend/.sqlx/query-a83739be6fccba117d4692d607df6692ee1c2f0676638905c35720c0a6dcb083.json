@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tags (id, folded, display)\n         SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])\n         ON CONFLICT (folded) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a83739be6fccba117d4692d607df6692ee1c2f0676638905c35720c0a6dcb083"
+}

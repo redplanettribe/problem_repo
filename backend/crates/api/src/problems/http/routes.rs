@@ -18,10 +18,11 @@ use super::address::problem_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
-use super::requests::{ListOrderParams, ProblemForm, SearchParams, VoteForm};
+use super::requests::{ListOrderParams, ProblemForm, ProblemTextForm, SearchParams, VoteForm};
 use super::responses::{
-    PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSearchResultsResponse,
-    ProblemSitemapEntryResponse, PublicPageProblemResponse, PublicPageResponse,
+    CategoryResponse, PostingStateResponse, ProblemListItemResponse, ProblemResponse,
+    ProblemSearchResultsResponse, ProblemSitemapEntryResponse, PublicPageProblemResponse,
+    PublicPageResponse,
 };
 use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
@@ -40,6 +41,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read))
         .routes(routes!(search))
         .routes(routes!(sitemap))
+        .routes(routes!(categories))
         .routes(routes!(posting_state))
         .routes(routes!(cast_vote))
         .routes(routes!(withdraw_vote))
@@ -139,7 +141,8 @@ async fn public_page(
 }
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
-/// whole description, its count of **Votes**, and whether the logged-in Member asking holds one.
+/// whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
+/// the **Categories** it is filed under, but not its **Tags**.
 ///
 /// A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
 /// order, so a Problem may move between pages while someone pages.
@@ -185,10 +188,9 @@ async fn list(
     )
     .await?;
     let total = infrastructure::count(&state.pool).await?;
-    let items = problems
-        .into_iter()
-        .map(ProblemListItemResponse::from)
-        .collect();
+    let ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
+    let categories = infrastructure::categories_of(&state.pool, &ids).await?;
+    let items = ProblemListItemResponse::each(problems, categories);
     Ok(Json(Page::new(page, items, total)))
 }
 
@@ -259,13 +261,17 @@ async fn search(
         fell_back = found.fell_back(),
         "a search ran"
     );
-    Ok(Json(ProblemSearchResultsResponse::from((
-        found, page, query,
-    ))))
+    let ids: Vec<Uuid> = found.problems().iter().map(|problem| problem.id).collect();
+    let categories = infrastructure::categories_of(&state.pool, &ids).await?;
+    Ok(Json(ProblemSearchResultsResponse::new(
+        found, page, query, categories,
+    )))
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
-/// **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+/// **Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed
+/// under in the list's order, its **Tags** alphabetical by folded form, its Images in upload
+/// order,
 /// and, for the Member it was posted by, whether they may add one more and if not why: it is
 /// Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
 /// theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
@@ -312,6 +318,11 @@ async fn read(
     let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
+    let categories = infrastructure::categories_of(&state.pool, &[problem.id])
+        .await?
+        .remove(&problem.id)
+        .unwrap_or_default();
+    let tags = infrastructure::tags_of(&state.pool, problem.id).await?;
     let images = infrastructure::images_of(&state.pool, problem.id).await?;
     // Only the poster is told whether they may add one more, so only theirs reads the caps.
     let cap = match member.filter(|_| problem.posted_by_me) {
@@ -320,7 +331,9 @@ async fn read(
         }
         None => None,
     };
-    Ok(Json(ProblemResponse::new(problem, images, cap)))
+    Ok(Json(ProblemResponse::new(
+        problem, categories, tags, images, cap,
+    )))
 }
 
 /// Every visible Problem's address and last change, in order of number, for the site's sitemap.
@@ -351,6 +364,33 @@ async fn sitemap(
         .map(ProblemSitemapEntryResponse::from)
         .collect();
     Ok(Json(entries))
+}
+
+/// Every Category a Problem may be filed under, in the list's order, which the posting form
+/// shows as its boxes. "Otro", for a Problem that fits no other, is the last.
+// The router matches this static path before `/{number}`, as it does `/sitemap`.
+#[utoipa::path(
+    get,
+    path = "/categories",
+    tag = "problems",
+    operation_id = "listCategories",
+    responses(
+        (status = OK, description = "Every Category, in the list's order", body = [CategoryResponse]),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn categories(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<CategoryResponse>>, AppError> {
+    let categories = infrastructure::categories(&state.pool).await?;
+    Ok(Json(
+        categories.into_iter().map(CategoryResponse::from).collect(),
+    ))
 }
 
 /// Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks
@@ -410,7 +450,16 @@ async fn posting_state(
 /// `/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed
 /// breaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120
 /// characters), `descripcion` (blank description), `descripcion-larga` (over 5,000
-/// characters) or `lugar-largo` (Place over 80 characters). The Member already posted a
+/// characters) or `lugar-largo` (Place over 80 characters). The Categories ticked break a
+/// rule, a slug the list does not hold counting as not ticked: `categoria` (none),
+/// `categorias-demasiadas` (more than three) or `categoria-otro` ("otro" with another). The
+/// Tags break a rule, once split on commas, cleaned as the title is, empty ones dropped and
+/// repeats that differ only in capitals or accents merged into the first:
+/// `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
+/// spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to
+/// 40 characters) or `etiquetas-demasiadas` (more than six). No Tags at all is no refusal. A
+/// Tag nobody has used comes into being with the post; one that exists is reused, whatever
+/// spelling was typed, and keeps the display form it has. The Member already posted a
 /// Problem with the same title and description, as stored, that is still on the site, a
 /// Hidden one included, and whatever its Place: within the last 10 minutes, the post is
 /// answered as a success that leads to that Problem; before that, `Location` is
@@ -462,13 +511,16 @@ async fn posting_state(
 async fn post_problem(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
-    form: Result<Form<ProblemForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     // Nobody logged in is the first check, so it answers before the body is read.
     let Some(CurrentMember(member)) = member else {
         return Ok(posting_outcome::log_in_first());
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = ProblemForm::from_fields(fields);
+    let categories: Vec<&str> = form.category.iter().map(String::as_str).collect();
     let request = PostingRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -476,6 +528,8 @@ async fn post_problem(
         title: &form.title,
         description: &form.description,
         place: Some(&form.place),
+        categories: &categories,
+        tags: &form.tags,
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
@@ -526,6 +580,9 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
             Ok(posting_outcome::blocked())
         }
         PostProblemError::Refused(error) => Ok(posting_outcome::refused(error)),
+        // Never which Category or Tag: a Tag can hold a name.
+        PostProblemError::Categories(error) => Ok(posting_outcome::categories_refused(error)),
+        PostProblemError::Tags(error) => Ok(posting_outcome::tags_refused(&error)),
         PostProblemError::Duplicate(number) => Ok(posting_outcome::duplicate(number)),
         PostProblemError::CapReached(reached) => {
             tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
@@ -539,7 +596,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
 /// The logged-in Member edits the title, description and Place of a Problem they posted, then
 /// the browser is sent back to its page.
 ///
-/// The edit form is a plain HTML form that posts the posting form's three fields here, so
+/// The edit form is a plain HTML form that posts a Problem's title, description and Place here, so
 /// every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
 /// The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
 /// text, keeps no earlier version, marks the Problem edited and moves its last change; there is
@@ -564,7 +621,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
     operation_id = "editProblem",
     security((), ("sessionCookie" = [])),
     params(("number" = i64, Path, description = "The Problem's public number, from 1")),
-    request_body(content = ProblemForm, content_type = "application/x-www-form-urlencoded"),
+    request_body(content = ProblemTextForm, content_type = "application/x-www-form-urlencoded"),
     responses(
         (
             status = SEE_OTHER,
@@ -605,7 +662,7 @@ async fn edit_problem(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    form: Result<Form<ProblemForm>, FormRejection>,
+    form: Result<Form<ProblemTextForm>, FormRejection>,
 ) -> Result<Response, AppError> {
     let number = number
         .ok()

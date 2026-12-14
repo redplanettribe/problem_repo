@@ -6,8 +6,8 @@ use domain::problems::application::{
     RemovedProblem, Removing,
 };
 use domain::problems::{
-    CapsInForce, Hiding, ListedRemoval, Problem, ProblemError, ProblemText, RemovalRecord, Remover,
-    StoredPosts,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, ProblemError, ProblemText,
+    RemovalRecord, Remover, StoredPosts, Tags,
 };
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
@@ -77,9 +77,18 @@ impl ProblemRepository for PgProblemRepository<'_> {
         Ok(shown.rows_affected() == 1)
     }
 
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError> {
+        sqlx::query_scalar!("SELECT slug FROM categories ORDER BY position")
+            .fetch_all(self.pool)
+            .await
+            .map_err(failed("read the Categories"))
+    }
+
     async fn post(
         &self,
         problem: &Problem,
+        categories: &CategoryChoice,
+        tags: &Tags,
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError> {
@@ -116,6 +125,8 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 Err(reached) => return Ok(Posting::CapReached(reached)),
             };
             let number = insert_problem(&mut transaction, problem, posted_by).await?;
+            file_under(&mut transaction, problem.id(), categories).await?;
+            tag_with(&mut transaction, problem.id(), tags).await?;
             transaction.commit().await?;
             Ok(Posting::Posted {
                 number,
@@ -544,6 +555,62 @@ async fn insert_problem(
     )
     .fetch_one(connection)
     .await
+}
+
+/// Files the **Problem** `problem_id` under `categories`.
+async fn file_under(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+    categories: &CategoryChoice,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO problem_categories (problem_id, category_slug)
+         SELECT $1, unnest($2::text[])",
+        problem_id,
+        categories.slugs(),
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Puts `tags` on the **Problem** `problem_id`, creating each **Tag** nobody has used yet.
+///
+/// A Tag that exists keeps its row and display form, whatever spelling was typed. Of two
+/// transactions creating the same Tag at once, the second waits on the unique folded form and,
+/// once the first commits, reuses its row; the id is issued here, never by the database.
+async fn tag_with(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+    tags: &Tags,
+) -> Result<(), sqlx::Error> {
+    if tags.as_slice().is_empty() {
+        return Ok(());
+    }
+    let (ids, (folded, display)): (Vec<Uuid>, (Vec<&str>, Vec<&str>)) = tags
+        .as_slice()
+        .iter()
+        .map(|tag| (Uuid::now_v7(), (tag.folded(), tag.display())))
+        .unzip();
+    sqlx::query!(
+        "INSERT INTO tags (id, folded, display)
+         SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])
+         ON CONFLICT (folded) DO NOTHING",
+        &ids,
+        &folded as &[&str],
+        &display as &[&str],
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO problem_tags (problem_id, tag_id)
+         SELECT $1, id FROM tags WHERE folded = ANY($2::text[])",
+        problem_id,
+        &folded as &[&str],
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// Logs why storage failed, since the use case is told only that it did.

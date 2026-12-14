@@ -2,15 +2,16 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
 //! refusal names why with a short code in the query string, for a duplicate the number of the
-//! **Problem** already posted, and for a cap the wait. The page picks the Spanish copy for the
-//! code. Nothing the Member typed travels in a URL, so the form comes back empty.
+//! **Problem** already posted, for a cap the wait, and for a **Tag** out of shape that Tag. The
+//! page picks the Spanish copy for the code. Nothing else the Member typed travels in a URL, so
+//! the form comes back empty.
 
 use axum::response::Response;
 use domain::problems::application::PostedProblem;
-use domain::problems::{CapReached, ProblemError, Wait};
+use domain::problems::{CapReached, CategoryError, ProblemError, TagError, Wait};
 
 use super::address::problem_path;
-use crate::http::redirect::see_other;
+use crate::http::redirect::{percent_encoded, see_other};
 
 /// The form that posts a **Problem**.
 const POSTING_PAGE: &str = "/publicar";
@@ -62,6 +63,41 @@ pub const fn refusal_code(error: ProblemError) -> &'static str {
     }
 }
 
+/// Back to the form, naming the rule the choice of **Categories** breaks.
+pub fn categories_refused(error: CategoryError) -> Response {
+    back_to_posting_page(category_refusal_code(error))
+}
+
+/// The code that names the rule the choice of **Categories** breaks.
+const fn category_refusal_code(error: CategoryError) -> &'static str {
+    match error {
+        CategoryError::NoneChosen => "categoria",
+        CategoryError::TooMany => "categorias-demasiadas",
+        CategoryError::OtherWithAnother => "categoria-otro",
+    }
+}
+
+/// How much of a **Tag** out of shape travels back in the URL: a Tag holds at most 30
+/// characters, so this shows the person what they typed and bounds the `Location` header.
+const NAMED_TAG_CHARACTERS: usize = 40;
+
+/// Back to the form, naming the rule the **Tags** break, and the first **Tag** out of shape.
+pub fn tags_refused(error: &TagError) -> Response {
+    back_to_posting_page(&tag_refusal(error))
+}
+
+/// The code that names the rule the **Tags** break, with the first **Tag** out of shape as
+/// `etiqueta=<tag>`, percent-encoded.
+fn tag_refusal(error: &TagError) -> String {
+    match error {
+        TagError::OutOfShape { tag } => {
+            let named: String = tag.chars().take(NAMED_TAG_CHARACTERS).collect();
+            format!("etiqueta-forma&etiqueta={}", percent_encoded(&named))
+        }
+        TagError::TooMany => "etiquetas-demasiadas".to_owned(),
+    }
+}
+
 /// Back to the form, which links to the **Problem** numbered `number`: the **Member** posted
 /// the same one before.
 pub fn duplicate(number: i64) -> Response {
@@ -86,4 +122,44 @@ pub fn cap_reached(reached: CapReached) -> Response {
 
 fn back_to_posting_page(outcome: &str) -> Response {
     see_other(format!("{POSTING_PAGE}?error={outcome}"))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use axum::http::header;
+
+    use super::*;
+
+    fn location(response: &Response) -> &str {
+        response.headers()[header::LOCATION].to_str().unwrap()
+    }
+
+    #[test]
+    fn a_tag_out_of_shape_travels_back_percent_encoded() {
+        let error = TagError::OutOfShape {
+            tag: "#Peñón & co".to_owned(),
+        };
+
+        assert_eq!(
+            location(&tags_refused(&error)),
+            "/publicar?error=etiqueta-forma&etiqueta=%23Pe%C3%B1%C3%B3n%20%26%20co"
+        );
+    }
+
+    #[test]
+    fn only_the_first_40_characters_of_a_tag_out_of_shape_travel_back() {
+        let error = TagError::OutOfShape {
+            tag: "ñ".repeat(500),
+        };
+
+        assert_eq!(
+            location(&tags_refused(&error)),
+            format!(
+                "/publicar?error=etiqueta-forma&etiqueta={}",
+                "%C3%B1".repeat(40)
+            )
+        );
+    }
 }

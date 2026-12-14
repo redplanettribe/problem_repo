@@ -90,6 +90,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/members",
             "/api/v1/members/{username}/problems",
             "/api/v1/problems",
+            "/api/v1/problems/categories",
             "/api/v1/problems/posting",
             "/api/v1/problems/search",
             "/api/v1/problems/sitemap",
@@ -246,13 +247,13 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
 }
 
 #[test]
-fn editing_a_problem_takes_the_posting_form_and_the_session_cookie_and_answers_with_a_redirect() {
+fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let edit = &document["paths"]["/api/v1/problems/{number}/edit"]["post"];
 
     assert_eq!(
         edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
-        json!({ "$ref": "#/components/schemas/ProblemForm" })
+        json!({ "$ref": "#/components/schemas/ProblemTextForm" })
     );
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
@@ -383,8 +384,12 @@ fn the_list_and_the_search_carry_no_images() {
     let document = document();
     let schemas = &document["components"]["schemas"];
 
-    for schema in ["ProblemListItem", "PublicPageProblem"] {
-        let properties = schemas[schema].to_string();
+    let public_page_item = &schemas["Page_PublicPageProblem"]["properties"]["items"]["items"];
+    for (schema, properties) in [
+        ("ProblemListItem", schemas["ProblemListItem"].to_string()),
+        ("ProblemSummary", schemas["ProblemSummary"].to_string()),
+        ("PublicPageProblem", public_page_item.to_string()),
+    ] {
         assert!(!properties.contains("images"), "{schema}");
         assert!(!properties.contains("imageAdding"), "{schema}");
     }
@@ -501,7 +506,7 @@ fn the_search_answers_the_lists_page_with_the_words_searched_and_whether_they_ar
 fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    for schema in ["Problem", "ProblemListItem"] {
+    for schema in ["Problem", "ProblemSummary"] {
         let required = schemas[schema]["required"].as_array().unwrap();
 
         assert_eq!(
@@ -525,7 +530,7 @@ fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() 
 fn every_read_of_a_problem_carries_who_posted_it_as_typed_and_folded_or_null() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    for schema in ["Problem", "ProblemListItem"] {
+    for schema in ["Problem", "ProblemSummary"] {
         let posted_by = &schemas[schema]["properties"]["postedBy"]["oneOf"];
 
         assert_eq!(
@@ -616,7 +621,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
         json!(["items", "page", "perPage", "total"])
     );
     let item = &problems["properties"]["items"]["items"]["allOf"];
-    assert_eq!(item[0]["$ref"], "#/components/schemas/ProblemListItem");
+    assert_eq!(item[0]["$ref"], "#/components/schemas/ProblemSummary");
     assert_eq!(item[1]["properties"]["hidden"]["type"], "boolean");
     assert_eq!(item[1]["required"], json!(["hidden"]));
 }
@@ -802,4 +807,94 @@ fn reading_the_login_attempt_declares_the_login_cookie_and_its_404() {
         attempt["responses"]["404"]["content"]["application/problem+json"]["schema"]["$ref"],
         "#/components/schemas/ProblemDetails"
     );
+}
+
+#[test]
+fn posting_a_problem_takes_its_categories_repeated_and_its_tags_as_typed() {
+    let document = document();
+    let post = &document["paths"]["/api/v1/problems"]["post"];
+    let form = &document["components"]["schemas"]["ProblemForm"];
+
+    assert_eq!(
+        post["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
+        json!({ "$ref": "#/components/schemas/ProblemForm" })
+    );
+    // An array in a form body is, by OpenAPI's defaults, the field repeated once per value.
+    assert_eq!(
+        form["properties"]["category"],
+        json!({
+            "type": "array",
+            "items": { "type": "string" },
+            "description": form["properties"]["category"]["description"],
+        })
+    );
+    assert_eq!(form["properties"]["tags"]["type"], "string");
+    // A field the form leaves out is read as empty, so none is required.
+    assert!(form["required"].is_null(), "{form}");
+    for status in ["303", "400", "403"] {
+        assert!(post["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn the_categories_are_read_by_anyone_each_with_its_slug_and_name() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/problems/categories"]["get"];
+
+    assert_eq!(read["operationId"], "listCategories");
+    assert!(read["security"].is_null(), "{read}");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"],
+        json!({ "type": "array", "items": { "$ref": "#/components/schemas/Category" } })
+    );
+    assert_eq!(
+        document["components"]["schemas"]["Category"]["required"],
+        json!(["slug", "name"])
+    );
+}
+
+#[test]
+fn the_read_of_one_problem_carries_its_categories_and_its_tags() {
+    let document = document();
+    let problem = &document["components"]["schemas"]["Problem"];
+    let required = problem["required"].as_array().unwrap();
+
+    assert_eq!(
+        problem["properties"]["categories"]["items"],
+        json!({ "$ref": "#/components/schemas/Category" })
+    );
+    assert_eq!(
+        problem["properties"]["tags"]["items"],
+        json!({ "type": "string" })
+    );
+    assert!(required.contains(&json!("categories")));
+    assert!(required.contains(&json!("tags")));
+}
+
+#[test]
+fn the_list_and_the_search_carry_categories_and_the_public_page_neither_field() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let list_item = schemas["ProblemListItem"].to_string();
+    let public_page_item =
+        schemas["Page_PublicPageProblem"]["properties"]["items"]["items"].to_string();
+
+    assert!(list_item.contains("\"categories\""), "{list_item}");
+    assert!(!list_item.contains("\"tags\""), "{list_item}");
+    assert_eq!(
+        schemas["ProblemSearchResults"]["allOf"][0]["$ref"],
+        "#/components/schemas/Page_ProblemListItem"
+    );
+    for field in ["categories", "tags"] {
+        assert!(
+            !schemas["ProblemSummary"]
+                .to_string()
+                .contains(&format!("\"{field}\"")),
+            "{field}"
+        );
+        assert!(
+            !public_page_item.contains(&format!("\"{field}\"")),
+            "{field}"
+        );
+    }
 }

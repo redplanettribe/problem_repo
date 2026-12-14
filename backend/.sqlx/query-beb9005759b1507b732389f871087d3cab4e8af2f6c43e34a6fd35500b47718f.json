@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO problem_tags (problem_id, tag_id)\n         SELECT $1, id FROM tags WHERE folded = ANY($2::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "beb9005759b1507b732389f871087d3cab4e8af2f6c43e34a6fd35500b47718f"
+}

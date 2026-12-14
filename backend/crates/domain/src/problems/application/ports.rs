@@ -4,8 +4,8 @@ use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
-    CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Problem, ProblemError, ProblemText,
-    Remover, StoredPosts,
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, PostingCap, Problem,
+    ProblemError, ProblemText, Remover, StoredPosts, Tags,
 };
 
 /// Whether a stored **Problem** is in view or **Hidden**.
@@ -132,10 +132,18 @@ pub trait ProblemRepository {
     /// **Hidden**, and answers whether it did.
     async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 
-    /// Stores `problem` as posted by the **Member** `posted_by`, unless they already posted
-    /// one with the same title and description that is still on the site, a **Hidden** one
-    /// included; the **Place** is not compared. When there are several, the latest is
-    /// answered.
+    /// The slugs of every **Category** maintainers defined, in the list's order: what a
+    /// choice of **Categories** is judged against.
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError>;
+
+    /// Stores `problem` as posted by the **Member** `posted_by`, filed under `categories` and
+    /// carrying `tags`, unless they already posted one with the same title and description
+    /// that is still on the site, a **Hidden** one included; the **Place** is not compared,
+    /// nor how it is filed. When there are several, the latest is answered.
+    ///
+    /// A **Tag** nobody has used comes into being with the post, unique on its folded form; one
+    /// that exists is reused, whatever spelling was typed, and keeps the display form it has.
+    /// Of two posts at once with the same new Tag, one creates it and the other reuses it.
     ///
     /// When there is none, `caps` judge the post against every **Problem** posted after
     /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones and
@@ -149,6 +157,8 @@ pub trait ProblemRepository {
     async fn post(
         &self,
         problem: &Problem,
+        categories: &CategoryChoice,
+        tags: &Tags,
         posted_by: MemberId,
         caps: &CapsInForce,
     ) -> Result<Posting, RepositoryError>;

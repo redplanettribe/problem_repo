@@ -447,7 +447,7 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
     let response = post(
         &pool,
         &ana,
-        "title=Baches+en+la+calle&description=Desde+enero.",
+        "title=Baches+en+la+calle&description=Desde+enero.&category=salud",
     )
     .await;
 
@@ -463,7 +463,7 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
 
 /// The body of a **Problem** of its own, titled `Problema <n>`.
 fn problem_form(n: u32) -> String {
-    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.")
+    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.&category=salud")
 }
 
 /// Lets `interval` (Postgres syntax, such as `1 hour`) pass for every **Problem** stored and
@@ -619,7 +619,7 @@ async fn the_same_problem_is_posted_again_after_its_removal_and_counts_toward_th
     let again = post(
         &pool,
         &ana,
-        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.",
+        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
     )
     .await;
 

@@ -32,6 +32,23 @@ pub struct ProblemReadModel {
     pub voted_by_me: bool,
 }
 
+/// A **Category**, as the list of them and a Problem's read show it.
+#[derive(Debug, Clone)]
+pub struct CategoryReadModel {
+    /// What names it in an address; never changed.
+    pub slug: String,
+    /// Its Spanish name, which may change.
+    pub name: String,
+}
+
+/// A **Category** a Problem is filed under, as the reads of several Problems at once find it.
+#[derive(Debug)]
+pub struct FiledCategoryReadModel {
+    pub problem_id: Uuid,
+    pub slug: String,
+    pub name: String,
+}
+
 /// An **Image** of a Problem as its read shows it.
 #[derive(Debug)]
 pub struct ProblemImageReadModel {
@@ -78,6 +95,13 @@ pub enum ProblemSearchReadModel {
 }
 
 impl ProblemSearchReadModel {
+    /// The Problems found, matching or similar.
+    pub fn problems(&self) -> &[ProblemReadModel] {
+        match self {
+            Self::Matched { problems, .. } | Self::Similar(problems) => problems,
+        }
+    }
+
     /// How many Problems matched exactly across every page: 0 when it fell back.
     pub fn matched(&self) -> i64 {
         match self {

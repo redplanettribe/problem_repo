@@ -425,6 +425,7 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
     assert_eq!(
         fields,
         [
+            "categories",
             "createdAt",
             "description",
             "editedAt",
@@ -438,6 +439,7 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
             "postedBy",
             "postedByMe",
             "slug",
+            "tags",
             "title",
             "updatedAt",
             "votedByMe",

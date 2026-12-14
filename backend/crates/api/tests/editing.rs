@@ -514,7 +514,7 @@ async fn an_edit_counts_toward_no_posting_cap(pool: PgPool) {
         .header(header::CONTENT_TYPE, FORM)
         .header(header::COOKIE, &ana.cookie)
         .body(Body::from(
-            "title=Basura+en+la+esquina&description=Cada+lunes.",
+            "title=Basura+en+la+esquina&description=Cada+lunes.&category=salud",
         ))
         .unwrap();
     let posted = Site::new(&pool).send_from(NODE_PEER, request).await;

@@ -6,7 +6,10 @@ use crate::members::Member;
 use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
-use crate::problems::{CapReached, PostingCap, PostingCaps, Problem, ProblemError};
+use crate::problems::{
+    CapReached, CategoryChoice, CategoryError, PostingCap, PostingCaps, Problem, ProblemError,
+    TagError, Tags,
+};
 
 /// How long after a **Member** posts a **Problem** the same one posted again is taken for the
 /// same form sent twice, as by a second click on a slow connection, and answered as a success
@@ -28,6 +31,10 @@ pub struct PostingRequest<'a> {
     pub description: &'a str,
     /// The **Place**, as typed, if the form had one.
     pub place: Option<&'a str>,
+    /// The slugs of the **Categories** ticked, in any order.
+    pub categories: &'a [&'a str],
+    /// The **Tags**, as typed in their one field, separated by commas.
+    pub tags: &'a str,
 }
 
 /// A **Problem** on the site that a post leads to.
@@ -53,7 +60,7 @@ pub enum ProblemPosted {
 }
 
 /// Why a **Problem** was not posted. Nothing was stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PostProblemError {
     /// The **Member**'s consent is to an older **Privacy notice**, which they must accept
     /// again first (ADR 0014).
@@ -65,6 +72,12 @@ pub enum PostProblemError {
     /// What was typed breaks a rule of the **Problem** entity.
     #[error(transparent)]
     Refused(#[from] ProblemError),
+    /// The choice of **Categories** breaks a rule (ADR 0026).
+    #[error(transparent)]
+    Categories(#[from] CategoryError),
+    /// What was typed as **Tags** breaks a rule (ADR 0026).
+    #[error(transparent)]
+    Tags(#[from] TagError),
     /// The **Member** already posted the same **Problem** before the [`REPEAT_WINDOW`]; this
     /// is its number.
     #[error("the Member already posted this Problem")]
@@ -84,7 +97,10 @@ pub enum PostProblemError {
 ///
 /// The checks run in this order, and the first that fails answers: the Member's consent is to
 /// the Privacy notice in force; they may write, as [`may_write`] answers; what they typed
-/// keeps the entity's rules, once cleaned; and they have not already posted a **Problem** with
+/// keeps the entity's rules, once cleaned, the title's, the description's and the **Place's**
+/// in that order; the **Categories** ticked are a choice [`CategoryChoice`] accepts, a slug the
+/// list does not hold counting as not ticked; the **Tags** typed are ones [`Tags::from_field`]
+/// accepts, none at all included; and they have not already posted a **Problem** with
 /// the same title and description, as stored, that is still on the site, a **Hidden** one
 /// included. Such a Problem posted within the [`REPEAT_WINDOW`] is answered as
 /// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The
@@ -119,12 +135,18 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
         request.place,
         now,
     )?;
+    let known = problems.category_slugs().await?;
+    let categories = CategoryChoice::new(request.categories, &known)?;
+    let tags = Tags::from_field(request.tags)?;
     let posted = |number| PostedProblem {
         number,
         title: problem.title().to_owned(),
     };
     let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
-    match problems.post(&problem, member.id(), &caps).await? {
+    match problems
+        .post(&problem, &categories, &tags, member.id(), &caps)
+        .await?
+    {
         Posting::Posted {
             number,
             fills_site_cap: None,
@@ -164,7 +186,7 @@ mod tests {
     use crate::members::Block;
     use crate::members::application::fakes::InMemoryOperator;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
-    use crate::problems::{Hiding, Remover, Wait};
+    use crate::problems::{CategoryError, Hiding, Remover, TagError, Wait};
     use crate::reports::ReportReason;
 
     /// The version of the **Privacy notice** the fake Members consented to.
@@ -204,6 +226,8 @@ mod tests {
             title: TITLE,
             description: DESCRIPTION,
             place: None,
+            categories: &["salud"],
+            tags: "",
         }
     }
 
@@ -275,6 +299,8 @@ mod tests {
             [Post {
                 number: 1,
                 problem: expected,
+                categories: vec!["salud".to_owned()],
+                tags: Vec::new(),
                 posted_by: ana.id(),
             }]
         );
@@ -386,6 +412,161 @@ mod tests {
             posted,
             Err(PostProblemError::Refused(ProblemError::PlaceTooLong))
         );
+    }
+
+    #[test]
+    fn a_problem_is_filed_under_its_categories_in_the_lists_order_and_carries_its_tags() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let typed = PostingRequest {
+            categories: &["educacion", "movilidad", "salud"],
+            tags: " Ciclovía, la   floresta,, ciclovia ,",
+            ..request(&ana, 1)
+        };
+
+        let posted = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+        let stored = &problems.posts()[0];
+        assert_eq!(stored.categories, ["movilidad", "salud", "educacion"]);
+        assert_eq!(stored.tags, ["ciclovía", "la floresta"]);
+    }
+
+    #[test]
+    fn a_problem_with_one_category_and_no_tags_is_posted() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let typed = PostingRequest {
+            categories: &["otro"],
+            tags: " , ",
+            ..request(&ana, 1)
+        };
+
+        let posted = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+        assert_eq!(problems.posts()[0].categories, ["otro"]);
+        assert_eq!(problems.posts()[0].tags, Vec::<String>::new());
+    }
+
+    #[test]
+    fn each_broken_rule_of_the_categories_is_refused_with_its_error_and_stores_nothing() {
+        let ana = ana();
+        let cases: [(&[&str], CategoryError); 5] = [
+            (&[], CategoryError::NoneChosen),
+            (&["inventada"], CategoryError::NoneChosen),
+            (
+                &["movilidad", "seguridad", "basura", "salud"],
+                CategoryError::TooMany,
+            ),
+            (&["otro", "salud"], CategoryError::OtherWithAnother),
+            (
+                &["otro", "salud", "inventada"],
+                CategoryError::OtherWithAnother,
+            ),
+        ];
+        for (categories, error) in cases {
+            let problems = InMemoryProblems::default();
+            let typed = PostingRequest {
+                categories,
+                ..request(&ana, 1)
+            };
+
+            let posted = post(&site(), &problems, typed, NOW);
+
+            assert_eq!(
+                posted,
+                Err(PostProblemError::Categories(error)),
+                "{categories:?}"
+            );
+            assert_eq!(problems.posts(), []);
+        }
+    }
+
+    #[test]
+    fn a_tag_out_of_shape_is_refused_naming_the_first_and_stores_nothing() {
+        let ana = ana();
+        let problems = InMemoryProblems::default();
+        let typed = PostingRequest {
+            tags: "buses, #Quito, x",
+            ..request(&ana, 1)
+        };
+
+        let posted = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(
+            posted,
+            Err(PostProblemError::Tags(TagError::OutOfShape {
+                tag: "#Quito".to_owned()
+            }))
+        );
+        assert_eq!(problems.posts(), []);
+    }
+
+    #[test]
+    fn seven_tags_are_refused_and_six_with_a_repeat_pass() {
+        let ana = ana();
+        let seven = PostingRequest {
+            tags: "uno, dos, tres, cuatro, cinco, seis, siete",
+            ..request(&ana, 1)
+        };
+        let six_and_a_repeat = PostingRequest {
+            tags: "uno, dos, tres, cuatro, cinco, seis, UNO",
+            ..request(&ana, 1)
+        };
+
+        let refused_problems = InMemoryProblems::default();
+        let refused = post(&site(), &refused_problems, seven, NOW);
+        let passed_problems = InMemoryProblems::default();
+        let passed = post(&site(), &passed_problems, six_and_a_repeat, NOW);
+
+        assert_eq!(refused, Err(PostProblemError::Tags(TagError::TooMany)));
+        assert_eq!(refused_problems.posts(), []);
+        assert_eq!(passed, Ok(stored(1, TITLE)));
+        assert_eq!(passed_problems.posts()[0].tags.len(), 6);
+    }
+
+    #[test]
+    fn the_place_is_judged_before_the_categories_and_the_categories_before_the_tags() {
+        let ana = ana();
+        let long_place = "a".repeat(81);
+        let bad_place = PostingRequest {
+            place: Some(&long_place),
+            categories: &[],
+            tags: "#",
+            ..request(&ana, 1)
+        };
+        let no_category = PostingRequest {
+            categories: &[],
+            tags: "#",
+            ..request(&ana, 1)
+        };
+
+        let place_first = post(&site(), &InMemoryProblems::default(), bad_place, NOW);
+        let categories_next = post(&site(), &InMemoryProblems::default(), no_category, NOW);
+
+        assert_eq!(
+            place_first,
+            Err(PostProblemError::Refused(ProblemError::PlaceTooLong))
+        );
+        assert_eq!(
+            categories_next,
+            Err(PostProblemError::Categories(CategoryError::NoneChosen))
+        );
+    }
+
+    #[test]
+    fn the_categories_and_tags_are_judged_before_a_duplicate_is_looked_for() {
+        let ana = ana();
+        let problems = ana_posted_at(NOW - Duration::days(1));
+        let typed = PostingRequest {
+            tags: "uno, dos, tres, cuatro, cinco, seis, siete",
+            ..request(&ana, 2)
+        };
+
+        let posted = post(&site(), &problems, typed, NOW);
+
+        assert_eq!(posted, Err(PostProblemError::Tags(TagError::TooMany)));
     }
 
     #[test]

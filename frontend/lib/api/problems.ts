@@ -2,7 +2,9 @@ import type { components, paths } from "../api-types";
 import { api } from "./client";
 
 export type Problem = components["schemas"]["Problem"];
-/** A Problem as the list shows it: its excerpt, not its whole description. */
+/** A Problem as every list shows it: its excerpt, not its whole description. */
+export type ProblemSummary = components["schemas"]["ProblemSummary"];
+/** A Problem as the list and the search results show it: a summary and its Categories. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
 /** One page of the list: its Problems, the page's number, how many a page holds and how many in all. */
 export type ProblemListPage = components["schemas"]["Page_ProblemListItem"];

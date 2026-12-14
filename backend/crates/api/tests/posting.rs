@@ -24,7 +24,8 @@ const FORM: &str = "application/x-www-form-urlencoded";
 /// A Problem as a browser writes the form's body, with a Place.
 const STREETLIGHTS: &str = "title=Falta+alumbrado+en+el+parque\
                             &description=Desde+marzo+no+hay+luz.\
-                            &place=Chillogallo%2C+Quito";
+                            &place=Chillogallo%2C+Quito\
+                            &category=salud";
 
 /// The page of the first Problem posted, titled as [`STREETLIGHTS`] is.
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
@@ -137,7 +138,8 @@ async fn a_problem_is_stored_cleaned(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     let body = "title=++Falta++alumbrado%0Aen+el+parque++\
                 &description=++Desde+marzo.%0D%0A%0D%0A%0D%0A%0D%0ANo+hay+luz.++%0D%0A\
-                &place=+Chillogallo%2C+++Quito+";
+                &place=+Chillogallo%2C+++Quito+\
+                &category=salud";
 
     let response = post_as(&pool, &jose, body).await;
 
@@ -152,9 +154,14 @@ async fn a_problem_is_stored_cleaned(pool: PgPool) {
 async fn a_problem_with_a_blank_or_absent_place_is_stored_with_no_place(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 
-    post_as(&pool, &jose, "title=Uno&description=Uno.&place=+++").await;
+    post_as(
+        &pool,
+        &jose,
+        "title=Uno&description=Uno.&place=+++&category=salud",
+    )
+    .await;
     let_problems_age(&pool, "1 minute").await;
-    post_as(&pool, &jose, "title=Dos&description=Dos.").await;
+    post_as(&pool, &jose, "title=Dos&description=Dos.&category=salud").await;
 
     let places: Vec<Option<String>> = stored_problems(&pool)
         .await
@@ -245,13 +252,14 @@ async fn the_same_problem_posted_again_later_is_refused_as_a_duplicate_with_its_
     pool: PgPool,
 ) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, "title=Otro&description=Otro.").await;
+    post_as(&pool, &jose, "title=Otro&description=Otro.&category=salud").await;
     let_problems_age(&pool, "1 minute").await;
     post_as(&pool, &jose, STREETLIGHTS).await;
     let_problems_age(&pool, "10 minutes").await;
     let another_place = "title=Falta+alumbrado+en+el+parque\
                          &description=Desde+marzo+no+hay+luz.\
-                         &place=Quitumbe";
+                         &place=Quitumbe\
+                         &category=salud";
 
     let again = post_as(&pool, &jose, another_place).await;
 
@@ -379,7 +387,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 
 /// The body of a Problem of its own, titled `Problema <n>`.
 fn problem_number_of(n: u32) -> String {
-    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.")
+    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.&category=salud")
 }
 
 /// Ends `member`'s first day, by moving when they consented two days into the past.
