@@ -17,8 +17,15 @@ export function largeImagePath(key: string): string {
 /** Whether the poster may add one more Image to a Problem, and if not why, as its read says. */
 export type ImageAdding = components["schemas"]["ImageAdding"];
 
-/** The most Images a Problem holds, as the API's limit has it. */
+/** The most Images a Problem holds: the API's `domain::images::IMAGES_PER_PROBLEM_MAX`. */
 export const IMAGES_PER_PROBLEM_MAX = 3;
+
+/**
+ * The most characters an Image's description may have: the API's
+ * `domain::images::DESCRIPTION_CHARS_MAX`. The description is one line, so a browser counts
+ * it as the API does.
+ */
+export const IMAGE_DESCRIPTION_CHARS_MAX = 200;
 
 // Where the form that adds an Image posts, a multipart body the browser itself sends, as it does
 // the other forms of the site.

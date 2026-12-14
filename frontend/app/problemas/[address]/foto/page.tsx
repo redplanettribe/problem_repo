@@ -5,8 +5,8 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import {
   addImagePath,
+  IMAGE_DESCRIPTION_CHARS_MAX,
   IMAGES_PER_PROBLEM_MAX,
-  type ImageAdding,
   imageFormPath,
 } from "@/lib/api/images";
 import { logInToProblemPath, problemPath } from "@/lib/api/problems";
@@ -58,31 +58,16 @@ function isKnownRefusal(value: unknown): value is keyof typeof REFUSALS {
   return typeof value === "string" && Object.hasOwn(REFUSALS, value);
 }
 
-// The sentence that replaces the form while the read says one more Image would be refused. A
-// Hidden Problem never gets here: its form is the 404 page.
-async function closedCopy(adding: ImageAdding | null) {
-  const refusal = adding?.refusal;
-  if (!refusal || refusal === "hidden") return undefined;
-  const t = await getTranslations("ImagePage.closed");
-  const { wait } = adding;
-  let waitCopy = "";
-  if (wait !== null) {
-    waitCopy =
-      "minutes" in wait
-        ? t("minutes", { count: wait.minutes })
-        : t("hours", { count: wait.hours });
-  }
-  switch (refusal) {
-    case "three":
-      return t("three");
-    case "siteWide":
-      return t("siteWide");
-    case "firstDay":
-      return t("firstDay", { wait: waitCopy });
-    case "perDay":
-      return t("perDay", { wait: waitCopy });
-  }
-}
+// The sentence that replaces the form while the read says one more Image would be refused, so
+// the poster is not left to choose a file only to have it refused. A Hidden Problem never gets
+// here: its form is the 404 page. The daily caps say "mañana", as the spec's copy does, and do
+// not read the wait.
+const CLOSED = {
+  three: "closed.three",
+  siteWide: "closed.siteWide",
+  firstDay: "closed.firstDay",
+  perDay: "closed.perDay",
+} as const;
 
 // The page where a Problem's poster adds one Image, at its address followed by /foto, which
 // answers 308 and 404 by the same rules as the Problem's page. A short page at the site's width,
@@ -95,13 +80,14 @@ export default async function ImagePage({
   searchParams,
 }: PageProps<"/problemas/[address]/foto">) {
   const { address } = await params;
-  // Who may see the page first, as on the edit page.
-  const problem = await addableAt(address);
-  const [query, t, closed] = await Promise.all([
+  const [problem, query, t] = await Promise.all([
+    addableAt(address),
     searchParams,
     getTranslations("ImagePage"),
-    closedCopy(problem.imageAdding),
   ]);
+  const refused = problem.imageAdding?.refusal;
+  const closed =
+    refused && refused !== "hidden" ? t(CLOSED[refused]) : undefined;
   const refusal = isKnownRefusal(query.error)
     ? REFUSALS[query.error]
     : undefined;
@@ -160,7 +146,7 @@ export default async function ImagePage({
             id="image-description"
             name="description"
             type="text"
-            maxLength={200}
+            maxLength={IMAGE_DESCRIPTION_CHARS_MAX}
             aria-invalid={descriptionError ? true : undefined}
             aria-describedby={
               descriptionError

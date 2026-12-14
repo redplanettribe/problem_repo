@@ -70,10 +70,10 @@ export async function generateMetadata({
 // and when it was last edited if it ever was, its Images if it has any, a description, the count
 // again with a line inviting the reader to vote, and the way to report it, with "Editar",
 // "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it
-// was just posted, its changes saved or an Image added. A
-// Hidden one, which only its poster reads, says so instead of offering a Vote, the Report or an
-// edit: nobody else could see a Vote counted, and what a maintainer is reviewing must not change
-// under them. Its poster may still remove it, so "Eliminar" stays.
+// was just posted, its changes saved or an Image added. A Hidden one, which only its poster
+// reads, says so instead of offering a Vote, the Report or an edit: nobody else could see a Vote
+// counted, and what a maintainer is reviewing must not change under them. Its poster may still
+// remove it, so "Eliminar" stays.
 // What later specs add (Solutions) has no placeholder here.
 //
 // The count is not in the metadata: the description and the Open Graph tags are the excerpt,
@@ -103,7 +103,8 @@ export default async function ProblemPage({
   // `error=edicion-oculto` when the edit was refused because the Problem is Hidden, which only
   // its poster reads.
   const edited = query.aviso === "editado";
-  // And with `aviso=foto-agregada` once its poster added an Image from the form at /foto.
+  // And with `aviso=foto-agregada` once the form at /foto added an Image, so the poster knows
+  // the upload worked.
   const imageAdded = query.aviso === "foto-agregada";
   const editHidden = problem.hidden && query.error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.

@@ -686,8 +686,11 @@ frontend/
                            the Vote pill, words spelled out, beside the title and again under
                            the description with a line inviting the reader to vote, sending no
                            `desde`, and a Blocked Member's refused Vote above the back link;
-                           to its poster it links to the edit page and the confirmation page
-                           beside the Report form and says the changes were saved; once edited,
+                           to its poster it links to the edit page, the form that adds an Image
+                           ("Agregar una foto (N de 3)", gone at three) and the confirmation
+                           page beside the Report form, says the changes were saved or the
+                           Image added, and asks after posting "¿Quieres agregar fotos?" as a
+                           link to that form; once edited,
                            "Editado el" and the date follow Posted by; its Images, if it has
                            any, sit between the meta line and the description
                            (_components/problem-images.tsx), each a plain <img> of the API's
@@ -706,6 +709,11 @@ frontend/
                            404 as the Problem's page does, nobody logged in is sent to the login
                            page, anyone but its poster gets the 404 page, a Hidden one too, and a
                            Blocked Member sees the block in place of the form
+    problemas/[address]/foto/page.tsx  the form that adds an Image, the site's one multipart
+                           form, posted to the API with the description before the file,
+                           noindex; its address answers as the edit page's does, a refused file
+                           comes back with its sentence above the file field, and the read's
+                           refusal (three Images, a cap) replaces the form with one sentence
     problemas/[address]/eliminar/page.tsx  the confirmation page: the Problem's title, its count
                            of Votes and "Sí, eliminar", a plain form posted to the API, noindex;
                            its address answers 308 and 404 as the Problem's page does, nobody
@@ -789,8 +797,11 @@ frontend/
                            countOwnProblems(), its total read as its own Member, which
                            /perfil and the leave confirmation show
       images.ts            the Images API module: largeImagePath(), the address of an Image's
-                           1600 px file, which the browser fetches with its own cookies, and
-                           the ProblemImage type
+                           1600 px file, which the browser fetches with its own cookies;
+                           addImagePath(), where the form that adds one posts, and
+                           imageFormPath(), the form's address below the Problem's; the
+                           domain's limits the form shows; the ProblemImage and ImageAdding
+                           types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where

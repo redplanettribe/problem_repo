@@ -527,7 +527,8 @@ a {
   color: var(--accent);
 }
 
-/* The form that adds an Image: a field's label stands apart from the hint or field above it. */
+/* The form that adds an Image: space above each label, so the hint and field above it are not read
+   as the next field's. */
 .image-form label:not(:first-child) {
   margin-top: 0.75rem;
 }

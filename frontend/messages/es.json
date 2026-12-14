@@ -183,11 +183,9 @@
     },
     "closed": {
       "three": "Este Problema ya tiene 3 fotos. Para agregar otra, elimina una primero.",
-      "perDay": "Hoy ya subiste 10 fotos, que es el límite diario. Podrás subir otra en {wait}.",
-      "firstDay": "En tu primer día puedes subir 3 fotos, y ya las subiste. Podrás subir otra en {wait}.",
-      "siteWide": "En este momento no se pueden subir fotos. Intenta más tarde.",
-      "minutes": "{count, plural, one {# minuto} other {# minutos}}",
-      "hours": "{count, plural, one {# hora} other {# horas}}"
+      "perDay": "Hoy ya subiste 10 fotos, que es el límite diario. Podrás subir otra mañana.",
+      "firstDay": "En tu primer día puedes subir 3 fotos, y ya las subiste. Podrás subir otra mañana.",
+      "siteWide": "En este momento no se pueden subir fotos. Intenta más tarde."
     }
   },
   "PublicPage": {
