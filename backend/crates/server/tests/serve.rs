@@ -2,8 +2,8 @@
 //! and the bucket's variables among it, and what `operator email-test` does without SES, the
 //! `report` command a date it cannot read, the `problem` commands a number or a reason they
 //! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
-//! cannot read, the `login unblock` command an address it cannot read, and `image remove` a
-//! key and `member remove-avatar` a **Username** missing or one it cannot read.
+//! cannot read, the `login unblock` command an address it cannot read, `image remove` a
+//! key missing or one it cannot read, and `member remove-avatar` no **Username**.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

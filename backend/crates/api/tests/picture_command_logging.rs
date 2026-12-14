@@ -88,7 +88,7 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
             .unwrap_or_else(|| panic!("{message:?} is logged: {logs}"))
             .clone()
     };
-    let image = line("a maintainer removed an Image");
+    let image = line("a maintainer erased an Image");
     assert_eq!(image["level"], "info");
     assert_eq!(image["number"], 1);
     assert_eq!(image["key"], IMAGE_KEY);

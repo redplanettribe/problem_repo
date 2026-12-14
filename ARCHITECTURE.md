@@ -318,9 +318,9 @@ crates/api/src/
   health.rs                the health probes, a feature with no domain
   images/                  the Images feature: the store pictures are kept in, the cleaner, a
                            Member adding and deleting an Image, a maintainer erasing one, and
-                           the addresses an Image is fetched from; the upload's and the deletion's routes are merged into
-                           the Problems' in app.rs, since an Image hangs from one, and the
-                           addresses sit under /api/v1/images
+                           the addresses an Image is fetched from; the upload's and the
+                           deletion's routes are merged into the Problems' in app.rs, since an
+                           Image hangs from one, and the addresses sit under /api/v1/images
     mod.rs                 re-exports routes(), serving_routes(), the store's adapters, for
                            `server` and the tests, and the cleaner, for `server` and the tests;
                            and for the Members feature's Avatar, MeasuredCleaner, the upload
@@ -332,7 +332,7 @@ crates/api/src/
     operator.rs            what `backend image remove --key <key>` reads and runs for the
                            Operator: ImageToRemove, the key as the Image's address shows it,
                            read before the command connects; and remove_image_by_key(), which
-                           runs erase_image and logs its own line, the Problem's number and the
+                           runs erase_image and logs its own line, "a maintainer erased an Image", the Problem's number and the
                            key, so a test can read it
     http/
       routes.rs            the handler (add_image), which reads the whole body before it judges
@@ -638,7 +638,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 ### `backend/crates/server`: the binaries
 
 `src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>] [--hide-posts]`, `member unblock --username <name>`, `member remove-votes --username <name>`, `member remove-avatar --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]`, `problem unhide --number <n>`, `problem remove --number <n> --reason <category>`, `problem removals --since <date>`, `problem reapply-removals` and `image remove --key <key>`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, the store pictures are kept in, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, the store pictures are kept in, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::remove_avatar_by_username`, `api::ImageToRemove::read`, `api::remove_image_by_key`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, **Members** and **Votes** of the local stack, and `backend/openapi.json` the generated API contract.
 

@@ -1,7 +1,8 @@
 //! A **Member** deleting an **Image** of a **Problem** they posted, a maintainer erasing one
-//! with `backend image remove`, and removing a Problem erasing its Images, on a freshly migrated Postgres per test with the memory store: the
-//! delete route, where it sends the browser, what the read and the Image's addresses answer
-//! after, and what the store holds, which only the store shows.
+//! with `backend image remove`, and removing a Problem erasing its Images, on a freshly
+//! migrated Postgres per test with the memory store: the delete route, where it sends the
+//! browser, what the read and the Image's addresses answer after, and what the store holds,
+//! which only the store shows.
 //!
 //! What a store that fails to delete leaves in the logs is in `image_delete_logging.rs`.
 

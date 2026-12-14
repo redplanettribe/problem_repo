@@ -72,7 +72,7 @@ pub async fn remove_image_by_key(
             EraseImageError::NoImage => ImageCommandError::NoImage,
             EraseImageError::Repository(_) => ImageCommandError::Failed,
         })?;
-    tracing::info!(number, key = image.key(), "a maintainer removed an Image");
+    tracing::info!(number, key = image.key(), "a maintainer erased an Image");
     Ok(number)
 }
 
