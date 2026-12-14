@@ -36,6 +36,7 @@ The dotted arrows are the write path, described [below](#the-write-path): the Me
 Two paths cross these layers:
 
 - **A write** always goes through a use case: handler, use case, port, sqlx adapter.
+  The one exception is the dev seed, which is sample data and not a write anyone makes: `backend/seeds/dev.sql` writes its rows with `psql`, and the sample pictures' rows are written straight to the tables by `images/infrastructure/sample_rows.rs`, which only `seed-pictures` calls.
 - **A read** may skip the domain: handler, read query in `infrastructure`, read model, response DTO.
   Listing protects no invariant, so no use case or entity sits in that path.
 
@@ -347,8 +348,8 @@ crates/api/src/
                            logs how many Image rows it dropped and Avatar keys it cleared
     seed.rs                seed_pictures(), what `seed-pictures` runs for `just seed`, local
                            only: the files of backend/seeds/pictures/ cleaned as an upload is,
-                           written to the store, then their rows written as dev.sql writes its
-                           own, under fixed keys; objects whose row is not there are deleted
+                           written to the store under fixed keys, then their rows through
+                           sample_rows.rs; objects whose row is not there are deleted again
     http/
       routes.rs            the handler (add_image), which reads the whole body before it judges
                            anything, logs one line per upload (its outcome, the bytes in and
@@ -379,6 +380,9 @@ crates/api/src/
       queries.rs           image_upload_cap_reached, the read query the poster's Problem asks,
                            and avatar_change_cap_reached, which the Member's own read asks
       image_key.rs         new_image_key(), 128 bits from the shared randomness.rs
+      sample_rows.rs       the dev seed's rows, local only: add_sample_image and
+                           set_sample_avatar, written straight to the tables as dev.sql writes
+                           its own, only where the local stack holds none of its own
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
                            configuration selects

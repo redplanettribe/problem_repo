@@ -5,9 +5,10 @@
 //!
 //! Each file in `backend/seeds/pictures/` is put through the cleaner an upload goes through
 //! and its objects are written to the store, then its row; no cleaned bytes are committed. As
-//! `dev.sql` writes its rows straight to the tables, so does this: it is the sample data, not
-//! a **Member's** write, so it asks for no consent, sets no edit mark and logs no upload,
-//! which leaves the sample **Members** as far from every cap as `dev.sql` left them.
+//! `dev.sql` writes its rows straight to the tables, so does this, through
+//! `infrastructure/sample_rows.rs`: it is the sample data, not a **Member's** write, so it
+//! asks for no consent, sets no edit mark and logs no upload, which leaves the sample
+//! **Members** as far from every cap as `dev.sql` left them.
 //!
 //! Every picture has a fixed key, and its **Image** is added a fixed number of minutes after
 //! its **Problem** was posted, so seeding again, or after `just db-reset`, leaves the same rows
@@ -16,90 +17,97 @@
 //! a sample **Member** who chose their own **Avatar**, are left as they are, and the objects
 //! just written for them are deleted again, so the store holds nothing no row points at.
 
-use domain::images::application::{Cleaner, CleaningRefusal, ObjectStore, delete_objects};
-use domain::images::{IMAGES_PER_PROBLEM_MAX, ImageKey};
+use domain::images::ImageKey;
+use domain::images::application::{
+    Cleaner, CleaningRefusal, ObjectStore, StoreError, delete_objects,
+};
 use domain::members::AvatarKey;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::infrastructure::{JpegCleaner, StoreAdapter};
+use super::infrastructure::{
+    JpegCleaner, SampleImageRow, StoreAdapter, add_sample_image, set_sample_avatar,
+};
 
-/// A sample **Image**: a file of `backend/seeds/pictures/`, and where `dev.sql` puts it.
-struct SampleImage {
-    /// The file's name, for the error that names a file the cleaner refused.
-    file: &'static str,
+/// The ids `dev.sql` gives the sample **Problems** and **Member** the pictures go on.
+const PROBLEM_1: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_0001);
+const HIDDEN_PROBLEM_3: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_0003);
+const PROBLEM_4: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_0004);
+const VECINA: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_00a1);
+
+/// A file of `backend/seeds/pictures/`.
+struct SampleFile {
+    /// Its name, for the error that names a file the cleaner refused.
+    name: &'static str,
     bytes: &'static [u8],
+}
+
+/// A sample **Image**: its file, its fixed key, and where `dev.sql` puts it.
+struct SampleImage {
+    file: SampleFile,
     key: u128,
-    /// The id `dev.sql` gives the **Problem** it is on.
-    problem_id: u128,
+    problem_id: Uuid,
     description: Option<&'static str>,
-    /// How long after its **Problem** was posted it was added, which orders a Problem's
-    /// **Images**.
+    /// How long after its **Problem** was posted it was added.
     minutes_after: i32,
+}
+
+/// `backend/seeds/pictures/<name>`, kept in the binary.
+macro_rules! sample_file {
+    ($name:literal) => {
+        SampleFile {
+            name: $name,
+            bytes: include_bytes!(concat!("../../../../seeds/pictures/", $name)),
+        }
+    };
 }
 
 /// The sample **Images**: three on vecina's 1, one tall and one wide; one with a description
 /// on her 4; and one on her **Hidden** 3, which nobody but her sees.
 const SAMPLE_IMAGES: [SampleImage; 5] = [
     SampleImage {
-        file: "tall-bus-stop.jpg",
-        bytes: include_bytes!("../../../../seeds/pictures/tall-bus-stop.jpg"),
+        file: sample_file!("tall-bus-stop.jpg"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0101,
-        problem_id: 0x019a_f5a0_6c00_7000_8000_0000_0000_0001,
+        problem_id: PROBLEM_1,
         description: None,
         minutes_after: 5,
     },
     SampleImage {
-        file: "wide-road.png",
-        bytes: include_bytes!("../../../../seeds/pictures/wide-road.png"),
+        file: sample_file!("wide-road.png"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0102,
-        problem_id: 0x019a_f5a0_6c00_7000_8000_0000_0000_0001,
+        problem_id: PROBLEM_1,
         description: None,
         minutes_after: 6,
     },
     SampleImage {
-        file: "square-clock.webp",
-        bytes: include_bytes!("../../../../seeds/pictures/square-clock.webp"),
+        file: sample_file!("square-clock.webp"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0103,
-        problem_id: 0x019a_f5a0_6c00_7000_8000_0000_0000_0001,
+        problem_id: PROBLEM_1,
         description: None,
         minutes_after: 7,
     },
     SampleImage {
-        file: "market-crates.png",
-        bytes: include_bytes!("../../../../seeds/pictures/market-crates.png"),
+        file: sample_file!("market-crates.png"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0301,
-        problem_id: 0x019a_f5a0_6c00_7000_8000_0000_0000_0003,
+        problem_id: HIDDEN_PROBLEM_3,
         description: None,
         minutes_after: 5,
     },
     SampleImage {
-        file: "street-pothole.jpg",
-        bytes: include_bytes!("../../../../seeds/pictures/street-pothole.jpg"),
+        file: sample_file!("street-pothole.jpg"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0401,
-        problem_id: 0x019a_f5a0_6c00_7000_8000_0000_0000_0004,
+        problem_id: PROBLEM_4,
         description: Some("Un bache grande en la calzada, junto a un poste de luz apagado."),
         minutes_after: 5,
     },
 ];
 
-/// The sample **Avatar**: vecina's, the **Member** to log in as. tendera and ciclista keep
-/// none, so their **Public pages** show the state without one.
-const SAMPLE_AVATAR: SampleAvatar = SampleAvatar {
-    file: "avatar-sun.jpg",
-    bytes: include_bytes!("../../../../seeds/pictures/avatar-sun.jpg"),
-    key: 0x5eed_0000_0000_0000_0000_0000_0000_00a1,
-    member_id: 0x019a_f5a0_6c00_7000_8000_0000_0000_00a1,
-};
+/// The sample **Avatar**, vecina's, the **Member** to log in as. tendera and ciclista keep
+/// none, so their **Public pages** read without one.
+const SAMPLE_AVATAR: SampleFile = sample_file!("avatar-sun.jpg");
 
-/// A sample **Avatar**: a file of `backend/seeds/pictures/`, and whose it is.
-struct SampleAvatar {
-    file: &'static str,
-    bytes: &'static [u8],
-    key: u128,
-    /// The id `dev.sql` gives the **Member**.
-    member_id: u128,
-}
+/// Its fixed key.
+const SAMPLE_AVATAR_KEY: u128 = 0x5eed_0000_0000_0000_0000_0000_0000_00a1;
 
 /// How many sample pictures a row points at once [`seed_pictures`] is done, whether it added
 /// the row now or an earlier seed did.
@@ -134,6 +142,22 @@ impl From<sqlx::Error> for SeedPicturesError {
     }
 }
 
+impl From<StoreError> for SeedPicturesError {
+    fn from(_: StoreError) -> Self {
+        Self::Store
+    }
+}
+
+impl SampleFile {
+    /// The refusal of this file by the cleaner, as the seed reports it.
+    const fn refused(&self, refusal: CleaningRefusal) -> SeedPicturesError {
+        SeedPicturesError::Refused {
+            file: self.name,
+            refusal,
+        }
+    }
+}
+
 /// Puts the sample pictures into `store` and their rows into the database `dev.sql` seeded,
 /// each file cleaned by `cleaner` as an upload is. Logs how many are held, and answers it.
 ///
@@ -151,7 +175,7 @@ pub async fn seed_pictures(
             seeded.images += 1;
         }
     }
-    if seed_avatar(pool, store, cleaner, &SAMPLE_AVATAR).await? {
+    if seed_avatar(pool, store, cleaner).await? {
         seeded.avatars += 1;
     }
     tracing::info!(
@@ -162,8 +186,8 @@ pub async fn seed_pictures(
     Ok(seeded)
 }
 
-/// Cleans and stores `sample`, then adds its row unless its **Problem** is gone or full.
-/// Answers whether its row is there now; when it is not, its objects are deleted again.
+/// Cleans and stores `sample`, then adds its row. Answers whether its row is there now; when
+/// it is not, its objects are deleted again.
 async fn seed_image(
     pool: &PgPool,
     store: &StoreAdapter,
@@ -171,92 +195,41 @@ async fn seed_image(
     sample: &SampleImage,
 ) -> Result<bool, SeedPicturesError> {
     let cleaned = cleaner
-        .clean_image(sample.bytes.to_vec())
+        .clean_image(sample.file.bytes.to_vec())
         .await
-        .map_err(|refusal| SeedPicturesError::Refused {
-            file: sample.file,
-            refusal,
-        })?;
+        .map_err(|refusal| sample.file.refused(refusal))?;
     let key = ImageKey::from_bits(sample.key);
-    let (width, height) = (cleaned.large.width, cleaned.large.height);
-    store
-        .put(&key.large_object(), cleaned.large.bytes)
-        .await
-        .map_err(|_| SeedPicturesError::Store)?;
-    store
-        .put(&key.small_object(), cleaned.small.bytes)
-        .await
-        .map_err(|_| SeedPicturesError::Store)?;
-    let problem_id = Uuid::from_u128(sample.problem_id);
-    sqlx::query!(
-        "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
-         SELECT $1, id, $3, $4, $5, created_at + make_interval(mins => $6)
-         FROM problems
-         WHERE id = $2
-           AND (SELECT count(*) FROM problem_images WHERE problem_id = $2) < $7
-         ON CONFLICT (key) DO NOTHING",
-        key.as_str(),
-        problem_id,
-        sample.description,
-        i64::from(width),
-        i64::from(height),
-        sample.minutes_after,
-        i64::try_from(IMAGES_PER_PROBLEM_MAX).unwrap_or(i64::MAX),
-    )
-    .execute(pool)
-    .await?;
-    let held = sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT 1 FROM problem_images WHERE key = $1 AND problem_id = $2
-           ) AS "held!""#,
-        key.as_str(),
-        problem_id,
-    )
-    .fetch_one(pool)
-    .await?;
+    let row = SampleImageRow {
+        key: &key,
+        problem_id: sample.problem_id,
+        description: sample.description,
+        width: cleaned.large.width,
+        height: cleaned.large.height,
+        minutes_after: sample.minutes_after,
+    };
+    store.put(&key.large_object(), cleaned.large.bytes).await?;
+    store.put(&key.small_object(), cleaned.small.bytes).await?;
+    let held = add_sample_image(pool, &row).await?;
     if !held {
         delete_objects(store, &key).await;
     }
     Ok(held)
 }
 
-/// Cleans and stores `sample`, then sets it as its **Member's** **Avatar** unless they have
-/// one. Answers whether it is theirs now; when it is not, its object is deleted again.
+/// Cleans and stores the sample **Avatar**, then makes it vecina's. Answers whether it is hers
+/// now; when it is not, its object is deleted again.
 async fn seed_avatar(
     pool: &PgPool,
     store: &StoreAdapter,
     cleaner: &JpegCleaner,
-    sample: &SampleAvatar,
 ) -> Result<bool, SeedPicturesError> {
     let cleaned = cleaner
-        .clean_avatar(sample.bytes.to_vec())
+        .clean_avatar(SAMPLE_AVATAR.bytes.to_vec())
         .await
-        .map_err(|refusal| SeedPicturesError::Refused {
-            file: sample.file,
-            refusal,
-        })?;
-    let key = AvatarKey::from_bits(sample.key);
-    store
-        .put(&key.object(), cleaned.bytes)
-        .await
-        .map_err(|_| SeedPicturesError::Store)?;
-    let member_id = Uuid::from_u128(sample.member_id);
-    sqlx::query!(
-        "UPDATE members SET avatar_key = $1 WHERE id = $2 AND avatar_key IS NULL",
-        key.as_str(),
-        member_id,
-    )
-    .execute(pool)
-    .await?;
-    let held = sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT 1 FROM members WHERE id = $2 AND avatar_key = $1
-           ) AS "held!""#,
-        key.as_str(),
-        member_id,
-    )
-    .fetch_one(pool)
-    .await?;
+        .map_err(|refusal| SAMPLE_AVATAR.refused(refusal))?;
+    let key = AvatarKey::from_bits(SAMPLE_AVATAR_KEY);
+    store.put(&key.object(), cleaned.bytes).await?;
+    let held = set_sample_avatar(pool, VECINA, &key).await?;
     if !held {
         // A store that fails here leaves the object to the hourly cleanup, as everywhere.
         let _ = store.delete(&key.object()).await;
