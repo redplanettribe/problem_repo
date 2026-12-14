@@ -963,7 +963,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one.",
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, its Images in upload order,\nand, for the Member it was posted by, whether they may add one more and if not why: it is\nHidden, or it already holds three.",
         "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
@@ -1062,6 +1062,97 @@
           },
           "400": {
             "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/problems/{number}/images": {
+      "post": {
+        "tags": [
+          "images"
+        ],
+        "summary": "The logged-in Member who posted a Problem adds an Image to it, then the browser is sent to\nits page.",
+        "description": "The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so\nevery answer but a malformed or cross-site request is a `303`. The whole body is read before\nanything is judged. The file is told from its bytes, never from its name or declared type: a\nJPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a\nJPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks\nrun in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the\nnumber: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.\nIt already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.\nThe description is over 200 characters: the form with `error=descripcion-larga`. The file\nweighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):\n`error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being\ncleaned at once: `error=ocupado`. An Image added marks the Problem edited and is answered\nwith its page, `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload\nholds its outcome, the sizes in and out and the time the decode took, never the file's name\nnor the description.",
+        "operationId": "addImage",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Image was added, and `Location` is the Problem's page with `aviso=foto-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Problem's page with an `error`, the form with or without an `error`, or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a multipart form, breaks before its file, or has no file",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1552,6 +1643,53 @@
           }
         }
       },
+      "ImageAdding": {
+        "type": "object",
+        "description": "Whether the **Member** a Problem was posted by may add one more **Image** to it now. The\nrefusal is null when they may.",
+        "required": [
+          "refusal"
+        ],
+        "properties": {
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImageAddingRefusal",
+                "description": "Why one more would be refused now, or null when it would not."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ImageAddingRefusal": {
+        "type": "string",
+        "description": "Why one more **Image** would be refused now.",
+        "enum": [
+          "hidden",
+          "three"
+        ]
+      },
+      "ImageForm": {
+        "type": "object",
+        "description": "The form that adds an **Image** to a **Problem**: a multipart body whose parts come in this\norder, so that a body Next.js cut short loses nothing but the end of the file.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "What the picture shows, for whoever cannot see it: read as one line, at most 200\ncharacters; empty or absent is none.",
+            "maxLength": 200
+          },
+          "file": {
+            "type": "string",
+            "description": "The picture: a JPEG, a PNG or a WebP, told from its bytes, of at most 8 MB and 50\nmegapixels.",
+            "contentMediaType": "application/octet-stream"
+          }
+        }
+      },
       "Live": {
         "type": "object",
         "required": [
@@ -1881,7 +2019,9 @@
           "updatedAt",
           "editedAt",
           "votes",
-          "votedByMe"
+          "votedByMe",
+          "images",
+          "imageAdding"
         ],
         "properties": {
           "createdAt": {
@@ -1913,6 +2053,24 @@
             "type": "string",
             "format": "uuid",
             "description": "A UUIDv7, so ids sort by creation time."
+          },
+          "imageAdding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImageAdding",
+                "description": "Whether the logged-in **Member** asking may add one more **Image**, and if not why; null\nfor anyone but the Member it was posted by."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProblemImage"
+            },
+            "description": "Its **Images**, at most 3, in upload order: the time each was added, then its key."
           },
           "number": {
             "type": "integer",
@@ -2009,6 +2167,43 @@
           "title": {
             "type": "string",
             "description": "\"¿Cuál es el Problema?\": required, at most 120 characters once cleaned."
+          }
+        }
+      },
+      "ProblemImage": {
+        "type": "object",
+        "description": "An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels\non its longest side, and at most 400 for lists.",
+        "required": [
+          "key",
+          "description",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its poster said it shows, for whoever cannot see it: one line of at most 200\ncharacters; null when they said nothing, and the page gives its own alt text."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its height, in pixels.",
+            "maximum": 1600,
+            "minimum": 1
+          },
+          "key": {
+            "type": "string",
+            "description": "32 lowercase hexadecimal digits, which its address carries; never changed."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The width of the 1600 px version, in pixels, so the page keeps its place as it loads.",
+            "maximum": 1600,
+            "minimum": 1
           }
         }
       },

@@ -1,5 +1,9 @@
 use time::OffsetDateTime;
 
+use crate::images::NewImage;
+use crate::members::MemberId;
+use crate::members::application::RepositoryError;
+
 /// The store failed. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the store failed")]
@@ -96,4 +100,46 @@ pub trait Cleaner {
     ///
     /// [`CleaningRefusal`] says why the file is not kept.
     async fn clean_avatar(&self, file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal>;
+}
+
+/// Why an **Image** is not added to a **Problem**, as the repository judges it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotAdded {
+    /// No **Problem** the **Member** posted has the number, whoever else can see one there.
+    NoProblem,
+    /// The **Problem** is **Hidden**, so what a maintainer reviews does not grow under them.
+    Hidden,
+    /// The **Problem** already holds `IMAGES_PER_PROBLEM_MAX` **Images**.
+    Full,
+}
+
+/// Where the **Images** of **Problems** are kept, the rows their objects hang from, and the log
+/// of the uploads the caps will count. A **Problem** is named by its public number (ADR 0018).
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait ImageRepository {
+    /// Whether the **Member** `member_id` may add an **Image** to the **Problem** numbered
+    /// `number` now, judged as [`Self::add`] judges it and locking nothing, so that a file
+    /// that would be refused is never decoded nor stored.
+    async fn may_add(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Result<(), NotAdded>, RepositoryError>;
+
+    /// Adds `image` to the **Problem** numbered `number`, as added by the **Member** `added_by`
+    /// at `added_at`: its row, a row in the upload log, and the **Problem's** edit mark, as an
+    /// edit sets it, in one step that locks the **Problem**. The checks run in this order and
+    /// the first that fails answers, with nothing written: `added_by` posted it, it is not
+    /// **Hidden**, and it holds fewer than `IMAGES_PER_PROBLEM_MAX` **Images**; under the lock,
+    /// two uploads at once cannot make one too many.
+    async fn add(
+        &self,
+        number: i64,
+        added_by: MemberId,
+        image: &NewImage,
+        added_at: OffsetDateTime,
+    ) -> Result<Result<(), NotAdded>, RepositoryError>;
 }

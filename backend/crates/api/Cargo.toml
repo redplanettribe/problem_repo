@@ -30,6 +30,8 @@ utoipa-axum.workspace = true
 uuid = { workspace = true, features = ["serde", "v7"] }
 
 [dev-dependencies]
+# `channel`: a test streams an upload's body in pieces, to see the route read it to its end.
+http-body-util = { workspace = true, features = ["channel"] }
 # The tests write a moment as a literal.
 time = { workspace = true, features = ["macros"] }
 tower.workspace = true

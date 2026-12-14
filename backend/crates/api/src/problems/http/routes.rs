@@ -257,7 +257,9 @@ async fn search(
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
-/// **Votes** and whether the logged-in Member asking holds one.
+/// **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+/// and, for the Member it was posted by, whether they may add one more and if not why: it is
+/// Hidden, or it already holds three.
 ///
 /// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
 /// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
@@ -299,7 +301,8 @@ async fn read(
     let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    Ok(Json(ProblemResponse::from(problem)))
+    let images = infrastructure::images_of(&state.pool, problem.id).await?;
+    Ok(Json(ProblemResponse::new(problem, images)))
 }
 
 /// Every visible Problem's address and last change, in order of number, for the site's sitemap.

@@ -401,7 +401,9 @@ export interface paths {
         };
         /**
          * One Problem in full, by the public number its address carries (ADR 0018), with its count of
-         *     **Votes** and whether the logged-in Member asking holds one.
+         *     **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+         *     and, for the Member it was posted by, whether they may add one more and if not why: it is
+         *     Hidden, or it already holds three.
          * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
          *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
          *     hidden is never sent.
@@ -447,6 +449,44 @@ export interface paths {
          *     stored, with `aviso=editado`.
          */
         post: operations["editProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Problem adds an Image to it, then the browser is sent to
+         *     its page.
+         * @description The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so
+         *     every answer but a malformed or cross-site request is a `303`. The whole body is read before
+         *     anything is judged. The file is told from its bytes, never from its name or declared type: a
+         *     JPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a
+         *     JPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks
+         *     run in this order, and the first that fails answers; nothing is stored on any refusal.
+         *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
+         *     is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
+         *     `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
+         *     number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
+         *     It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
+         *     The description is over 200 characters: the form with `error=descripcion-larga`. The file
+         *     weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
+         *     `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
+         *     cleaned at once: `error=ocupado`. An Image added marks the Problem edited and is answered
+         *     with its page, `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload
+         *     holds its outcome, the sizes in and out and the time the decode took, never the file's name
+         *     nor the description.
+         */
+        post: operations["addImage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -633,6 +673,34 @@ export interface components {
              *     lowercased, accents removed, ñ read as n (ADR 0013, ADR 0021).
              */
             usernameFolded: string;
+        };
+        /**
+         * @description Whether the **Member** a Problem was posted by may add one more **Image** to it now. The
+         *     refusal is null when they may.
+         */
+        ImageAdding: {
+            refusal: components["schemas"]["ImageAddingRefusal"] | null;
+        };
+        /**
+         * @description Why one more **Image** would be refused now.
+         * @enum {string}
+         */
+        ImageAddingRefusal: "hidden" | "three";
+        /**
+         * @description The form that adds an **Image** to a **Problem**: a multipart body whose parts come in this
+         *     order, so that a body Next.js cut short loses nothing but the end of the file.
+         */
+        ImageForm: {
+            /**
+             * @description What the picture shows, for whoever cannot see it: read as one line, at most 200
+             *     characters; empty or absent is none.
+             */
+            description?: string;
+            /**
+             * @description The picture: a JPEG, a PNG or a WebP, told from its bytes, of at most 8 MB and 50
+             *     megapixels.
+             */
+            file: string;
         };
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
@@ -834,6 +902,9 @@ export interface components {
              * @description A UUIDv7, so ids sort by creation time.
              */
             id: string;
+            imageAdding: components["schemas"]["ImageAdding"] | null;
+            /** @description Its **Images**, at most 3, in upload order: the time each was added, then its key. */
+            images: components["schemas"]["ProblemImage"][];
             /**
              * Format: int64
              * @description The public number its address carries, from 1; never changed and never given to
@@ -896,6 +967,29 @@ export interface components {
             place?: string;
             /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
             title?: string;
+        };
+        /**
+         * @description An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels
+         *     on its longest side, and at most 400 for lists.
+         */
+        ProblemImage: {
+            /**
+             * @description What its poster said it shows, for whoever cannot see it: one line of at most 200
+             *     characters; null when they said nothing, and the page gives its own alt text.
+             */
+            description: string | null;
+            /**
+             * Format: int64
+             * @description Its height, in pixels.
+             */
+            height: number;
+            /** @description 32 lowercase hexadecimal digits, which its address carries; never changed. */
+            key: string;
+            /**
+             * Format: int64
+             * @description The width of the 1600 px version, in pixels, so the page keeps its place as it loads.
+             */
+            width: number;
         };
         /**
          * @description A Problem as the list shows it: the excerpt instead of the whole description, which only its
@@ -1837,6 +1931,69 @@ export interface operations {
                 content?: never;
             };
             /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    addImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImageForm"];
+            };
+        };
+        responses: {
+            /** @description The Image was added, and `Location` is the Problem's page with `aviso=foto-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Problem's page with an `error`, the form with or without an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a multipart form, breaks before its file, or has no file */
             400: {
                 headers: {
                     [name: string]: unknown;

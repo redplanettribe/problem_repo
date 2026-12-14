@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use domain::images::IMAGES_PER_PROBLEM_MAX;
 use domain::members::Username;
 use domain::problems::application::PostingState;
 use domain::problems::{CapReached, Wait};
@@ -13,7 +14,8 @@ use domain::text;
 
 use crate::http::pagination::{Page, PageRequest};
 use crate::problems::infrastructure::{
-    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel, SIMILAR_PROBLEMS_MAX,
+    ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
+    SIMILAR_PROBLEMS_MAX,
 };
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
@@ -67,10 +69,20 @@ pub struct ProblemResponse {
     /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
+    /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
+    pub images: Vec<ProblemImageResponse>,
+    /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
+    /// for anyone but the Member it was posted by.
+    #[schema(required = true)]
+    pub image_adding: Option<ImageAddingResponse>,
 }
 
-impl From<ProblemReadModel> for ProblemResponse {
-    fn from(problem: ProblemReadModel) -> Self {
+impl ProblemResponse {
+    /// The Problem `problem`, holding `images` in upload order.
+    pub fn new(problem: ProblemReadModel, images: Vec<ProblemImageReadModel>) -> Self {
+        let image_adding = problem
+            .posted_by_me
+            .then(|| ImageAddingResponse::new(problem.hidden, images.len()));
         Self {
             id: problem.id,
             number: problem.number,
@@ -87,8 +99,80 @@ impl From<ProblemReadModel> for ProblemResponse {
             edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+            images: images.into_iter().map(ProblemImageResponse::from).collect(),
+            image_adding,
         }
     }
+}
+
+/// An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels
+/// on its longest side, and at most 400 for lists.
+// Named `ProblemImage` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemImage)]
+pub struct ProblemImageResponse {
+    /// 32 lowercase hexadecimal digits, which its address carries; never changed.
+    pub key: String,
+    /// What its poster said it shows, for whoever cannot see it: one line of at most 200
+    /// characters; null when they said nothing, and the page gives its own alt text.
+    #[schema(required = true)]
+    pub description: Option<String>,
+    /// The width of the 1600 px version, in pixels, so the page keeps its place as it loads.
+    #[schema(minimum = 1, maximum = 1600)]
+    pub width: i64,
+    /// Its height, in pixels.
+    #[schema(minimum = 1, maximum = 1600)]
+    pub height: i64,
+}
+
+impl From<ProblemImageReadModel> for ProblemImageResponse {
+    fn from(image: ProblemImageReadModel) -> Self {
+        Self {
+            key: image.key,
+            description: image.description,
+            width: image.width,
+            height: image.height,
+        }
+    }
+}
+
+/// Whether the **Member** a Problem was posted by may add one more **Image** to it now. The
+/// refusal is null when they may.
+// Named `ImageAdding` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ImageAdding)]
+pub struct ImageAddingResponse {
+    /// Why one more would be refused now, or null when it would not.
+    #[schema(required = true)]
+    pub refusal: Option<ImageAddingRefusalResponse>,
+}
+
+impl ImageAddingResponse {
+    /// For a Problem that is `hidden` or not and holds `held` **Images**.
+    fn new(hidden: bool, held: usize) -> Self {
+        let refusal = if hidden {
+            Some(ImageAddingRefusalResponse::Hidden)
+        } else if held >= IMAGES_PER_PROBLEM_MAX {
+            Some(ImageAddingRefusalResponse::Three)
+        } else {
+            None
+        };
+        Self { refusal }
+    }
+}
+
+/// Why one more **Image** would be refused now.
+// Named `ImageAddingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ImageAddingRefusal)]
+pub enum ImageAddingRefusalResponse {
+    /// A maintainer hid the Problem, which takes no new Images.
+    Hidden,
+    /// The Problem already holds 3 Images; one must be deleted first.
+    Three,
 }
 
 /// The **Member** a Problem is **posted by**, as the site names them and as the address of their

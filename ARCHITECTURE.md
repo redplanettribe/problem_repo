@@ -65,13 +65,25 @@ crates/domain/src/
                            line breaks made spaces, read as one line, cut silently to
                            SEARCHED_WORDS_MAX (100) characters; and its unit tests
   images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
-    mod.rs                 re-exports what limits.rs holds
+    mod.rs                 re-exports what limits.rs and image.rs hold
     limits.rs              the limits on a file and on what is kept of it, as constants:
                            FILE_BYTES_MAX (8 MB), PIXELS_MAX (50 megapixels), IMAGE_LARGE_SIDE
-                           (1600), IMAGE_SMALL_SIDE (400) and AVATAR_SIDE (256); and fit_within,
-                           the size a picture is kept at, scaled down and never enlarged; and
-                           its unit tests
+                           (1600), IMAGE_SMALL_SIDE (400), AVATAR_SIDE (256),
+                           IMAGES_PER_PROBLEM_MAX (3) and DESCRIPTION_CHARS_MAX (200); and
+                           fit_within, the size a picture is kept at, scaled down and never
+                           enlarged; and its unit tests
+    image.rs               ImageKey, 128 bits written as 32 lowercase hex digits, and the names
+                           of an Image's two objects, images/<key>/1600.jpg and 400.jpg;
+                           image_description, what a Member typed read as one line, None when
+                           blank, refused past 200 characters (ImageError); NewImage, the row
+                           an Image is added as; and their unit tests
     application/
+      add_image.rs         add_image: the poster adds an Image to their Problem, refused unless
+                           their consent is current, may_write lets them, it is theirs, not
+                           Hidden and holds fewer than three, the description keeps its rule and
+                           the cleaner keeps the file; then the objects are put and the row
+                           added, and an add the repository refuses deletes the objects again;
+                           and its unit tests
       ports.rs             ObjectStore, where the bytes of every picture are kept under a key:
                            put, get, delete, and the list of StoredObjects with when each was
                            written, which the hourly cleanup measures an object's age by; a
@@ -79,9 +91,12 @@ crates/domain/src/
                            StoreError means the store failed; Cleaner, which turns a file into
                            what is kept of it, a CleanedImage of two CleanedJpegs or an
                            Avatar's one, or a CleaningRefusal that names its reason: TooHeavy,
-                           Unreadable or Busy
+                           Unreadable or Busy; ImageRepository, which judges whether a Member may
+                           add an Image to a Problem (NotAdded: NoProblem, Hidden or Full) and
+                           adds its row, a line of the upload log and the edit mark in one step
       fakes.rs             FakeCleaner, which decodes nothing and answers fixed versions or the
-                           refusal it was told to, compiled for tests only
+                           refusal it was told to, and the in-memory fakes of ImageRepository
+                           and ObjectStore, compiled for tests only
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
                            removal.rs holds
@@ -247,11 +262,28 @@ crates/api/src/
                            string and `x-amz-content-sha256`; and its tests against AWS's
                            published examples
   health.rs                the health probes, a feature with no domain
-  images/                  the Images feature, which starts with the store pictures are kept in
-                           and the cleaner
-    mod.rs                 re-exports the store's adapters, for `server` and the tests, and the
-                           cleaner, for the tests
+  images/                  the Images feature: the store pictures are kept in, the cleaner, and
+                           a Member adding an Image; its route is merged into the Problems' in
+                           app.rs, since an Image hangs from one
+    mod.rs                 re-exports routes(), the store's adapters, for `server` and the
+                           tests, and the cleaner, for `server` and the tests
+    http/
+      routes.rs            the handler (add_image), which reads the whole body before it judges
+                           anything, logs one line per upload (its outcome, the bytes in and
+                           out and the decode time, never the file's name nor the description),
+                           and its #[utoipa::path] annotation; the route's own body limit
+      upload_form.rs       read_upload(): the multipart body, `description` then `file`, read to
+                           its end; a file part that never ends is TooHeavy, a body Next.js cut
+                           above 10 MiB; UPLOAD_BODY_MAX (12 MiB)
+      requests.rs          ImageForm, which only describes the multipart body in the contract
+      image_outcome.rs     where the browser is sent after an upload: the Problem's page, the
+                           form at /problemas/<number>-<slug>/foto with or without an `error`,
+                           and as the edit route answers a Blocked Member, a Hidden Problem or
+                           one that is not theirs
     infrastructure/
+      image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository: the
+                           add locks the Problem's row, so two uploads at once cannot make four
+      image_key.rs         new_image_key(), 128 bits from the operating system's random source
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
                            configuration selects
@@ -274,7 +306,8 @@ crates/api/src/
                            DECODER_ALLOCATION_MAX (200 MiB), the decoded picture counted in it,
                            the EXIF orientation applied,
                            transparency flattened onto white, and JPEGs at JPEG_QUALITY (82)
-                           that carry no metadata
+                           that carry no metadata; MeasuredCleaner, one per upload, which
+                           remembers the bytes in and out and the decode time for the log line
       decode_queue.rs      DecodeQueue: one file decoded at a time, in a blocking task behind a
                            semaphore of one permit, with at most WAITING_MAX (8) waiting and the
                            next answered Busy at once; and its unit tests
@@ -397,7 +430,9 @@ crates/api/src/
                            in the card's id; `error=voto-bloqueado` for a Blocked Member
       address.rs           a Problem's address: problem_number(), how a request names one, and
                            problem_path(), the path of its page, as the frontend's problemPath()
-      responses.rs         the response DTOs (ProblemResponse for one Problem in full,
+      responses.rs         the response DTOs (ProblemResponse for one Problem in full, with
+                           its ProblemImageResponses and, for its poster, ImageAddingResponse,
+                           whether one more may be added and if not why,
                            ProblemListItemResponse for the list, with the excerpt and no
                            description, ProblemSearchResultsResponse for a search, the list's
                            page with the words searched and whether its items are similar
@@ -419,7 +454,8 @@ crates/api/src/
                            title or Place is SIMILAR_PROBLEMS_THRESHOLD similar to the folded
                            words by word_similarity, with no trigram index; by_number, sitemap,
                            posted_by_member for a Public page, and count_posted_by_member, its
-                           total and whether any of it is Hidden;
+                           total and whether any of it is Hidden; images_of, the Images of one
+                           Problem in upload order, which only its read carries;
                            removed and removals_since, which read the records of Removed
                            Problems for the Operator's commands)
                            and visible_problems!, the one place that decides which Problems a
@@ -438,8 +474,8 @@ crates/api/src/
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem
       read_models.rs       the structs the read queries fill (ProblemReadModel,
-                           ProblemSitemapEntryReadModel, PostedByMemberCountReadModel,
-                           ProblemSearchReadModel)
+                           ProblemImageReadModel, ProblemSitemapEntryReadModel,
+                           PostedByMemberCountReadModel, ProblemSearchReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
                            merged into the Problems' in app.rs, since a Report hangs from one
     mod.rs                 re-exports routes(), clean_up and the Operator's command
@@ -735,9 +771,9 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
-| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, a **Member's** removal of a **Problem**, `backend problem remove` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
+| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, an upload of an **Image**, a **Member's** removal of a **Problem**, `backend problem remove` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store and each of the bucket's variables among it, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
@@ -756,7 +792,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 1. `http/routes.rs`: the `list` handler parses the query string into a `PageRequest` and a `ListOrderParams`, `newest` (the default) or `votes`, and calls the read queries with `page.limit()`, `page.offset()`, the order and the `CurrentMember` if there is one.
 2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
    Each **Problem's** `votes` is a count of the rows of `votes`, a **Blocked** **Member's** included, with no counter column, and `votedByMe` says whether the reader holds one; ordered by **Votes**, equal counts go newest first.
-3. `http/responses.rs`: `ProblemResponse` is built with `From<ProblemReadModel>` and serialized.
+3. `http/responses.rs`: `ProblemListItemResponse` is built with `From<ProblemReadModel>` and serialized; the read of one **Problem** builds `ProblemResponse` with `ProblemResponse::new`, from its read model and its **Images**.
    It is named `Problem` in the contract (`#[schema(as = Problem)]`) and `ProblemResponse` in Rust, so it cannot be confused with the entity.
    The list answers `ProblemListItemResponse` instead (`ProblemListItem` in the contract): the same **Problem** with its excerpt and without its description, which only the read of one **Problem** returns.
    The slug and the excerpt are rules, so that `From` calls `domain::text::slug` and `domain::text::excerpt`: the one place a read touches the `domain` crate.

@@ -3,8 +3,11 @@
 //! (ADR 0024), and only as the cleaned copy a cleaner made of the file the **Member** sent.
 
 pub mod application;
+mod image;
 mod limits;
 
+pub use image::{ImageError, ImageKey, NewImage, image_description};
 pub use limits::{
-    AVATAR_SIDE, FILE_BYTES_MAX, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, PIXELS_MAX, fit_within,
+    AVATAR_SIDE, DESCRIPTION_CHARS_MAX, FILE_BYTES_MAX, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE,
+    IMAGES_PER_PROBLEM_MAX, PIXELS_MAX, fit_within,
 };

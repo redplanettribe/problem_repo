@@ -37,6 +37,7 @@ async fn send(method: Method, uri: &str, headers: &[(&str, &str)]) -> axum::resp
         email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
+        image_cleaner: api::JpegCleaner::new(),
     })
     .oneshot(request.body(Body::empty()).unwrap())
     .await

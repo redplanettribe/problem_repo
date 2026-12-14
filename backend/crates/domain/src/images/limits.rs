@@ -20,6 +20,13 @@ pub const IMAGE_SMALL_SIDE: u32 = 400;
 /// The side of the square an **Avatar** is kept as.
 pub const AVATAR_SIDE: u32 = 256;
 
+/// The most **Images** a **Problem** holds at once; a fourth waits until one is deleted.
+pub const IMAGES_PER_PROBLEM_MAX: usize = 3;
+
+/// The most characters the description of an **Image** may have, once read as one line: what a
+/// screen reader reads in its place.
+pub const DESCRIPTION_CHARS_MAX: usize = 200;
+
 /// The width and height a picture of `width` by `height` is kept at when its longest side may
 /// be at most `longest_side`: scaled down to it with its proportions, never enlarged.
 ///

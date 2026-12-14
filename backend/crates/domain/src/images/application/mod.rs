@@ -1,13 +1,12 @@
-//! The ports of the Images feature.
+//! The use cases of the Images feature and the ports they need.
 
+mod add_image;
 #[cfg(test)]
-#[expect(
-    dead_code,
-    reason = "the use cases of spec #281 that add an Image and set an Avatar are its first callers"
-)]
 mod fakes;
 mod ports;
 
+pub use add_image::{AddImageError, AddImageRequest, add_image};
 pub use ports::{
-    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ObjectStore, StoreError, StoredObject,
+    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, NotAdded, ObjectStore,
+    StoreError, StoredObject,
 };

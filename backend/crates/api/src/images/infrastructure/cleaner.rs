@@ -1,4 +1,6 @@
 use std::io::Cursor;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use domain::images::application::{CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal};
 use domain::images::{
@@ -43,28 +45,104 @@ impl JpegCleaner {
     }
 
     /// Runs `versions` on `file` decoded, once the file has passed the checks that need no
-    /// decoding and found its turn in the line.
+    /// decoding and found its turn in the line; and how long the decoding and `versions` took,
+    /// when the file got that far.
     async fn clean<T: Send + 'static>(
         &self,
         file: Vec<u8>,
         versions: fn(DynamicImage) -> Result<T, CleaningRefusal>,
-    ) -> Result<T, CleaningRefusal> {
+    ) -> (Result<T, CleaningRefusal>, Option<Duration>) {
         if file.len() > FILE_BYTES_MAX {
-            return Err(CleaningRefusal::TooHeavy);
+            return (Err(CleaningRefusal::TooHeavy), None);
         }
-        self.queue
-            .run(move || decoded(&file).and_then(versions))
-            .await
+        let timed = self
+            .queue
+            .run(move || {
+                let started = Instant::now();
+                let cleaned = decoded(&file).and_then(versions);
+                Ok((cleaned, started.elapsed()))
+            })
+            .await;
+        match timed {
+            Ok((cleaned, took)) => (cleaned, Some(took)),
+            Err(refusal) => (Err(refusal), None),
+        }
     }
 }
 
 impl Cleaner for JpegCleaner {
     async fn clean_image(&self, file: Vec<u8>) -> Result<CleanedImage, CleaningRefusal> {
-        self.clean(file, image_versions).await
+        self.clean(file, image_versions).await.0
     }
 
     async fn clean_avatar(&self, file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal> {
-        self.clean(file, avatar).await
+        self.clean(file, avatar).await.0
+    }
+}
+
+/// What a log line says of one file cleaned: never its name, nor anything the **Member** typed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cleaning {
+    /// How many bytes the file had.
+    pub bytes_in: usize,
+    /// How many bytes the versions kept of it have together; 0 when it was refused.
+    pub bytes_out: usize,
+    /// How long decoding it and making the versions took; `None` when it was refused before.
+    pub decode_time: Option<Duration>,
+}
+
+/// A [`JpegCleaner`] that remembers what it did with the file it was handed, so that the route
+/// can say it in the upload's log line. One is made for each upload.
+pub struct MeasuredCleaner<'a> {
+    cleaner: &'a JpegCleaner,
+    cleaning: Mutex<Option<Cleaning>>,
+}
+
+impl<'a> MeasuredCleaner<'a> {
+    #[must_use]
+    pub const fn new(cleaner: &'a JpegCleaner) -> Self {
+        Self {
+            cleaner,
+            cleaning: Mutex::new(None),
+        }
+    }
+
+    /// What it did with the file it was handed, or `None` when it was handed none, as when the
+    /// upload was refused before cleaning.
+    pub fn cleaning(&self) -> Option<Cleaning> {
+        *self.cleaning.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn remember(&self, cleaning: Cleaning) {
+        *self.cleaning.lock().unwrap_or_else(PoisonError::into_inner) = Some(cleaning);
+    }
+}
+
+impl Cleaner for MeasuredCleaner<'_> {
+    async fn clean_image(&self, file: Vec<u8>) -> Result<CleanedImage, CleaningRefusal> {
+        let bytes_in = file.len();
+        let (cleaned, decode_time) = self.cleaner.clean(file, image_versions).await;
+        let bytes_out = cleaned.as_ref().map_or(0, |cleaned| {
+            cleaned.large.bytes.len() + cleaned.small.bytes.len()
+        });
+        self.remember(Cleaning {
+            bytes_in,
+            bytes_out,
+            decode_time,
+        });
+        cleaned
+    }
+
+    async fn clean_avatar(&self, file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal> {
+        let bytes_in = file.len();
+        let (cleaned, decode_time) = self.cleaner.clean(file, avatar).await;
+        let bytes_out = cleaned.as_ref().map_or(0, |cleaned| cleaned.bytes.len());
+        self.remember(Cleaning {
+            bytes_in,
+            bytes_out,
+            decode_time,
+        });
+        cleaned
     }
 }
 

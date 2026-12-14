@@ -14,7 +14,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use api::{
-    AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemoryStore,
+    AppState, BlockListKey, CONSENT_VERSION, JpegCleaner, LOGIN_COOKIE, LoginToken, MemoryStore,
     PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
     SessionToken, StoreAdapter, insert_member, login_cookie, router, session_cookie,
 };
@@ -68,6 +68,8 @@ pub struct Site {
     pub pool: PgPool,
     pub emails: RecordingSender,
     pub images: MemoryStore,
+    /// The one cleaner of the site, so that requests sent at once share its line.
+    pub cleaner: JpegCleaner,
 }
 
 impl Site {
@@ -76,6 +78,7 @@ impl Site {
             pool: pool.clone(),
             emails: RecordingSender::default(),
             images: MemoryStore::default(),
+            cleaner: JpegCleaner::new(),
         }
     }
 
@@ -87,6 +90,7 @@ impl Site {
             email_sender: SenderAdapter::Recording(self.emails.clone()),
             block_list_key: block_list_key(),
             image_store: StoreAdapter::Memory(self.images.clone()),
+            image_cleaner: self.cleaner.clone(),
         }
     }
 
@@ -320,4 +324,44 @@ pub async fn restore_rows(pool: &PgPool, table: &str, rows: &str) {
         .execute(pool)
         .await
         .unwrap();
+}
+
+/// The boundary between the parts of the multipart bodies the tests send.
+pub const BOUNDARY: &str = "problem-repo-test-boundary";
+
+/// The `Content-Type` of a multipart body the tests send.
+pub fn multipart_type() -> String {
+    format!("multipart/form-data; boundary={BOUNDARY}")
+}
+
+/// The body a browser sends for the form that adds an **Image**: `description`, then `file`
+/// as a file called `file_name`, as the form orders them.
+pub fn image_form(description: &str, file_name: &str, file: &[u8]) -> Vec<u8> {
+    let mut body = image_form_up_to_the_file(description, file_name);
+    body.extend_from_slice(file);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+/// What comes before the file's bytes in [`image_form`]; with only part of a file after it, a
+/// body Next.js cut short above 10 MiB.
+pub fn image_form_up_to_the_file(description: &str, file_name: &str) -> Vec<u8> {
+    format!(
+        "--{BOUNDARY}\r\n\
+         Content-Disposition: form-data; name=\"description\"\r\n\r\n\
+         {description}\r\n\
+         --{BOUNDARY}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+         Content-Type: image/jpeg\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+/// The file `name` of `tests/pictures/`, described in its README.md.
+pub fn picture(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/tests/pictures/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
 }

@@ -41,6 +41,7 @@ async fn the_api_serves_the_committed_document() {
         email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
+        image_cleaner: api::JpegCleaner::new(),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")
@@ -89,6 +90,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/edit",
+            "/api/v1/problems/{number}/images",
             "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
             "/api/v1/problems/{number}/vote",
@@ -250,6 +252,85 @@ fn editing_a_problem_takes_the_posting_form_and_the_session_cookie_and_answers_w
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {
         assert!(edit["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn adding_an_image_takes_a_multipart_form_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let add = &document["paths"]["/api/v1/problems/{number}/images"]["post"];
+
+    assert_eq!(
+        add["requestBody"]["content"]["multipart/form-data"]["schema"],
+        json!({ "$ref": "#/components/schemas/ImageForm" })
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(add["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(add["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn the_image_form_is_an_optional_description_of_200_characters_then_a_required_file() {
+    let document = document();
+    let form = &document["components"]["schemas"]["ImageForm"];
+    let fields: Vec<&str> = form["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+
+    assert_eq!(fields, ["description", "file"]);
+    assert_eq!(form["required"], json!(["file"]));
+    assert_eq!(form["properties"]["description"]["type"], "string");
+    assert_eq!(form["properties"]["description"]["maxLength"], 200);
+    assert_eq!(form["properties"]["file"]["type"], "string");
+    assert_eq!(
+        form["properties"]["file"]["contentMediaType"],
+        "application/octet-stream"
+    );
+}
+
+#[test]
+fn the_read_of_one_problem_carries_its_images_and_whether_its_poster_may_add_one() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let problem = &schemas["Problem"];
+    let required = problem["required"].as_array().unwrap();
+
+    assert_eq!(
+        problem["properties"]["images"]["items"],
+        json!({ "$ref": "#/components/schemas/ProblemImage" })
+    );
+    assert!(required.contains(&json!("images")));
+    assert!(required.contains(&json!("imageAdding")));
+    let image = &schemas["ProblemImage"];
+    assert_eq!(
+        image["required"],
+        json!(["key", "description", "width", "height"])
+    );
+    assert_eq!(
+        image["properties"]["description"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(schemas["ImageAdding"]["required"], json!(["refusal"]));
+    let refusals = schemas["ImageAddingRefusal"].to_string();
+    for refusal in ["hidden", "three"] {
+        assert!(refusals.contains(&format!("\"{refusal}\"")), "{refusal}");
+    }
+}
+
+#[test]
+fn the_list_and_the_search_carry_no_images() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    for schema in ["ProblemListItem", "PublicPageProblem"] {
+        let properties = schemas[schema].to_string();
+        assert!(!properties.contains("images"), "{schema}");
+        assert!(!properties.contains("imageAdding"), "{schema}");
     }
 }
 

@@ -124,12 +124,14 @@ wrappers = [
   "axum", "axum-core", "hyper-rustls", "hyper-util", "tower", "tower-http", "utoipa-axum",
 ]
 
+# `http-body-util` reaches tokio only through its `channel` feature, which the api crate's tests
+# turn on to stream an upload in pieces (spec #281).
 [[bans.deny]]
 crate = "tokio"
 wrappers = [
   "api", "server",
-  "axum", "hyper", "hyper-rustls", "hyper-util", "sqlx-core", "sqlx-macros-core", "tokio-rustls",
-  "tokio-stream", "tower",
+  "axum", "http-body-util", "hyper", "hyper-rustls", "hyper-util", "sqlx-core", "sqlx-macros-core",
+  "tokio-rustls", "tokio-stream", "tower",
 ]
 
 # A decoder (spec #281): the `domain` crate hands a file to the cleaner port and never decodes

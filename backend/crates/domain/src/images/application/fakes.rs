@@ -1,9 +1,19 @@
-//! A handwritten fake of the cleaner, for the use cases' unit tests.
+//! Handwritten in-memory fakes of the ports, for the use cases' unit tests.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 
-use super::ports::{CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal};
-use crate::images::{AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE};
+use time::OffsetDateTime;
+
+use super::ports::{
+    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, NotAdded, ObjectStore,
+    StoreError, StoredObject,
+};
+use crate::images::{
+    AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, IMAGES_PER_PROBLEM_MAX, NewImage,
+};
+use crate::members::MemberId;
+use crate::members::application::RepositoryError;
 
 /// A cleaner that decodes nothing: it answers fixed versions, or the refusal it was told to,
 /// and counts the files it was handed.
@@ -52,5 +62,201 @@ impl Cleaner for FakeCleaner {
 
     async fn clean_avatar(&self, _file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal> {
         self.answer(cleaned_jpeg("avatar", AVATAR_SIDE, AVATAR_SIDE))
+    }
+}
+
+/// A **Problem** as the fake of the repository keeps it.
+#[derive(Debug, Clone, Default)]
+pub struct KeptProblem {
+    pub posted_by: Option<MemberId>,
+    pub hidden: bool,
+    /// Its **Images**, in the order they were added.
+    pub images: Vec<NewImage>,
+    /// When an **Image** was last added, as the edit mark.
+    pub edited_at: Option<OffsetDateTime>,
+}
+
+/// The **Problems** and their **Images**, by number, and the log of uploads, kept in memory. It
+/// can be told to fail, to fail only when adding, and that another upload lands first.
+#[derive(Default)]
+pub struct InMemoryImages {
+    problems: RefCell<BTreeMap<i64, KeptProblem>>,
+    uploads: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+    failing: Cell<bool>,
+    failing_to_add: Cell<bool>,
+    landing_first: RefCell<Option<NewImage>>,
+}
+
+impl InMemoryImages {
+    /// Keeps a **Problem** numbered `number` posted by `posted_by`, holding `images`.
+    pub fn with_problem(self, number: i64, posted_by: Option<MemberId>, images: usize) -> Self {
+        let images = (0..images).map(|seed| image(1000 + seed as u128)).collect();
+        let problem = KeptProblem {
+            posted_by,
+            images,
+            ..KeptProblem::default()
+        };
+        self.problems.borrow_mut().insert(number, problem);
+        self
+    }
+
+    /// Hides the **Problem** numbered `number`.
+    pub fn hide(&self, number: i64) {
+        if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
+            problem.hidden = true;
+        }
+    }
+
+    /// Makes every call fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+
+    /// Makes only [`ImageRepository::add`] fail, as a row that cannot be inserted.
+    pub fn fail_to_add(&self) {
+        self.failing_to_add.set(true);
+    }
+
+    /// Lets `image` land on the **Problem** between the check and the add, as another upload
+    /// at the same moment does.
+    pub fn let_another_upload_land_first(&self, image: NewImage) {
+        *self.landing_first.borrow_mut() = Some(image);
+    }
+
+    /// The **Problem** numbered `number`, as kept now.
+    pub fn problem(&self, number: i64) -> KeptProblem {
+        self.problems.borrow()[&number].clone()
+    }
+
+    /// Who uploaded each picture the log holds, and when.
+    pub fn uploads(&self) -> Vec<(MemberId, OffsetDateTime)> {
+        self.uploads.borrow().clone()
+    }
+
+    fn judge(&self, number: i64, member_id: MemberId) -> Result<(), NotAdded> {
+        let problems = self.problems.borrow();
+        let problem = problems
+            .get(&number)
+            .filter(|problem| problem.posted_by == Some(member_id))
+            .ok_or(NotAdded::NoProblem)?;
+        if problem.hidden {
+            return Err(NotAdded::Hidden);
+        }
+        if problem.images.len() >= IMAGES_PER_PROBLEM_MAX {
+            return Err(NotAdded::Full);
+        }
+        Ok(())
+    }
+}
+
+impl ImageRepository for InMemoryImages {
+    async fn may_add(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Result<(), NotAdded>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        Ok(self.judge(number, member_id))
+    }
+
+    async fn add(
+        &self,
+        number: i64,
+        added_by: MemberId,
+        image: &NewImage,
+        added_at: OffsetDateTime,
+    ) -> Result<Result<(), NotAdded>, RepositoryError> {
+        if self.failing.get() || self.failing_to_add.get() {
+            return Err(RepositoryError);
+        }
+        if let Some(first) = self.landing_first.borrow_mut().take()
+            && let Some(problem) = self.problems.borrow_mut().get_mut(&number)
+        {
+            problem.images.push(first);
+        }
+        if let Err(refused) = self.judge(number, added_by) {
+            return Ok(Err(refused));
+        }
+        if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
+            problem.images.push(image.clone());
+            problem.edited_at = Some(added_at);
+        }
+        self.uploads.borrow_mut().push((added_by, added_at));
+        Ok(Ok(()))
+    }
+}
+
+/// An **Image** whose key is written from `bits`, with no description.
+pub fn image(bits: u128) -> NewImage {
+    NewImage {
+        key: crate::images::ImageKey::from_bits(bits),
+        description: None,
+        width: IMAGE_LARGE_SIDE,
+        height: IMAGE_LARGE_SIDE * 3 / 4,
+    }
+}
+
+/// Objects kept in memory by key. It can be told to fail.
+#[derive(Default)]
+pub struct InMemoryStore {
+    objects: RefCell<BTreeMap<String, Vec<u8>>>,
+    failing: Cell<bool>,
+}
+
+impl InMemoryStore {
+    /// Makes every call fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+
+    /// The key of every object kept, in order.
+    pub fn keys(&self) -> Vec<String> {
+        self.objects.borrow().keys().cloned().collect()
+    }
+
+    /// The bytes kept under `key`.
+    pub fn bytes(&self, key: &str) -> Option<Vec<u8>> {
+        self.objects.borrow().get(key).cloned()
+    }
+
+    fn failed(&self) -> Result<(), StoreError> {
+        if self.failing.get() {
+            Err(StoreError)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl ObjectStore for InMemoryStore {
+    async fn put(&self, key: &str, bytes: Vec<u8>) -> Result<(), StoreError> {
+        self.failed()?;
+        self.objects.borrow_mut().insert(key.to_owned(), bytes);
+        Ok(())
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.failed()?;
+        Ok(self.bytes(key))
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), StoreError> {
+        self.failed()?;
+        self.objects.borrow_mut().remove(key);
+        Ok(())
+    }
+
+    async fn list(&self) -> Result<Vec<StoredObject>, StoreError> {
+        self.failed()?;
+        Ok(self
+            .keys()
+            .into_iter()
+            .map(|key| StoredObject {
+                key,
+                written_at: OffsetDateTime::UNIX_EPOCH,
+            })
+            .collect())
     }
 }

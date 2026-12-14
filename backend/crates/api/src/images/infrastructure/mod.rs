@@ -1,4 +1,5 @@
-//! The adapters of the store pictures are kept in, and of the cleaner that makes what is kept.
+//! The adapters of the store pictures are kept in, of the cleaner that makes what is kept, and
+//! of the repository the rows of **Images** are kept in; and where a new key comes from.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one.
 
@@ -6,12 +7,16 @@ mod bucket_store;
 mod cleaner;
 mod decode_queue;
 mod directory_store;
+mod image_key;
+mod image_repository;
 mod memory_store;
 mod s3_xml;
 mod store;
 
 pub use bucket_store::InvalidBucketSettings;
-pub use cleaner::JpegCleaner;
+pub use cleaner::{Cleaning, JpegCleaner, MeasuredCleaner};
 pub use directory_store::DirectoryStore;
+pub use image_key::new_image_key;
+pub use image_repository::PgImageRepository;
 pub use memory_store::MemoryStore;
 pub use store::StoreAdapter;
