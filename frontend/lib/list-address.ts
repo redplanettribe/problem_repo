@@ -5,7 +5,7 @@ import {
   type ProblemListPage,
   listProblems,
 } from "@/lib/api/problems";
-import { lastPageOf } from "@/lib/page-number";
+import { lastPageOf, pageNumber } from "@/lib/page-number";
 
 /**
  * Which list of Problems an address shows, apart from its page: the order today. Every link
@@ -33,14 +33,28 @@ export function listPath(view: ListView, page = 1): string {
 }
 
 /**
- * Page `page` of the list in `order`, read once per request for the metadata and the page. A
- * page past the last is the 404 page, thrown before anything renders, as /buscar's is; an
- * empty list has its one page.
+ * Page `page` of `view`, read once per request for the metadata and the page. A page past the
+ * last is the 404 page, thrown before anything renders, as /buscar's is; an empty list has its
+ * one page.
  */
-export const listAt = cache(
+export function listAt(view: ListView, page: number): Promise<ProblemListPage> {
+  // React's cache tells its arguments apart by identity, so the view goes in as its fields.
+  return readListOnce(view.order, page);
+}
+
+const readListOnce = cache(
   async (order: ListOrder, page: number): Promise<ProblemListPage> => {
     const list = await listProblems(order, page);
     if (page > lastPageOf(list)) notFound();
     return list;
   },
 );
+
+/** The view and the page an address's query names, and that page of the list. */
+export async function listOf(
+  query: Record<string, string | string[] | undefined>,
+): Promise<{ view: ListView; page: number; list: ProblemListPage }> {
+  const view = { order: listOrderOf(query.orden) };
+  const page = pageNumber(query.pagina);
+  return { view, page, list: await listAt(view, page) };
+}

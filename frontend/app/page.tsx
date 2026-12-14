@@ -5,9 +5,9 @@ import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { PageLinks } from "@/components/page-links";
 import { currentMember } from "@/lib/api/members";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
-import { listAt, listOrderOf, listPath } from "@/lib/list-address";
+import { listOf, listPath } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { lastPageOf, pageNumber } from "@/lib/page-number";
+import { lastPageOf } from "@/lib/page-number";
 import { EmptyState } from "./_components/empty-state";
 import { OrderLinks } from "./_components/order-links";
 import { ProblemList } from "@/components/problem-list";
@@ -23,7 +23,7 @@ export async function generateMetadata({
   // Read here too, so a `pagina` that names no page of the list is the 404 page with its real
   // status, as on /buscar, before the page renders anything.
   const [, t, openGraph] = await Promise.all([
-    listAt(listOrderOf(query.orden), pageNumber(query.pagina)),
+    listOf(query),
     getTranslations(),
     siteOpenGraph(),
   ]);
@@ -53,15 +53,12 @@ export default async function HomePage({
   searchParams: SearchParams;
 }) {
   const query = await searchParams;
-  // Any `orden` but `votos` is the default order, newest first.
-  const view = { order: listOrderOf(query.orden) };
-  const byVotes = view.order === "votes";
-  const page = pageNumber(query.pagina);
-  const [list, member, t] = await Promise.all([
-    listAt(view.order, page),
+  const [{ view, page, list }, member, t] = await Promise.all([
+    listOf(query),
     currentMember(),
     getTranslations("HomePage"),
   ]);
+  const byVotes = view.order === "votes";
   // Where the API lands a Member who just removed a Problem they posted, consent or not: the
   // notice that it worked is theirs to read, so a Member on an older consent is let through with
   // this outcome and sent to the re-consent page without it (lib/consent.ts). Typed by hand, the
