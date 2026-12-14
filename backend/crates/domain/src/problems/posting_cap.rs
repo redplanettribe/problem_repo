@@ -44,10 +44,11 @@ impl PostingCap {
         self.wait_for(posted_at, now, 1)
     }
 
-    /// How long until `more` posts fit at once, when they do not fit at `now`. The count falls
-    /// to `limit - more` when the post that is `limit - more + 1`-th newest leaves the window,
-    /// so a cap a few posts landing at once overshot waits for the right one. `more` is at most
-    /// the limit.
+    /// How long until `more` posts fit at once, when they do not fit at `now`: what a cap on
+    /// posts asks for one more, and the cap on new **Tags** for a form's new Tags, counted
+    /// alike. The count falls to `limit - more` when the one that is `limit - more + 1`-th
+    /// newest leaves the window, so a cap that several landing at once overshot waits for the
+    /// right one. `more` is at most the limit.
     pub(super) fn wait_for(
         &self,
         posted_at: &[OffsetDateTime],

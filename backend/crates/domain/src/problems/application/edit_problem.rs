@@ -91,15 +91,15 @@ pub enum EditProblemError {
 /// **Problem** they posted, at `now` (spec #249, spec #311). What they send overwrites what was
 /// stored, which is kept nowhere (ADR 0022).
 ///
-/// The checks run in this order, and the first that fails answers: the Member's consent is to
-/// the **Privacy notice** in force; they may write, as [`may_write`] answers; the number names
-/// a **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules,
-/// once cleaned as posting cleans it, then the Categories ticked are a choice
-/// [`CategoryChoice`] accepts and the Tags typed are ones [`Tags::from_field`] accepts, as
-/// posting judges them; it changes something; no other Problem they posted that is still on
-/// the site has the same title and description; and the Tags that do not exist yet fit the
-/// [`NewTagCap`], as for a post. The repository runs the last six in one step. A **Problem** posted before Categories existed is filed under none, so its edit is
-/// refused until one is ticked.
+/// The checks run in this order, and the first that fails answers: the Member's consent is to the
+/// **Privacy notice** in force; they may write, as [`may_write`] answers; the number names a
+/// **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules, once
+/// cleaned as posting cleans it, then the Categories ticked are a choice [`CategoryChoice`] accepts
+/// and the Tags typed are ones [`Tags::from_field`] accepts, as posting judges them; it changes
+/// something; no other Problem they posted that is still on the site has the same title and
+/// description; and the Tags that do not exist yet fit the [`NewTagCap`], as for a post. The
+/// repository runs the last six in one step. A **Problem** posted before Categories existed is
+/// filed under none, so its edit is refused until one is ticked.
 ///
 /// A change to the Categories or the Tags alone is an edit and sets the edit mark. An edit
 /// that changes nothing writes nothing and sets no mark, and is a success.

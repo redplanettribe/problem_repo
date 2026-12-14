@@ -185,25 +185,26 @@ crates/domain/src/
                            Problem
       mod.rs               re-exports each use case and the ports
       ports.rs             ProblemRepository, which names a Problem by its number and answers
-                           RepositoryError of members/; ProblemState, Shown or Hidden;
-                           Posting, what became of a post: Posted (with the site-wide cap it
-                           filled), AlreadyPosted (with the EarlierProblem), CapReached,
-                           TagCapReached or NoMember; CountedPosts, when each Problem the caps count was
-                           posted, read outside a post; remove, which erases a Problem and
-                           stores its record in one step and answers Removing (Removed with
-                           the RemovedProblem's counts of Votes and Reports, AlreadyRemoved,
+                           RepositoryError of members/; ProblemState, Shown or Hidden; Posting,
+                           what became of a post: Posted (with the site-wide cap it filled),
+                           AlreadyPosted (with the EarlierProblem), CapReached, TagCapReached or
+                           NoMember; CountedPosts, when each Problem the caps count was posted,
+                           read outside a post; remove, which erases a Problem and stores its
+                           record in one step and answers Removing (Removed with the
+                           RemovedProblem's counts of Votes and Reports, AlreadyRemoved,
                            NoProblem or NoMember); edit, which writes a Revision (the text,
-                           Categories and Tags, judged) over a Problem, or answers that there
-                           is none, in one step that locks it, and answers Editing
-                           (Edited, Unchanged, Refused, Duplicate, TagCapReached, Hidden,
-                           NoProblem or NoMember); forget_posters_before, which the cleanup
-                           clears the records' posters with; forget_tag_creations_before and
-                           delete_tags_no_problem_carries, the cleanup's steps for Tags; remove_again and keep_numbers_taken_through,
-                           which apply a removal again after a restore and keep its number
-                           taken; and VoteRepository, where Votes are kept: cast and withdraw
-                           act only on a Problem anyone can see and answer Voting (Done with
-                           the VotedProblem, NoProblem or NoMember), and remove_every_vote_of
-                           deletes a Member's on every Problem
+                           Categories and Tags, judged) over a Problem, or answers that there is
+                           none, in one step that locks it, and answers Editing (Edited,
+                           Unchanged, Refused, Duplicate, TagCapReached, Hidden, NoProblem or
+                           NoMember); forget_posters_before, which the cleanup clears the
+                           records' posters with; forget_tag_creations_before and
+                           delete_tags_no_problem_carries, the cleanup's steps for Tags;
+                           remove_again and keep_numbers_taken_through, which apply a removal
+                           again after a restore and keep its number taken; and VoteRepository,
+                           where Votes are kept: cast and withdraw act only on a Problem anyone
+                           can see and answer Voting (Done with the VotedProblem, NoProblem or
+                           NoMember), and remove_every_vote_of deletes a Member's on every
+                           Problem
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
                            is current, may_write lets them, the entity's rules hold, and the
                            Categories ticked and the Tags typed keep theirs, and

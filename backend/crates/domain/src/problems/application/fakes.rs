@@ -24,7 +24,7 @@ use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW,
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
     CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, Problem, RemovalRecord, Remover,
-    Tag, Tags,
+    Tag, TagCapReached, Tags,
 };
 use crate::reports::ReportReason;
 use crate::text::fold_all;
@@ -174,7 +174,7 @@ impl InMemoryProblems {
         member_id: MemberId,
         cap: &NewTagCap,
         now: OffsetDateTime,
-    ) -> Result<(), crate::problems::TagCapReached> {
+    ) -> Result<(), TagCapReached> {
         let new: Vec<String> = tags
             .as_slice()
             .iter()
@@ -197,17 +197,22 @@ impl InMemoryProblems {
         Ok(())
     }
 
-    /// Deletes the row of every **Tag** no **Problem** carries, and answers how many.
-    fn drop_unused_tags(&self) -> u64 {
+    /// Deletes the row of each **Tag** of `candidates`, every one when `None`, that no
+    /// **Problem** carries, and answers how many: an edit and a removal pass the Tags they took
+    /// off, as the adapter deletes only those, and the cleanup passes `None`.
+    fn drop_unused_tags(&self, candidates: Option<&[String]>) -> u64 {
         let carried: BTreeSet<String> = self
             .posts
             .borrow()
             .iter()
             .flat_map(|post| folded(&post.tags))
             .collect();
-        drop_where_in(&mut self.tags.borrow_mut(), |folded| {
-            !carried.contains(folded)
-        })
+        let mut tags = self.tags.borrow_mut();
+        let before = tags.len();
+        tags.retain(|tag| {
+            carried.contains(tag) || candidates.is_some_and(|taken_off| !taken_off.contains(tag))
+        });
+        u64::try_from(before - tags.len()).unwrap()
     }
 
     /// The number the next **Problem** posted takes: past every stored one, every **Removed**
@@ -237,6 +242,7 @@ impl InMemoryProblems {
     /// record. Answers what went with it.
     fn erase(&self, record: RemovalRecord) -> RemovedProblem {
         let number = record.number();
+        let taken_off = self.post(number).map(|post| folded(&post.tags));
         self.records.borrow_mut().push(record);
         self.posts.borrow_mut().retain(|post| post.number != number);
         let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
@@ -247,7 +253,7 @@ impl InMemoryProblems {
             .into_iter()
             .partition(|(on, _)| *on == number);
         *self.images.borrow_mut() = kept;
-        self.drop_unused_tags();
+        self.drop_unused_tags(Some(&taken_off.unwrap_or_default()));
         RemovedProblem {
             votes,
             reports,
@@ -523,12 +529,13 @@ impl ProblemRepository for InMemoryProblems {
             edited_at,
         );
         let post = &mut posts[index];
+        let taken_off = folded(&post.tags);
         post.problem = edited;
         post.categories = categories;
         post.tags = tags;
         self.edited.borrow_mut().insert(number, edited_at);
         drop(posts);
-        self.drop_unused_tags();
+        self.drop_unused_tags(Some(&taken_off));
         Ok(Editing::Edited)
     }
 
@@ -545,7 +552,7 @@ impl ProblemRepository for InMemoryProblems {
 
     async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError> {
         self.check()?;
-        Ok(self.drop_unused_tags())
+        Ok(self.drop_unused_tags(None))
     }
 
     async fn forget_posters_before(
@@ -611,13 +618,6 @@ fn folded(displays: &[String]) -> Vec<String> {
 fn sorted(mut items: Vec<String>) -> Vec<String> {
     items.sort_unstable();
     items
-}
-
-/// Drops every item of the set `kept` that is `gone`, and answers how many it dropped.
-fn drop_where_in(kept: &mut BTreeSet<String>, gone: impl Fn(&String) -> bool) -> u64 {
-    let before = kept.len();
-    kept.retain(|item| !gone(item));
-    u64::try_from(before - kept.len()).unwrap()
 }
 
 /// Drops every item of `kept` that is `gone`, and answers how many it dropped.
