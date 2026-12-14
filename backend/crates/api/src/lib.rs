@@ -23,8 +23,9 @@ pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
-// what the memory store promises.
-pub use images::{DirectoryStore, InvalidBucketSettings, MemoryStore, StoreAdapter};
+// what the memory store promises, and the cleaner for the tests that hand it real files until
+// the app holds it.
+pub use images::{DirectoryStore, InvalidBucketSettings, JpegCleaner, MemoryStore, StoreAdapter};
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code and the email to the Operator its app sent.

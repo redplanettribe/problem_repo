@@ -37,3 +37,60 @@ pub trait ObjectStore {
     /// Every object the store holds, in no particular order.
     async fn list(&self) -> Result<Vec<StoredObject>, StoreError>;
 }
+
+/// Why a cleaner refused a file. Each has its own sentence on the form the file was sent from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum CleaningRefusal {
+    /// It weighs more than `FILE_BYTES_MAX`, or its header claims more than `PIXELS_MAX`.
+    #[error("the file is too heavy")]
+    TooHeavy,
+    /// Its bytes are not a JPEG, a PNG or a WebP that can be decoded, whatever it is named.
+    #[error("the file is not a picture that can be read")]
+    Unreadable,
+    /// Too many files are already waiting to be decoded; the **Member** may try again soon.
+    #[error("too many files are waiting to be cleaned")]
+    Busy,
+}
+
+/// A cleaned version of a file: a JPEG with no metadata, and its size in pixels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanedJpeg {
+    pub bytes: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What is kept of a file sent as an **Image**: two versions, at most `IMAGE_LARGE_SIDE` and
+/// at most `IMAGE_SMALL_SIDE` on their longest side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanedImage {
+    /// The version a **Problem's** page shows.
+    pub large: CleanedJpeg,
+    /// The version kept for lists.
+    pub small: CleanedJpeg,
+}
+
+/// Turns the file a **Member** sent into the JPEGs that are kept of it (ADR 0024): decoded
+/// under the limits of this crate, turned upright, flattened, scaled and encoded again, so that
+/// nothing of the file but its pixels is kept.
+///
+/// The use case says what the file is for by the method it calls.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait Cleaner {
+    /// The two versions of an **Image** made from `file`.
+    ///
+    /// # Errors
+    ///
+    /// [`CleaningRefusal`] says why the file is not kept.
+    async fn clean_image(&self, file: Vec<u8>) -> Result<CleanedImage, CleaningRefusal>;
+
+    /// The `AVATAR_SIDE` square, taken from the centre of `file`, an **Avatar** is kept as.
+    ///
+    /// # Errors
+    ///
+    /// [`CleaningRefusal`] says why the file is not kept.
+    async fn clean_avatar(&self, file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal>;
+}

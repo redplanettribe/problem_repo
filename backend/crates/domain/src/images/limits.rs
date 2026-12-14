@@ -1,0 +1,68 @@
+//! The limits on a file a **Member** sends and on what is kept of it (spec #281, "What is
+//! accepted" and "Cleaning"). The cleaner applies them; the `domain` crate holds them so that no
+//! adapter decides them.
+
+/// The most a file may weigh: 8 MB, in the decimal megabytes a phone shows a file's size in, so
+/// that a file the phone calls "8 MB" or less is never refused for its weight. It sits well
+/// below the 10 MiB above which Next.js cuts a body.
+pub const FILE_BYTES_MAX: usize = 8_000_000;
+
+/// The most pixels a picture may have: 50 megapixels, read from its header before any pixel is
+/// decoded, since a small file can claim a picture far too large to decode.
+pub const PIXELS_MAX: u64 = 50_000_000;
+
+/// The longest side of the version of an **Image** its **Problem's** page shows.
+pub const IMAGE_LARGE_SIDE: u32 = 1600;
+
+/// The longest side of the small version of an **Image**, kept so that lists can show it later.
+pub const IMAGE_SMALL_SIDE: u32 = 400;
+
+/// The side of the square an **Avatar** is kept as.
+pub const AVATAR_SIDE: u32 = 256;
+
+/// The width and height a picture of `width` by `height` is kept at when its longest side may
+/// be at most `longest_side`: scaled down to it with its proportions, never enlarged.
+///
+/// The shorter side is rounded to the nearest pixel and never falls below one, so a picture as
+/// thin as a line still has one.
+#[must_use]
+pub fn fit_within(width: u32, height: u32, longest_side: u32) -> (u32, u32) {
+    let longest = width.max(height);
+    if longest <= longest_side {
+        return (width, height);
+    }
+    let scaled = |side: u32| {
+        let scaled = (u64::from(side) * u64::from(longest_side) + u64::from(longest) / 2)
+            / u64::from(longest);
+        u32::try_from(scaled).map_or(longest_side, |scaled| scaled.max(1))
+    };
+    (scaled(width), scaled(height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_larger_than_the_side_is_scaled_down_with_its_proportions() {
+        assert_eq!(fit_within(4000, 3000, IMAGE_LARGE_SIDE), (1600, 1200));
+        assert_eq!(fit_within(1000, 2000, IMAGE_SMALL_SIDE), (200, 400));
+    }
+
+    #[test]
+    fn a_picture_within_the_side_is_kept_at_its_own_size() {
+        assert_eq!(fit_within(300, 200, IMAGE_SMALL_SIDE), (300, 200));
+        assert_eq!(fit_within(400, 400, IMAGE_SMALL_SIDE), (400, 400));
+    }
+
+    #[test]
+    fn the_shorter_side_is_rounded_to_the_nearest_pixel() {
+        assert_eq!(fit_within(2400, 800, IMAGE_LARGE_SIDE), (1600, 533));
+        assert_eq!(fit_within(2400, 801, IMAGE_LARGE_SIDE), (1600, 534));
+    }
+
+    #[test]
+    fn a_picture_as_thin_as_a_line_keeps_one_pixel() {
+        assert_eq!(fit_within(10_000, 1, IMAGE_SMALL_SIDE), (400, 1));
+    }
+}

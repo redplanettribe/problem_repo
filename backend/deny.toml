@@ -132,6 +132,12 @@ wrappers = [
   "tokio-stream", "tower",
 ]
 
+# A decoder (spec #281): the `domain` crate hands a file to the cleaner port and never decodes
+# one itself.
+[[bans.deny]]
+crate = "image"
+wrappers = ["api"]
+
 [sources]
 # crates.io only: no git dependencies and no other registry.
 unknown-registry = "deny"

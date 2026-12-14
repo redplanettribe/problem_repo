@@ -47,6 +47,7 @@ Each adapter owns its representation.
 ### `backend/crates/domain`: the inner layers
 
 Its only dependencies are `uuid`, `time` and `thiserror`, and `pollster` for its tests: the use cases are `async` and `tokio` is banned here, so a test blocks on one with `pollster::block_on`.
+The `image` crate is banned here too: the **Images** feature hands a file to its cleaner port and never decodes one itself.
 
 ```text
 crates/domain/src/
@@ -64,12 +65,23 @@ crates/domain/src/
                            line breaks made spaces, read as one line, cut silently to
                            SEARCHED_WORDS_MAX (100) characters; and its unit tests
   images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
+    mod.rs                 re-exports what limits.rs holds
+    limits.rs              the limits on a file and on what is kept of it, as constants:
+                           FILE_BYTES_MAX (8 MB), PIXELS_MAX (50 megapixels), IMAGE_LARGE_SIDE
+                           (1600), IMAGE_SMALL_SIDE (400) and AVATAR_SIDE (256); and fit_within,
+                           the size a picture is kept at, scaled down and never enlarged; and
+                           its unit tests
     application/
       ports.rs             ObjectStore, where the bytes of every picture are kept under a key:
                            put, get, delete, and the list of StoredObjects with when each was
                            written, which the hourly cleanup measures an object's age by; a
                            missing object is got as None and deleting one is no error, and
-                           StoreError means the store failed
+                           StoreError means the store failed; Cleaner, which turns a file into
+                           what is kept of it, a CleanedImage of two CleanedJpegs or an
+                           Avatar's one, or a CleaningRefusal that names its reason: TooHeavy,
+                           Unreadable or Busy
+      fakes.rs             FakeCleaner, which decodes nothing and answers fixed versions or the
+                           refusal it was told to, compiled for tests only
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
                            removal.rs holds
@@ -236,7 +248,9 @@ crates/api/src/
                            published examples
   health.rs                the health probes, a feature with no domain
   images/                  the Images feature, which starts with the store pictures are kept in
-    mod.rs                 re-exports the store's adapters, for `server` and the tests
+                           and the cleaner
+    mod.rs                 re-exports the store's adapters, for `server` and the tests, and the
+                           cleaner, for the tests
     infrastructure/
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
@@ -254,6 +268,15 @@ crates/api/src/
                            whose every part is a plain name, so one that would leave it, or name
                            the directory's own files, is refused
       memory_store.rs      MemoryStore, for the tests; clones share what they hold
+      cleaner.rs           JpegCleaner, the Cleaner with the `image` crate (JPEG, PNG and WebP
+                           only): the format told from the bytes, the size from the header before
+                           a pixel is decoded, the decoder's allocation held to
+                           DECODER_ALLOCATION_MAX (200 MiB), the EXIF orientation applied,
+                           transparency flattened onto white, and JPEGs at JPEG_QUALITY (82)
+                           that carry no metadata
+      decode_queue.rs      DecodeQueue: one file decoded at a time, in a blocking task behind a
+                           semaphore of one permit, with at most WAITING_MAX (8) waiting and the
+                           next answered Busy at once; and its unit tests
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember,
                            PgMemberRepository, which a feature that writes asks may_write of,
@@ -718,6 +741,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store and each of the bucket's variables among it, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples; the bucket store against a stand-in for the bucket on loopback, its signature against an independent implementation's | The adapter's own file (`members/infrastructure/ses.rs`, `images/infrastructure/bucket_store.rs`, the shared `sigv4.rs`) |
+| The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
 | The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory. One more test, ignored, puts, gets, lists and deletes in the real bucket; a maintainer runs it by hand as its comment says, and no check runs it | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
 | The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, `POST` or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
