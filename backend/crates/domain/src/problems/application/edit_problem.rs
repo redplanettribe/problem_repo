@@ -97,11 +97,10 @@ pub enum EditProblemError {
 /// **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules, once
 /// cleaned as posting cleans it, then the Categories ticked are a choice [`CategoryChoice`] accepts
 /// and the Tags typed are ones [`Tags::from_field`] accepts, refused and merged ones judged as
-/// posting judges them; it changes
-/// something; no other Problem they posted that is still on the site has the same title and
-/// description; and the Tags that do not exist yet fit the [`NewTagCap`], as for a post. The
-/// repository runs the last six in one step. A **Problem** posted before Categories existed is
-/// filed under none, so its edit is refused until one is ticked.
+/// posting judges them; it changes something; no other Problem they posted that is still on the
+/// site has the same title and description; and the Tags that do not exist yet fit the
+/// [`NewTagCap`], as for a post. The repository runs the last six in one step. A **Problem** posted
+/// before Categories existed is filed under none, so its edit is refused until one is ticked.
 ///
 /// A change to the Categories or the Tags alone is an edit and sets the edit mark. An edit
 /// that changes nothing writes nothing and sets no mark, and is a success.

@@ -99,20 +99,20 @@ pub enum PostProblemError {
 
 /// A **Member** posts a **Problem** at `now` (spec #202), which appears on the site at once.
 ///
-/// The checks run in this order, and the first that fails answers: the Member's consent is to
-/// the Privacy notice in force; they may write, as [`may_write`] answers; what they typed
-/// keeps the entity's rules, once cleaned, the title's, the description's and the **Place's**
-/// in that order; the **Categories** ticked are a choice [`CategoryChoice`] accepts, a slug the
-/// list does not hold counting as not ticked; the **Tags** typed are ones [`Tags::from_field`]
-/// accepts, none at all included, once a refused one has refused the form and each merged one
-/// is followed to its target (spec #311), so a merged one may make a repeat; and they have not already posted a **Problem** with
-/// the same title and description, as stored, that is still on the site, a **Hidden** one
+/// The checks run in this order, and the first that fails answers: the Member's consent is to the
+/// Privacy notice in force; they may write, as [`may_write`] answers; what they typed keeps the
+/// entity's rules, once cleaned, the title's, the description's and the **Place's** in that order;
+/// the **Categories** ticked are a choice [`CategoryChoice`] accepts, a slug the list does not hold
+/// counting as not ticked; the **Tags** typed are ones [`Tags::from_field`] accepts, none at all
+/// included, once a refused one has refused the form and each merged one is followed to its target
+/// (spec #311), so a merged one may make a repeat; and they have not already posted a **Problem**
+/// with the same title and description, as stored, that is still on the site, a **Hidden** one
 /// included. Such a Problem posted within the [`REPEAT_WINDOW`] is answered as
-/// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The
-/// **Place** is not compared. Then no cap of [`PostingCaps::POSTS`] is reached, the site-wide
-/// ones first, then the Member's, whose first day starts when they consented. Last, the Tags
-/// that do not exist yet fit the [`NewTagCap`]: reusing one is free, and a form whose new Tags
-/// do not all fit creates none.
+/// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The **Place** is
+/// not compared. Then no cap of [`PostingCaps::POSTS`] is reached, the site-wide ones first, then
+/// the Member's, whose first day starts when they consented. Last, the Tags that do not exist yet
+/// fit the [`NewTagCap`]: reusing one is free, and a form whose new Tags do not all fit creates
+/// none.
 ///
 /// The **Problem** that fills a site-wide cap is stored, and the **Operator** is emailed; a
 /// failed email changes nothing, since the Problem is posted whether or not they hear of it.

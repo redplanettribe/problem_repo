@@ -567,21 +567,22 @@ async fn posting_state(
 /// once each Tag a maintainer merged into another is read as that one). No Tags at all is no
 /// refusal. A Tag nobody has used comes into being with the post; one that exists is reused,
 /// whatever spelling was typed, and keeps the display form it has; one a maintainer merged into
-/// another is stored as that one, silently, and creates nothing. The Member already posted a Problem with the same
-/// title and description, as stored, that is still on the site, a Hidden one included, and whatever
-/// its Place: within the last 10 minutes, the post is answered as a success that leads to that
-/// Problem; before that, `Location` is `/publicar?error=duplicado&numero=<number>`. Then the caps,
-/// counted from every Problem stored in a rolling window, a Hidden one included: the whole site has
-/// taken 60 Problems in the last hour or 200 in the last day, `error=limite-sitio`; the Member
-/// posted one in the last minute, `error=limite-minuto`; within 24 hours of consenting, they posted
-/// 2 in the last day, `error=limite-primer-dia`; after that, 5 in the last day,
-/// `error=limite-diario`. Each carries the wait until one more fits, rounded up, as `minutos=<n>`
-/// under an hour and `horas=<n>` otherwise. Last, the Tags the post would create, those nobody has
-/// used, would take the Member past 20 new Tags in the last 24 hours, counting those since taken
-/// off or whose Problem was removed: `error=limite-etiquetas&horas=<n>`, the hours until they all
-/// fit, rounded up; reusing a Tag is free. Nothing is stored on any refusal. A Problem posted is
-/// answered with its page, `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a
-/// site-wide cap is also emailed to the Operator as a warning, and a failed email changes nothing.
+/// another is stored as that one, silently, and creates nothing. The Member already posted a
+/// Problem with the same title and description, as stored, that is still on the site, a Hidden one
+/// included, and whatever its Place: within the last 10 minutes, the post is answered as a success
+/// that leads to that Problem; before that, `Location` is
+/// `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem stored in
+/// a rolling window, a Hidden one included: the whole site has taken 60 Problems in the last hour
+/// or 200 in the last day, `error=limite-sitio`; the Member posted one in the last minute,
+/// `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
+/// `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`. Each carries
+/// the wait until one more fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>`
+/// otherwise. Last, the Tags the post would create, those nobody has used, would take the Member
+/// past 20 new Tags in the last 24 hours, counting those since taken off or whose Problem was
+/// removed: `error=limite-etiquetas&horas=<n>`, the hours until they all fit, rounded up; reusing a
+/// Tag is free. Nothing is stored on any refusal. A Problem posted is answered with its page,
+/// `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap is also emailed
+/// to the Operator as a warning, and a failed email changes nothing.
 #[utoipa::path(
     post,
     path = "",

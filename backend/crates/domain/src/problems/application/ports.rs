@@ -257,8 +257,9 @@ pub trait ProblemRepository {
     /// `into` after it. No Problem's edit mark moves.
     ///
     /// `into` is created with the display form given when a Problem carries `from` and it has no
-    /// row, since a Tag no Problem carries has none; an existing one takes that display form, which is how a maintainer fixes the spelling of a **Tag**:
-    /// `from` and `into` may fold alike. `from's` row, when they do not, is deleted.
+    /// row, since a Tag no Problem carries has none; an existing one takes that display form, which
+    /// is how a maintainer fixes the spelling of a **Tag**: `from` and `into` may fold alike.
+    /// `from's` row, when they do not, is deleted.
     ///
     /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
     /// every folded form that stood for `from`; `into` itself stands for nothing else any more.

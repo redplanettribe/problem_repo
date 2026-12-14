@@ -353,27 +353,20 @@ impl ProblemRepository for PgProblemRepository<'_> {
     async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError> {
         let refuse = async {
             let mut transaction = self.pool.begin().await?;
-            let carriers = lock_carriers(&mut transaction, &[tag]).await?;
-            sqlx::query!(
-                "DELETE FROM problem_tags WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)",
-                tag.folded(),
-            )
-            .execute(&mut *transaction)
-            .await?;
-            sqlx::query!("DELETE FROM tags WHERE folded = $1", tag.folded())
-                .execute(&mut *transaction)
-                .await?;
+            lock_carriers(&mut transaction, &[tag]).await?;
+            let carriers = carriers_of(&mut transaction, tag).await?;
+            drop_tag(&mut transaction, tag).await?;
             sqlx::query!(
                 "INSERT INTO refused_tags (folded) VALUES ($1) ON CONFLICT DO NOTHING",
                 tag.folded(),
             )
             .execute(&mut *transaction)
             .await?;
-            for problem_id in &carriers[0] {
+            for problem_id in &carriers {
                 classify(&mut transaction, *problem_id).await?;
             }
             transaction.commit().await?;
-            Ok(u64::try_from(carriers[0].len()).unwrap_or(u64::MAX))
+            Ok(u64::try_from(carriers.len()).unwrap_or(u64::MAX))
         };
         refuse.await.map_err(failed("refuse the Tag"))
     }
@@ -389,8 +382,9 @@ impl ProblemRepository for PgProblemRepository<'_> {
     async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError> {
         let merge = async {
             let mut transaction = self.pool.begin().await?;
-            let carriers = lock_carriers(&mut transaction, &[from, into]).await?;
-            let moved = &carriers[0];
+            lock_carriers(&mut transaction, &[from, into]).await?;
+            let moved = carriers_of(&mut transaction, from).await?;
+            let kept = carriers_of(&mut transaction, into).await?;
             if from == into || moved.is_empty() {
                 // Nothing to carry over: the target keeps its row, if it has one, and takes
                 // the display form given; a Tag no Problem carries gets no row.
@@ -415,26 +409,18 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 sqlx::query!(
                     "INSERT INTO problem_tags (problem_id, tag_id) SELECT unnest($1::uuid[]), $2
                      ON CONFLICT DO NOTHING",
-                    moved,
+                    &moved,
                     into_id,
                 )
                 .execute(&mut *transaction)
                 .await?;
             }
             if from != into {
-                sqlx::query!(
-                    "DELETE FROM problem_tags
-                     WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)",
-                    from.folded(),
-                )
-                .execute(&mut *transaction)
-                .await?;
-                sqlx::query!("DELETE FROM tags WHERE folded = $1", from.folded())
-                    .execute(&mut *transaction)
-                    .await?;
+                drop_tag(&mut transaction, from).await?;
             }
             remember_merge(&mut transaction, from, into).await?;
-            let mut touched: Vec<Uuid> = carriers.concat();
+            // The Problems that already carried `into` read its display form, which may change.
+            let mut touched: Vec<Uuid> = [moved.as_slice(), &kept].concat();
             touched.sort_unstable();
             touched.dedup();
             for problem_id in touched {
@@ -985,16 +971,12 @@ async fn stored_as(
 }
 
 /// Locks every **Problem** that carries one of `tags`, a **Hidden** one included, in order of
-/// id, then the rows of `tags` that exist, in order of folded form, and answers the ids of the
-/// Problems that carry each, in the order of `tags`.
+/// id, then the rows of `tags` that exist, in order of folded form.
 ///
 /// A Problem before its Tags, as an edit and a removal lock them, so a command and an edit of
 /// a Problem it touches never deadlock: one waits for the other. A Problem a post puts one of
 /// `tags` on meanwhile waits on the Tag's lock, and is found by the statements that follow.
-async fn lock_carriers(
-    connection: &mut PgConnection,
-    tags: &[&Tag],
-) -> Result<Vec<Vec<Uuid>>, sqlx::Error> {
+async fn lock_carriers(connection: &mut PgConnection, tags: &[&Tag]) -> Result<(), sqlx::Error> {
     let folded: Vec<&str> = tags.iter().map(|tag| tag.folded()).collect();
     sqlx::query!(
         "SELECT id FROM problems
@@ -1010,22 +992,35 @@ async fn lock_carriers(
         "SELECT id FROM tags WHERE folded = ANY($1::text[]) ORDER BY folded FOR UPDATE",
         &folded as &[&str],
     )
-    .fetch_all(&mut *connection)
+    .fetch_all(connection)
     .await?;
-    let mut carriers = Vec::with_capacity(tags.len());
-    for tag in tags {
-        carriers.push(
-            sqlx::query_scalar!(
-                "SELECT problem_id FROM problem_tags
-                 WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)
-                 ORDER BY problem_id",
-                tag.folded(),
-            )
-            .fetch_all(&mut *connection)
-            .await?,
-        );
-    }
-    Ok(carriers)
+    Ok(())
+}
+
+/// The ids of the **Problems** that carry `tag`, a **Hidden** one included.
+async fn carriers_of(connection: &mut PgConnection, tag: &Tag) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT problem_id FROM problem_tags
+         WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)
+         ORDER BY problem_id",
+        tag.folded(),
+    )
+    .fetch_all(connection)
+    .await
+}
+
+/// Takes `tag` off every **Problem** and deletes its row, as a refusal and a merge do.
+async fn drop_tag(connection: &mut PgConnection, tag: &Tag) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM problem_tags WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)",
+        tag.folded(),
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!("DELETE FROM tags WHERE folded = $1", tag.folded())
+        .execute(connection)
+        .await?;
+    Ok(())
 }
 
 /// Records that `from` stands for `into` from then on, and so does every folded form that stood
@@ -1077,7 +1072,7 @@ fn stored_tag(display: &str) -> Result<Tag, sqlx::Error> {
     Tag::new(display).map_err(|error| sqlx::Error::Decode(Box::new(error)))
 }
 
-/// Logs why storage failed, since the use case is told only that it did./// Logs why storage failed, since the use case is told only that it did.
+/// Logs why storage failed, since the use case is told only that it did.
 fn failed(action: &'static str) -> impl FnOnce(sqlx::Error) -> RepositoryError {
     move |error| {
         tracing::error!(%error, "cannot {action}");

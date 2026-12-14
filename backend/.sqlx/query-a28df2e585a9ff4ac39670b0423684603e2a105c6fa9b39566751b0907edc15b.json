@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT problem_id FROM problem_tags\n                 WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)\n                 ORDER BY problem_id",
+  "query": "SELECT problem_id FROM problem_tags\n         WHERE tag_id IN (SELECT id FROM tags WHERE folded = $1)\n         ORDER BY problem_id",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "08bee0db924b5a0c5510ac5ab95f51cc0179eac5ae6abe7b5b0396cbc61e133f"
+  "hash": "a28df2e585a9ff4ac39670b0423684603e2a105c6fa9b39566751b0907edc15b"
 }

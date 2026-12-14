@@ -602,7 +602,7 @@ impl ProblemRepository for InMemoryProblems {
         let mut touched = 0;
         for post in self.posts.borrow_mut().iter_mut() {
             let before = post.tags.len();
-            post.tags.retain(|display| !is(display, tag));
+            post.tags.retain(|display| !displays_as(display, tag));
             touched += u64::from(post.tags.len() != before);
         }
         self.tags.borrow_mut().remove(tag.folded());
@@ -621,17 +621,25 @@ impl ProblemRepository for InMemoryProblems {
         self.check()?;
         let mut touched = 0;
         for post in self.posts.borrow_mut().iter_mut() {
-            if let Some(first) = post.tags.iter().position(|display| is(display, from)) {
+            if let Some(first) = post
+                .tags
+                .iter()
+                .position(|display| displays_as(display, from))
+            {
                 touched += 1;
                 post.tags[first] = into.display().to_owned();
                 let mut seen = false;
                 post.tags.retain(|display| {
-                    let repeat = seen && is(display, into);
-                    seen |= is(display, into);
+                    let repeat = seen && displays_as(display, into);
+                    seen |= displays_as(display, into);
                     !repeat
                 });
             }
-            for display in post.tags.iter_mut().filter(|display| is(display, into)) {
+            for display in post
+                .tags
+                .iter_mut()
+                .filter(|display| displays_as(display, into))
+            {
                 into.display().clone_into(display);
             }
         }
@@ -642,7 +650,7 @@ impl ProblemRepository for InMemoryProblems {
         let mut merged = self.merged_tags.borrow_mut();
         merged.remove(into.folded());
         for target in merged.values_mut() {
-            if is(target, from) || is(target, into) {
+            if displays_as(target, from) || displays_as(target, into) {
                 into.display().clone_into(target);
             }
         }
@@ -715,8 +723,8 @@ impl ProblemRepository for InMemoryProblems {
     }
 }
 
-/// Whether the **Tag** displayed as `display` is `tag`.
-fn is(display: &str, tag: &Tag) -> bool {
+/// Whether `display` is a display form of `tag`, in any spelling.
+fn displays_as(display: &str, tag: &Tag) -> bool {
     fold_all(display) == tag.folded()
 }
 
