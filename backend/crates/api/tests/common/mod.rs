@@ -160,8 +160,9 @@ pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>
         .await
 }
 
-/// Sends `body` from Node, in pieces of 4 KiB, as the body of the request `request` wraps it
-/// in, and answers the response and how many of the body's bytes the route read.
+/// Sends `body` from Node in pieces of 4 KiB, inside the request `request` builds around it,
+/// and answers the response and how many of the body's bytes the route read: an upload's
+/// route reads the whole body before it refuses anything, or Node answers its bare 500.
 pub async fn upload_in_pieces(
     site: &Site,
     body: Vec<u8>,

@@ -655,7 +655,9 @@ crates/api/tests/          one file per feature or contract, driving the router
                            pick a Username, Site, which keeps the Login codes a test's app
                            was asked to send and the MemoryStore its pictures are kept in, and
                            restore_rows(), which puts a backup's rows
-                           back as pg_restore does, leaving generated columns to the database
+                           back as pg_restore does, leaving generated columns to the database,
+                           and the pictures' helpers: stored_keys(), upload_in_pieces() and
+                           hide_the_first()
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
