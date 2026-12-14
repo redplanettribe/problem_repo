@@ -1115,8 +1115,8 @@ const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
 /// Every **Problem's** number, its searched words as stored, and those words rebuilt here from
 /// the tables they mirror: its **Categories'** names in the list's order, then its **Tags'**
-/// display forms by folded form, joined by spaces. Joined in Rust, not by the repository's
-/// `classify`, so the words the tables hold are compared, not two runs of one statement.
+/// display forms by folded form, joined by spaces. The order is the tables' own, as `classify`
+/// reads it; what this compares is the stored copy against the rows it mirrors.
 async fn searched_words(pool: &PgPool) -> Vec<(i64, String, String)> {
     let rows: Vec<(i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
         "SELECT p.number, p.classification,
@@ -1165,12 +1165,12 @@ async fn the_searched_words_of_every_sample_problem_are_what_its_categories_and_
     // (spec #311, "Search"): a write that forgets it makes search go stale without an error.
     let words = searched_words(&pool).await;
     assert_eq!(words.len(), 26);
-    assert!(
+    assert_eq!(
         words
             .iter()
             .filter(|(_, stored, _)| stored.is_empty())
-            .count()
-            == 1,
+            .count(),
+        1,
         "only the Problem with neither has no searched words: {words:?}"
     );
     assert_eq!(

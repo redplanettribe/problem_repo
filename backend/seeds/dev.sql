@@ -1,9 +1,9 @@
 -- Sample Problems, Members, Votes, Categories and Tags for local development only; production
 -- gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`.
 -- Idempotent: every row has a fixed key, fixed timestamps and, for a Problem, a fixed number, so
--- running it again leaves the same rows. It updates no row but the sample Problems' searched
--- words, which it rebuilds from their Categories and Tags at the end, so a database seeded by
--- an older version of this file keeps the old rows; `just db-reset` loads these.
+-- running it again leaves the same rows. Besides the sample Problems' searched words, which it
+-- rebuilds from their Categories and Tags at the end, it never updates a row, so a database
+-- seeded by an older version of this file keeps the old rows; `just db-reset` loads these.
 --
 -- The sample Images and vecina's Avatar are not here: `just seed` puts them after this file with
 -- the `seed-pictures` binary (crates/api/src/images/seed.rs), which cleans the files of
@@ -407,8 +407,9 @@ ON CONFLICT (problem_id, member_id) DO NOTHING;
 -- Every state of Categories and Tags shows locally (spec #311, "Locally"). Most sample
 -- Problems are filed under one or two Categories; 4 under three; 12 under "Otro" alone; 16
 -- under none, as a Problem from before Categories is, so its edit form asks for one.
--- Inserted only for the sample Problems this file added, so a Problem posted locally under a
--- seeded number is left as it was filed.
+-- Only a sample Problem this file added and that is filed under nothing yet, so a Problem
+-- posted locally under a seeded number, and a sample one filed again locally, are left as they
+-- are, and running this again changes nothing.
 INSERT INTO problem_categories (problem_id, category_slug)
 SELECT problems.id, filed.category_slug
 FROM (
@@ -456,32 +457,38 @@ FROM (
         ('019af5a0-6c00-7000-8000-000000000026', 'espacio-publico')
 ) AS filed (problem_id, category_slug)
 JOIN problems ON problems.id = filed.problem_id
+WHERE NOT EXISTS (SELECT FROM problem_categories WHERE problem_id = problems.id)
 ON CONFLICT DO NOTHING;
 
 -- A handful of Tags, each as the `domain` crate cleans and folds what a Member types: SQL never
 -- folds a Tag, so `folded` is written out here, and a test holds each pair to `Tag::new`.
 -- "sin respuesta" is carried by six Problems and "niñez" by four, so the popular Tags have an
 -- order; 4 carries six, the most a Problem may; "mercados populares" is carried by the Hidden 3
--- alone, so its list is a 404 and the hints leave it out; 6, 8 to 11, 13, 16, 19, 20, 23 and 24
--- carry none.
+-- alone, so its list is a 404 and the hints leave it out; many carry none. A Tag a maintainer
+-- refused or merged away locally is not created again.
 INSERT INTO tags (id, folded, display)
-VALUES
-    ('019af5a0-6c00-7000-8000-0000000000d1', 'sin respuesta', 'sin respuesta'),
-    ('019af5a0-6c00-7000-8000-0000000000d2', 'ninez', 'niñez'),
-    ('019af5a0-6c00-7000-8000-0000000000d3', 'buses', 'buses'),
-    ('019af5a0-6c00-7000-8000-0000000000d4', 'turnos', 'turnos'),
-    ('019af5a0-6c00-7000-8000-0000000000d5', 'mercados populares', 'mercados populares'),
-    ('019af5a0-6c00-7000-8000-0000000000d6', 'baches', 'baches'),
-    ('019af5a0-6c00-7000-8000-0000000000d7', 'alumbrado publico', 'alumbrado público'),
-    ('019af5a0-6c00-7000-8000-0000000000d8', 'seguridad vial', 'seguridad vial'),
-    ('019af5a0-6c00-7000-8000-0000000000d9', 'reportes', 'reportes'),
-    ('019af5a0-6c00-7000-8000-0000000000da', 'noche', 'noche'),
-    ('019af5a0-6c00-7000-8000-0000000000db', 'animales', 'animales'),
-    ('019af5a0-6c00-7000-8000-0000000000dc', 'accesibilidad', 'accesibilidad')
+SELECT seeded.id::uuid, seeded.folded, seeded.display
+FROM (
+    VALUES
+        ('019af5a0-6c00-7000-8000-0000000000d1', 'sin respuesta', 'sin respuesta'),
+        ('019af5a0-6c00-7000-8000-0000000000d2', 'ninez', 'niñez'),
+        ('019af5a0-6c00-7000-8000-0000000000d3', 'buses', 'buses'),
+        ('019af5a0-6c00-7000-8000-0000000000d4', 'turnos', 'turnos'),
+        ('019af5a0-6c00-7000-8000-0000000000d5', 'mercados populares', 'mercados populares'),
+        ('019af5a0-6c00-7000-8000-0000000000d6', 'baches', 'baches'),
+        ('019af5a0-6c00-7000-8000-0000000000d7', 'alumbrado publico', 'alumbrado público'),
+        ('019af5a0-6c00-7000-8000-0000000000d8', 'seguridad vial', 'seguridad vial'),
+        ('019af5a0-6c00-7000-8000-0000000000d9', 'reportes', 'reportes'),
+        ('019af5a0-6c00-7000-8000-0000000000da', 'noche', 'noche'),
+        ('019af5a0-6c00-7000-8000-0000000000db', 'animales', 'animales'),
+        ('019af5a0-6c00-7000-8000-0000000000dc', 'accesibilidad', 'accesibilidad')
+) AS seeded (id, folded, display)
+WHERE NOT EXISTS (SELECT FROM refused_tags WHERE refused_tags.folded = seeded.folded)
+  AND NOT EXISTS (SELECT FROM merged_tags WHERE merged_tags.folded = seeded.folded)
 ON CONFLICT DO NOTHING;
 
 -- Joined by folded form, so a Tag a Member already created locally under another key is the
--- one carried.
+-- one carried. Only a sample Problem that carries no Tag yet, as above.
 INSERT INTO problem_tags (problem_id, tag_id)
 SELECT problems.id, tags.id
 FROM (
@@ -511,13 +518,21 @@ FROM (
 ) AS tagged (problem_id, folded)
 JOIN problems ON problems.id = tagged.problem_id
 JOIN tags ON tags.folded = tagged.folded
+WHERE NOT EXISTS (SELECT FROM problem_tags WHERE problem_id = problems.id)
 ON CONFLICT DO NOTHING;
 
 -- What `backend tag refuse --tag groseria` and `backend tag merge --from huecos --into baches`
 -- leave: "grosería" is refused in any spelling, and "huecos" typed on a form is stored as
--- "baches". No Problem carries either, and neither has a row in `tags`.
-INSERT INTO refused_tags (folded) VALUES ('groseria') ON CONFLICT DO NOTHING;
-INSERT INTO merged_tags (folded, display) VALUES ('huecos', 'baches') ON CONFLICT DO NOTHING;
+-- "baches". No Problem carries either, and neither has a row in `tags`: a local one keeps them
+-- from being written.
+INSERT INTO refused_tags (folded)
+SELECT 'groseria'
+WHERE NOT EXISTS (SELECT FROM tags WHERE folded = 'groseria')
+ON CONFLICT DO NOTHING;
+INSERT INTO merged_tags (folded, display)
+SELECT 'huecos', 'baches'
+WHERE NOT EXISTS (SELECT FROM tags WHERE folded = 'huecos')
+ON CONFLICT DO NOTHING;
 
 -- The searched words (spec #311, "Search"), written as the repository's `classify` writes them
 -- after a post or an edit: the Categories' names in the list's order, then the Tags' display
@@ -527,8 +542,8 @@ INSERT INTO merged_tags (folded, display) VALUES ('huecos', 'baches') ON CONFLIC
 -- - `niñez`: a Tag of 5, 14, 18 and 21, in no title, description or Place; `ninez` finds them.
 -- - `gobierno`: in the name of "Trámites y gobierno" alone, the Category of 2 and 17, and in
 --   no title, description or Place.
--- Only the sample Problems this file added: a Problem posted locally keeps what the
--- repository wrote.
+-- Only the sample Problems this file added, whose fixed keys run from 1 to 26 and no other
+-- Problem's falls between: a Problem posted locally keeps what the repository wrote.
 UPDATE problems
 SET classification = concat_ws(' ',
     (SELECT string_agg(name, ' ' ORDER BY position)
