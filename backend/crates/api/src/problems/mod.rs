@@ -1,8 +1,12 @@
-//! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them;
-//! the writes are a **Member** posting one, the commands a maintainer runs to hide one and
-//! show it again, and the hourly cleanup's step that lets the records of **Removed** ones
-//! forget their posters, which copy the shape of `members/`: a use case of the `domain` crate
-//! with an adapter from `infrastructure`.
+//! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them.
+//! The writes are a **Member** posting one, giving it a **Vote** and taking it back, and editing
+//! or removing what they posted, an edit changing how it is filed under **Categories** and its
+//! **Tags** too; the commands a maintainer runs to hide one, show it again and remove it, and the
+//! one the **Operator** runs to reapply removals after a restore; the commands that refuse, allow
+//! and merge a Tag; and the hourly cleanup's steps: the records of **Removed** Problems forget
+//! their posters, the log of Tags created forgets what is more than a day old, and every Tag no
+//! Problem carries is deleted. Each copies the shape of `members/`: a use case of the `domain`
+//! crate with an adapter from `infrastructure`.
 //!
 //! The reference shape for a feature's reads: `infrastructure` talks to Postgres and `http` talks HTTP.
 //! Each owns its representation, and the only place they meet is a `From` in `http`. Reads skip
@@ -12,7 +16,9 @@
 //! **Report** does: how a request names one, the read that finds it among those anyone may
 //! see, whether an **Image** hangs from one the reader sees, and its address on the site; and
 //! where **Votes** are kept, for the Members feature's command that removes a **Blocked**
-//! **Member's** Votes.
+//! **Member's** Votes. The rest is for code outside the crate's routes to call: its part of the
+//! hourly cleanup, and the commands of `operator` and `tag_operator`, which the binary's
+//! `backend problem` and `backend tag` subcommands call through the crate's root.
 
 mod cleanup;
 mod http;
