@@ -954,6 +954,7 @@ frontend/
 | Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
 | Reading an argument that the Operator's commands of several features take alike, such as a date | `crates/api/src/operator_arguments.rs`; what one feature's command reads stays in its `operator.rs` |
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
+| A row of a list maintainers define, such as a **Category** | A new migration too, never the seed or a command; [`docs/maintainers.md`](docs/maintainers.md#adding-or-renaming-a-category) says how, and what else a rename rewrites |
 | A backend test of an entity or a use case | The entity's or the use case's own file |
 | Something several test files of `api` need | `crates/api/tests/common/mod.rs` |
 | A backend test of an endpoint, a query or a schema rule of a feature | `crates/api/tests/<feature>.rs` |

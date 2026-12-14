@@ -27,3 +27,16 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
 - Lists filtered by a Category are indexed and in the sitemap; lists filtered by a Tag are `noindex` and out of it, so a refused word does not linger in a search engine.
 - **Solutions** carry neither: the list of every Solution narrows by the Categories of the Problems a Solution addresses.
 - Hard to reverse once Members have tagged: dropping Tags would erase their work, and turning them into a curated list means judging every Tag in use.
+- Amended 2026-12-14, by [spec #311](https://github.com/redplanettribe/problem_repo/issues/311), which built this record and settled what it left open:
+  - **A merge is remembered.** `backend tag merge --from <tag> --into <tag>` records the first Tag's folded form as standing for the second, so a Member who types it later gets the second, silently and free of the cap on new Tags; otherwise the next poster would undo the merge.
+    A later merge of the second into a third moves the first along with it, and merging the second back into the first undoes the merge.
+    The Tag merged into need not exist, so a merge is also how a maintainer fixes the spelling a Tag shows; it may not be a refused Tag.
+  - **A refusal can be undone.** `backend tag allow --tag <tag>` forgets a refusal of `backend tag refuse`, so a maintainer's mistake is not permanent; it puts the Tag back on no Problem.
+    None of the three commands sets a Problem's "Editado el" mark: its poster did not edit.
+  - **A Tag's row goes with its last Problem.** When an edit or a removal takes a Tag off the last Problem that carried it, **Hidden** ones counted, its row is deleted in the same transaction, since a Tag can hold a name; the hourly cleanup deletes any Tag no Problem carries that a transaction left, such as after a rollback to an older release.
+    So a Tag's own row cannot be counted for the cap of 20 new Tags a day, which counts a log instead ([ADR 0019](0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+  - **The letters a Tag may hold** are `a` to `z`, `á é í ó ú ü ñ` and their capitals, exactly the letters the fold knows, so two Tags never differ by a letter it does not reach; with digits, single spaces and single hyphens, 2 to 30 characters, beginning and ending with a letter or a digit, and never a hyphen beside a space.
+    Anything else, `#` included, is refused; "la floresta" and "la-floresta" are two Tags, and merging is the tool.
+  - **`/problemas` is the address of a narrowed list**: `/problemas?categoria=<slug>` and `/problemas?etiqueta=<tag>`, one of each at most, combined with each other and with the order by **Votes**; the API's list takes `category` and `tag` alike.
+    The list of every Problem stays at `/`.
+    A Tag in the address matches in any spelling, and one no Problem that can be seen carries answers `404`, as an unknown Category does.

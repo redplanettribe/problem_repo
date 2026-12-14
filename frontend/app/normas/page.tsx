@@ -8,7 +8,7 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 // The day these rules took effect. Any change to them moves this date and never the consent
 // version: a Member never consents to the Posting rules, so the API holds no version of them
 // (CONTRIBUTING.md, "Changing the Posting rules").
-const EFFECTIVE_FROM = "2026-12-11";
+const EFFECTIVE_FROM = "2026-12-14";
 
 // One section per heading of the annex that wrote this text (spec #202), in its order, so each
 // rule can be linked to and read by a screen reader as its own region.
