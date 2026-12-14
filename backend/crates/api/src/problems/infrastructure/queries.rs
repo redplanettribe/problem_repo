@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use domain::images::ImageKey;
 use domain::members::MemberId;
-use domain::problems::ListedRemoval;
+use domain::problems::{ListedRemoval, Tag};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -67,9 +67,9 @@ pub enum ListOrder {
 pub struct ListNarrowing<'a> {
     /// The slug of the Category its Problems are filed under.
     pub category: Option<&'a str>,
-    /// The folded form of the Tag its Problems carry, folded by the `domain` crate: SQL
-    /// compares stored folded forms and never folds a Tag.
-    pub tag: Option<&'a str>,
+    /// The Tag its Problems carry, compared by the folded form the `domain` crate gave it:
+    /// SQL compares stored folded forms and never folds a Tag.
+    pub tag: Option<&'a Tag>,
 }
 
 /// At most `limit` visible Problems `narrowing` keeps, after skipping `offset`, in `order`,
@@ -109,7 +109,7 @@ pub async fn list(
         reader,
         order == ListOrder::Votes,
         narrowing.category,
-        narrowing.tag,
+        narrowing.tag.map(Tag::folded),
     ))
     .fetch_all(pool)
     .await
@@ -117,6 +117,7 @@ pub async fn list(
 
 /// The number of visible Problems `narrowing` keeps, across every page.
 pub async fn count(pool: &PgPool, narrowing: ListNarrowing<'_>) -> Result<i64, sqlx::Error> {
+    // The narrowing repeats `list`'s, since sqlx checks only literals and cannot share one.
     visible_problems!(query_scalar!(
         r#"SELECT count(*) AS "count!""#,
         "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM problem_categories
@@ -124,7 +125,7 @@ pub async fn count(pool: &PgPool, narrowing: ListNarrowing<'_>) -> Result<i64, s
          AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM problem_tags JOIN tags ON tags.id = tag_id
                 WHERE problem_id = problems.id AND folded = $2))",
         narrowing.category,
-        narrowing.tag,
+        narrowing.tag.map(Tag::folded),
     ))
     .fetch_one(pool)
     .await
@@ -367,16 +368,17 @@ pub async fn category_by_slug(
     .await
 }
 
-/// The display form of the **Tag** whose folded form is `folded`, if a visible Problem carries
-/// it. A Tag that only **Hidden** Problems carry has a row and is not found, for anyone.
-pub async fn visible_tag(pool: &PgPool, folded: &str) -> Result<Option<String>, sqlx::Error> {
+/// The display form `tag` is stored under, found by its folded form, if a visible Problem
+/// carries it. A **Tag** that only **Hidden** Problems carry has a row and is not found, for
+/// anyone.
+pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sqlx::Error> {
     // visible_problems! splices the Problems anyone sees into the subquery the first literal
     // opens.
     visible_problems!(query_scalar!(
         "SELECT display FROM tags WHERE folded = $1 AND EXISTS (SELECT 1 FROM problem_tags
             WHERE tag_id = tags.id AND problem_id IN (SELECT id",
         "))",
-        folded,
+        tag.folded(),
     ))
     .fetch_optional(pool)
     .await

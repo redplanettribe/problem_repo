@@ -9,6 +9,7 @@ use domain::problems::application::{
 };
 use domain::problems::{Remover, Tag};
 use domain::text;
+use sqlx::PgPool;
 use time::OffsetDateTime;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
@@ -32,11 +33,12 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::image_upload_cap_reached;
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{
-    self, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
+    self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
+    ProblemSearchReadModel,
 };
 
 /// How many **Tags** the forms hint (spec #311, "The API").
-const POPULAR_TAGS: i64 = 20;
+const POPULAR_TAGS_MAX: i64 = 20;
 
 /// The schemas the feature's routes name only inside another's, which utoipa then inlines:
 /// a list item is flattened into the list's answer and the search's, and the site names its
@@ -206,50 +208,70 @@ async fn list(
     let Query(order) = order?;
     let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
-    let category = match narrowing.category {
-        Some(slug) => Some(
-            infrastructure::category_by_slug(&state.pool, &slug)
-                .await?
-                .ok_or(AppError::NoCategory)?,
-        ),
-        None => None,
-    };
-    // Folded by the `domain` crate, through a Tag's own cleaning: a text that could not be a
-    // Tag is carried by no Problem.
-    let tag = narrowing
-        .tag
-        .map(|typed| Tag::new(&typed).map_err(|_| AppError::NoTag))
-        .transpose()?;
-    let tag_display = match &tag {
-        Some(tag) => Some(
-            infrastructure::visible_tag(&state.pool, tag.folded())
-                .await?
-                .ok_or(AppError::NoTag)?,
-        ),
-        None => None,
-    };
-    let narrowed_by = ListNarrowing {
-        category: category.as_ref().map(|category| category.slug.as_str()),
-        tag: tag.as_ref().map(Tag::folded),
-    };
+    let narrowed = Narrowed::look_up(&state.pool, narrowing).await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::list(
         &state.pool,
         ListOrder::from(order),
-        narrowed_by,
+        narrowed.narrowing(),
         page.limit(),
         page.offset(),
         reader,
     )
     .await?;
-    let total = infrastructure::count(&state.pool, narrowed_by).await?;
+    let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
     let categories = infrastructure::categories_of(&state.pool, &problems).await?;
     let items = ProblemListItemResponse::each(problems, categories);
     Ok(Json(ProblemListResponse {
         page: Page::new(page, items, total),
-        category: category.map(CategoryResponse::from),
-        tag: tag_display,
+        category: narrowed.category.map(CategoryResponse::from),
+        tag: narrowed.tag.map(|(_, display)| display),
     }))
+}
+
+/// What a list was asked to be narrowed by, found: the **Category** as stored, and the **Tag**
+/// with the display form a visible Problem carries it under.
+struct Narrowed {
+    category: Option<CategoryReadModel>,
+    tag: Option<(Tag, String)>,
+}
+
+impl Narrowed {
+    /// Looks up the Category and the Tag `params` name, answering `404` for one a person cannot
+    /// see.
+    async fn look_up(pool: &PgPool, params: ListNarrowingParams) -> Result<Self, AppError> {
+        let category = match params.category {
+            Some(slug) => Some(
+                infrastructure::category_by_slug(pool, &slug)
+                    .await?
+                    .ok_or(AppError::NoCategory)?,
+            ),
+            None => None,
+        };
+        let tag = match params.tag {
+            Some(typed) => {
+                // Folded by the `domain` crate, through a Tag's own cleaning: a text that could
+                // not be a Tag is carried by no Problem.
+                let tag = Tag::new(&typed).map_err(|_| AppError::NoTag)?;
+                let display = infrastructure::visible_tag(pool, &tag)
+                    .await?
+                    .ok_or(AppError::NoTag)?;
+                Some((tag, display))
+            }
+            None => None,
+        };
+        Ok(Self { category, tag })
+    }
+
+    fn narrowing(&self) -> ListNarrowing<'_> {
+        ListNarrowing {
+            category: self
+                .category
+                .as_ref()
+                .map(|category| category.slug.as_str()),
+            tag: self.tag.as_ref().map(|(tag, _)| tag),
+        }
+    }
 }
 
 /// One page of the Problems that hold every word searched, in their title, their **Place** or
@@ -473,7 +495,7 @@ async fn categories(
     ),
 )]
 async fn popular_tags(State(state): State<AppState>) -> Result<Json<Vec<String>>, AppError> {
-    let tags = infrastructure::popular_tags(&state.pool, POPULAR_TAGS).await?;
+    let tags = infrastructure::popular_tags(&state.pool, POPULAR_TAGS_MAX).await?;
     Ok(Json(tags))
 }
 
