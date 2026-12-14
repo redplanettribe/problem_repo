@@ -364,9 +364,12 @@ fn the_read_of_one_problem_carries_its_images_and_whether_its_poster_may_add_one
         image["properties"]["description"]["type"],
         json!(["string", "null"])
     );
-    assert_eq!(schemas["ImageAdding"]["required"], json!(["refusal"]));
+    assert_eq!(
+        schemas["ImageAdding"]["required"],
+        json!(["refusal", "wait"])
+    );
     let refusals = schemas["ImageAddingRefusal"].to_string();
-    for refusal in ["hidden", "three"] {
+    for refusal in ["hidden", "three", "siteWide", "firstDay", "perDay"] {
         assert!(refusals.contains(&format!("\"{refusal}\"")), "{refusal}");
     }
 }

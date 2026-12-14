@@ -78,11 +78,16 @@ pub struct ProblemResponse {
 }
 
 impl ProblemResponse {
-    /// The Problem `problem`, holding `images` in upload order.
-    pub fn new(problem: ProblemReadModel, images: Vec<ProblemImageReadModel>) -> Self {
+    /// The Problem `problem`, holding `images` in upload order, as read by a Member the
+    /// upload `cap` refuses one more **Image** from, if one does.
+    pub fn new(
+        problem: ProblemReadModel,
+        images: Vec<ProblemImageReadModel>,
+        cap: Option<CapReached>,
+    ) -> Self {
         let image_adding = problem
             .posted_by_me
-            .then(|| ImageAddingResponse::new(problem.hidden, images.len()));
+            .then(|| ImageAddingResponse::new(problem.hidden, images.len(), cap));
         Self {
             id: problem.id,
             number: problem.number,
@@ -147,22 +152,36 @@ pub struct ImageAddingResponse {
     /// Why one more would be refused now, or null when it would not.
     #[schema(required = true)]
     pub refusal: Option<ImageAddingRefusalResponse>,
+    /// How long until one more fits, for a cap; null otherwise.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
 }
 
 impl ImageAddingResponse {
-    /// For a Problem that is `hidden` or not and holds `held` **Images**.
-    fn new(hidden: bool, held: usize) -> Self {
-        let refusal = match judge_adding(hidden, held) {
-            Ok(()) => None,
-            Err(NotAdded::Hidden) => Some(ImageAddingRefusalResponse::Hidden),
+    /// For a Problem that is `hidden` or not and holds `held` **Images**, posted by a Member the
+    /// upload `cap` refuses one more from, if one does. The Problem's own reasons come first,
+    /// as the upload checks them before it reads the file and the caps after.
+    fn new(hidden: bool, held: usize, cap: Option<CapReached>) -> Self {
+        let judged = judge_adding(hidden, held)
+            .and_then(|()| cap.map_or(Ok(()), |reached| Err(NotAdded::CapReached(reached))));
+        let (refusal, wait) = match judged {
+            Ok(()) => (None, None),
+            Err(NotAdded::Hidden) => (Some(ImageAddingRefusalResponse::Hidden), None),
             // The poster asks about their own Problem, so it is never someone else's.
-            Err(NotAdded::Full | NotAdded::NoProblem) => Some(ImageAddingRefusalResponse::Three),
+            Err(NotAdded::Full | NotAdded::NoProblem) => {
+                (Some(ImageAddingRefusalResponse::Three), None)
+            }
+            Err(NotAdded::CapReached(reached)) => (
+                Some(ImageAddingRefusalResponse::from(reached)),
+                Some(WaitResponse::from(reached.wait())),
+            ),
         };
-        Self { refusal }
+        Self { refusal, wait }
     }
 }
 
-/// Why one more **Image** would be refused now.
+/// Why one more **Image** would be refused now. The Problem's own reasons come before the
+/// caps, and the whole site's cap before the Member's.
 // Named `ImageAddingRefusal` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -172,6 +191,24 @@ pub enum ImageAddingRefusalResponse {
     Hidden,
     /// The Problem already holds 3 Images; one must be deleted first.
     Three,
+    /// The whole site took 100 uploads in the last hour or 300 in the last day, Images and
+    /// Avatars together: uploading is closed for everyone, while posting stays open.
+    SiteWide,
+    /// The Member, within 24 hours of consenting, added 3 Images in the last day.
+    FirstDay,
+    /// The Member added 10 Images in the last day.
+    PerDay,
+}
+
+impl From<CapReached> for ImageAddingRefusalResponse {
+    fn from(reached: CapReached) -> Self {
+        match reached {
+            CapReached::SiteWide(_) => Self::SiteWide,
+            CapReached::FirstDay(_) => Self::FirstDay,
+            // Images have no cap by the minute, so this is only ever the daily one.
+            CapReached::PerDay(_) | CapReached::PerMinute(_) => Self::PerDay,
+        }
+    }
 }
 
 /// The **Member** a Problem is **posted by**, as the site names them and as the address of their

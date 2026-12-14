@@ -3,9 +3,14 @@ use time::OffsetDateTime;
 use super::ports::{
     CleanedImage, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
 };
-use crate::images::{ImageError, ImageKey, NewImage, NotAdded, image_description};
+use crate::images::{
+    IMAGE_UPLOAD_CAPS, ImageError, ImageKey, NewImage, NotAdded, image_description,
+};
 use crate::members::Member;
-use crate::members::application::{MemberRepository, RepositoryError, may_write};
+use crate::members::application::{
+    MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
+};
+use crate::problems::{CapReached, PostingCap};
 
 /// A **Member** sending the form that adds an **Image** to a **Problem**.
 #[derive(Debug, Clone)]
@@ -24,6 +29,16 @@ pub struct AddImageRequest<'a> {
     /// The file as it arrived, or the refusal the caller already knows it for, as a file cut
     /// short on its way here is too heavy.
     pub file: Result<Vec<u8>, CleaningRefusal>,
+}
+
+/// An **Image** added to a **Problem**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageAdded {
+    /// The key it is kept under.
+    pub key: ImageKey,
+    /// The site-wide cap its upload filled, if it filled one: uploading is closed for everyone
+    /// until the window rolls over, and the **Operator** was told.
+    pub fills_site_cap: Option<PostingCap>,
 }
 
 /// Why an **Image** was not added. Nothing was stored and no upload was logged, but for
@@ -47,6 +62,9 @@ pub enum AddImageError {
     /// The **Problem** already holds three **Images**.
     #[error("the Problem already holds three Images")]
     Full,
+    /// A cap on uploads of the whole site or of the **Member** is reached (ADR 0019).
+    #[error("an upload cap is reached")]
+    CapReached(CapReached),
     /// The description breaks a rule of an **Image**.
     #[error(transparent)]
     Description(#[from] ImageError),
@@ -67,6 +85,7 @@ impl From<NotAdded> for AddImageError {
             NotAdded::NoProblem => Self::NoProblem,
             NotAdded::Hidden => Self::Hidden,
             NotAdded::Full => Self::Full,
+            NotAdded::CapReached(reached) => Self::CapReached(reached),
         }
     }
 }
@@ -79,27 +98,34 @@ impl From<NotAdded> for AddImageError {
 /// the description keeps its rule; and the cleaner keeps the file. Only then is anything
 /// written, in the order ADR 0024 fixed: the two versions are put in the store, then the row
 /// and the upload's line in the log are added in one step that judges the **Problem** again
-/// under its lock. When that step refuses, as when another upload took the third place
-/// meanwhile, the two objects are deleted again; a store that fails to delete them leaves them
-/// for the hourly cleanup.
+/// under its lock, then judges the caps of [`IMAGE_UPLOAD_CAPS`] against the log of uploads,
+/// the site-wide ones before the **Member's**, whose first day starts when they consented. The
+/// caps are judged after cleaning, so a refused file never counts. When that step refuses, as
+/// when another upload took the third place meanwhile or a cap is reached, the two objects are
+/// deleted again; a store that fails to delete them leaves them for the hourly cleanup.
+///
+/// The upload that fills a site-wide cap is kept, and the **Operator** is emailed; a failed
+/// email changes nothing, since the **Image** is added whether or not they hear of it.
 ///
 /// # Errors
 ///
 /// [`AddImageError`], naming the first check that failed, or that the store or the storage of
 /// the rows failed.
-pub async fn add_image<M, I, C, S>(
+pub async fn add_image<M, I, C, S, O>(
     members: &M,
     images: &I,
     cleaner: &C,
     store: &S,
+    operator: &O,
     request: AddImageRequest<'_>,
     now: OffsetDateTime,
-) -> Result<ImageKey, AddImageError>
+) -> Result<ImageAdded, AddImageError>
 where
     M: MemberRepository,
     I: ImageRepository,
     C: Cleaner,
     S: ObjectStore,
+    O: OperatorEmailSender,
 {
     let member = request.member;
     if !member.consent_is_current(request.consent_version) {
@@ -119,13 +145,29 @@ where
         height: cleaned.large.height,
     };
     put_versions(store, &key, cleaned).await?;
-    if let Err(refused) = images.add(request.number, member.id(), &image, now).await? {
-        // Nothing points at them; the cleanup would find them, but there is no need to wait.
-        let _ = store.delete(&key.large_object()).await;
-        let _ = store.delete(&key.small_object()).await;
-        return Err(refused.into());
+    let caps = IMAGE_UPLOAD_CAPS.in_force(member.consented_at(), now);
+    let fills_site_cap = match images
+        .add(request.number, member.id(), &image, now, &caps)
+        .await?
+    {
+        Ok(fills_site_cap) => fills_site_cap,
+        Err(refused) => {
+            // Nothing points at them; the cleanup would find them, but there is no need to wait.
+            let _ = store.delete(&key.large_object()).await;
+            let _ = store.delete(&key.small_object()).await;
+            return Err(refused.into());
+        }
+    };
+    if let Some(cap) = fills_site_cap {
+        // A failed email fails nothing: the sender logged why, and the Image stands.
+        let _ = operator
+            .tell_operator(&OperatorEmail::UploadCapFilled { cap })
+            .await;
     }
-    Ok(key)
+    Ok(ImageAdded {
+        key,
+        fills_site_cap,
+    })
 }
 
 /// Puts both versions of an **Image** in the store, the one its page shows first.
@@ -147,9 +189,12 @@ mod tests {
 
     use super::super::fakes::{FakeCleaner, InMemoryImages, InMemoryStore, image};
     use super::*;
-    use crate::images::{IMAGE_LARGE_SIDE, IMAGES_PER_PROBLEM_MAX};
+    use crate::images::{IMAGE_LARGE_SIDE, IMAGE_UPLOAD_CAPS, IMAGES_PER_PROBLEM_MAX};
     use crate::members::Block;
-    use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
+    use crate::members::application::fakes::{
+        InMemoryMembers, InMemoryOperator, NOW, address, member,
+    };
+    use crate::problems::Wait;
     use crate::reports::ReportReason;
 
     const IN_FORCE: u32 = 1;
@@ -204,17 +249,27 @@ mod tests {
         images: &'a InMemoryImages,
         cleaner: &'a FakeCleaner,
         store: &'a InMemoryStore,
+        operator: &'a InMemoryOperator,
     }
 
     impl Upload<'_> {
-        fn send(&self, request: AddImageRequest<'_>) -> Result<ImageKey, AddImageError> {
+        fn send(&self, request: AddImageRequest<'_>) -> Result<ImageAdded, AddImageError> {
+            self.send_at(request, later())
+        }
+
+        fn send_at(
+            &self,
+            request: AddImageRequest<'_>,
+            now: OffsetDateTime,
+        ) -> Result<ImageAdded, AddImageError> {
             block_on(add_image(
                 self.members,
                 self.images,
                 self.cleaner,
                 self.store,
+                self.operator,
                 request,
-                later(),
+                now,
             ))
         }
     }
@@ -225,7 +280,7 @@ mod tests {
         members: &InMemoryMembers,
         images: &InMemoryImages,
         request: AddImageRequest<'_>,
-    ) -> (Result<ImageKey, AddImageError>, InMemoryStore) {
+    ) -> (Result<ImageAdded, AddImageError>, InMemoryStore) {
         let store = InMemoryStore::default();
         let cleaner = FakeCleaner::default();
         let upload = Upload {
@@ -233,6 +288,7 @@ mod tests {
             images,
             cleaner: &cleaner,
             store: &store,
+            operator: &InMemoryOperator::default(),
         };
         (upload.send(request), store)
     }
@@ -252,7 +308,7 @@ mod tests {
         let (added, store) = add(&site(), &images, request(&beto));
 
         let key = ImageKey::from_bits(KEY);
-        assert_eq!(added, Ok(key.clone()));
+        assert_eq!(added.map(|added| added.key), Ok(key.clone()));
         assert_eq!(store.bytes(&key.large_object()), Some(b"large".to_vec()));
         assert_eq!(store.bytes(&key.small_object()), Some(b"small".to_vec()));
         let stored = NewImage {
@@ -262,7 +318,7 @@ mod tests {
             height: IMAGE_LARGE_SIDE * 3 / 4,
         };
         assert_eq!(images.problem(1).images, [stored]);
-        assert_eq!(images.uploads(), [(beto.id(), later())]);
+        assert_eq!(images.uploads(), [(Some(beto.id()), later())]);
     }
 
     #[test]
@@ -392,6 +448,7 @@ mod tests {
             images: &images,
             cleaner: &cleaner,
             store: &store,
+            operator: &InMemoryOperator::default(),
         };
 
         let refused = upload.send(request(&beto));
@@ -428,6 +485,7 @@ mod tests {
                 images: &images,
                 cleaner: &cleaner,
                 store: &store,
+                operator: &InMemoryOperator::default(),
             };
 
             let refused = upload.send(request(&beto));
@@ -448,6 +506,7 @@ mod tests {
             images: &images,
             cleaner: &cleaner,
             store: &store,
+            operator: &InMemoryOperator::default(),
         };
         let cut = AddImageRequest {
             file: Err(CleaningRefusal::TooHeavy),
@@ -505,6 +564,7 @@ mod tests {
             images: &images,
             cleaner: &cleaner,
             store: &store,
+            operator: &InMemoryOperator::default(),
         };
 
         let failed = upload.send(request(&beto));
@@ -528,6 +588,214 @@ mod tests {
         assert_eq!(images.uploads(), []);
     }
 
+    /// `count` moments, one a minute, the last `latest_ago` before `now`.
+    fn moments(count: u32, now: OffsetDateTime, latest_ago: Duration) -> Vec<OffsetDateTime> {
+        (0..count)
+            .map(|n| now - latest_ago - Duration::minutes(i64::from(n)))
+            .collect()
+    }
+
+    /// `count` uploads across the site by **Members** who left, one every ten seconds, the
+    /// last just before [`later`]: they still count.
+    fn site_uploaded(count: u32) -> InMemoryImages {
+        let at = (0..count).map(|n| later() - Duration::seconds(10 * i64::from(n) + 1));
+        betos_problem(0).with_uploads(None, at)
+    }
+
+    /// Beto's **Problem**, holding no **Image**, and a log in which Beto uploaded `count`
+    /// pictures in the hour before `now`.
+    fn beto_uploaded(count: u32, now: OffsetDateTime) -> InMemoryImages {
+        betos_problem(0).with_uploads(Some(beto().id()), moments(count, now, Duration::minutes(1)))
+    }
+
+    /// Sends Beto's upload at `now` and answers what became of it, the store and what the
+    /// **Operator** was told.
+    fn add_at(
+        images: &InMemoryImages,
+        operator: &InMemoryOperator,
+        now: OffsetDateTime,
+    ) -> (Result<ImageAdded, AddImageError>, InMemoryStore) {
+        let beto = beto();
+        let store = InMemoryStore::default();
+        let upload = Upload {
+            members: &site(),
+            images,
+            cleaner: &FakeCleaner::default(),
+            store: &store,
+            operator,
+        };
+        (upload.send_at(request(&beto), now), store)
+    }
+
+    fn assert_capped_and_nothing_kept(
+        added: &Result<ImageAdded, AddImageError>,
+        images: &InMemoryImages,
+        uploads_before: usize,
+        store: &InMemoryStore,
+    ) {
+        assert!(
+            matches!(added, Err(AddImageError::CapReached(_))),
+            "{added:?}"
+        );
+        assert_eq!(images.problem(1).images, []);
+        assert_eq!(images.problem(1).edited_at, None);
+        assert_eq!(images.uploads().len(), uploads_before);
+        assert_eq!(store.keys(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_member_adds_a_tenth_image_of_a_day() {
+        let images = beto_uploaded(9, later());
+
+        let (added, _) = add_at(&images, &InMemoryOperator::default(), later());
+
+        assert!(added.is_ok(), "{added:?}");
+        assert_eq!(images.uploads().len(), 10);
+    }
+
+    #[test]
+    fn an_eleventh_image_of_a_day_is_refused_with_the_wait_and_nothing_is_kept() {
+        let images = betos_problem(0)
+            .with_uploads(Some(beto().id()), moments(10, later(), Duration::hours(1)));
+
+        let (refused, store) = add_at(&images, &InMemoryOperator::default(), later());
+
+        // The newest of the ten, an hour old, leaves the day in 23 hours.
+        assert_eq!(
+            refused,
+            Err(AddImageError::CapReached(CapReached::PerDay(Wait::Hours(
+                23
+            ))))
+        );
+        assert_capped_and_nothing_kept(&refused, &images, 10, &store);
+    }
+
+    #[test]
+    fn a_member_adds_a_third_image_on_their_first_day() {
+        let first_day = NOW + Duration::hours(2);
+        let images = beto_uploaded(2, first_day);
+
+        let (added, _) = add_at(&images, &InMemoryOperator::default(), first_day);
+
+        assert!(added.is_ok(), "{added:?}");
+    }
+
+    #[test]
+    fn a_fourth_image_on_the_first_day_is_refused_and_nothing_is_kept() {
+        let first_day = NOW + Duration::hours(2);
+        let images = beto_uploaded(3, first_day);
+
+        let (refused, store) = add_at(&images, &InMemoryOperator::default(), first_day);
+
+        assert!(
+            matches!(
+                refused,
+                Err(AddImageError::CapReached(CapReached::FirstDay(_)))
+            ),
+            "{refused:?}"
+        );
+        assert_capped_and_nothing_kept(&refused, &images, 3, &store);
+    }
+
+    #[test]
+    fn the_first_days_number_holds_on_the_first_day_only() {
+        let images = beto_uploaded(3, later());
+
+        let (added, _) = add_at(&images, &InMemoryOperator::default(), later());
+
+        assert!(added.is_ok(), "{added:?}");
+    }
+
+    #[test]
+    fn the_upload_that_fills_the_hourly_site_wide_cap_is_kept_and_tells_the_operator_once() {
+        let hourly = IMAGE_UPLOAD_CAPS.site_wide()[0];
+        let images = site_uploaded(99);
+        let operator = InMemoryOperator::default();
+
+        let (added, store) = add_at(&images, &operator, later());
+
+        let added = added.unwrap();
+        assert_eq!(added.fills_site_cap, Some(hourly));
+        assert_eq!(store.keys().len(), 2);
+        assert_eq!(
+            operator.told(),
+            [OperatorEmail::UploadCapFilled { cap: hourly }]
+        );
+    }
+
+    #[test]
+    fn the_upload_after_the_site_wide_cap_filled_is_refused_and_tells_nobody() {
+        let images = site_uploaded(100);
+        let operator = InMemoryOperator::default();
+
+        let (refused, store) = add_at(&images, &operator, later());
+
+        assert!(
+            matches!(
+                refused,
+                Err(AddImageError::CapReached(CapReached::SiteWide(_)))
+            ),
+            "{refused:?}"
+        );
+        assert_capped_and_nothing_kept(&refused, &images, 100, &store);
+        assert_eq!(operator.told(), []);
+    }
+
+    #[test]
+    fn the_upload_that_fills_the_daily_site_wide_cap_tells_the_operator_of_it() {
+        let daily = IMAGE_UPLOAD_CAPS.site_wide()[1];
+        // Spread over the day, so the hour holds few.
+        let spread = (0..299)
+            .map(|n| later() - Duration::hours(2) - Duration::minutes(n * 4))
+            .collect::<Vec<_>>();
+        let images = betos_problem(0).with_uploads(None, spread);
+        let operator = InMemoryOperator::default();
+
+        let (added, _) = add_at(&images, &operator, later());
+
+        assert_eq!(added.unwrap().fills_site_cap, Some(daily));
+        assert_eq!(
+            operator.told(),
+            [OperatorEmail::UploadCapFilled { cap: daily }]
+        );
+    }
+
+    #[test]
+    fn an_email_to_the_operator_that_fails_does_not_fail_the_upload() {
+        let images = site_uploaded(99);
+        let operator = InMemoryOperator::default();
+        operator.fail();
+
+        let (added, _) = add_at(&images, &operator, later());
+
+        assert!(added.unwrap().fills_site_cap.is_some());
+        assert_eq!(images.problem(1).images.len(), 1);
+    }
+
+    #[test]
+    fn a_file_the_cleaner_refused_does_not_count_toward_the_day() {
+        let beto = beto();
+        let images = beto_uploaded(9, later());
+        let cut_short = AddImageRequest {
+            file: Err(CleaningRefusal::TooHeavy),
+            ..request(&beto)
+        };
+        let store = InMemoryStore::default();
+        let upload = Upload {
+            members: &site(),
+            images: &images,
+            cleaner: &FakeCleaner::refusing(CleaningRefusal::Unreadable),
+            store: &store,
+            operator: &InMemoryOperator::default(),
+        };
+        upload.send(cut_short).unwrap_err();
+        upload.send(request(&beto)).unwrap_err();
+
+        let (added, _) = add_at(&images, &InMemoryOperator::default(), later());
+
+        assert!(added.is_ok(), "{added:?}");
+    }
+
     #[test]
     fn a_repository_that_fails_is_an_error_and_cleans_nothing() {
         let beto = beto();
@@ -540,6 +808,7 @@ mod tests {
             images: &images,
             cleaner: &cleaner,
             store: &store,
+            operator: &InMemoryOperator::default(),
         };
 
         let failed = upload.send(request(&beto));

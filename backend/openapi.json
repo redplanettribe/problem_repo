@@ -1235,7 +1235,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, its Images in upload order,\nand, for the Member it was posted by, whether they may add one more and if not why: it is\nHidden, or it already holds three.",
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, its Images in upload order,\nand, for the Member it was posted by, whether they may add one more and if not why: it is\nHidden, it already holds three, or an upload cap is reached, with the wait until one more\nfits: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or\ntheirs (10 Images a day, 3 within 24 hours of consenting).",
         "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
@@ -1919,7 +1919,8 @@
         "type": "object",
         "description": "Whether the **Member** a Problem was posted by may add one more **Image** to it now. The\nrefusal is null when they may.",
         "required": [
-          "refusal"
+          "refusal",
+          "wait"
         ],
         "properties": {
           "refusal": {
@@ -1932,15 +1933,29 @@
                 "type": "null"
               }
             ]
+          },
+          "wait": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Wait",
+                "description": "How long until one more fits, for a cap; null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
       "ImageAddingRefusal": {
         "type": "string",
-        "description": "Why one more **Image** would be refused now.",
+        "description": "Why one more **Image** would be refused now. The Problem's own reasons come before the\ncaps, and the whole site's cap before the Member's.",
         "enum": [
           "hidden",
-          "three"
+          "three",
+          "siteWide",
+          "firstDay",
+          "perDay"
         ]
       },
       "ImageForm": {

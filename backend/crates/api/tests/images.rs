@@ -11,7 +11,10 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use api::{MemberToBlock, ProblemToHide, StoreAdapter, block_by_username, hide_problem_by_number};
+use api::{
+    EmailToOperator, MemberToBlock, ProblemToHide, StoreAdapter, block_by_username,
+    hide_problem_by_number,
+};
 use axum::body::{Body, Bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use domain::images::application::ObjectStore;
@@ -168,6 +171,60 @@ async fn consent_to_the_older_notice(pool: &PgPool) {
         .execute(pool)
         .await
         .unwrap();
+}
+
+/// Ends `member`'s first day, by moving when they consented two days into the past.
+async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
+    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
+        .bind(member.member.id().as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Logs `count` uploads of `kind` (`image` or `avatar`) by `member`, or by **Members** who
+/// left, `ago` (Postgres syntax) before now, as the caps count them.
+async fn uploads_logged(
+    pool: &PgPool,
+    member: Option<&LoggedIn>,
+    kind: &str,
+    count: i32,
+    ago: &str,
+) {
+    sqlx::query(
+        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
+         SELECT $1, $2, now() - $4::interval FROM generate_series(1, $3)",
+    )
+    .bind(kind)
+    .bind(member.map(|member| member.member.id().as_uuid()))
+    .bind(count)
+    .bind(ago)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Fills the site's hourly upload cap but one, with uploads of **Images** and **Avatars** by
+/// **Members** who left, 30 minutes ago.
+async fn site_uploads_but_one(pool: &PgPool) {
+    uploads_logged(pool, None, "image", 60, "30 minutes").await;
+    uploads_logged(pool, None, "avatar", 39, "30 minutes").await;
+}
+
+/// The email that tells the Operator an upload filled the site's hourly cap.
+fn hourly_upload_cap_filled() -> EmailToOperator {
+    EmailToOperator {
+        from: "avisos@login.example.test".to_owned(),
+        to: "operador@example.test".to_owned(),
+        subject: "El sitio llegó a su límite de fotos".to_owned(),
+        body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
+               fotos de los problemas y las fotos de perfil. Nadie puede subir otra foto hasta \
+               que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+               \n\
+               Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
+            .to_owned(),
+        reply_to: None,
+    }
 }
 
 // Adding.
@@ -328,7 +385,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
         let problem = read(&pool, Some(&ana.cookie)).await;
         assert_eq!(
             problem["imageAdding"],
-            serde_json::json!({ "refusal": null })
+            serde_json::json!({ "refusal": null, "wait": null })
         );
         add(&site, &ana, "", &picture("small.webp")).await;
     }
@@ -336,7 +393,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
     let problem = read(&pool, Some(&ana.cookie)).await;
     assert_eq!(
         problem["imageAdding"],
-        serde_json::json!({ "refusal": "three" })
+        serde_json::json!({ "refusal": "three", "wait": null })
     );
 }
 
@@ -349,7 +406,7 @@ async fn the_posters_read_of_a_hidden_problem_says_it_takes_no_image(pool: PgPoo
 
     assert_eq!(
         problem["imageAdding"],
-        serde_json::json!({ "refusal": "hidden" })
+        serde_json::json!({ "refusal": "hidden", "wait": null })
     );
 }
 
@@ -427,6 +484,251 @@ async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwh
     assert_sent_to(&response, FORM_PAGE);
     assert_eq!(rows(&pool).await, (3, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+// Caps.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_tenth_image_of_a_day_is_added_and_an_eleventh_is_sent_back_with_the_wait(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    end_first_day_of(&pool, &ana).await;
+    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    let site = Site::new(&pool);
+
+    let tenth = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&tenth, ADDED);
+    let kept = stored_keys(&site).await;
+    assert_eq!(kept.len(), 2);
+
+    let eleventh = add(&site, &ana, "", &picture("small.webp")).await;
+
+    // The nine logged two hours ago leave the day in 22 hours.
+    assert_sent_to(
+        &eleventh,
+        &format!("{FORM_PAGE}?error=limite-diario&horas=22"),
+    );
+    assert_eq!(stored_keys(&site).await, kept);
+    assert_eq!(rows(&pool).await, (1, 10));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_meanwhile(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    end_first_day_of(&pool, &ana).await;
+    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    // Another upload of hers, to another Problem, holds her row and has logged her tenth, not
+    // yet committed.
+    let mut other_upload = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM members WHERE id = $1 FOR UPDATE")
+        .bind(ana.member.id().as_uuid())
+        .execute(&mut *other_upload)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO picture_uploads (kind, member_id, uploaded_at) VALUES ('image', $1, now())",
+    )
+    .bind(ana.member.id().as_uuid())
+    .execute(&mut *other_upload)
+    .await
+    .unwrap();
+    let site = Site::new(&pool);
+    let file = picture("small.webp");
+
+    let commit_once_the_upload_waits = async {
+        for _ in 0..100 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        other_upload.commit().await.unwrap();
+    };
+    let (response, ()) = tokio::join!(add(&site, &ana, "", &file), commit_once_the_upload_waits);
+
+    assert_sent_to(
+        &response,
+        &format!("{FORM_PAGE}?error=limite-diario&horas=22"),
+    );
+    assert_eq!(rows(&pool).await, (0, 10));
+    assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn on_the_first_day_a_third_image_is_added_and_a_fourth_is_sent_back(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    uploads_logged(&pool, Some(&ana), "image", 2, "1 hour").await;
+    let site = Site::new(&pool);
+
+    let third = add(&site, &ana, "", &picture("small.webp")).await;
+    let fourth = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&third, ADDED);
+    // The two logged an hour ago leave the day in 23 hours, before her first day ends.
+    assert_sent_to(
+        &fourth,
+        &format!("{FORM_PAGE}?error=limite-primer-dia&horas=23"),
+    );
+    assert_eq!(stored_keys(&site).await.len(), 2);
+    assert_eq!(rows(&pool).await, (1, 3));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn past_the_first_day_a_fourth_image_of_the_day_is_added(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    end_first_day_of(&pool, &ana).await;
+    uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
+    let site = Site::new(&pool);
+
+    let fourth = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&fourth, ADDED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_members_avatar_changes_do_not_count_toward_their_images(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    end_first_day_of(&pool, &ana).await;
+    uploads_logged(&pool, Some(&ana), "avatar", 10, "1 hour").await;
+    let site = Site::new(&pool);
+
+    let response = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&response, ADDED);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_unreadable_or_too_heavy_file_does_not_count_toward_the_day(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    end_first_day_of(&pool, &ana).await;
+    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    let site = Site::new(&pool);
+    let mut heavy = picture(JPEG);
+    heavy.resize(8_000_001, 0);
+
+    let unreadable = add(&site, &ana, "", &picture("not-a-picture.jpg")).await;
+    let too_heavy = add(&site, &ana, "", &heavy).await;
+    let tenth = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&unreadable, &format!("{FORM_PAGE}?error=ilegible"));
+    assert_sent_to(&too_heavy, &format!("{FORM_PAGE}?error=pesada"));
+    assert_sent_to(&tenth, ADDED);
+    assert_eq!(rows(&pool).await, (1, 10));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_upload_that_fills_the_sites_cap_is_added_and_tells_the_operator_and_the_next_is_sent_back(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    site_uploads_but_one(&pool).await;
+    let site = Site::new(&pool);
+
+    let hundredth = add(&site, &ana, "", &picture("small.webp")).await;
+    let next = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&hundredth, ADDED);
+    assert_sent_to(&next, &format!("{FORM_PAGE}?error=limite-sitio"));
+    assert_eq!(stored_keys(&site).await.len(), 2);
+    assert_eq!(rows(&pool).await, (1, 100));
+    assert_eq!(site.emails.sent_to_operator(), [hourly_upload_cap_filled()]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_email_to_the_operator_that_fails_leaves_the_image_added(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    site_uploads_but_one(&pool).await;
+    let site = Site::new(&pool);
+    site.emails.refuse_emails_to_operator();
+
+    let hundredth = add(&site, &ana, "", &picture("small.webp")).await;
+
+    assert_sent_to(&hundredth, ADDED);
+    assert_eq!(rows(&pool).await, (1, 100));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    uploads_logged(&pool, None, "image", 300, "3 hours").await;
+    let site = Site::new(&pool);
+
+    let refused = add(&site, &ana, "", &picture("small.webp")).await;
+    let posting = from_the_site(Method::POST, "/api/v1/problems")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(header::COOKIE, &beto.cookie)
+        .body(Body::from("title=Un+bache&description=En+la+esquina."))
+        .unwrap();
+    let posted = site.send_from(NODE_PEER, posting).await;
+
+    assert_sent_to(&refused, &format!("{FORM_PAGE}?error=limite-sitio"));
+    assert_sent_to(&posted, "/problemas/2-un-bache?aviso=publicado");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    end_first_day_of(&pool, &ana).await;
+    uploads_logged(&pool, Some(&ana), "image", 10, "2 hours").await;
+
+    let problem = read(&pool, Some(&ana.cookie)).await;
+
+    assert_eq!(
+        problem["imageAdding"],
+        serde_json::json!({ "refusal": "perDay", "wait": { "hours": 22 } })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
+
+    let problem = read(&pool, Some(&ana.cookie)).await;
+
+    assert_eq!(
+        problem["imageAdding"],
+        serde_json::json!({ "refusal": "firstDay", "wait": { "hours": 23 } })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    // Her own three count across the site too.
+    uploads_logged(&pool, Some(&ana), "image", 3, "30 minutes").await;
+    uploads_logged(&pool, None, "avatar", 97, "30 minutes").await;
+
+    let problem = read(&pool, Some(&ana.cookie)).await;
+
+    assert_eq!(
+        problem["imageAdding"],
+        serde_json::json!({ "refusal": "siteWide", "wait": { "minutes": 30 } })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_posters_read_says_three_before_any_cap(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    images_already_there(&pool, 3).await;
+    uploads_logged(&pool, None, "image", 300, "3 hours").await;
+
+    let problem = read(&pool, Some(&ana.cookie)).await;
+
+    assert_eq!(
+        problem["imageAdding"],
+        serde_json::json!({ "refusal": "three", "wait": null })
+    );
 }
 
 // Refusals, where each sends the browser, and that nothing is kept.

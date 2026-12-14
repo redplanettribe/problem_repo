@@ -69,7 +69,10 @@ crates/domain/src/
     limits.rs              the limits on a file and on what is kept of it, as constants:
                            FILE_BYTES_MAX (8 MB), PIXELS_MAX (50 megapixels), IMAGE_LARGE_SIDE
                            (1600), IMAGE_SMALL_SIDE (400), AVATAR_SIDE (256),
-                           IMAGES_PER_PROBLEM_MAX (3) and DESCRIPTION_CHARS_MAX (200); and
+                           IMAGES_PER_PROBLEM_MAX (3) and DESCRIPTION_CHARS_MAX (200);
+                           IMAGE_UPLOAD_CAPS, the caps on adding Images, in the shape of
+                           problems/posting_cap.rs (PostingCaps::daily: 10 a day, 3 on the
+                           first day, the whole site 100 an hour and 300 a day); and
                            fit_within, the size a picture is kept at, scaled down and never
                            enlarged; and its unit tests
     image.rs               ImageKey, 128 bits written as 32 lowercase hex digits, and the names
@@ -78,15 +81,16 @@ crates/domain/src/
                            blank, refused past 200 characters (ImageError); ImageKey::parse,
                            the key an address names, if it is one; judge_adding, the one
                            place the rule is written that a Problem takes one more Image while it
-                           is not Hidden and holds fewer than three (NotAdded: NoProblem, Hidden
-                           or Full); NewImage, the row an Image is added as; and their unit tests
+                           is not Hidden and holds fewer than three (NotAdded: NoProblem, Hidden,
+                           Full, or CapReached, which the repository answers); NewImage, the row an Image is added as; and their unit tests
     application/
       add_image.rs         add_image: the poster adds an Image to their Problem, refused unless
                            their consent is current, may_write lets them, it is theirs, not
                            Hidden and holds fewer than three, the description keeps its rule and
                            the cleaner keeps the file; then the objects are put and the row
-                           added, and an add the repository refuses deletes the objects again;
-                           and its unit tests
+                           added, judged again with IMAGE_UPLOAD_CAPS, and an add the repository
+                           refuses deletes the objects again; the upload that fills a site-wide
+                           cap emails the Operator; and its unit tests
       ports.rs             ObjectStore, where the bytes of every picture are kept under a key:
                            put, get, delete, and the list of StoredObjects with when each was
                            written, which the hourly cleanup measures an object's age by; a
@@ -288,12 +292,16 @@ crates/api/src/
                            above 10 MiB; UPLOAD_BODY_MAX (12 MiB)
       requests.rs          ImageForm, which only describes the multipart body in the contract
       image_outcome.rs     where the browser is sent after an upload: the Problem's page, the
-                           form at /problemas/<number>-<slug>/foto with or without an `error`,
-                           and as the edit route answers a Blocked Member, a Hidden Problem or
+                           form at /problemas/<number>-<slug>/foto with or without an `error`
+                           (a cap's code carries its wait, as posting's does), and as the edit
+                           route answers a Blocked Member, a Hidden Problem or
                            one that is not theirs
     infrastructure/
       image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository: the
-                           add locks the Problem's row, so two uploads at once cannot make four
+                           add locks the Member's row, then the Problem's, so two uploads at once
+                           cannot make four nor step over the Member's cap
+      upload_log.rs        picture_uploads read as the caps count it, in the add's transaction;
+                           and image_upload_cap_reached, the read the poster's Problem asks
       image_key.rs         new_image_key(), 128 bits from the shared randomness.rs
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
@@ -377,8 +385,8 @@ crates/api/src/
                            the shared sigv4.rs
       login_email.rs       the subject and the body of the Login code email, in Spanish
       operator_email.rs    the subject, the body and the Reply-To of each email to the
-                           Operator (the test email, a Report and the warning that the site
-                           reached its posting cap), in Spanish
+                           Operator (the test email, a Report and the warnings that the site
+                           reached its posting cap or its upload cap), in Spanish
       member_repository.rs PgMemberRepository, the sqlx implementation of MemberRepository:
                            the Member an email Login belongs to, the one transaction that
                            creates a Member, the consent a Member gives again to a changed

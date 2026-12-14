@@ -328,6 +328,10 @@ pub enum OperatorEmail {
         cap: PostingCap,
         problem_number: i64,
     },
+    /// An upload filled the site-wide upload `cap`, which **Images** and **Avatars** share
+    /// (spec #281, "Caps"): nobody can upload another picture until the window rolls over,
+    /// while posting stays open, so the Operator is told, once.
+    UploadCapFilled { cap: PostingCap },
 }
 
 /// What carries an email to the **Operator's** mailbox: the one route a **Report** and the

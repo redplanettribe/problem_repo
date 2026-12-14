@@ -14,6 +14,7 @@ use crate::images::{
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::problems::{CapsInForce, PostingCap, StoredPosts};
 
 /// A cleaner that decodes nothing: it answers fixed versions, or the refusal it was told to,
 /// and counts the files it was handed.
@@ -81,7 +82,8 @@ pub struct KeptProblem {
 #[derive(Default)]
 pub struct InMemoryImages {
     problems: RefCell<BTreeMap<i64, KeptProblem>>,
-    uploads: RefCell<Vec<(MemberId, OffsetDateTime)>>,
+    /// Who uploaded each picture, `None` once they left, and when.
+    uploads: RefCell<Vec<(Option<MemberId>, OffsetDateTime)>>,
     failing: Cell<bool>,
     failing_to_add: Cell<bool>,
     landing_first: RefCell<Option<NewImage>>,
@@ -97,6 +99,18 @@ impl InMemoryImages {
             ..KeptProblem::default()
         };
         self.problems.borrow_mut().insert(number, problem);
+        self
+    }
+
+    /// Logs an upload of a picture by `member`, or by a **Member** who left, at each of `at`.
+    pub fn with_uploads(
+        self,
+        member: Option<MemberId>,
+        at: impl IntoIterator<Item = OffsetDateTime>,
+    ) -> Self {
+        self.uploads
+            .borrow_mut()
+            .extend(at.into_iter().map(|at| (member, at)));
         self
     }
 
@@ -129,8 +143,29 @@ impl InMemoryImages {
     }
 
     /// Who uploaded each picture the log holds, and when.
-    pub fn uploads(&self) -> Vec<(MemberId, OffsetDateTime)> {
+    pub fn uploads(&self) -> Vec<(Option<MemberId>, OffsetDateTime)> {
         self.uploads.borrow().clone()
+    }
+
+    /// Whether `caps` let `member_id` upload one more, as the log stands.
+    fn judge_caps(
+        &self,
+        member_id: MemberId,
+        caps: &CapsInForce,
+    ) -> Result<Option<PostingCap>, NotAdded> {
+        let after = caps.counted_after();
+        let uploads = self.uploads.borrow();
+        let counted = uploads.iter().filter(|(_, at)| *at > after);
+        let across_the_site: Vec<_> = counted.clone().map(|(_, at)| *at).collect();
+        let by_the_member: Vec<_> = counted
+            .filter(|(by, _)| *by == Some(member_id))
+            .map(|(_, at)| *at)
+            .collect();
+        caps.judge(StoredPosts {
+            across_the_site: &across_the_site,
+            by_the_member: &by_the_member,
+        })
+        .map_err(NotAdded::CapReached)
     }
 
     fn judge(&self, number: i64, member_id: MemberId) -> Result<(), NotAdded> {
@@ -161,7 +196,8 @@ impl ImageRepository for InMemoryImages {
         added_by: MemberId,
         image: &NewImage,
         added_at: OffsetDateTime,
-    ) -> Result<Result<(), NotAdded>, RepositoryError> {
+        caps: &CapsInForce,
+    ) -> Result<Result<Option<PostingCap>, NotAdded>, RepositoryError> {
         if self.failing.get() || self.failing_to_add.get() {
             return Err(RepositoryError);
         }
@@ -173,12 +209,16 @@ impl ImageRepository for InMemoryImages {
         if let Err(refused) = self.judge(number, added_by) {
             return Ok(Err(refused));
         }
+        let fills_site_cap = match self.judge_caps(added_by, caps) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(refused) => return Ok(Err(refused)),
+        };
         if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
             problem.images.push(image.clone());
             problem.edited_at = Some(added_at);
         }
-        self.uploads.borrow_mut().push((added_by, added_at));
-        Ok(Ok(()))
+        self.uploads.borrow_mut().push((Some(added_by), added_at));
+        Ok(Ok(fills_site_cap))
     }
 }
 

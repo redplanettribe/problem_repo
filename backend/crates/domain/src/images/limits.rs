@@ -2,6 +2,8 @@
 //! accepted" and "Cleaning"). The cleaner applies them; the `domain` crate holds them so that no
 //! adapter decides them.
 
+use crate::problems::PostingCaps;
+
 /// The most a file may weigh: 8 MB, in the decimal megabytes a phone shows a file's size in, so
 /// that a file the phone calls "8 MB" or less is never refused for its weight. It sits well
 /// below the 10 MiB above which Next.js cuts a body.
@@ -22,6 +24,12 @@ pub const AVATAR_SIDE: u32 = 256;
 
 /// The most **Images** a **Problem** holds at once; a fourth waits until one is deleted.
 pub const IMAGES_PER_PROBLEM_MAX: usize = 3;
+
+/// The caps on adding **Images** (spec #281, "Caps"; ADR 0019): a **Member** adds 10 a day,
+/// or 3 on their first day; the whole site takes 100 uploads an hour and 300 a day, **Images**
+/// and **Avatars** together, each counted from the log of uploads, so a deleted **Image**
+/// still counts and a refused file never does.
+pub const IMAGE_UPLOAD_CAPS: PostingCaps = PostingCaps::daily(3, 10, 100, 300);
 
 /// The most characters the description of an **Image** may have, once read as one line: what a
 /// screen reader reads in its place.
@@ -49,6 +57,23 @@ pub fn fit_within(width: u32, height: u32, longest_side: u32) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_site_takes_100_uploads_an_hour_and_300_a_day() {
+        let site: Vec<_> = IMAGE_UPLOAD_CAPS
+            .site_wide()
+            .iter()
+            .map(|cap| (cap.limit(), cap.window()))
+            .collect();
+
+        assert_eq!(
+            site,
+            [
+                (100, time::Duration::hours(1)),
+                (300, time::Duration::days(1))
+            ]
+        );
+    }
 
     #[test]
     fn a_picture_larger_than_the_side_is_scaled_down_with_its_proportions() {

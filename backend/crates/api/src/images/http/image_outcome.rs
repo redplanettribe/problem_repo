@@ -10,6 +10,7 @@
 use axum::response::Response;
 use domain::images::ImageError;
 use domain::images::application::CleaningRefusal;
+use domain::problems::{CapReached, Wait};
 
 use crate::http::redirect::see_other;
 use crate::problems::{problem_number_path, problem_path};
@@ -59,6 +60,26 @@ pub fn no_problem(number: i64) -> Response {
 /// **Images**.
 pub fn full(number: i64, title: &str) -> Response {
     see_other(form_page(number, title))
+}
+
+/// The form, which shows the sentence its read gives for the cap that refused the upload. The
+/// query names the cap too: `error=limite-sitio` for the whole site's, which closes uploading
+/// for everyone; and for the **Member's**, `error=limite-primer-dia` or `error=limite-diario`
+/// with the wait until one more fits, as posting's does: `minutos=<n>` under an hour and
+/// `horas=<n>` otherwise, rounded up.
+pub fn cap_reached(number: i64, title: &str, reached: CapReached) -> Response {
+    let page = form_page(number, title);
+    let code = match reached {
+        CapReached::SiteWide(_) => return see_other(format!("{page}?error=limite-sitio")),
+        CapReached::FirstDay(_) => "limite-primer-dia",
+        // IMAGE_UPLOAD_CAPS has no cap by the minute, so this answers only the daily one.
+        CapReached::PerDay(_) | CapReached::PerMinute(_) => "limite-diario",
+    };
+    let wait = match reached.wait() {
+        Wait::Minutes(minutes) => format!("minutos={minutes}"),
+        Wait::Hours(hours) => format!("horas={hours}"),
+    };
+    see_other(format!("{page}?error={code}&{wait}"))
 }
 
 /// The form, naming why the file was not kept: `pesada`, `ilegible` or `ocupado`.

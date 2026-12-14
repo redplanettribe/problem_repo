@@ -12,4 +12,5 @@ mod infrastructure;
 pub use http::{routes, serving_routes};
 pub use infrastructure::{
     DirectoryStore, InvalidBucketSettings, JpegCleaner, MemoryStore, StoreAdapter,
+    image_upload_cap_reached,
 };

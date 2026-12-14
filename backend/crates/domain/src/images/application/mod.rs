@@ -5,7 +5,7 @@ mod add_image;
 mod fakes;
 mod ports;
 
-pub use add_image::{AddImageError, AddImageRequest, add_image};
+pub use add_image::{AddImageError, AddImageRequest, ImageAdded, add_image};
 pub use ports::{
     CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
     StoredObject,

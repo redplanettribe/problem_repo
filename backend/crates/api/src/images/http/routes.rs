@@ -3,9 +3,12 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use domain::images::application::{self, AddImageError, AddImageRequest, CleaningRefusal};
+use domain::images::application::{
+    self, AddImageError, AddImageRequest, CleaningRefusal, ImageAdded,
+};
 use domain::images::{IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey};
 use domain::members::MemberId;
+use domain::problems::CapReached;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -132,6 +135,7 @@ async fn add_image(
         &images,
         &cleaner,
         &state.image_store,
+        &state.email_sender,
         request,
         now,
     )
@@ -152,10 +156,21 @@ async fn answer(
     state: &AppState,
     number: i64,
     member_id: MemberId,
-    added: Result<ImageKey, AddImageError>,
+    added: Result<ImageAdded, AddImageError>,
 ) -> Result<Response, AppError> {
     match added {
-        Ok(_) => at_stored_title(state, number, member_id, image_outcome::added).await,
+        Ok(added) => {
+            if let Some(cap) = added.fills_site_cap {
+                tracing::warn!(
+                    %member_id,
+                    number,
+                    limit = cap.limit(),
+                    window_hours = cap.window().whole_hours(),
+                    "an upload filled the site-wide upload cap; uploading is closed until the window rolls over"
+                );
+            }
+            at_stored_title(state, number, member_id, image_outcome::added).await
+        }
         Err(AddImageError::ConsentNotCurrent) => Ok(image_outcome::accept_privacy_notice_first()),
         Err(AddImageError::Blocked) => {
             at_stored_title(state, number, member_id, image_outcome::blocked).await
@@ -166,6 +181,12 @@ async fn answer(
         }
         Err(AddImageError::Full) => {
             at_stored_title(state, number, member_id, image_outcome::full).await
+        }
+        Err(AddImageError::CapReached(reached)) => {
+            at_stored_title(state, number, member_id, |number, title| {
+                image_outcome::cap_reached(number, title, reached)
+            })
+            .await
         }
         Err(AddImageError::Description(error)) => {
             at_stored_title(state, number, member_id, |number, title| {
@@ -203,7 +224,7 @@ async fn at_stored_title(
 }
 
 /// The outcome of an upload, as its log line names it.
-const fn outcome(added: &Result<ImageKey, AddImageError>) -> &'static str {
+const fn outcome(added: &Result<ImageAdded, AddImageError>) -> &'static str {
     match added {
         Ok(_) => "added",
         Err(AddImageError::ConsentNotCurrent) => "consent-not-current",
@@ -211,6 +232,10 @@ const fn outcome(added: &Result<ImageKey, AddImageError>) -> &'static str {
         Err(AddImageError::NoProblem) => "no-problem",
         Err(AddImageError::Hidden) => "hidden",
         Err(AddImageError::Full) => "full",
+        Err(AddImageError::CapReached(CapReached::SiteWide(_))) => "cap-site-wide",
+        Err(AddImageError::CapReached(CapReached::FirstDay(_))) => "cap-first-day",
+        Err(AddImageError::CapReached(CapReached::PerDay(_))) => "cap-per-day",
+        Err(AddImageError::CapReached(CapReached::PerMinute(_))) => "cap-per-minute",
         Err(AddImageError::Description(_)) => "description-too-long",
         Err(AddImageError::Refused(CleaningRefusal::TooHeavy)) => "too-heavy",
         Err(AddImageError::Refused(CleaningRefusal::Unreadable)) => "unreadable",

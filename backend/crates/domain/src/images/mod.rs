@@ -9,5 +9,5 @@ mod limits;
 pub use image::{ImageError, ImageKey, NewImage, NotAdded, image_description, judge_adding};
 pub use limits::{
     AVATAR_SIDE, DESCRIPTION_CHARS_MAX, FILE_BYTES_MAX, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE,
-    IMAGES_PER_PROBLEM_MAX, PIXELS_MAX, fit_within,
+    IMAGE_UPLOAD_CAPS, IMAGES_PER_PROBLEM_MAX, PIXELS_MAX, fit_within,
 };

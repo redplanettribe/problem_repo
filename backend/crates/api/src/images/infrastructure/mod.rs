@@ -12,6 +12,7 @@ mod image_repository;
 mod memory_store;
 mod s3_xml;
 mod store;
+mod upload_log;
 
 pub use bucket_store::InvalidBucketSettings;
 pub use cleaner::{Cleaning, JpegCleaner, MeasuredCleaner};
@@ -20,3 +21,4 @@ pub use image_key::new_image_key;
 pub use image_repository::PgImageRepository;
 pub use memory_store::MemoryStore;
 pub use store::StoreAdapter;
+pub use upload_log::image_upload_cap_reached;

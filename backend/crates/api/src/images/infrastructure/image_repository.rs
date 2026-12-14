@@ -2,9 +2,12 @@ use domain::images::application::ImageRepository;
 use domain::images::{NewImage, NotAdded, judge_adding};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
+use domain::problems::{CapsInForce, PostingCap};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use super::upload_log::CountedUploads;
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
 /// case makes. It reads `problems` directly, since a **Hidden** **Problem** is one it must find
@@ -40,14 +43,28 @@ impl ImageRepository for PgImageRepository<'_> {
         added_by: MemberId,
         image: &NewImage,
         added_at: OffsetDateTime,
-    ) -> Result<Result<(), NotAdded>, RepositoryError> {
+        caps: &CapsInForce,
+    ) -> Result<Result<Option<PostingCap>, NotAdded>, RepositoryError> {
         let add = async {
             let mut transaction = self.pool.begin().await?;
+            // Locking the Member's row serialises their uploads, so two at once to two of
+            // their Problems cannot step over their daily cap, and a Member leaving waits too;
+            // it is taken before the Problem's, in the order an edit takes them. Other
+            // Members' uploads are not locked out, so the site-wide caps may overshoot by a few.
+            if !lock_member(&mut transaction, added_by).await? {
+                return Ok(Err(NotAdded::NoProblem));
+            }
             // Locking the Problem's row serialises the uploads to it, so two at once cannot
             // make four, and makes a hide or a removal wait for the Image.
             let problem_id = match judged(&mut transaction, number, added_by).await? {
                 Ok(problem_id) => problem_id,
                 Err(refused) => return Ok(Err(refused)),
+            };
+            let counted =
+                CountedUploads::read(&mut transaction, added_by, caps.counted_after()).await?;
+            let fills_site_cap = match caps.judge(counted.of_images()) {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(reached) => return Ok(Err(NotAdded::CapReached(reached))),
             };
             sqlx::query!(
                 "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
@@ -78,7 +95,7 @@ impl ImageRepository for PgImageRepository<'_> {
             .execute(&mut *transaction)
             .await?;
             transaction.commit().await?;
-            Ok(Ok(()))
+            Ok(Ok(fills_site_cap))
         };
         add.await.map_err(failed)
     }
@@ -109,6 +126,21 @@ async fn judged(
     };
     let held = usize::try_from(problem.held).unwrap_or(usize::MAX);
     Ok(judge_adding(problem.hidden, held).map(|()| problem.id))
+}
+
+/// Locks the row of the **Member** `member_id` until the transaction ends, and answers whether
+/// there is one.
+async fn lock_member(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<bool, sqlx::Error> {
+    let locked = sqlx::query_scalar!(
+        r#"SELECT 1 AS "locked!" FROM members WHERE id = $1 FOR UPDATE"#,
+        member_id.as_uuid(),
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(locked.is_some())
 }
 
 fn failed(error: sqlx::Error) -> RepositoryError {

@@ -2,6 +2,7 @@
 //! said it shows.
 
 use crate::images::{DESCRIPTION_CHARS_MAX, IMAGES_PER_PROBLEM_MAX};
+use crate::problems::CapReached;
 use crate::text::one_line;
 
 /// The key an **Image's** two objects are kept under, and which its address carries: 128 random
@@ -83,6 +84,10 @@ pub enum NotAdded {
     Hidden,
     /// The **Problem** already holds `IMAGES_PER_PROBLEM_MAX` **Images**.
     Full,
+    /// A cap of the whole site or of the **Member** on uploads is reached
+    /// ([`IMAGE_UPLOAD_CAPS`](crate::images::IMAGE_UPLOAD_CAPS)), with the wait until one more
+    /// fits.
+    CapReached(CapReached),
 }
 
 /// Whether one more **Image** may be added to a **Problem** of its **Member's**, as stored: it

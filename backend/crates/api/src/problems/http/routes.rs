@@ -2,7 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
-use domain::members::{MemberId, Username};
+use domain::members::{Member, MemberId, Username};
 use domain::problems::Remover;
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
@@ -27,6 +27,7 @@ use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::images::image_upload_cap_reached;
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{
     self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
@@ -259,7 +260,9 @@ async fn search(
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
 /// **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
 /// and, for the Member it was posted by, whether they may add one more and if not why: it is
-/// Hidden, or it already holds three.
+/// Hidden, it already holds three, or an upload cap is reached, with the wait until one more
+/// fits: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
+/// theirs (10 Images a day, 3 within 24 hours of consenting).
 ///
 /// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
 /// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
@@ -297,12 +300,20 @@ async fn read(
         .ok()
         .and_then(|Path(number)| problem_number(&number))
         .ok_or(AppError::NoProblem)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let member = member.map(|CurrentMember(member)| member);
+    let reader = member.as_ref().map(Member::id);
     let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
     let images = infrastructure::images_of(&state.pool, problem.id).await?;
-    Ok(Json(ProblemResponse::new(problem, images)))
+    // Only the poster is told whether they may add one more, so only theirs reads the caps.
+    let cap = match member.filter(|_| problem.posted_by_me) {
+        Some(poster) => {
+            image_upload_cap_reached(&state.pool, &poster, OffsetDateTime::now_utc()).await?
+        }
+        None => None,
+    };
+    Ok(Json(ProblemResponse::new(problem, images, cap)))
 }
 
 /// Every visible Problem's address and last change, in order of number, for the site's sitemap.

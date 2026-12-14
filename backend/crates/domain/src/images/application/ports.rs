@@ -3,6 +3,7 @@ use time::OffsetDateTime;
 use crate::images::{NewImage, NotAdded};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::problems::{CapsInForce, PostingCap};
 
 /// The store failed. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -103,7 +104,7 @@ pub trait Cleaner {
 }
 
 /// Where the **Images** of **Problems** are kept, the rows their objects hang from, and the log
-/// of the uploads the caps will count. A **Problem** is named by its public number (ADR 0018).
+/// of the uploads the caps count. A **Problem** is named by its public number (ADR 0018).
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
@@ -120,16 +121,24 @@ pub trait ImageRepository {
 
     /// Adds `image` to the **Problem** numbered `number`, as added by the **Member** `added_by`
     /// at `added_at`: its row, a row in the upload log, and the **Problem's** edit mark, as an
-    /// edit sets it, in one step that locks the **Problem**. The checks run in this order and
-    /// the first that fails answers, with nothing written: `added_by` posted it, it is not
-    /// **Hidden**, and it holds fewer than `IMAGES_PER_PROBLEM_MAX` **Images**, as
-    /// [`judge_adding`](crate::images::judge_adding) answers; under the lock,
-    /// two uploads at once cannot make one too many.
+    /// edit sets it, in one step that locks the **Member** and the **Problem**. The checks run
+    /// in this order and the first that fails answers, with nothing written: `added_by` posted
+    /// it, it is not **Hidden**, and it holds fewer than `IMAGES_PER_PROBLEM_MAX` **Images**,
+    /// as [`judge_adding`](crate::images::judge_adding) answers; then `caps` judge one more
+    /// upload at `added_at` against the log, where the whole site counts every kind of upload, those of
+    /// **Members** who left included, and the **Member** counts their **Images**. Under the
+    /// locks, two uploads at once cannot make one too many for the **Problem** or the
+    /// **Member**; other **Members'** uploads may step over a site-wide cap together, the
+    /// overshoot ADR 0019 accepts.
+    ///
+    /// Answers the site-wide cap the upload fills, if it fills one, as
+    /// [`CapsInForce::judge`] names it.
     async fn add(
         &self,
         number: i64,
         added_by: MemberId,
         image: &NewImage,
         added_at: OffsetDateTime,
-    ) -> Result<Result<(), NotAdded>, RepositoryError>;
+        caps: &CapsInForce,
+    ) -> Result<Result<Option<PostingCap>, NotAdded>, RepositoryError>;
 }
