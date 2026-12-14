@@ -139,7 +139,7 @@ impl BucketStore {
                 None => return Ok(objects),
                 // A bucket that answers the same continuation again would be asked forever.
                 Some(next) if continuation.as_ref() == Some(&next) => {
-                    return Err(Failure::Unreadable.logged("list", None));
+                    return Err(Failure::Looping.logged("list", None));
                 }
                 next => continuation = next,
             }
@@ -294,15 +294,17 @@ enum Failure {
     },
     Unreachable(BoxedError),
     TimedOut,
-    /// The list's page could not be read, or it repeated its continuation.
+    /// The list's page could not be read.
     Unreadable,
+    /// The list's page named the continuation it was asked with as the next one.
+    Looping,
 }
 
 impl Failure {
     /// Logs the failure of `operation` on `key` as an error and makes it the store's.
     #[expect(
         clippy::cognitive_complexity,
-        reason = "each tracing::error! counts as several branches; the match is five arms"
+        reason = "each tracing::error! counts as several branches; the match is six arms"
     )]
     fn logged(self, operation: &'static str, key: Option<&str>) -> StoreError {
         match self {
@@ -325,6 +327,9 @@ impl Failure {
             Self::TimedOut => tracing::error!(operation, key, "the bucket did not answer in time"),
             Self::Unreadable => {
                 tracing::error!(operation, "cannot read the bucket's list");
+            }
+            Self::Looping => {
+                tracing::error!(operation, "the bucket's list repeated its continuation");
             }
         }
         StoreError
@@ -659,9 +664,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_list_that_repeats_its_continuation_is_the_stores_failure() {
-        let (store, _, _log) = store_reaching_a_stand_in([ok(FIRST_PAGE), ok(FIRST_PAGE)]).await;
+        let (store, _, log) = store_reaching_a_stand_in([ok(FIRST_PAGE), ok(FIRST_PAGE)]).await;
 
         assert_eq!(store.list().await, Err(StoreError));
+        let log = log.text();
+        assert!(
+            log.contains("the bucket's list repeated its continuation"),
+            "{log}"
+        );
     }
 
     #[tokio::test]

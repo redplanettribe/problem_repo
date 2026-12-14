@@ -49,7 +49,7 @@ impl ImageStoreConfig {
 }
 
 /// What reaching the bucket needs. Terraform sets every one in production from the bucket's
-/// own attributes, apart from the `AWS_*` names SES owns.
+/// own attributes. The names are not the `AWS_*` ones, which hold SES's key.
 #[derive(Clone, PartialEq, Eq)]
 pub struct BucketConfig {
     /// `IMAGE_STORE_ENDPOINT`: the account's S3 endpoint with no bucket in it,

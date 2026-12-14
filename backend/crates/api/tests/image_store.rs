@@ -228,18 +228,22 @@ async fn the_directory_store_refuses_to_get_or_delete_under_a_key_that_leaves_it
 ///
 /// A maintainer runs it by hand, from the repository root, with the bucket's four values from
 /// the `sevalla_object_storage.images` resource of `infra/production`'s state (its `endpoint`,
-/// `bucket_name`, `access_key` and `secret_key`), each read with `read -rs` so that none lands
-/// in the shell's history:
+/// `bucket_name`, `access_key` and `secret_key`), each read with `read -rsp` so that none lands
+/// in the shell's history, and unset once it has run:
 ///
 /// ```sh
-/// read -rs IMAGE_STORE_ENDPOINT; read -rs IMAGE_STORE_BUCKET
-/// read -rs IMAGE_STORE_ACCESS_KEY_ID; read -rs IMAGE_STORE_SECRET_ACCESS_KEY
+/// read -rsp 'endpoint: ' IMAGE_STORE_ENDPOINT; echo
+/// read -rsp 'bucket_name: ' IMAGE_STORE_BUCKET; echo
+/// read -rsp 'access_key: ' IMAGE_STORE_ACCESS_KEY_ID; echo
+/// read -rsp 'secret_key: ' IMAGE_STORE_SECRET_ACCESS_KEY; echo
 /// export IMAGE_STORE=bucket IMAGE_STORE_ENDPOINT IMAGE_STORE_BUCKET \
 ///   IMAGE_STORE_ACCESS_KEY_ID IMAGE_STORE_SECRET_ACCESS_KEY
-/// docker compose run --rm --no-deps -e IMAGE_STORE -e IMAGE_STORE_ENDPOINT \
-///   -e IMAGE_STORE_BUCKET -e IMAGE_STORE_ACCESS_KEY_ID -e IMAGE_STORE_SECRET_ACCESS_KEY \
-///   -e CARGO_TARGET_DIR=/app/backend/target/oneshot backend \
-///   cargo test -p api --test image_store -- --ignored the_real_bucket
+/// HOST_UID=$(id -u) HOST_GID=$(id -g) docker compose run --rm --no-deps -e IMAGE_STORE \
+///   -e IMAGE_STORE_ENDPOINT -e IMAGE_STORE_BUCKET -e IMAGE_STORE_ACCESS_KEY_ID \
+///   -e IMAGE_STORE_SECRET_ACCESS_KEY -e CARGO_TARGET_DIR=/app/backend/target/oneshot backend \
+///   cargo test --locked -p api --test image_store -- --ignored the_real_bucket
+/// unset IMAGE_STORE IMAGE_STORE_ENDPOINT IMAGE_STORE_BUCKET IMAGE_STORE_ACCESS_KEY_ID \
+///   IMAGE_STORE_SECRET_ACCESS_KEY
 /// ```
 ///
 /// It puts one object under `bucket-test/`, gets it, finds it in the list, deletes it and gets
