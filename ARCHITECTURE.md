@@ -761,13 +761,9 @@ frontend/
                            canonical to itself without `orden` or `pagina`, and indexed and in
                            the sitemap while it holds a Problem; an empty one, and any list
                            with a Tag, is noindex, follow
-    _components/           components only the root route's files use: the list's, at / and
-                           at /problemas (list-page.tsx: the heading, the Category's name or
-                           the line of the Tag with "Quitar", the row of Categories, the order
-                           links when it has a Problem, the cards and the page links;
-                           order-links.tsx, empty-state.tsx), the layout's and the error
-                           boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
-                           site-footer.tsx)
+    _components/           components only the root route's files use: the layout's and the
+                           error boundaries' (request-id.tsx, server-error-page.tsx,
+                           site-header.tsx, site-footer.tsx)
     problemas/[address]/page.tsx  a Problem's page at /problemas/<number>-<slug> (ADR 0018): it
                            answers the current address, redirects any other slug with a 308 and
                            anything else with the 404 page, all before it renders; it says
@@ -875,9 +871,13 @@ frontend/
                            a link to that Member's Public page; filed-under.tsx, a Problem's
                            Categories as links separated by "·", on its card, its search row
                            and its page, and its Tags as quieter links on its page alone, each
-                           to its narrowed list; category-row.tsx, "Todas" and every Category
-                           as links above a list, the chosen one marked, which any list can
-                           take with its own addresses; avatar.tsx, a Member's Avatar
+                           to its narrowed list; list-page.tsx, the list at / and at
+                           /problemas: the heading, the Category's name or the line of the Tag
+                           with "Quitar", the row of Categories, the order links
+                           (order-links.tsx) when it has a Problem, the cards and the page
+                           links, or the empty state (empty-state.tsx); category-row.tsx,
+                           "Todas" and every Category as links above a list, the chosen one
+                           marked, which any list can take with its own addresses; avatar.tsx, a Member's Avatar
                            as a small circle, its alt their Username, which only their Public
                            page and /perfil show (ADR 0021); page-links.tsx, "← Anterior",
                            "Página N de M" and "Siguiente →" under a list of more than one page,

@@ -2,13 +2,13 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { CategoryRow } from "@/components/category-row";
+import { EmptyState } from "@/components/empty-state";
+import { OrderLinks } from "@/components/order-links";
 import { PageLinks } from "@/components/page-links";
 import { ProblemList } from "@/components/problem-list";
 import { type ProblemListPage, listCategories } from "@/lib/api/problems";
-import { type ListView, listPath } from "@/lib/list-address";
+import { type ListView, isNarrowed, listPath } from "@/lib/list-address";
 import { lastPageOf } from "@/lib/page-number";
-import { EmptyState } from "./empty-state";
-import { OrderLinks } from "./order-links";
 
 /**
  * The list of Problems, at `/` and narrowed at /problemas: the heading, the row of Categories,
@@ -36,8 +36,17 @@ export async function ListPage({
     listCategories(),
     getTranslations("HomePage"),
   ]);
-  const narrowed = view.category !== undefined || view.tag !== undefined;
-  const byVotes = view.order === "votes";
+  const narrowed = isNarrowed(view);
+  // Where a press of a pill comes back to, and the login a logged-out one leads to: the home
+  // list in its order, through `desde` and `destino`.
+  const comeBack = narrowed
+    ? {}
+    : view.order === "votes"
+      ? ({
+          from: "mas-votados",
+          loginPath: "/entrar?destino=mas-votados",
+        } as const)
+      : ({ from: "lista", loginPath: "/entrar" } as const);
   return (
     <main className="page">
       {notices}
@@ -58,7 +67,6 @@ export async function ListPage({
             </p>
           )}
         </div>
-        {/* Also the empty list's call to action, so the empty state needs no button of its own. */}
         <Link className="button" href="/publicar">
           {t("post")}
         </Link>
@@ -77,21 +85,10 @@ export async function ListPage({
       ) : (
         <>
           <OrderLinks view={view} />
-          {/* Logged out, a pill on the home list leads to the login page, and logging in lands
-              back on the list newest first by default, and on the list by Votes with
-              `destino=mas-votados`; on a narrowed list, to the login that comes back to its
-              Problem. */}
           <ProblemList
             problems={list.items}
             loggedIn={loggedIn}
-            from={narrowed ? undefined : byVotes ? "mas-votados" : "lista"}
-            loginPath={
-              narrowed
-                ? undefined
-                : byVotes
-                  ? "/entrar?destino=mas-votados"
-                  : "/entrar"
-            }
+            {...comeBack}
           />
           <PageLinks
             page={page}

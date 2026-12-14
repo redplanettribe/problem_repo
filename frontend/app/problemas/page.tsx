@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { listPath, narrowedListOf } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { ListPage } from "../_components/list-page";
+import { ListPage } from "@/components/list-page";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 

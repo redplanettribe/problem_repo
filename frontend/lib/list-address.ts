@@ -20,6 +20,11 @@ export function listOrderOf(orden: string | string[] | undefined): ListOrder {
   return orden === "votos" ? "votes" : "newest";
 }
 
+/** Whether a Category or a Tag narrows `view`, so its address is at /problemas. */
+export function isNarrowed(view: ListView): boolean {
+  return view.category !== undefined || view.tag !== undefined;
+}
+
 // The address of the list narrowed by a Category or a Tag (ADR 0026); the home list is `/`.
 const NARROWED_LIST_PATH = "/problemas";
 
@@ -36,8 +41,7 @@ export function listPath(view: ListView, page = 1): string {
   if (view.order === "votes") query.set("orden", "votos");
   if (page > 1) query.set("pagina", String(page));
   const search = query.toString();
-  const narrowed = view.category !== undefined || view.tag !== undefined;
-  const path = narrowed ? NARROWED_LIST_PATH : "/";
+  const path = isNarrowed(view) ? NARROWED_LIST_PATH : "/";
   return search === "" ? path : `${path}?${search}`;
 }
 
@@ -77,10 +81,11 @@ const readListOnce = cache(
 
 type Query = Record<string, string | string[] | undefined>;
 
+/** The view and the page an address names, and that page of the list. */
+type ListAddressed = { view: ListView; page: number; list: ProblemListPage };
+
 /** The home list's view and page an address's query names, and that page of the list. */
-export async function listOf(
-  query: Query,
-): Promise<{ view: ListView; page: number; list: ProblemListPage }> {
+export async function listOf(query: Query): Promise<ListAddressed> {
   const view = { order: listOrderOf(query.orden) };
   const page = pageNumber(query.pagina);
   return { view, page, list: await listAt(view, page) };
@@ -95,9 +100,7 @@ export async function listOf(
  * The view it answers names the Tag as the API displays it, whatever spelling was asked for,
  * so every link the page writes carries the display form.
  */
-export async function narrowedListOf(
-  query: Query,
-): Promise<{ view: ListView; page: number; list: ProblemListPage }> {
+export async function narrowedListOf(query: Query): Promise<ListAddressed> {
   const order = listOrderOf(query.orden);
   if (query.categoria === undefined && query.etiqueta === undefined) {
     redirect(listPath({ order }));
