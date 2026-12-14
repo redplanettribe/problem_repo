@@ -689,19 +689,18 @@ frontend/
                            to its poster it links to the edit page, the form that adds an Image
                            ("Agregar una foto (N de 3)", gone at three) and the confirmation
                            page beside the Report form, says the changes were saved or the
-                           Image added or deleted, and asks after posting "¿Quieres agregar fotos?" as a
-                           link to that form; once edited,
-                           "Editado el" and the date follow Posted by; its Images, if it has
-                           any, sit between the meta line and the description
-                           (_components/problem-images.tsx), each a plain <img> of the API's
-                           1600 px file with its stored width and height inside a link to it,
-                           its alt the description or "Foto del Problema: <title>", and the
-                           first is its Open Graph image; under each, its poster alone reads
-                           "Foto n de m" and "Eliminar esta foto", Hidden or not; a Hidden one, which only
-                           its poster reads, is noindex and says it was hidden instead of
-                           showing the pills and linking to either form, links its poster to
-                           the confirmation page alone, and says it cannot be edited when an
-                           edit was refused for it
+                           Image added or deleted, and asks after posting "¿Quieres agregar
+                           fotos?" as a link to that form; once edited, "Editado el" and the
+                           date follow Posted by; its Images, if it has any, sit between the
+                           meta line and the description (_components/problem-images.tsx),
+                           each a plain <img> of the API's 1600 px file with its stored width
+                           and height inside a link to it, its alt the description or "Foto
+                           del Problema: <title>", and the first is its Open Graph image;
+                           under each, its poster alone reads "Foto n de m" and "Eliminar esta
+                           foto", Hidden or not; a Hidden one, which only its poster reads,
+                           is noindex and says it was hidden instead of showing the pills and
+                           linking to either form, links its poster to the confirmation page
+                           alone, and says it cannot be edited when an edit was refused for it
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -807,7 +806,7 @@ frontend/
                            fetches with its own cookies; addImagePath(), where the form that
                            adds one posts, and imageFormPath(), the form's address below the
                            Problem's; deleteImagePath(), where "Sí, eliminar" posts, and
-                           imageRemovalPath(), the confirmation's address below the form's; the
+                           imageDeletionPath(), the confirmation's address below the form's; the
                            domain's limits the form shows; the ProblemImage and ImageAdding
                            types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,

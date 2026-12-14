@@ -69,11 +69,19 @@ export function deleteImagePath(number: number, key: string): string {
   );
 }
 
+// An Image's key as the API makes it, never changed: 32 lowercase hexadecimal digits.
+const IMAGE_KEY = /^[0-9a-f]{32}$/;
+
+/** Whether `value` has the shape of an Image's key, so it may name one in an address. */
+export function isImageKey(value: string): boolean {
+  return IMAGE_KEY.test(value);
+}
+
 /**
  * The address of the page where a Problem's poster confirms deleting its Image `key`, which
  * hangs from the address of the form that adds one.
  */
-export function imageRemovalPath(
+export function imageDeletionPath(
   problem: { number: number; slug: string },
   key: string,
 ): string {

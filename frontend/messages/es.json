@@ -191,7 +191,7 @@
       "siteWide": "En este momento no se pueden subir fotos. Intenta más tarde."
     }
   },
-  "ImageRemovalPage": {
+  "ImageDeletionPage": {
     "title": "Eliminar una foto",
     "question": "¿Eliminar esta foto de «{title}»? No se puede deshacer.",
     "confirm": "Sí, eliminar",

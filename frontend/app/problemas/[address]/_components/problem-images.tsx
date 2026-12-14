@@ -11,14 +11,14 @@ export function imageAlt(image: ProblemImage, fallback: string): string {
   return image.description ?? fallback;
 }
 
-/** The line its poster reads under one Image: where it stands among them, and how to delete it. */
+/**
+ * The line its poster reads under one Image, its copy and addresses built by the page, which
+ * holds the Problem and the translations; a position counts from 1.
+ */
 export type PosterLine = {
-  /** "Foto 2 de 3", for the Image at `position` from 1. */
   position: (position: number) => string;
-  /** "Eliminar esta foto". */
-  remove: string;
-  /** The page that confirms deleting the Image with this key. */
-  removalPath: (key: string) => string;
+  deleteLabel: string;
+  deletionPath: (key: string) => string;
 };
 
 // The API answers the Images in upload order, which the page keeps. Each keeps its stored width
@@ -54,8 +54,8 @@ export function ProblemImages({
             {poster && (
               <p className="problem-image-line">
                 <span>{poster.position(index + 1)}</span>
-                <Link href={poster.removalPath(image.key)}>
-                  {poster.remove}
+                <Link href={poster.deletionPath(image.key)}>
+                  {poster.deleteLabel}
                 </Link>
               </p>
             )}

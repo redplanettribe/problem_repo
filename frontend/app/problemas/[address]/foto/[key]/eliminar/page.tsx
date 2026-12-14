@@ -7,16 +7,14 @@ import { getTranslations } from "next-intl/server";
 import { cache } from "react";
 import {
   deleteImagePath,
-  imageRemovalPath,
+  imageDeletionPath,
+  isImageKey,
   smallImagePath,
 } from "@/lib/api/images";
 import { currentMember } from "@/lib/api/members";
 import { logInToProblemPath, problemPath } from "@/lib/api/problems";
 import { problemAt } from "@/lib/problem-address";
 import { imageAlt } from "../../../_components/problem-images";
-
-// An Image's key as the API makes it: 32 lowercase hexadecimal digits.
-const KEY = /^[0-9a-f]{32}$/;
 
 // The Image a confirmation page is for, and its Problem, by the rules of the page that removes a
 // Problem: only its poster may open it, Hidden or not and Blocked or not, since deleting only
@@ -28,9 +26,9 @@ const KEY = /^[0-9a-f]{32}$/;
 // the metadata and the page both ask, and `problemAt` caches by its arguments, among them the
 // function that builds the current address.
 const deletableAt = cache(async (segment: string, key: string) => {
-  if (!KEY.test(key)) notFound();
+  if (!isImageKey(key)) notFound();
   const [problem, member] = await Promise.all([
-    problemAt(segment, (current) => imageRemovalPath(current, key)),
+    problemAt(segment, (current) => imageDeletionPath(current, key)),
     currentMember(),
   ]);
   if (!member) redirect(logInToProblemPath(problem.number));
@@ -46,7 +44,7 @@ export async function generateMetadata({
   const { address, key } = await params;
   const [, t] = await Promise.all([
     deletableAt(address, key),
-    getTranslations("ImageRemovalPage"),
+    getTranslations("ImageDeletionPage"),
   ]);
   return {
     title: t("title"),
@@ -60,13 +58,13 @@ export async function generateMetadata({
 // is deleted, the Image small so the poster sees it is the one they meant, and that deleting
 // cannot be undone, so a stray click deletes nothing. Opening it changes nothing; "Sí,
 // eliminar" does, and "Cancelar" goes back to the Problem.
-export default async function ImageRemovalPage({
+export default async function ImageDeletionPage({
   params,
 }: PageProps<"/problemas/[address]/foto/[key]/eliminar">) {
   const { address, key } = await params;
   const [{ problem, image }, t, tProblem] = await Promise.all([
     deletableAt(address, key),
-    getTranslations("ImageRemovalPage"),
+    getTranslations("ImageDeletionPage"),
     getTranslations("ProblemPage"),
   ]);
 

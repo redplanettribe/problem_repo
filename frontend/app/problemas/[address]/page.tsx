@@ -8,7 +8,7 @@ import { VotePill } from "@/components/vote-pill";
 import {
   IMAGES_PER_PROBLEM_MAX,
   imageFormPath,
-  imageRemovalPath,
+  imageDeletionPath,
   largeImagePath,
 } from "@/lib/api/images";
 import {
@@ -115,6 +115,9 @@ export default async function ProblemPage({
   const editable = problem.postedByMe && !problem.hidden;
   // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
   const removable = problem.postedByMe;
+  // Deleting an Image is theirs on the same terms, Hidden or Blocked; the API refuses anyone
+  // else, and a Problem posted by nobody keeps its Images.
+  const imagesDeletable = problem.postedByMe;
   // The way to add an Image, while it holds fewer than the most it may; the API reads it only
   // for its poster, and never offers it on a Hidden one. A cap leaves the link, and the form
   // says why.
@@ -232,16 +235,15 @@ export default async function ProblemPage({
         images={problem.images}
         alt={t("imageAlt", { title: problem.title })}
         poster={
-          // Deleting is theirs whether Hidden or not, as removing the Problem is.
-          removable
+          imagesDeletable
             ? {
                 position: (position) =>
                   t("imagePosition", {
                     position,
                     count: problem.images.length,
                   }),
-                remove: t("deleteImage"),
-                removalPath: (key) => imageRemovalPath(problem, key),
+                deleteLabel: t("deleteImage"),
+                deletionPath: (key) => imageDeletionPath(problem, key),
               }
             : null
         }
