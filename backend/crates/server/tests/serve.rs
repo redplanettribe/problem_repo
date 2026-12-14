@@ -2,7 +2,8 @@
 //! and the bucket's variables among it, and what `operator email-test` does without SES, the
 //! `report` command a date it cannot read, the `problem` commands a number or a reason they
 //! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
-//! cannot read, and the `login unblock` command an address it cannot read.
+//! cannot read, the `login unblock` command an address it cannot read, and `image remove` a
+//! key and `member remove-avatar` a **Username** missing or one it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -666,5 +667,65 @@ fn a_login_command_it_does_not_know_is_refused() {
         assert!(!output.status.success());
         let log = log_of(&output);
         assert!(log.contains("unknown `login` command"), "{log}");
+    }
+}
+
+#[test]
+fn image_remove_refuses_what_is_not_a_key_before_it_connects_to_anything() {
+    for key in [
+        "0123456789ABCDEF0123456789ABCDEF",
+        "0123456789abcdef0123456789abcde",
+        "0123456789abcdef0123456789abcdef/1600.jpg",
+        "../avatars/0123456789abcdef0123456789abcdef",
+    ] {
+        let output = backend(&["image", "remove", "--key", key], &[]);
+
+        assert!(!output.status.success(), "{key}");
+        let log = log_of(&output);
+        assert!(
+            log.contains(&format!("`{key}` is not an Image's key")),
+            "{key}: {log}"
+        );
+    }
+}
+
+#[test]
+fn image_remove_without_a_key_is_refused_with_the_usage_line() {
+    for arguments in [
+        &["image", "remove"][..],
+        &["image", "remove", "--key"][..],
+        &["image", "remove", "--number", "3"][..],
+        &[
+            "image",
+            "erase",
+            "--key",
+            "0123456789abcdef0123456789abcdef",
+        ][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `image` command"), "{log}");
+        assert!(log.contains("|image remove --key <key>"), "{log}");
+    }
+}
+
+#[test]
+fn member_remove_avatar_without_a_username_is_refused_with_the_usage_line() {
+    for arguments in [
+        &["member", "remove-avatar"][..],
+        &["member", "remove-avatar", "--username"][..],
+        &["member", "remove-avatar", "--email", "ana@correo.com"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `member` command"), "{log}");
+        assert!(
+            log.contains("|member remove-avatar --username <name>|"),
+            "{log}"
+        );
     }
 }

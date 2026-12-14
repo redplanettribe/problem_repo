@@ -1,5 +1,5 @@
-//! A **Member** deleting an **Image** of a **Problem** they posted, and removing a Problem
-//! erasing its Images, on a freshly migrated Postgres per test with the memory store: the
+//! A **Member** deleting an **Image** of a **Problem** they posted, a maintainer erasing one
+//! with `backend image remove`, and removing a Problem erasing its Images, on a freshly migrated Postgres per test with the memory store: the
 //! delete route, where it sends the browser, what the read and the Image's addresses answer
 //! after, and what the store holds, which only the store shows.
 //!
@@ -10,8 +10,8 @@
 mod common;
 
 use api::{
-    MemberToBlock, ProblemToHide, ProblemToRemove, StoreAdapter, block_by_username,
-    hide_problem_by_number, remove_problem_by_number,
+    ImageCommandError, ImageToRemove, MemberToBlock, ProblemToHide, ProblemToRemove, StoreAdapter,
+    block_by_username, hide_problem_by_number, remove_image_by_key, remove_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -524,4 +524,149 @@ async fn a_store_that_fails_does_not_fail_a_removal(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(removed, 1);
+}
+
+// A maintainer's `backend image remove`.
+
+/// What `backend image remove --key <key>` runs, with `site`'s store.
+async fn maintainer_removes(site: &Site, key: &str) -> Result<i64, ImageCommandError> {
+    let image = ImageToRemove::read(key).unwrap();
+    let store = StoreAdapter::Memory(site.images.clone());
+    remove_image_by_key(&site.pool, &store, &image).await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_addresses_and_the_store(
+    pool: PgPool,
+) {
+    let ana = ana_and_her_problem(&pool).await;
+    let site = Site::new(&pool);
+    let erased = add(&site, &ana).await;
+    let kept = add(&site, &ana).await;
+
+    let removed = maintainer_removes(&site, &erased).await;
+
+    assert_eq!(removed, Ok(1));
+    for cookie in [None, Some(ana.cookie.as_str())] {
+        assert_eq!(keys_read(&pool, cookie).await, std::slice::from_ref(&kept));
+        assert_eq!(
+            addresses_answer(&site, &erased, cookie).await,
+            [StatusCode::NOT_FOUND; 2]
+        );
+    }
+    assert_eq!(stored_keys(&site).await, objects_of(&kept));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erasing_an_image_leaves_the_edit_mark_as_it_was(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let site = Site::new(&pool);
+    let first = add(&site, &ana).await;
+    let second = add(&site, &ana).await;
+    sqlx::query("UPDATE problems SET edited_at = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    maintainer_removes(&site, &first).await.unwrap();
+
+    assert_eq!(edited_at(&pool).await, None);
+    assert_eq!(read(&pool, None).await["editedAt"], Value::Null);
+
+    sqlx::query("UPDATE problems SET edited_at = '2026-12-01T10:00:00Z'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let before = edited_at(&pool).await;
+
+    maintainer_removes(&site, &second).await.unwrap();
+
+    assert_eq!(edited_at(&pool).await, before);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erases_an_image_of_a_hidden_problem(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let site = Site::new(&pool);
+    let key = add(&site, &ana).await;
+    hide_the_first(&pool).await;
+
+    let removed = maintainer_removes(&site, &key).await;
+
+    assert_eq!(removed, Ok(1));
+    assert_eq!(
+        keys_read(&pool, Some(&ana.cookie)).await,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        addresses_answer(&site, &key, Some(&ana.cookie)).await,
+        [StatusCode::NOT_FOUND; 2]
+    );
+    assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erases_an_image_of_a_problem_posted_by_nobody(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let site = Site::new(&pool);
+    let key = add(&site, &ana).await;
+    // What leaving the site does to the Problems a Member posted.
+    sqlx::query("UPDATE problems SET posted_by = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let removed = maintainer_removes(&site, &key).await;
+
+    assert_eq!(removed, Ok(1));
+    assert_eq!(keys_read(&pool, None).await, Vec::<String>::new());
+    assert_eq!(
+        addresses_answer(&site, &key, None).await,
+        [StatusCode::NOT_FOUND; 2]
+    );
+    assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erases_only_the_image_keyed_and_answers_its_problems_number(pool: PgPool) {
+    let site = Site::new(&pool);
+    let (_, anas, joses) = two_problems_with_images(&site).await;
+
+    let removed = maintainer_removes(&site, &joses).await;
+
+    assert_eq!(removed, Ok(2));
+    assert_eq!(keys_read(&pool, None).await, anas);
+    let mut kept = [objects_of(&anas[0]), objects_of(&anas[1])].concat();
+    kept.sort();
+    assert_eq!(stored_keys(&site).await, kept);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_key_no_image_has_is_refused_and_nothing_changes(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let site = Site::new(&pool);
+    let key = add(&site, &ana).await;
+    maintainer_removes(&site, &key).await.unwrap();
+    let kept = add(&site, &ana).await;
+
+    for unknown in [key.as_str(), "0123456789abcdef0123456789abcdef"] {
+        let refused = maintainer_removes(&site, unknown).await;
+
+        assert_eq!(refused, Err(ImageCommandError::NoImage), "{unknown}");
+    }
+    assert_eq!(keys_read(&pool, None).await, std::slice::from_ref(&kept));
+    assert_eq!(stored_keys(&site).await, objects_of(&kept));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_store_that_fails_does_not_fail_a_maintainers_erasure(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    let site = Site::new(&pool);
+    let key = add(&site, &ana).await;
+    site.images.fail();
+
+    let removed = maintainer_removes(&site, &key).await;
+
+    assert_eq!(removed, Ok(1));
+    assert_eq!(keys_read(&pool, None).await, Vec::<String>::new());
 }

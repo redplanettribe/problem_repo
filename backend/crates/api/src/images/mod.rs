@@ -9,11 +9,13 @@
 //!
 //! The Members feature, whose use cases set and remove an **Avatar**, takes the store, the
 //! cleaner and the log of uploads from here. The hourly cleanup's step here deletes the objects
-//! no row points at and prunes the log of uploads.
+//! no row points at and prunes the log of uploads; `backend image remove` erases one **Image**
+//! for a maintainer.
 
 mod cleanup;
 mod http;
 mod infrastructure;
+mod operator;
 
 pub use cleanup::clean_up;
 
@@ -23,3 +25,4 @@ pub use infrastructure::{
     StoreAdapter, UploadKind, avatar_change_cap_reached, image_upload_cap_reached, judge_upload,
     log_upload,
 };
+pub use operator::{ImageCommandError, ImageToRemove, UnreadableImageCommand, remove_image_by_key};

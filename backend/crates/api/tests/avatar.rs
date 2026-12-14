@@ -1,7 +1,8 @@
 //! A **Member** setting and removing their **Avatar**, on a freshly migrated Postgres per test
 //! with the memory store: the two routes `/perfil` posts to, where each outcome sends the
 //! browser, what the store then holds, the address an **Avatar** is fetched from, and the
-//! **Public page's** read and the **Member's** own.
+//! **Public page's** read and the **Member's** own; and a maintainer removing one with
+//! `backend member remove-avatar`.
 //!
 //! What an upload of an **Avatar** leaves in the logs is in `avatar_logging.rs`.
 
@@ -12,10 +13,14 @@ mod common;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use api::{EmailToOperator, MemberToBlock, StoreAdapter, block_by_username, leave_by_username};
+use api::{
+    EmailToOperator, MemberCommandError, MemberToBlock, StoreAdapter, block_by_username,
+    leave_by_username, remove_avatar_by_username,
+};
 use axum::body::{Body, Bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use domain::images::application::ObjectStore;
+use domain::members::MemberId;
 use http_body_util::{BodyExt, Channel};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -302,6 +307,69 @@ async fn removing_with_none_to_remove_lands_on_perfil_and_touches_nobody_elses(p
     assert_sent_to(&response, "/perfil");
     let betos = avatar_key(&site, &beto).await;
     assert_eq!(fetch(&site, &betos).await.status, StatusCode::OK);
+}
+
+/// What `backend member remove-avatar --username <username>` runs, with `site`'s store.
+async fn maintainer_removes(site: &Site, username: &str) -> Result<MemberId, MemberCommandError> {
+    let store = StoreAdapter::Memory(site.images.clone());
+    remove_avatar_by_username(&site.pool, &store, &common::block_list_key(), username).await
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn after_a_maintainer_removes_it_the_public_page_carries_none_and_its_address_is_a_404(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let site = Site::new(&pool);
+    set(&site, &ana, PNG).await;
+    set(&site, &beto, PNG).await;
+    let anas = avatar_key(&site, &ana).await;
+    let betos = avatar_key(&site, &beto).await;
+
+    let removed = maintainer_removes(&site, "ana").await;
+
+    assert_eq!(removed, Ok(ana.member.id()));
+    assert_eq!(public_page(&site, "Ana").await["avatarKey"], Value::Null);
+    assert_eq!(me(&site, &ana).await["avatarKey"], Value::Null);
+    assert_eq!(fetch(&site, &anas).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(fetch(&site, &betos).await.status, StatusCode::OK);
+    assert_eq!(stored_keys(&site).await, [object(&betos)]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_removes_a_blocked_members_avatar(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let site = Site::new(&pool);
+    set(&site, &ana, PNG).await;
+    block(&pool, "Ana").await;
+
+    let removed = maintainer_removes(&site, "Ana").await;
+
+    assert_eq!(removed, Ok(ana.member.id()));
+    assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_username_nobody_has_or_a_member_with_no_avatar_is_refused_and_nothing_changes(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    logged_in_member(&pool, "Beto").await;
+    let site = Site::new(&pool);
+    set(&site, &ana, PNG).await;
+    let anas = avatar_key(&site, &ana).await;
+
+    assert_eq!(
+        maintainer_removes(&site, "Carla").await,
+        Err(MemberCommandError::NoMember)
+    );
+    assert_eq!(
+        maintainer_removes(&site, "Beto").await,
+        Err(MemberCommandError::NoAvatar)
+    );
+    assert_eq!(avatar_key(&site, &ana).await, anas);
+    assert_eq!(stored_keys(&site).await, [object(&anas)]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

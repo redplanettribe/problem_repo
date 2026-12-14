@@ -262,6 +262,19 @@ impl ImageRepository for InMemoryImages {
         Ok(true)
     }
 
+    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        for (number, problem) in self.problems.borrow_mut().iter_mut() {
+            if let Some(at) = problem.images.iter().position(|image| image.key == *key) {
+                problem.images.remove(at);
+                return Ok(Some(*number));
+            }
+        }
+        Ok(None)
+    }
+
     async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError> {
         if self.failing.get() {
             return Err(RepositoryError);

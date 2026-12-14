@@ -10,9 +10,9 @@ use uuid::Uuid;
 use super::upload_log::{UploadKind, judge_upload, log_upload};
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
-/// case makes: adding an **Image**, deleting one, and the hourly cleanup. It reads `problems`
-/// directly, since a **Hidden** **Problem** is one it must find to refuse it, and `members`
-/// for the **Avatars** the cleanup keeps.
+/// case makes: adding an **Image**, deleting one, a maintainer erasing one, and the hourly
+/// cleanup. It reads `problems` directly, since a **Hidden** **Problem** is one it must find to
+/// refuse it, and `members` for the **Avatars** the cleanup keeps.
 pub struct PgImageRepository<'a> {
     pool: &'a PgPool,
 }
@@ -140,6 +140,24 @@ impl ImageRepository for PgImageRepository<'_> {
         };
         delete.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot delete the Image");
+            RepositoryError
+        })
+    }
+
+    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError> {
+        // One statement, and no lock on the Problem: nothing about it changes, as the edit mark
+        // is not set, and one Image fewer can never step over a limit an add judges under it.
+        sqlx::query_scalar!(
+            "DELETE FROM problem_images
+              USING problems
+              WHERE problem_images.key = $1 AND problems.id = problem_images.problem_id
+          RETURNING problems.number",
+            key.as_str(),
+        )
+        .fetch_optional(self.pool)
+        .await
+        .map_err(|error| {
+            tracing::error!(%error, "cannot erase the Image");
             RepositoryError
         })
     }

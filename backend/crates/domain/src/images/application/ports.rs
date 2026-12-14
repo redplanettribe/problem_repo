@@ -165,6 +165,12 @@ pub trait ImageRepository {
         deleted_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;
 
+    /// Deletes the **Image** keyed `key` from whichever **Problem** holds it, whoever posted
+    /// it, **Hidden** or posted by nobody, for a maintainer. The edit mark is left as it was,
+    /// and the upload log keeps its row. Answers the number of the **Problem** it was on; with
+    /// none, nothing changed.
+    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError>;
+
     /// Every picture a row points at now.
     async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError>;
 

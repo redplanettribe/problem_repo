@@ -48,8 +48,10 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
 | `backend problem remove --number <n> --reason <category>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
+| `backend image remove --key <key>` | Erases one **Image**, by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
 | `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
 | `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
+| `backend member remove-avatar --username <name>` | Removes a **Member's** **Avatar** and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
 

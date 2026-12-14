@@ -13,7 +13,9 @@
 //! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
 //! **Member** (spec #237), and `backend problem remove` erases any **Problem** (spec #249), and
 //! `backend problem removals` and `backend problem reapply-removals` are the two the Operator
-//! runs around the restore of a database backup so that it brings no erased Problem back.
+//! runs around the restore of a database backup so that it brings no erased Problem back, and
+//! `backend image remove` and `backend member remove-avatar` erase one **Image** or one
+//! **Avatar** for a maintainer answering a **Report** (spec #281).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -22,13 +24,14 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, BlockListKey, Config, JpegCleaner, LogFormat, LoginCodeSenderConfig, LoginToUnblock,
-    MIGRATOR, MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter, StoreAdapter,
-    block_by_username, check_schema, clean_up, hide_problem_by_number, init_logging,
+    AppState, BlockListKey, Config, ImageToRemove, JpegCleaner, LogFormat, LoginCodeSenderConfig,
+    LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter,
+    StoreAdapter, block_by_username, check_schema, clean_up, hide_problem_by_number, init_logging,
     leave_by_username, list_departures, list_removals, list_reports, problem_number_given,
-    problem_removals_since, reapply_leaves, reapply_removals, remove_problem_by_number,
-    remove_votes_by_username, report_list_since, router, send_operator_email_test,
-    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
+    problem_removals_since, reapply_leaves, reapply_removals, remove_avatar_by_username,
+    remove_image_by_key, remove_problem_by_number, remove_votes_by_username, report_list_since,
+    router, send_operator_email_test, unblock_by_username, unblock_login_by_email,
+    unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -38,11 +41,13 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |member departures|member reapply-leaves\
     |member block --username <name> --reason <category> [--until <date>] [--hide-posts]\
     |member unblock --username <name>|member remove-votes --username <name>\
+    |member remove-avatar --username <name>\
     |login unblock --email <address>\
     |operator email-test|report list --since <date>\
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>\
     |problem remove --number <n> --reason <category>\
-    |problem removals --since <date>|problem reapply-removals>";
+    |problem removals --since <date>|problem reapply-removals\
+    |image remove --key <key>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -74,6 +79,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         ] => member_block(username, reason, options).await,
         ["member", "unblock", "--username", username] => member_unblock(username).await,
         ["member", "remove-votes", "--username", username] => member_remove_votes(username).await,
+        ["member", "remove-avatar", "--username", username] => member_remove_avatar(username).await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         ["login", "unblock", "--email", email] => login_unblock(email).await,
         ["login", ..] => Err(anyhow!("unknown `login` command; {USAGE}")),
@@ -101,6 +107,8 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["problem", "removals", "--since", since] => problem_removals(since).await,
         ["problem", "reapply-removals"] => problem_reapply_removals().await,
         ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
+        ["image", "remove", "--key", key] => image_remove(key).await,
+        ["image", ..] => Err(anyhow!("unknown `image` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
     };
@@ -241,6 +249,19 @@ async fn member_remove_votes(username: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Removes the **Avatar** of the **Member** known by `username`, then exits: what a maintainer
+/// runs on a **Report** of a bad one sent by email (spec #281). Its object is deleted from the
+/// store `IMAGE_STORE` names. The log line, written by `api::remove_avatar_by_username`, carries
+/// the id, never the name nor the key.
+async fn member_remove_avatar(username: &str) -> anyhow::Result<()> {
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
+    let (pool, block_list_key) = operator_pool().await?;
+    let removed = remove_avatar_by_username(&pool, &store, &block_list_key, username).await;
+    pool.close().await;
+    removed?;
+    Ok(())
+}
+
 /// Takes the **Login** of someone who left the site while **Blocked** off the block list, by
 /// its address, then exits: what a maintainer runs when such a block was a mistake. An address
 /// it cannot read is refused before it connects.
@@ -326,6 +347,25 @@ async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, _) = operator_pool().await?;
     let removed = remove_problem_by_number(&pool, &store, &problem).await;
+    pool.close().await;
+    removed?;
+    Ok(())
+}
+
+/// Erases one **Image**, row then objects, then exits: what a maintainer runs on a **Report**
+/// about it that does not call for removing its **Problem** (spec #281). Whoever posted the
+/// Problem, **Hidden** or posted by nobody, and its edit mark is left as it was, since the
+/// poster did not edit. The key, which the **Image's** address shows, is read before it
+/// connects, so a malformed one changes nothing; its objects are deleted from the store
+/// `IMAGE_STORE` names.
+///
+/// The log line, written by `api::remove_image_by_key`, is its output: the **Problem's** number
+/// and the key, nothing the **Image** shows.
+async fn image_remove(key: &str) -> anyhow::Result<()> {
+    let image = ImageToRemove::read(key)?;
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
+    let (pool, _) = operator_pool().await?;
+    let removed = remove_image_by_key(&pool, &store, &image).await;
     pool.close().await;
     removed?;
     Ok(())
