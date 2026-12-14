@@ -83,7 +83,8 @@ A request to remove one, from them or from a person whose data it holds, or a **
    The reason is one of the four a hide takes.
    It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
-The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and how it was filed under **Categories** and tagged with it, in one transaction, with the row of each of its **Tags** no other **Problem** carries; the **Images'** objects are deleted from the store right after.
+The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
+The same transaction deletes the row of each of its **Tags** that no other **Problem** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
 What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason given, and, when it was **Hidden**, the date and reason of the hide, never its note.
@@ -146,11 +147,11 @@ backend tag refuse --tag <tag>
 
 The **Tag** is read as a form reads one, so its capitals and accents do not matter: `Ciclovía`, `ciclovia` and `CICLOVÍA` are one **Tag**.
 In one transaction, it takes the **Tag** off every **Problem** that carries it, **Hidden** ones included, deletes its row, and records its folded form as refused; it also refuses a word no **Problem** carries yet.
-From then on a posting or edit form that holds it, in any spelling, is refused as not available (`etiqueta-no-disponible`), naming the **Tag** as typed and never why; so is a word a maintainer had [merged](#merging-tags) into it.
+From then on a posting or edit form that holds it, in any spelling, is refused as not available (`etiqueta-no-disponible`), naming the **Tag** and never why; so is a word a maintainer had [merged](#merging-tags) into it.
 No **Problem's** "Editado el" mark moves, since its poster did not edit, and the searched words of each **Problem** it touched are rewritten in the same transaction, so a search stops finding them by it.
 A list narrowed by it answers `404`.
 
-Its log line is its output, "a maintainer refused a Tag", with the **Tag** and how many **Problems** carried it, as `problems`; it is the one kind of line that names a **Tag**, since a maintainer typed it.
+Its log line is its output, "a maintainer refused a Tag", with the **Tag** and how many **Problems** carried it, as `problems`; the three Tag commands' lines are the only ones that name a **Tag**, since a maintainer typed it.
 A word that cannot be a **Tag** is refused before it connects to the database, with what a **Tag** may hold: 2 to 30 letters, digits, single spaces or hyphens, beginning and ending with a letter or a digit.
 Refusing the same word twice changes nothing more.
 
@@ -184,8 +185,8 @@ The second need not exist: it is created when a **Problem** carried the first, a
 A **Tag** to merge into that is refused is a failure that says so, and nothing changes.
 
 The merge is remembered: a **Member** who types the first **Tag** later, in any spelling, gets the second, silently and free of [the cap on new **Tags**](#when-the-site-closes-posting), so the next poster cannot undo it.
-A later merge of the second into a third moves the first along with it, and merging the second back into the first undoes the merge.
-Only two spellings that fold alike remember nothing, since they are already one **Tag**.
+A later merge of the second into a third moves the first along with it, and merging the second back into the first reverses it: the second then stands for the first.
+Two spellings that fold alike record no merge, since they are already one **Tag**; the command then fixes the spelling, and forgets any earlier merge of that word into another, so it is a **Tag** of its own again.
 A merge can also be made before anyone uses the first word.
 
 No **Problem's** "Editado el" mark moves, and the searched words of each **Problem** that carried either **Tag** are rewritten in the same transaction.
@@ -363,7 +364,8 @@ Each has a slug that is in every address and never changes, a Spanish name that 
 A **Category** is never deleted while a **Problem** is filed under it, and the database refuses it; "Otro" (`otro`) is the one the code names, and it is chosen alone.
 
 Both changes are a new migration in `backend/migrations/` in a pull request, as any schema change is ([ADR 0007](adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)); a migration already on `main` is never edited.
-Run `just gen` after writing it, and `just check`.
+Begin it with the `SET LOCAL lock_timeout` and `statement_timeout` lines the other migrations carry, run `just gen` after writing it, and `just check`.
+`tests/schema.rs` and `tests/categories.rs` hold the list of **Categories** by slug and name, so change them in the same pull request.
 
 To add one, insert its row.
 `position` is unique but checked at commit, so the same migration may move "Otro" to stay last:
@@ -521,7 +523,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 ### The hourly cleanup
 
 `backend serve` runs the cleanup when it starts and every hour after.
-Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal left behind only when a release older than spec #311 ran them, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
+Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

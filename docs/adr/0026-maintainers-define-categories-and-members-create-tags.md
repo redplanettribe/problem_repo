@@ -29,7 +29,7 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
 - Hard to reverse once Members have tagged: dropping Tags would erase their work, and turning them into a curated list means judging every Tag in use.
 - Amended 2026-12-14, by [spec #311](https://github.com/redplanettribe/problem_repo/issues/311), which built this record and settled what it left open:
   - **A merge is remembered.** `backend tag merge --from <tag> --into <tag>` records the first Tag's folded form as standing for the second, so a Member who types it later gets the second, silently and free of the cap on new Tags; otherwise the next poster would undo the merge.
-    A later merge of the second into a third moves the first along with it, and merging the second back into the first undoes the merge.
+    A later merge of the second into a third moves the first along with it, and merging the second back into the first reverses it: the second then stands for the first.
     The Tag merged into need not exist, so a merge is also how a maintainer fixes the spelling a Tag shows; it may not be a refused Tag.
   - **A refusal can be undone.** `backend tag allow --tag <tag>` forgets a refusal of `backend tag refuse`, so a maintainer's mistake is not permanent; it puts the Tag back on no Problem.
     None of the three commands sets a Problem's "Editado el" mark: its poster did not edit.
