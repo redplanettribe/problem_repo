@@ -660,7 +660,7 @@ async fn the_cleanup_deletes_exactly_the_sessions_that_have_ended(pool: PgPool) 
     let resting = member_with_session(&pool, "resting", "40 days", "30 days -1 minute").await;
     let fresh = member_with_session(&pool, "fresh", "0 days", "0 days").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -676,7 +676,7 @@ async fn the_cleanup_leaves_the_members_whose_sessions_ended(pool: PgPool) {
     logged_in_member(&pool, "vecina").await;
     let_time_pass(&pool, "90 days").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 

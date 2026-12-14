@@ -6,14 +6,14 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
 use super::ports::{
-    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
-    StoredObject,
+    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, HeldPictures, ImageRepository,
+    ObjectStore, StoreError, StoredObject,
 };
 use crate::images::{
     AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey, NewImage, NotAdded, judge_adding,
 };
-use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::members::{AvatarKey, MemberId};
 use crate::problems::{CapsInForce, PostingCap, StoredPosts};
 
 /// A cleaner that decodes nothing: it answers fixed versions, or the refusal it was told to,
@@ -84,6 +84,8 @@ pub struct InMemoryImages {
     problems: RefCell<BTreeMap<i64, KeptProblem>>,
     /// Who uploaded each picture, `None` once they left, and when.
     uploads: RefCell<Vec<(Option<MemberId>, OffsetDateTime)>>,
+    /// The **Avatars** **Members** have, which the cleanup asks for beside the **Images**.
+    avatars: Vec<AvatarKey>,
     failing: Cell<bool>,
     failing_to_add: Cell<bool>,
     landing_first: RefCell<Option<NewImage>>,
@@ -111,6 +113,20 @@ impl InMemoryImages {
         self.uploads
             .borrow_mut()
             .extend(at.into_iter().map(|at| (member, at)));
+        self
+    }
+
+    /// Gives the **Problem** numbered `number` one more **Image**, keyed `key`.
+    pub fn with_held_image(self, number: i64, key: ImageKey) -> Self {
+        if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
+            problem.images.push(NewImage { key, ..image(0) });
+        }
+        self
+    }
+
+    /// Lets a **Member** have the **Avatar** keyed `key`.
+    pub fn with_avatar(mut self, key: AvatarKey) -> Self {
+        self.avatars.push(key);
         self
     }
 
@@ -245,6 +261,26 @@ impl ImageRepository for InMemoryImages {
         problem.edited_at = Some(deleted_at);
         Ok(true)
     }
+
+    async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let problems = self.problems.borrow();
+        let images = problems.values().flat_map(|problem| &problem.images);
+        Ok(HeldPictures {
+            images: images.map(|image| image.key.clone()).collect(),
+            avatars: self.avatars.clone(),
+        })
+    }
+
+    async fn forget_uploads_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        self.uploads.borrow_mut().retain(|(_, at)| *at > before);
+        Ok(())
+    }
 }
 
 /// An **Image** whose key is written from `bits`, with no description.
@@ -257,14 +293,30 @@ pub fn image(bits: u128) -> NewImage {
     }
 }
 
-/// Objects kept in memory by key. It can be told to fail.
+/// Objects kept in memory by key, with when each was written: an object put is written at
+/// [`OffsetDateTime::UNIX_EPOCH`], the fakes' now. It can be told to fail, or to fail to
+/// delete one key.
 #[derive(Default)]
 pub struct InMemoryStore {
-    objects: RefCell<BTreeMap<String, Vec<u8>>>,
+    objects: RefCell<BTreeMap<String, (Vec<u8>, OffsetDateTime)>>,
     failing: Cell<bool>,
+    failing_to_delete: RefCell<Option<String>>,
 }
 
 impl InMemoryStore {
+    /// Keeps an object under `key`, written at `written_at`.
+    pub fn with_object(self, key: &str, written_at: OffsetDateTime) -> Self {
+        self.objects
+            .borrow_mut()
+            .insert(key.to_owned(), (key.as_bytes().to_vec(), written_at));
+        self
+    }
+
+    /// Makes deleting `key` fail.
+    pub fn fail_to_delete(&self, key: &str) {
+        *self.failing_to_delete.borrow_mut() = Some(key.to_owned());
+    }
+
     /// Makes every call fail.
     pub fn fail(&self) {
         self.failing.set(true);
@@ -277,7 +329,10 @@ impl InMemoryStore {
 
     /// The bytes kept under `key`.
     pub fn bytes(&self, key: &str) -> Option<Vec<u8>> {
-        self.objects.borrow().get(key).cloned()
+        self.objects
+            .borrow()
+            .get(key)
+            .map(|(bytes, _)| bytes.clone())
     }
 
     fn failed(&self) -> Result<(), StoreError> {
@@ -292,7 +347,10 @@ impl InMemoryStore {
 impl ObjectStore for InMemoryStore {
     async fn put(&self, key: &str, bytes: Vec<u8>) -> Result<(), StoreError> {
         self.failed()?;
-        self.objects.borrow_mut().insert(key.to_owned(), bytes);
+        let written_at = OffsetDateTime::UNIX_EPOCH;
+        self.objects
+            .borrow_mut()
+            .insert(key.to_owned(), (bytes, written_at));
         Ok(())
     }
 
@@ -303,6 +361,9 @@ impl ObjectStore for InMemoryStore {
 
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
         self.failed()?;
+        if self.failing_to_delete.borrow().as_deref() == Some(key) {
+            return Err(StoreError);
+        }
         self.objects.borrow_mut().remove(key);
         Ok(())
     }
@@ -310,11 +371,12 @@ impl ObjectStore for InMemoryStore {
     async fn list(&self) -> Result<Vec<StoredObject>, StoreError> {
         self.failed()?;
         Ok(self
-            .keys()
-            .into_iter()
-            .map(|key| StoredObject {
-                key,
-                written_at: OffsetDateTime::UNIX_EPOCH,
+            .objects
+            .borrow()
+            .iter()
+            .map(|(key, (_, written_at))| StoredObject {
+                key: key.clone(),
+                written_at: *written_at,
             })
             .collect())
     }

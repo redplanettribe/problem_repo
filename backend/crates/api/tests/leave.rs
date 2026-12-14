@@ -631,7 +631,7 @@ async fn the_cleanup_clears_the_member_id_of_a_departure_after_8_days_and_not_so
     departed(&pool, "8 days 1 minute").await;
     departed(&pool, "400 days").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -648,7 +648,7 @@ async fn the_cleanup_deletes_a_departure_after_5_years_and_not_sooner(pool: PgPo
     departed(&pool, "5 years 3 days").await;
     departed(&pool, "9 years").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -660,7 +660,7 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
     let jose = logged_in_member(&pool, "José").await;
     leave(&pool, &jose.cookie).await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -971,7 +971,7 @@ async fn the_departures_list_holds_each_departure_that_still_has_its_member_id(p
     departed(&pool, "9 days").await;
     let earlier = departed(&pool, "2 days").await;
     let later = departed(&pool, "1 day").await;
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 

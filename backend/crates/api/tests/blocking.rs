@@ -453,7 +453,7 @@ async fn the_cleanup_lifts_a_block_once_its_date_has_passed_and_not_before(pool:
     let_block_lapse_in(&pool, "Ana", "-1 minute").await;
     let_block_lapse_in(&pool, "Beto", "1 minute").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 

@@ -1,8 +1,8 @@
 use time::OffsetDateTime;
 
 use crate::images::{ImageKey, NewImage, NotAdded};
-use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::members::{AvatarKey, MemberId};
 use crate::problems::{CapsInForce, PostingCap};
 
 /// The store failed. The adapter has already logged why.
@@ -18,6 +18,16 @@ pub struct StoredObject {
     /// When it was written, which the hourly cleanup measures an object's age by, so that an
     /// upload between its objects and its row is never taken for one nothing points at.
     pub written_at: OffsetDateTime,
+}
+
+/// The pictures a row points at: the **Images** of every **Problem** and the **Avatar** of
+/// every **Member**, whose objects the hourly cleanup keeps at any age.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HeldPictures {
+    /// The key of every **Image**, **Hidden** **Problems'** included.
+    pub images: Vec<ImageKey>,
+    /// The key of every **Avatar** a **Member** has now.
+    pub avatars: Vec<AvatarKey>,
 }
 
 /// Where the bytes of every picture are kept, under a key (ADR 0024): a bucket in production, a
@@ -154,4 +164,10 @@ pub trait ImageRepository {
         member_id: MemberId,
         deleted_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;
+
+    /// Every picture a row points at now.
+    async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError>;
+
+    /// Deletes every row of the upload log uploaded at or before `before`.
+    async fn forget_uploads_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError>;
 }

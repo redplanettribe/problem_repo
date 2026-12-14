@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use domain::images::application::{StoreError, StoredObject};
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 /// Pictures kept in memory, for the tests: they need nothing but Postgres. It can be told to
 /// fail, as a bucket out of reach does, and logs each failure as the other adapters do.
@@ -24,6 +24,14 @@ impl MemoryStore {
     /// Makes every later call fail, and every clone's.
     pub fn fail(&self) {
         self.failing.store(true, Ordering::SeqCst);
+    }
+
+    /// Lets `elapsed` pass for every object held now, by moving when it was written that far
+    /// into the past, as the tests' `let_time_pass` does for rows. Nothing sleeps.
+    pub fn let_time_pass(&self, elapsed: Duration) {
+        for object in self.objects().values_mut() {
+            object.written_at -= elapsed;
+        }
     }
 
     pub(super) fn put(&self, key: &str, bytes: Vec<u8>) -> Result<(), StoreError> {

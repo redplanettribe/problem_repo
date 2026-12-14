@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM picture_uploads WHERE uploaded_at <= $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ffd859ae43b083cc4e35c54d49bd27d465f4435ff37b14ec4c026aacb84319a"
+}

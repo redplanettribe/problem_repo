@@ -8,10 +8,14 @@
 //! addresses an **Image** is fetched from sit under `/api/v1/images`, named by its key alone.
 //!
 //! The Members feature, whose use cases set and remove an **Avatar**, takes the store, the
-//! cleaner and the log of uploads from here.
+//! cleaner and the log of uploads from here. The hourly cleanup's step here deletes the objects
+//! no row points at and prunes the log of uploads.
 
+mod cleanup;
 mod http;
 mod infrastructure;
+
+pub use cleanup::clean_up;
 
 pub use http::{routes, serving_routes};
 pub use infrastructure::{

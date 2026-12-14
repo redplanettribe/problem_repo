@@ -515,7 +515,7 @@ async fn the_cleanup_deletes_exactly_the_login_attempts_and_pending_logins_that_
     )
     .await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 

@@ -661,7 +661,7 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     recorded_as_posted(&pool, 2, "23 hours 59 minutes").await;
     let before = records(&pool).await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 

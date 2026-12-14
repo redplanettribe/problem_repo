@@ -1,7 +1,7 @@
-use domain::images::application::ImageRepository;
+use domain::images::application::{HeldPictures, ImageRepository};
 use domain::images::{ImageKey, NewImage, NotAdded, judge_adding};
-use domain::members::MemberId;
 use domain::members::application::RepositoryError;
+use domain::members::{AvatarKey, MemberId};
 use domain::problems::{CapsInForce, PostingCap};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -10,8 +10,9 @@ use uuid::Uuid;
 use super::upload_log::{UploadKind, judge_upload, log_upload};
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
-/// case makes: adding an **Image** and deleting one. It reads `problems` directly, since a **Hidden** **Problem** is one it must find
-/// to refuse it.
+/// case makes: adding an **Image**, deleting one, and the hourly cleanup. It reads `problems`
+/// directly, since a **Hidden** **Problem** is one it must find to refuse it, and `members`
+/// for the **Avatars** the cleanup keeps.
 pub struct PgImageRepository<'a> {
     pool: &'a PgPool,
 }
@@ -139,6 +140,47 @@ impl ImageRepository for PgImageRepository<'_> {
         };
         delete.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot delete the Image");
+            RepositoryError
+        })
+    }
+
+    async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError> {
+        let read = async {
+            let images = sqlx::query_scalar!("SELECT key FROM problem_images")
+                .fetch_all(self.pool)
+                .await?;
+            let avatars = sqlx::query_scalar!(
+                r#"SELECT avatar_key AS "avatar_key!" FROM members WHERE avatar_key IS NOT NULL"#
+            )
+            .fetch_all(self.pool)
+            .await?;
+            Ok(HeldPictures {
+                images: images
+                    .iter()
+                    .filter_map(|key| ImageKey::parse(key))
+                    .collect(),
+                avatars: avatars
+                    .iter()
+                    .filter_map(|key| AvatarKey::parse(key))
+                    .collect(),
+            })
+        };
+        read.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot read the pictures rows point at");
+            RepositoryError
+        })
+    }
+
+    async fn forget_uploads_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "DELETE FROM picture_uploads WHERE uploaded_at <= $1",
+            before
+        )
+        .execute(self.pool)
+        .await
+        .map(|_| ())
+        .map_err(|error| {
+            tracing::error!(%error, "cannot prune the log of uploads");
             RepositoryError
         })
     }

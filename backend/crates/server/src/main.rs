@@ -410,6 +410,7 @@ async fn serve() -> anyhow::Result<()> {
     // Not awaited: it runs for as long as the API serves, and ends with the process.
     tokio::spawn(clean_up_every_hour(
         pool.clone(),
+        image_store.clone(),
         config.block_list_key.clone(),
     ));
 
@@ -439,13 +440,17 @@ const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 ///
 /// A run that fails is logged and the next one tries again: nothing depends on it, because
 /// lookups ignore what it would have deleted.
-async fn clean_up_every_hour(pool: PgPool, block_list_key: BlockListKey) {
+async fn clean_up_every_hour(
+    pool: PgPool,
+    image_store: StoreAdapter,
+    block_list_key: BlockListKey,
+) {
     let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
     // After a stall, run once and wait the full hour, rather than catching up in a burst.
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         interval.tick().await;
-        if let Err(error) = clean_up(&pool, &block_list_key).await {
+        if let Err(error) = clean_up(&pool, &image_store, &block_list_key).await {
             tracing::warn!(%error, "the hourly cleanup failed; it runs again in an hour");
         }
     }

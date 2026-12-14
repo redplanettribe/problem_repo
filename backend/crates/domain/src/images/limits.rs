@@ -2,6 +2,8 @@
 //! accepted" and "Cleaning"). The cleaner applies them; the `domain` crate holds them so that no
 //! adapter decides them.
 
+use time::Duration;
+
 use crate::problems::PostingCaps;
 
 /// The most a file may weigh: 8 MB, in the decimal megabytes a phone shows a file's size in, so
@@ -36,6 +38,15 @@ pub const IMAGE_UPLOAD_CAPS: PostingCaps = PostingCaps::daily(3, 10, 100, 300);
 /// upload of a picture, so an **Avatar** counts toward them and can fill them. A **Member's**
 /// **Avatars** and **Images** count apart, so changing one never uses up the other.
 pub const AVATAR_CHANGE_CAPS: PostingCaps = PostingCaps::daily(3, 3, 100, 300);
+
+/// How old an object no row points at must be before the hourly cleanup deletes it (spec #281,
+/// "The cleanup and the commands"): an upload writes its objects before its row, and the hour
+/// keeps the cleanup off an upload caught between the two.
+pub const UNHELD_OBJECT_KEPT_FOR: Duration = Duration::hours(1);
+
+/// How long the log of uploads keeps a row: a day, the longest window a cap on uploads looks
+/// back, so the hourly cleanup deletes only rows no cap counts any more.
+pub const UPLOADS_KEPT_FOR: Duration = Duration::days(1);
 
 /// The most characters the description of an **Image** may have, once read as one line: what a
 /// screen reader reads in its place.
@@ -87,6 +98,18 @@ mod tests {
             AVATAR_CHANGE_CAPS.site_wide(),
             IMAGE_UPLOAD_CAPS.site_wide()
         );
+    }
+
+    #[test]
+    fn the_log_of_uploads_keeps_every_row_a_cap_counts() {
+        let now = time::OffsetDateTime::UNIX_EPOCH;
+        let first_day = now - time::Duration::hours(1);
+        for caps in [IMAGE_UPLOAD_CAPS, AVATAR_CHANGE_CAPS] {
+            for consented_at in [first_day, now - time::Duration::days(30)] {
+                let counted_after = caps.in_force(consented_at, now).counted_after();
+                assert!(now - counted_after <= UPLOADS_KEPT_FOR);
+            }
+        }
     }
 
     #[test]
