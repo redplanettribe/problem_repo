@@ -26,11 +26,7 @@ impl ImageKey {
     /// become part of an object's name.
     #[must_use]
     pub fn parse(written: &str) -> Option<Self> {
-        let is_key = written.len() == 32
-            && written
-                .bytes()
-                .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
-        is_key.then(|| Self(written.to_owned()))
+        is_written_key(written).then(|| Self(written.to_owned()))
     }
 
     /// The key as stored and as its address carries it.
@@ -51,6 +47,15 @@ impl ImageKey {
     pub fn small_object(&self) -> String {
         format!("images/{}/400.jpg", self.0)
     }
+}
+
+/// Whether `written` is a key as [`ImageKey::from_bits`] writes one: exactly 32 lowercase
+/// hexadecimal digits. An **Avatar's** key is written the same way, so the rule is shared.
+pub(crate) fn is_written_key(written: &str) -> bool {
+    written.len() == 32
+        && written
+            .bytes()
+            .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// A rule of an **Image** that was broken.

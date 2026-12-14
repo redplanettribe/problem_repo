@@ -1,8 +1,10 @@
-use domain::members::{LoginAttempt, Member};
+use domain::members::{AvatarKey, LoginAttempt, Member};
+use domain::problems::CapReached;
 use serde::Serialize;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 
+use crate::http::wait::WaitResponse;
 use crate::members::CONSENT_VERSION;
 
 /// The Member who is logged in, as only they may see themselves.
@@ -24,19 +26,87 @@ pub struct CurrentMemberResponse {
     /// Whether that consent is to the Privacy notice in force today. When it is not, the
     /// Member is asked to accept the current one.
     pub consent_is_current: bool,
+    /// The key of the Member's **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+    /// lowercase hexadecimal digits; null when they have none.
+    #[schema(required = true)]
+    pub avatar_key: Option<String>,
+    /// Whether the Member may set an **Avatar** now, so `/perfil` hides the file control when
+    /// they may not. Removing one is always open.
+    pub avatar_setting: AvatarSettingResponse,
 }
 
 impl CurrentMemberResponse {
-    /// `member` with the address of their email **Login**, which the entity does not hold.
-    pub fn new(member: &Member, email: String) -> Self {
+    /// `member` with what the entity does not hold: the address of their email **Login**, their
+    /// **Avatar** and whether they may set one now.
+    pub fn new(
+        member: &Member,
+        email: String,
+        avatar: Option<&AvatarKey>,
+        avatar_setting: AvatarSettingResponse,
+    ) -> Self {
         Self {
             username: member.username().as_typed().to_owned(),
             username_folded: member.username().folded().to_owned(),
             email,
             consented_at: member.consented_at(),
             consent_is_current: member.consent_is_current(CONSENT_VERSION),
+            avatar_key: avatar.map(|key| key.as_str().to_owned()),
+            avatar_setting,
         }
     }
+}
+
+/// Whether the Member may set an **Avatar** now. Both fields are null when they may.
+// Named `AvatarSetting` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AvatarSetting)]
+pub struct AvatarSettingResponse {
+    /// Why setting one would be refused now, or null when it would not.
+    #[schema(required = true)]
+    pub refusal: Option<AvatarSettingRefusalResponse>,
+    /// How long until one more change fits, for the Member's own cap; null otherwise, the
+    /// site's cap included, which closes uploading for an unknown while.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
+}
+
+impl AvatarSettingResponse {
+    /// For a Member who is `blocked` or not, whom the upload `cap` refuses one more change, if
+    /// one does. A block comes first, as the change checks it before it reads the file and the
+    /// caps after.
+    pub fn new(blocked: bool, cap: Option<CapReached>) -> Self {
+        let (refusal, wait) = match (blocked, cap) {
+            (true, _) => (Some(AvatarSettingRefusalResponse::Blocked), None),
+            (false, None) => (None, None),
+            // `/perfil` says to try later, as the route's answer carries no wait either.
+            (false, Some(CapReached::SiteWide(_))) => {
+                (Some(AvatarSettingRefusalResponse::SiteWide), None)
+            }
+            // AVATAR_CHANGE_CAPS allows 3 a day, the first day too, and none by the minute.
+            (false, Some(reached)) => (
+                Some(AvatarSettingRefusalResponse::PerDay),
+                Some(WaitResponse::from(reached.wait())),
+            ),
+        };
+        Self { refusal, wait }
+    }
+}
+
+/// Why setting an **Avatar** would be refused now. A block comes before the caps, and the
+/// whole site's cap before the Member's.
+// Named `AvatarSettingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = AvatarSettingRefusal)]
+pub enum AvatarSettingRefusalResponse {
+    /// The Member is Blocked: they may remove their Avatar, not set one.
+    Blocked,
+    /// The whole site took 100 uploads in the last hour or 300 in the last day, Images and
+    /// Avatars together: uploading is closed for everyone.
+    SiteWide,
+    /// The Member changed their Avatar 3 times in the last day.
+    PerDay,
 }
 
 /// Whether a login attempt is a Pending login: its Login code was verified for an address

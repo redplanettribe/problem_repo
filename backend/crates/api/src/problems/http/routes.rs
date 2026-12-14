@@ -55,7 +55,8 @@ pub fn public_page_routes() -> OpenApiRouter<AppState> {
 }
 
 /// What a **Member's** **Public page** shows, by their **Username** in any capitals and
-/// accents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is
+/// accents (ADR 0013): the Username as typed and folded, the key of their Avatar if they have
+/// one, whether the logged-in Member asking is
 /// that Member, and one page of the Problems they posted, newest first, each as the list shows
 /// it with whether it is **Hidden**.
 ///
@@ -108,21 +109,27 @@ async fn public_page(
     // if a rule tightened or a list grew after they picked it, and a text that could not be a
     // Username folds to no Member's and answers the `404` of a name nobody has.
     let asked_for = Username::from_storage(typed);
-    let (owner, username) = member_named(&state.pool, &asked_for)
+    let owner = member_named(&state.pool, &asked_for)
         .await?
         .ok_or(AppError::NoMember)?;
     let reader = member.map(|CurrentMember(member)| member.id());
-    let problems =
-        infrastructure::posted_by_member(&state.pool, owner, page.limit(), page.offset(), reader)
-            .await?;
-    let count = infrastructure::count_posted_by_member(&state.pool, owner, reader).await?;
+    let problems = infrastructure::posted_by_member(
+        &state.pool,
+        owner.id,
+        page.limit(),
+        page.offset(),
+        reader,
+    )
+    .await?;
+    let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let items = problems
         .into_iter()
         .map(PublicPageProblemResponse::from)
         .collect();
-    let is_me = reader == Some(owner);
+    let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageResponse::new(
-        &username,
+        &owner.username,
+        owner.avatar.as_ref(),
         is_me,
         // visible_problems! already counts no Hidden Problem for anyone else; `is_me` guards
         // it a second time, as this field exists only to tell a Member about their own.

@@ -137,11 +137,14 @@ async fn migrate() -> anyhow::Result<()> {
 /// Makes the **Member** known by `username` leave the site, then exits: the same erasure as
 /// the "Sí, dejar el sitio" button, for a Member who cannot log in and asked by email.
 ///
+/// Their **Avatar** goes with them, its object deleted from the store `IMAGE_STORE` names.
+///
 /// The log line carries the id the Member had and never the name: the id is what the
 /// Operator's log of the request keeps (ADR 0017).
 async fn member_leave(username: &str) -> anyhow::Result<()> {
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, block_list_key) = operator_pool().await?;
-    let left = leave_by_username(&pool, &block_list_key, username).await?;
+    let left = leave_by_username(&pool, &store, &block_list_key, username).await?;
     pool.close().await;
     let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
     tracing::info!(%member_id, "the Member left the site");

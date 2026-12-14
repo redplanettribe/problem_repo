@@ -7,12 +7,13 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use domain::images::{NotAdded, judge_adding};
-use domain::members::Username;
+use domain::members::{AvatarKey, Username};
+use domain::problems::CapReached;
 use domain::problems::application::PostingState;
-use domain::problems::{CapReached, Wait};
 use domain::text;
 
 use crate::http::pagination::{Page, PageRequest};
+use crate::http::wait::WaitResponse;
 use crate::problems::infrastructure::{
     ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
     SIMILAR_PROBLEMS_MAX,
@@ -389,28 +390,6 @@ impl From<CapReached> for PostingRefusalResponse {
     }
 }
 
-/// A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in
-/// hours otherwise.
-// Named `Wait` in the API contract.
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = Wait)]
-pub enum WaitResponse {
-    /// From 1 to 59 minutes.
-    Minutes(u32),
-    /// 1 hour or more.
-    Hours(u32),
-}
-
-impl From<Wait> for WaitResponse {
-    fn from(wait: Wait) -> Self {
-        match wait {
-            Wait::Minutes(minutes) => Self::Minutes(minutes),
-            Wait::Hours(hours) => Self::Hours(hours),
-        }
-    }
-}
-
 /// What a search found: one page of Problems as the list shows them, best match first, with the
 /// words searched.
 // Named `ProblemSearchResults` in the API contract.
@@ -461,9 +440,9 @@ impl From<(ProblemSearchReadModel, PageRequest, String)> for ProblemSearchResult
     }
 }
 
-/// What a **Member's** **Public page** shows: their **Username** and one page of the Problems
-/// they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
-/// block (ADR 0021).
+/// What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
+/// of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
+/// date, no mark of a block (ADR 0021).
 // Named `PublicPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -474,6 +453,11 @@ pub struct PublicPageResponse {
     /// The **Username's** folded form, which is the page's address: lowercased, accents
     /// removed, ñ read as n.
     pub username_folded: String,
+    /// The key of the Member's **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+    /// lowercase hexadecimal digits; null when they have none, and the page shows nothing in
+    /// its place.
+    #[schema(required = true)]
+    pub avatar_key: Option<String>,
     /// Whether the logged-in **Member** asking is the one the page is of, who alone is sent
     /// their **Hidden** Problems; false when nobody is logged in.
     pub is_me: bool,
@@ -488,6 +472,7 @@ pub struct PublicPageResponse {
 impl PublicPageResponse {
     pub fn new(
         username: &Username,
+        avatar: Option<&AvatarKey>,
         is_me: bool,
         any_hidden: bool,
         problems: Page<PublicPageProblemResponse>,
@@ -495,6 +480,7 @@ impl PublicPageResponse {
         Self {
             username: username.as_typed().to_owned(),
             username_folded: username.folded().to_owned(),
+            avatar_key: avatar.map(|key| key.as_str().to_owned()),
             is_me,
             any_hidden,
             problems,

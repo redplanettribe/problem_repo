@@ -15,6 +15,7 @@ use super::infrastructure::{
     BlockListKey, PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id,
     member_with_username,
 };
+use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::PgVoteRepository;
 
@@ -43,13 +44,15 @@ pub async fn send_operator_email_test(sender: &SenderAdapter) -> Result<(), Send
 /// The name is read as the site reads one, on its folded form, so the Operator need not
 /// match its capitals or accents. Answers the id the Member had, which is what the
 /// Operator's log of the request keeps, or `None` when `username` is no Member's. A
-/// **Blocked** **Login** of theirs joins the block list, hashed under `block_list_key`.
+/// **Blocked** **Login** of theirs joins the block list, hashed under `block_list_key`, and
+/// the object of their **Avatar** is deleted from `store`.
 ///
 /// # Errors
 ///
 /// [`OperatorCommandError`] when the database refused.
 pub async fn leave_by_username(
     pool: &PgPool,
+    store: &StoreAdapter,
     block_list_key: &BlockListKey,
     username: &str,
 ) -> Result<Option<MemberId>, OperatorCommandError> {
@@ -57,7 +60,7 @@ pub async fn leave_by_username(
         return Ok(None);
     };
     let members = PgMemberRepository::new(pool, block_list_key);
-    let left = leave_the_site(&members, member_id, OffsetDateTime::now_utc())
+    let left = leave_the_site(&members, store, member_id, OffsetDateTime::now_utc())
         .await
         .map_err(|_| OperatorCommandError)?;
     Ok(left.then_some(member_id))

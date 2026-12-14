@@ -14,10 +14,10 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::image_outcome;
-use super::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::picture::StoredPicture;
+use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 use crate::images::infrastructure::{Cleaning, MeasuredCleaner, PgImageRepository, new_image_key};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::{by_number, image_seen_by, problem_number};

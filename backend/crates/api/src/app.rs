@@ -89,8 +89,10 @@ fn documented_routes() -> OpenApiRouter<AppState> {
                 .merge(reports::routes())
                 .merge(images::routes()),
         )
-        // An Image is fetched by its key alone, whichever post it hangs from.
+        // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
+        // by its key alone, whichever Member holds it.
         .nest("/api/v1/images", images::serving_routes())
+        .nest("/api/v1/avatars", members::avatar_serving_routes())
 }
 
 pub fn router(state: AppState) -> Router {

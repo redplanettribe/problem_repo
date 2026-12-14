@@ -72,7 +72,9 @@ crates/domain/src/
                            IMAGES_PER_PROBLEM_MAX (3) and DESCRIPTION_CHARS_MAX (200);
                            IMAGE_UPLOAD_CAPS, the caps on adding Images, in the shape of
                            problems/posting_cap.rs (PostingCaps::daily: 10 a day, 3 on the
-                           first day, the whole site 100 an hour and 300 a day); and
+                           first day, the whole site 100 an hour and 300 a day);
+                           AVATAR_CHANGE_CAPS, 3 changes of Avatar a day, with the same
+                           site-wide caps; and
                            fit_within, the size a picture is kept at, scaled down and never
                            enlarged; and its unit tests
     image.rs               ImageKey, 128 bits written as 32 lowercase hex digits, and the names
@@ -200,6 +202,8 @@ crates/domain/src/
     member.rs              the Member entity, its id value object (MemberId) and their unit tests
     session.rs             the Session entity: its key (SessionTokenHash), the 30 days idle and
                            90 days absolute it lasts, and its unit tests
+    avatar.rs              AvatarKey: the key a Member's Avatar is kept under, written as an
+                           Image's is, and its one object, avatars/<key>.jpg; and its unit tests
     username.rs            the Username value object, its rules (UsernameError), its folded form,
                            the reserved and offensive lists, and its unit tests
     email_address.rs       the EmailAddress value object: an address as a Login keeps it, trimmed
@@ -225,16 +229,29 @@ crates/domain/src/
       mod.rs               re-exports each use case and the ports
       ports.rs             SessionRepository, LoginAttemptRepository, MemberRepository (with
                            MemberCreation, and the block list, which it keys as the adapter
-                           sees fit) and RepositoryError; LoginCodeSender and SenderError;
-                           OperatorEmailSender and OperatorEmail, what the site tells the
-                           Operator by email
+                           sees fit; erasing a Member answers the ErasedMember's Avatar key)
+                           and RepositoryError; AvatarRepository, which sets an Avatar's key on
+                           a Member's row with a line of the upload log, judged by the caps
+                           (AvatarReplaced, NotSet), and clears it; LoginCodeSender and
+                           SenderError; OperatorEmailSender and OperatorEmail, what the site
+                           tells the Operator by email
       <use_case>.rs        one file per use case (authenticate, log_out, start_session,
                            delete_ended_sessions, send_login_code, log_in_with_code,
                            become_member, cancel_pending_login, delete_expired_login_attempts,
                            delete_old_send_records, accept_privacy_notice, leave_the_site,
                            forget_old_departures, reapply_leave, block_member,
                            block_member_hiding_posts, unblock_member, unblock_login,
-                           lift_lapsed_blocks), each with its unit tests
+                           lift_lapsed_blocks), each with its unit tests; leave_the_site
+                           deletes the Avatar's object from the Images feature's store once the
+                           erasure is stored
+      set_avatar.rs        set_avatar: a Member sets their Avatar, refused unless their consent
+                           is current, may_write lets them and the Images feature's cleaner
+                           keeps the file; the object is put, then the key set and the upload
+                           logged, judged with AVATAR_CHANGE_CAPS, then the old key's object
+                           deleted; the upload that fills a site-wide cap emails the Operator;
+                           and its unit tests
+      remove_avatar.rs     remove_avatar: any Member, Blocked or not, clears their Avatar, then
+                           its object is deleted; and its unit tests
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests
@@ -287,7 +304,9 @@ crates/api/src/
                            the Problems' in app.rs, since an Image hangs from one, and the
                            addresses sit under /api/v1/images
     mod.rs                 re-exports routes(), serving_routes(), the store's adapters, for
-                           `server` and the tests, and the cleaner, for `server` and the tests
+                           `server` and the tests, and the cleaner, for `server` and the tests;
+                           and for the Members feature's Avatar, MeasuredCleaner, the upload
+                           log's judge_upload and log_upload, and avatar_change_cap_reached
     http/
       routes.rs            the handler (add_image), which reads the whole body before it judges
                            anything, logs one line per upload (its outcome, the bytes in and
@@ -298,9 +317,6 @@ crates/api/src/
                            Image of a Hidden Problem to anyone but its poster are the same 404,
                            then answers with the shared picture.rs; and the handler
                            delete_image, POST /api/v1/problems/{number}/images/{key}/delete
-      upload_form.rs       read_upload(): the multipart body, `description` then `file`, read to
-                           its end; a file part that never ends is TooHeavy, a body Next.js cut
-                           above 10 MiB; UPLOAD_BODY_MAX (12 MiB)
       requests.rs          ImageForm, which only describes the multipart body in the contract
       image_outcome.rs     where the browser is sent after an upload or a deletion: the
                            Problem's page with its `aviso`, the
@@ -312,9 +328,12 @@ crates/api/src/
       image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository: the
                            add locks the Member's row, then the Problem's, so two uploads at once
                            cannot make four nor step over the Member's cap
-      upload_log.rs        CountedUploads, picture_uploads read as the caps count it, in the
-                           add's transaction and by queries.rs
-      queries.rs           image_upload_cap_reached, the read query the poster's Problem asks
+      upload_log.rs        picture_uploads as the caps count it, the whole site's rows and one
+                           Member's of one UploadKind (Image or Avatar): judge_upload and
+                           log_upload, in the transaction that adds an Image or sets an Avatar,
+                           and by queries.rs
+      queries.rs           image_upload_cap_reached, the read query the poster's Problem asks,
+                           and avatar_change_cap_reached, which the Member's own read asks
       image_key.rs         new_image_key(), 128 bits from the shared randomness.rs
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
@@ -353,7 +372,7 @@ crates/api/src/
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup
     operator.rs            what the `backend member` commands run for the Operator:
                            leave_by_username(), the use case of the "Sí, dejar el sitio"
-                           button; list_departures() and reapply_leaves(), which write and read
+                           button, with the store the Avatar's object is deleted from; list_departures() and reapply_leaves(), which write and read
                            the departures list around the restore of a database backup;
                            MemberToBlock, block_by_username() and unblock_by_username(), what
                            `backend member block` and `backend member unblock` read and run;
@@ -367,12 +386,23 @@ crates/api/src/
     http/
       routes.rs            the handlers (me, log_out, send_login_code, login_attempt,
                            check_login_code, become_member, cancel_pending_login,
-                           accept_privacy_notice, leave_the_site) and their #[utoipa::path]
-                           annotations
+                           accept_privacy_notice, leave_the_site, set_avatar, which reads the
+                           whole body before it judges anything and logs one line per upload,
+                           never the file's name, and remove_avatar) and their
+                           #[utoipa::path] annotations; and avatar_serving_routes(),
+                           GET /api/v1/avatars/<key>.jpg, nested there in app.rs, a read that
+                           goes straight to avatar_is_held, so a key no Member holds is a 404,
+                           then answers with the shared picture.rs; axum captures whole
+                           segments only, so its path is /{file} and the route takes `.jpg` off
       requests.rs          the request DTOs (LoginCodeForm, TypedLoginCodeForm, MembershipForm,
-                           ConsentForm); private to http
-      responses.rs         the response DTOs (CurrentMemberResponse, LoginAttemptResponse,
-                           PendingLoginResponse); private to http
+                           ConsentForm; AvatarForm, which only describes the multipart body in
+                           the contract); private to http
+      responses.rs         the response DTOs (CurrentMemberResponse, with the Avatar's key and
+                           AvatarSettingResponse, whether one may be set now and if not why,
+                           LoginAttemptResponse, PendingLoginResponse); private to http
+      avatar_outcome.rs    where the browser is sent after setting or removing an Avatar:
+                           /perfil with `aviso=foto-guardada` or an `error`, the login page or
+                           the re-consent page
       current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
       cookies.rs           what both cookies share: their attributes and how one is read
       session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
@@ -412,7 +442,9 @@ crates/api/src/
                            onto a Login that becomes a Member, taken off and cleaned
       member_store.rs      insert_member(), the write that stores a Member and their Login;
                            that transaction runs it, and the tests' helper calls it directly
+      avatar_key.rs        new_avatar_key(), 128 bits from the shared randomness.rs
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
+                           answering the key of the Avatar that went with their row,
                            and erase_member_again(), the same after a backup restore; both
                            list each Blocked Login first, delete the Member's Votes and leave
                            the Problems the Member posted posted by nobody
@@ -422,8 +454,10 @@ crates/api/src/
                            Member's blocks, take a Login's entry off and delete the lapsed
                            ones
       queries.rs           the read queries (login_email, member_with_username,
-                           departures_that_hold_a_member_id, and member_named, which the
-                           Problems feature's read of a Public page finds the Member with)
+                           departures_that_hold_a_member_id, avatar_of, the Member's own
+                           Avatar, avatar_is_held, which an Avatar's address answers by, and
+                           member_named, which the Problems feature's read of a Public page
+                           finds the Member and their Avatar with)
   problems/                the Problems feature, the shape a feature's reads copy
     mod.rs                 re-exports routes(), clean_up, the Operator's commands, and for a
                            feature that hangs from a Problem, the read of one by number and
@@ -535,6 +569,12 @@ crates/api/src/
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
                            the page, mostly in its *_outcome.rs
+    upload_form.rs         read_upload(): the multipart body of an upload, an Image's
+                           `description` then `file` or an Avatar's `file`, read to its end; a
+                           file part that never ends is TooHeavy, a body Next.js cut above
+                           10 MiB; UPLOAD_BODY_MAX (12 MiB)
+    wait.rs                WaitResponse, a cap's wait as the reads that say a cap is reached
+                           send it
     picture.rs             StoredPicture, the answer of a stored picture whose row the route
                            found, an Image's or an Avatar's: image/jpeg, nosniff, a sandboxing
                            Content-Security-Policy, `private, no-cache` and an ETag of the key
@@ -812,9 +852,9 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, deleting one, and a **Problem's** removal erasing its **Images**, in `tests/image_deleting.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, deleting one, and a **Problem's** removal erasing its **Images**, in `tests/image_deleting.rs`, setting and removing an **Avatar**, its address, its caps, the reads that carry it and leaving the site erasing it, in `tests/avatar.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
-| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, an upload of an **Image**, a deletion of one with a store that fails, a **Member's** removal of a **Problem**, `backend problem remove` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `image_delete_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
+| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, an upload of an **Image** or of an **Avatar**, a deletion of one with a store that fails, a **Member's** removal of a **Problem**, `backend problem remove` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `avatar_logging.rs`, `image_delete_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store and each of the bucket's variables among it, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |

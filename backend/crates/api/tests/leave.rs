@@ -525,9 +525,14 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
     assert_eq!(kept_of(&pool, &pena).await, kept_of(&pool, &jose).await);
 
     leave(&pool, &jose.cookie).await;
-    let left = api::leave_by_username(&pool, &common::block_list_key(), "Peña")
-        .await
-        .unwrap();
+    let left = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "Peña",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
     assert_eq!(kept_of(&pool, &pena).await, (0, 0, true, 1));
@@ -540,9 +545,14 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
 async fn the_operators_command_finds_the_member_whatever_the_capitals_and_accents(pool: PgPool) {
     let pena = logged_in_member(&pool, "Peña").await;
 
-    let left = api::leave_by_username(&pool, &common::block_list_key(), "PENA")
-        .await
-        .unwrap();
+    let left = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "PENA",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
@@ -553,9 +563,14 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
     member_with_a_row_in_every_table(&pool, "José").await;
     let before = rows(&pool).await;
 
-    let left = api::leave_by_username(&pool, &common::block_list_key(), "josefa")
-        .await
-        .unwrap();
+    let left = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "josefa",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, None);
     assert_eq!(rows(&pool).await, before);
@@ -565,12 +580,22 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
 async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
     logged_in_member(&pool, "José").await;
 
-    api::leave_by_username(&pool, &common::block_list_key(), "José")
-        .await
-        .unwrap();
-    let again = api::leave_by_username(&pool, &common::block_list_key(), "José")
-        .await
-        .unwrap();
+    api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "José",
+    )
+    .await
+    .unwrap();
+    let again = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "José",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(again, None);
     assert_eq!(count(&pool, "SELECT count(*) FROM departures").await, 1);

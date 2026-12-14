@@ -64,6 +64,11 @@ pub fn block_list_key() -> BlockListKey {
     BlockListKey::new(BLOCK_LIST_KEY).unwrap()
 }
 
+/// A store of pictures that holds nothing, for a command run outside a [`Site`].
+pub fn empty_store() -> StoreAdapter {
+    StoreAdapter::Memory(MemoryStore::default())
+}
+
 /// The site as one test sees it: its database, the emails it was asked to send, **Login
 /// codes** and those to the **Operator**, and the store its pictures are kept in.
 pub struct Site {
@@ -358,6 +363,20 @@ pub fn image_form_up_to_the_file(description: &str, file_name: &str) -> Vec<u8> 
          Content-Type: image/jpeg\r\n\r\n"
     )
     .into_bytes()
+}
+
+/// The body a browser sends for the form on `/perfil` that sets the **Avatar**: `file` alone,
+/// as a file called `file_name`.
+pub fn avatar_form(file_name: &str, file: &[u8]) -> Vec<u8> {
+    let mut body = format!(
+        "--{BOUNDARY}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+         Content-Type: image/jpeg\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(file);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
 }
 
 /// The file `name` of `tests/pictures/`, described in its README.md.

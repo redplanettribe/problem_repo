@@ -31,6 +31,12 @@ pub const IMAGES_PER_PROBLEM_MAX: usize = 3;
 /// still counts and a refused file never does.
 pub const IMAGE_UPLOAD_CAPS: PostingCaps = PostingCaps::daily(3, 10, 100, 300);
 
+/// The caps on changing an **Avatar** (spec #281, "Caps"): a **Member** sets 3 a day, on their
+/// first day too; the whole site's caps are those of [`IMAGE_UPLOAD_CAPS`], which count every
+/// upload of a picture, so an **Avatar** counts toward them and can fill them. A **Member's**
+/// **Avatars** and **Images** count apart, so changing one never uses up the other.
+pub const AVATAR_CHANGE_CAPS: PostingCaps = PostingCaps::daily(3, 3, 100, 300);
+
 /// The most characters the description of an **Image** may have, once read as one line: what a
 /// screen reader reads in its place.
 pub const DESCRIPTION_CHARS_MAX: usize = 200;
@@ -72,6 +78,14 @@ mod tests {
                 (100, time::Duration::hours(1)),
                 (300, time::Duration::days(1))
             ]
+        );
+    }
+
+    #[test]
+    fn avatars_share_the_sites_caps_with_images() {
+        assert_eq!(
+            AVATAR_CHANGE_CAPS.site_wide(),
+            IMAGE_UPLOAD_CAPS.site_wide()
         );
     }
 

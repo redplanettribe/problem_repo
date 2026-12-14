@@ -1,4 +1,5 @@
-//! The multipart body of the form that adds an **Image**: its `description`, then its `file`.
+//! The multipart body of a form that uploads a picture: the one that adds an **Image**, its
+//! `description` then its `file`, and the one that sets an **Avatar**, its `file` alone.
 
 use axum::extract::Multipart;
 use axum::extract::multipart::{Field, MultipartError};
@@ -13,7 +14,8 @@ pub const UPLOAD_BODY_MAX: usize = 12 * 1024 * 1024;
 
 /// What the form sent, read to the end of the body.
 pub struct UploadForm {
-    /// The description as typed; empty when the field was empty or absent.
+    /// The description as typed; empty when the field was empty or absent, as an **Avatar's**
+    /// form always has it.
     pub description: String,
     /// The file, or [`CleaningRefusal::TooHeavy`] when its part never ended: Next.js cuts a
     /// body above 10 MiB short and forwards what it has with no error.

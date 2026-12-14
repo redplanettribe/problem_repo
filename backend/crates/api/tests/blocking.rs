@@ -346,7 +346,15 @@ async fn blocking_ends_no_session_and_the_member_reads_as_before(pool: PgPool) {
 
     let me = send(&pool, Method::GET, "/api/v1/me", Some(&jose.cookie)).await;
     assert_eq!(me.status, StatusCode::OK);
-    assert_eq!(me.body, me_before.body);
+    // Only what `/perfil` needs to hide the Avatar's file control changes (spec #281).
+    let mut me_body = me.body.clone();
+    let mut before = me_before.body.clone();
+    assert_eq!(
+        me_body["avatarSetting"].take(),
+        serde_json::json!({ "refusal": "blocked", "wait": null })
+    );
+    before["avatarSetting"].take();
+    assert_eq!(me_body, before);
     for read in ["/api/v1/problems", "/api/v1/problems/1"] {
         let response = send(&pool, Method::GET, read, Some(&jose.cookie)).await;
         assert_eq!(response.status, StatusCode::OK, "{read}");

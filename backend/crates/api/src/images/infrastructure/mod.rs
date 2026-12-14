@@ -1,5 +1,6 @@
 //! The adapters of the store pictures are kept in, of the cleaner that makes what is kept, and
-//! of the repository the rows of **Images** are kept in; and where a new key comes from.
+//! of the repository the rows of **Images** are kept in; the log of uploads, which an
+//! **Avatar's** change is counted and logged in too; and where a new key comes from.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one.
 
@@ -21,5 +22,6 @@ pub use directory_store::DirectoryStore;
 pub use image_key::new_image_key;
 pub use image_repository::PgImageRepository;
 pub use memory_store::MemoryStore;
-pub use queries::image_upload_cap_reached;
+pub use queries::{avatar_change_cap_reached, image_upload_cap_reached};
 pub use store::StoreAdapter;
+pub use upload_log::{UploadKind, judge_upload, log_upload};

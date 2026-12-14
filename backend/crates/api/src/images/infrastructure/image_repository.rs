@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::upload_log::CountedUploads;
+use super::upload_log::{UploadKind, judge_upload, log_upload};
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
 /// case makes: adding an **Image** and deleting one. It reads `problems` directly, since a **Hidden** **Problem** is one it must find
@@ -60,9 +60,8 @@ impl ImageRepository for PgImageRepository<'_> {
                 Ok(problem_id) => problem_id,
                 Err(refused) => return Ok(Err(refused)),
             };
-            let counted =
-                CountedUploads::read(&mut transaction, added_by, caps.counted_after()).await?;
-            let fills_site_cap = match caps.judge(counted.of_images()) {
+            let judged = judge_upload(&mut transaction, UploadKind::Image, added_by, caps).await?;
+            let fills_site_cap = match judged {
                 Ok(fills_site_cap) => fills_site_cap,
                 Err(reached) => return Ok(Err(NotAdded::CapReached(reached))),
             };
@@ -78,14 +77,7 @@ impl ImageRepository for PgImageRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
-            sqlx::query!(
-                "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-                 VALUES ('image', $1, $2)",
-                added_by.as_uuid(),
-                added_at,
-            )
-            .execute(&mut *transaction)
-            .await?;
+            log_upload(&mut transaction, UploadKind::Image, added_by, added_at).await?;
             // As an edit marks it: the Problem is no longer as first posted.
             sqlx::query!(
                 "UPDATE problems SET edited_at = $2, updated_at = $2 WHERE id = $1",

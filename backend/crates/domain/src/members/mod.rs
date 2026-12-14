@@ -2,6 +2,7 @@
 //! (GLOSSARY.md).
 
 pub mod application;
+mod avatar;
 mod block;
 mod departure;
 mod email_address;
@@ -13,6 +14,7 @@ mod send_cap;
 mod session;
 mod username;
 
+pub use avatar::AvatarKey;
 pub use block::{Block, BlockError};
 pub use departure::Departure;
 pub use email_address::{EmailAddress, InvalidEmailAddress};

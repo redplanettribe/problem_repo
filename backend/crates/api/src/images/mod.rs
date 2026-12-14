@@ -6,12 +6,16 @@
 //! through the routes here; they sit under the Problems' in `app.rs`, since an **Image** hangs
 //! from one. The
 //! addresses an **Image** is fetched from sit under `/api/v1/images`, named by its key alone.
+//!
+//! The Members feature, whose use cases set and remove an **Avatar**, takes the store, the
+//! cleaner and the log of uploads from here.
 
 mod http;
 mod infrastructure;
 
 pub use http::{routes, serving_routes};
 pub use infrastructure::{
-    DirectoryStore, InvalidBucketSettings, JpegCleaner, MemoryStore, StoreAdapter,
-    image_upload_cap_reached,
+    Cleaning, DirectoryStore, InvalidBucketSettings, JpegCleaner, MeasuredCleaner, MemoryStore,
+    StoreAdapter, UploadKind, avatar_change_cap_reached, image_upload_cap_reached, judge_upload,
+    log_upload,
 };

@@ -6,14 +6,15 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, OperatorEmail,
-    OperatorEmailSender, RepositoryError, SenderError, SendsCounted, SessionRepository,
+    AvatarReplaced, AvatarRepository, ErasedMember, LoginAttemptRepository, LoginCodeSender,
+    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, RepositoryError,
+    SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
-    Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, LoginCodeHash,
-    Member, MemberId, Session, SessionTokenHash, Username,
+    AvatarKey, Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode,
+    LoginCodeHash, Member, MemberId, Session, SessionTokenHash, Username,
 };
-use crate::problems::Hiding;
+use crate::problems::{CapsInForce, Hiding, StoredPosts};
 
 /// The moment the tests call "now".
 pub const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -417,6 +418,12 @@ pub struct InMemoryMembers {
     failing_to_create: Cell<bool>,
     winner_of_the_race: RefCell<Option<(EmailAddress, Member)>>,
     pending_login_is_lost: Cell<bool>,
+    avatars: RefCell<Vec<(MemberId, AvatarKey)>>,
+    failing_to_set_avatar: Cell<bool>,
+    /// Who changed their **Avatar**, `None` once they left, and when.
+    avatar_uploads: RefCell<Vec<(Option<MemberId>, OffsetDateTime)>>,
+    /// When each **Image** across the site was uploaded, which the site-wide caps count too.
+    image_uploads: RefCell<Vec<OffsetDateTime>>,
 }
 
 impl InMemoryMembers {
@@ -447,6 +454,45 @@ impl InMemoryMembers {
                 Some((address.clone(), *block))
             })
             .collect()
+    }
+
+    /// Gives the **Member** `member_id` the **Avatar** `key`.
+    pub fn with_avatar(self, member_id: MemberId, key: AvatarKey) -> Self {
+        self.avatars.borrow_mut().push((member_id, key));
+        self
+    }
+
+    /// Makes only [`AvatarRepository::set_avatar`] fail, as a row that cannot be written.
+    pub fn fail_to_set_avatar(&self) {
+        self.failing_to_set_avatar.set(true);
+    }
+
+    /// The key of the **Avatar** of each **Member** who has one, in the order they were set.
+    pub fn avatars(&self) -> Vec<(MemberId, AvatarKey)> {
+        self.avatars.borrow().clone()
+    }
+
+    /// Logs a change of **Avatar** by `member`, or by a **Member** who left, at each of `at`.
+    pub fn with_avatar_uploads(
+        self,
+        member: Option<MemberId>,
+        at: impl IntoIterator<Item = OffsetDateTime>,
+    ) -> Self {
+        self.avatar_uploads
+            .borrow_mut()
+            .extend(at.into_iter().map(|at| (member, at)));
+        self
+    }
+
+    /// Logs an upload of an **Image** at each of `at`, whoever sent it.
+    pub fn with_image_uploads(self, at: impl IntoIterator<Item = OffsetDateTime>) -> Self {
+        self.image_uploads.borrow_mut().extend(at);
+        self
+    }
+
+    /// Who changed their **Avatar** each time the log holds, and when.
+    pub fn avatar_uploads(&self) -> Vec<(Option<MemberId>, OffsetDateTime)> {
+        self.avatar_uploads.borrow().clone()
     }
 
     /// Keeps a **Problem** posted by `member_id`, **Hidden** with `hiding` or shown.
@@ -573,14 +619,16 @@ impl InMemoryMembers {
         }
     }
 
-    /// Erases the **Member** `member_id` with their **Login** and their sessions, lists each
-    /// block in force at `departed_at`, retires their **Username**, and answers whether there
-    /// was such a Member.
-    fn erase_what_is_kept_of(&self, member_id: MemberId, departed_at: OffsetDateTime) -> bool {
+    /// Erases the **Member** `member_id` with their **Login**, their sessions and their
+    /// **Avatar**, lists each block in force at `departed_at`, retires their **Username**, and
+    /// answers what was erased, if there was such a Member.
+    fn erase_what_is_kept_of(
+        &self,
+        member_id: MemberId,
+        departed_at: OffsetDateTime,
+    ) -> Option<ErasedMember> {
         let mut members = self.members.borrow_mut();
-        let Some(index) = members.iter().position(|member| member.id() == member_id) else {
-            return false;
-        };
+        let index = members.iter().position(|member| member.id() == member_id)?;
         let member = members.remove(index);
         let logins = self.logins_of(member_id);
         let mut blocks = self.blocks.borrow_mut();
@@ -602,7 +650,21 @@ impl InMemoryMembers {
         if !retired.contains(&folded) {
             retired.push(folded);
         }
-        true
+        for upload in self.avatar_uploads.borrow_mut().iter_mut() {
+            if upload.0 == Some(member_id) {
+                upload.0 = None;
+            }
+        }
+        Some(ErasedMember {
+            avatar: self.take_avatar(member_id),
+        })
+    }
+
+    /// Clears the **Avatar** of the **Member** `member_id` and answers its key.
+    fn take_avatar(&self, member_id: MemberId) -> Option<AvatarKey> {
+        let mut avatars = self.avatars.borrow_mut();
+        let index = avatars.iter().position(|(owner, _)| *owner == member_id)?;
+        Some(avatars.remove(index).1)
     }
 
     fn username_is_free(&self, username: &Username) -> bool {
@@ -695,15 +757,15 @@ impl MemberRepository for InMemoryMembers {
         &self,
         member_id: MemberId,
         departed_at: OffsetDateTime,
-    ) -> Result<bool, RepositoryError> {
+    ) -> Result<Option<ErasedMember>, RepositoryError> {
         self.working()?;
-        if !self.erase_what_is_kept_of(member_id, departed_at) {
-            return Ok(false);
-        }
+        let Some(erased) = self.erase_what_is_kept_of(member_id, departed_at) else {
+            return Ok(None);
+        };
         self.departures
             .borrow_mut()
             .push(Departure::record(member_id, departed_at));
-        Ok(true)
+        Ok(Some(erased))
     }
 
     async fn erase_again(
@@ -712,7 +774,7 @@ impl MemberRepository for InMemoryMembers {
         departed_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.working()?;
-        let erased = self.erase_what_is_kept_of(member_id, departed_at);
+        let erased = self.erase_what_is_kept_of(member_id, departed_at).is_some();
         let mut departures = self.departures.borrow_mut();
         if !departures
             .iter()
@@ -820,6 +882,67 @@ impl MemberRepository for InMemoryMembers {
             .borrow_mut()
             .retain(|(_, block)| block.until() > until_at_or_before);
         Ok(())
+    }
+}
+
+impl AvatarRepository for InMemoryMembers {
+    async fn set_avatar(
+        &self,
+        member_id: MemberId,
+        key: &AvatarKey,
+        set_at: OffsetDateTime,
+        caps: &CapsInForce,
+    ) -> Result<Result<AvatarReplaced, NotSet>, RepositoryError> {
+        self.working()?;
+        if self.failing_to_set_avatar.get() {
+            return Err(RepositoryError);
+        }
+        if !self
+            .members
+            .borrow()
+            .iter()
+            .any(|member| member.id() == member_id)
+        {
+            return Ok(Err(NotSet::NoMember));
+        }
+        let after = caps.counted_after();
+        let avatar_uploads = self.avatar_uploads.borrow();
+        let counted = avatar_uploads.iter().filter(|(_, at)| *at > after);
+        let across_the_site: Vec<_> = counted
+            .clone()
+            .map(|(_, at)| *at)
+            .chain(self.image_uploads.borrow().iter().copied())
+            .filter(|at| *at > after)
+            .collect();
+        let by_the_member: Vec<_> = counted
+            .filter(|(by, _)| *by == Some(member_id))
+            .map(|(_, at)| *at)
+            .collect();
+        drop(avatar_uploads);
+        let fills_site_cap = match caps.judge(StoredPosts {
+            across_the_site: &across_the_site,
+            by_the_member: &by_the_member,
+        }) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(Err(NotSet::CapReached(reached))),
+        };
+        let previous = self.take_avatar(member_id);
+        self.avatars.borrow_mut().push((member_id, key.clone()));
+        self.avatar_uploads
+            .borrow_mut()
+            .push((Some(member_id), set_at));
+        Ok(Ok(AvatarReplaced {
+            previous,
+            fills_site_cap,
+        }))
+    }
+
+    async fn remove_avatar(
+        &self,
+        member_id: MemberId,
+    ) -> Result<Option<AvatarKey>, RepositoryError> {
+        self.working()?;
+        Ok(self.take_avatar(member_id))
     }
 }
 

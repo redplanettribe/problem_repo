@@ -305,9 +305,14 @@ async fn a_member_who_left_the_site_answers_not_found(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     posts(&pool, &ana, "Sin luz").await;
 
-    api::leave_by_username(&pool, &common::block_list_key(), "Ana")
-        .await
-        .unwrap();
+    api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "Ana",
+    )
+    .await
+    .unwrap();
 
     assert_not_found(&public_page_at(&pool, "ana/problems", None).await);
 }
@@ -399,6 +404,7 @@ async fn the_read_says_nothing_else_about_the_member(pool: PgPool) {
         fields,
         [
             "anyHidden",
+            "avatarKey",
             "isMe",
             "problems",
             "username",

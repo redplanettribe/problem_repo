@@ -1,16 +1,18 @@
-use domain::members::MemberId;
+use domain::members::application::ErasedMember;
+use domain::members::{AvatarKey, MemberId};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::EMAIL_ISSUER;
 use super::block_list::{BlockListKey, list_blocks_of};
 
-/// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers
-/// whether there was such a Member (ADR 0017).
+/// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers what
+/// was erased if there was such a Member (ADR 0017).
 ///
 /// Every row that names the Member or the address of their email **Login** is deleted, each
-/// **Problem** they posted is kept as **posted by** nobody, the folded form of their
-/// **Username** joins the retired ones and the departure is recorded.
+/// **Problem** they posted is kept as **posted by** nobody, their **Avatar's** key goes with
+/// their row, the folded form of their **Username** joins the retired ones and the departure
+/// is recorded.
 /// Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
 /// (ADR 0020).
 /// It takes a connection so that the caller makes all of it one transaction, as
@@ -24,10 +26,10 @@ pub async fn erase_member(
     key: &BlockListKey,
     member_id: MemberId,
     departed_at: OffsetDateTime,
-) -> Result<bool, sqlx::Error> {
-    if !erase_what_is_kept_of(connection, key, member_id, departed_at).await? {
-        return Ok(false);
-    }
+) -> Result<Option<ErasedMember>, sqlx::Error> {
+    let Some(erased) = erase_what_is_kept_of(connection, key, member_id, departed_at).await? else {
+        return Ok(None);
+    };
     sqlx::query!(
         "INSERT INTO departures (member_id, departed_at) VALUES ($1, $2)",
         member_id.as_uuid(),
@@ -35,7 +37,7 @@ pub async fn erase_member(
     )
     .execute(&mut *connection)
     .await?;
-    Ok(true)
+    Ok(Some(erased))
 }
 
 /// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
@@ -56,7 +58,11 @@ pub async fn erase_member_again(
     member_id: MemberId,
     departed_at: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
-    let erased = erase_what_is_kept_of(connection, key, member_id, departed_at).await?;
+    // The Avatar's object, if the backup held one, is left to the hourly cleanup, as the
+    // objects of a removal applied again are.
+    let erased = erase_what_is_kept_of(connection, key, member_id, departed_at)
+        .await?
+        .is_some();
     sqlx::query!(
         "INSERT INTO departures (member_id, departed_at)
          SELECT $1, $2 WHERE NOT EXISTS (SELECT FROM departures WHERE member_id = $1)",
@@ -71,26 +77,31 @@ pub async fn erase_member_again(
 /// Deletes every row that names the **Member** `member_id` or the address of their email
 /// **Login**, keeps each **Problem** they posted, and the record of each **Removed** one, as
 /// posted by nobody, lists each Login **Blocked** at `departed_at` and retires the folded form
-/// of their **Username**. Answers whether there was such a Member; when there was none,
-/// nothing changes.
+/// of their **Username**. Answers what was erased, with the key of their **Avatar**, if there
+/// was such a Member; when there was none, nothing changes.
 async fn erase_what_is_kept_of(
     connection: &mut PgConnection,
     key: &BlockListKey,
     member_id: MemberId,
     departed_at: OffsetDateTime,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Option<ErasedMember>, sqlx::Error> {
     let id = member_id.as_uuid();
     // The lock makes a session or a Login that is being stored for the Member at this moment
     // wait and then be refused by its reference, so none is left behind, and it makes a second
-    // leave of the same Member find nobody.
-    let username_folded = sqlx::query_scalar!(
-        "SELECT username_folded FROM members WHERE id = $1 FOR UPDATE",
+    // leave of the same Member find nobody. A change of Avatar waits for it too, so the key
+    // read here is the last one.
+    let member = sqlx::query!(
+        "SELECT username_folded, avatar_key FROM members WHERE id = $1 FOR UPDATE",
         id,
     )
     .fetch_optional(&mut *connection)
     .await?;
-    let Some(username_folded) = username_folded else {
-        return Ok(false);
+    let Some(member) = member else {
+        return Ok(None);
+    };
+    let username_folded = member.username_folded;
+    let erased = ErasedMember {
+        avatar: member.avatar_key.as_deref().and_then(AvatarKey::parse),
     };
     // Read from the Logins, so before they are deleted.
     list_blocks_of(connection, key, member_id, departed_at).await?;
@@ -136,7 +147,7 @@ async fn erase_what_is_kept_of(
     )
     .execute(&mut *connection)
     .await?;
-    Ok(true)
+    Ok(Some(erased))
 }
 
 /// Deletes every login attempt, **Pending login** and record of a sent **Login code** for

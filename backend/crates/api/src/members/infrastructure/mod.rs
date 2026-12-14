@@ -1,10 +1,12 @@
 //! The adapters: the Postgres repositories, the tokens the cookies carry, the senders of a
 //! **Login code** and of the email to the **Operator**, the writes that store and erase a
-//! **Member**, the keyed hash of the block list, and the read queries.
+//! **Member**, the keyed hash of the block list, where a new **Avatar's** key comes from, and
+//! the read queries.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits.
 
+mod avatar_key;
 mod block_list;
 mod login_attempt_repository;
 mod login_email;
@@ -22,13 +24,15 @@ mod session_token;
 
 use domain::members::application::RepositoryError;
 
+pub use avatar_key::new_avatar_key;
 pub use block_list::BlockListKey;
 pub use login_attempt_repository::PgLoginAttemptRepository;
 pub use login_token::{LoginToken, issue_login_code};
 pub use member_repository::PgMemberRepository;
 pub use member_store::insert_member;
 pub use queries::{
-    departures_that_hold_a_member_id, login_email, member_named, member_with_username,
+    avatar_is_held, avatar_of, departures_that_hold_a_member_id, login_email, member_named,
+    member_with_username,
 };
 pub use secret_token::NoRandomness;
 pub use sender::{EmailToOperator, RecordingSender, SenderAdapter};

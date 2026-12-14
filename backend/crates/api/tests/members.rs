@@ -378,6 +378,8 @@ async fn me_answers_the_member_who_is_logged_in(pool: PgPool) {
             "email": "vecina@example.test",
             "consentedAt": vecina.member.consented_at().format(&Rfc3339).unwrap(),
             "consentIsCurrent": true,
+            "avatarKey": null,
+            "avatarSetting": { "refusal": null, "wait": null },
         })
     );
 }

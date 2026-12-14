@@ -75,6 +75,7 @@ fn the_document_describes_every_endpoint() {
         [
             "/api/health/live",
             "/api/health/ready",
+            "/api/v1/avatars/{file}",
             "/api/v1/images/{key}/1600.jpg",
             "/api/v1/images/{key}/400.jpg",
             "/api/v1/login/attempt",
@@ -82,6 +83,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/login/attempt/code",
             "/api/v1/login/codes",
             "/api/v1/me",
+            "/api/v1/me/avatar",
+            "/api/v1/me/avatar/remove",
             "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
@@ -595,10 +598,15 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
         json!([
             "username",
             "usernameFolded",
+            "avatarKey",
             "isMe",
             "anyHidden",
             "problems"
         ])
+    );
+    assert_eq!(
+        page["properties"]["avatarKey"]["type"],
+        json!(["string", "null"])
     );
     assert_eq!(page["properties"]["isMe"]["type"], "boolean");
     assert_eq!(page["properties"]["anyHidden"]["type"], "boolean");
@@ -611,6 +619,102 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
     assert_eq!(item[0]["$ref"], "#/components/schemas/ProblemListItem");
     assert_eq!(item[1]["properties"]["hidden"]["type"], "boolean");
     assert_eq!(item[1]["required"], json!(["hidden"]));
+}
+
+#[test]
+fn the_current_member_carries_their_avatar_and_whether_they_may_set_one() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let member = &schemas["CurrentMember"];
+    let required = member["required"].as_array().unwrap();
+
+    assert!(required.contains(&json!("avatarKey")));
+    assert!(required.contains(&json!("avatarSetting")));
+    assert_eq!(
+        member["properties"]["avatarKey"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(
+        schemas["AvatarSetting"]["required"],
+        json!(["refusal", "wait"])
+    );
+    let refusals = schemas["AvatarSettingRefusal"].to_string();
+    for refusal in ["blocked", "siteWide", "perDay"] {
+        assert!(refusals.contains(&format!("\"{refusal}\"")), "{refusal}");
+    }
+}
+
+#[test]
+fn setting_an_avatar_takes_a_multipart_file_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let set = &document["paths"]["/api/v1/me/avatar"]["post"];
+
+    assert_eq!(
+        set["requestBody"]["content"]["multipart/form-data"]["schema"],
+        json!({ "$ref": "#/components/schemas/AvatarForm" })
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(set["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "500"] {
+        assert!(set["responses"][status].is_object(), "{status}");
+    }
+    let form = &document["components"]["schemas"]["AvatarForm"];
+    assert_eq!(form["required"], json!(["file"]));
+    assert_eq!(
+        form["properties"]["file"]["contentMediaType"],
+        "application/octet-stream"
+    );
+}
+
+#[test]
+fn removing_an_avatar_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let remove = &document["paths"]["/api/v1/me/avatar/remove"]["post"];
+
+    assert!(remove["requestBody"].is_null());
+    assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "403", "500"] {
+        assert!(remove["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn an_avatars_address_answers_a_jpeg_its_304_or_a_404_with_no_cookie() {
+    let document = document();
+    let get = &document["paths"]["/api/v1/avatars/{file}"]["get"];
+
+    // An Avatar has no hidden state, so the session decides nothing.
+    assert!(get["security"].is_null());
+    let parameters: Vec<(&str, &str)> = get["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(parameters, [("file", "path"), ("If-None-Match", "header")]);
+    let responses = &get["responses"];
+    assert!(responses["200"]["content"]["image/jpeg"].is_object());
+    for header in [
+        "ETag",
+        "Cache-Control",
+        "X-Content-Type-Options",
+        "Content-Security-Policy",
+    ] {
+        assert!(responses["200"]["headers"][header].is_object(), "{header}");
+        assert!(responses["304"]["headers"][header].is_object(), "{header}");
+    }
+    for status in ["404", "500", "503"] {
+        assert_eq!(
+            responses[status]["content"]["application/problem+json"]["schema"],
+            json!({ "$ref": "#/components/schemas/ProblemDetails" }),
+            "{status}"
+        );
+    }
 }
 
 #[test]
