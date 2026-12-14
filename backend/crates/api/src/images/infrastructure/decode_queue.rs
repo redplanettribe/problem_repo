@@ -13,9 +13,10 @@ const WAITING_MAX: usize = 8;
 /// Clones share the line, so every upload of the process waits in the same one.
 #[derive(Clone)]
 pub(super) struct DecodeQueue {
-    /// The decode in progress and the files waiting for it; a file that finds no room is
-    /// answered busy at once.
+    /// A place for the decode in progress and one for each file waiting for it; a file that
+    /// finds none is answered busy at once.
     admitted: Arc<Semaphore>,
+    /// The one permit to decode, which the admitted wait for in turn.
     decoding: Arc<Semaphore>,
 }
 

@@ -35,6 +35,11 @@ fn near(pixel: Rgb<u8>, expected: [u8; 3]) -> bool {
         .all(|(&channel, expected)| channel.abs_diff(expected) <= 24)
 }
 
+/// The marker of the segment EXIF is written in.
+const APP1: u8 = 0xE1;
+/// The marker of the segment the image data begins with.
+const START_OF_SCAN: u8 = 0xDA;
+
 /// The JPEG segments before the image data begins, by their marker.
 fn segment_markers(jpeg: &[u8]) -> Vec<u8> {
     assert_eq!(
@@ -47,7 +52,7 @@ fn segment_markers(jpeg: &[u8]) -> Vec<u8> {
     while at + 4 <= jpeg.len() && jpeg[at] == 0xFF {
         let marker = jpeg[at + 1];
         markers.push(marker);
-        if marker == 0xDA {
+        if marker == START_OF_SCAN {
             break;
         }
         let length = usize::from(u16::from_be_bytes([jpeg[at + 2], jpeg[at + 3]]));
@@ -56,8 +61,21 @@ fn segment_markers(jpeg: &[u8]) -> Vec<u8> {
     markers
 }
 
-const APP1: u8 = 0xE1;
-const START_OF_SCAN: u8 = 0xDA;
+/// Asserts the cleaner refuses `file` for `refusal`, both as an Image and as an Avatar.
+async fn assert_refused(file: Vec<u8>, refusal: CleaningRefusal, name: &str) {
+    let cleaner = JpegCleaner::new();
+
+    assert_eq!(
+        cleaner.clean_image(file.clone()).await,
+        Err(refusal),
+        "{name} as an Image"
+    );
+    assert_eq!(
+        cleaner.clean_avatar(file).await,
+        Err(refusal),
+        "{name} as an Avatar"
+    );
+}
 
 #[tokio::test]
 async fn a_jpeg_comes_out_as_two_jpegs_of_at_most_1600_and_400_px() {
@@ -76,6 +94,19 @@ async fn a_jpeg_comes_out_as_two_jpegs_of_at_most_1600_and_400_px() {
 async fn a_png_comes_out_as_two_jpegs_of_at_most_1600_and_400_px() {
     let cleaned = JpegCleaner::new()
         .clean_image(picture("transparent.png"))
+        .await
+        .unwrap();
+
+    assert_eq!((cleaned.large.width, cleaned.large.height), (1600, 533));
+    assert_eq!((cleaned.small.width, cleaned.small.height), (400, 133));
+    decoded(&cleaned.large);
+    decoded(&cleaned.small);
+}
+
+#[tokio::test]
+async fn a_webp_comes_out_as_two_jpegs_of_at_most_1600_and_400_px() {
+    let cleaned = JpegCleaner::new()
+        .clean_image(picture("transparent.webp"))
         .await
         .unwrap();
 
@@ -129,17 +160,16 @@ async fn the_gps_tagged_photo_comes_out_with_no_exif_and_upright() {
 }
 
 #[tokio::test]
-async fn a_transparent_png_comes_out_on_white() {
-    let cleaned = JpegCleaner::new()
-        .clean_image(picture("transparent.png"))
-        .await
-        .unwrap();
+async fn a_transparent_png_or_webp_comes_out_on_white() {
+    for name in ["transparent.png", "transparent.webp"] {
+        let cleaned = JpegCleaner::new().clean_image(picture(name)).await.unwrap();
 
-    let large = decoded(&cleaned.large);
-    // The left third is transparent over black pixels, then green, then blue.
-    assert!(near(*large.get_pixel(200, 266), [255, 255, 255]));
-    assert!(near(*large.get_pixel(800, 266), [30, 200, 30]));
-    assert!(near(*large.get_pixel(1400, 266), [30, 30, 220]));
+        let large = decoded(&cleaned.large);
+        // The left third is transparent over black pixels, then green, then blue.
+        assert!(near(*large.get_pixel(200, 266), [255, 255, 255]), "{name}");
+        assert!(near(*large.get_pixel(800, 266), [30, 200, 30]), "{name}");
+        assert!(near(*large.get_pixel(1400, 266), [30, 30, 220]), "{name}");
+    }
 }
 
 #[tokio::test]
@@ -160,18 +190,7 @@ async fn an_avatar_comes_out_as_one_256_px_square_taken_from_the_centre() {
 #[tokio::test]
 async fn a_gif_an_svg_and_a_text_file_named_jpg_are_unreadable() {
     for name in ["picture.gif", "picture.svg", "not-a-picture.jpg"] {
-        let cleaner = JpegCleaner::new();
-
-        assert_eq!(
-            cleaner.clean_image(picture(name)).await,
-            Err(CleaningRefusal::Unreadable),
-            "{name} as an Image"
-        );
-        assert_eq!(
-            cleaner.clean_avatar(picture(name)).await,
-            Err(CleaningRefusal::Unreadable),
-            "{name} as an Avatar"
-        );
+        assert_refused(picture(name), CleaningRefusal::Unreadable, name).await;
     }
 }
 
@@ -180,16 +199,8 @@ async fn a_file_over_8_mb_is_too_heavy() {
     // A real PNG followed by bytes, so that only its weight is wrong.
     let mut heavy = picture("transparent.png");
     heavy.resize(FILE_BYTES_MAX + 1, 0);
-    let cleaner = JpegCleaner::new();
 
-    assert_eq!(
-        cleaner.clean_image(heavy.clone()).await,
-        Err(CleaningRefusal::TooHeavy)
-    );
-    assert_eq!(
-        cleaner.clean_avatar(heavy).await,
-        Err(CleaningRefusal::TooHeavy)
-    );
+    assert_refused(heavy, CleaningRefusal::TooHeavy, "a file over 8 MB").await;
 }
 
 #[tokio::test]
@@ -204,16 +215,17 @@ async fn a_file_of_exactly_8_mb_is_not_too_heavy() {
 async fn a_png_whose_header_claims_over_50_megapixels_is_refused_without_decoding_its_pixels() {
     // Its data is a few bytes, so decoding it would answer that it is unreadable: only its
     // header can make it too heavy.
-    let cleaner = JpegCleaner::new();
+    let name = "over-50-megapixels.png";
 
-    assert_eq!(
-        cleaner.clean_image(picture("over-50-megapixels.png")).await,
-        Err(CleaningRefusal::TooHeavy)
-    );
-    assert_eq!(
-        cleaner
-            .clean_avatar(picture("over-50-megapixels.png"))
-            .await,
-        Err(CleaningRefusal::TooHeavy)
-    );
+    assert_refused(picture(name), CleaningRefusal::TooHeavy, name).await;
+}
+
+#[tokio::test]
+async fn a_png_under_50_megapixels_too_deep_to_decode_within_the_limit_is_refused_without_decoding()
+{
+    // 48 megapixels of 16 bits a channel with transparency take 384 MB decoded; its data is a
+    // few bytes, as above.
+    let name = "deep-48-megapixels.png";
+
+    assert_refused(picture(name), CleaningRefusal::TooHeavy, name).await;
 }

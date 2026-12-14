@@ -11,8 +11,9 @@ use image::{DynamicImage, GenericImageView, ImageDecoder, ImageError, ImageForma
 
 use super::decode_queue::DecodeQueue;
 
-/// The most the decoder may allocate: just above the 150 MB a picture of 50 megapixels takes
-/// decoded in RGB, and the 200 MB it takes with its transparency.
+/// The most the decoder may allocate, the decoded picture included: just above the 150 MB a
+/// picture of 50 megapixels takes decoded in RGB, and the 200 MB it takes with its
+/// transparency. A picture of 16 bits a channel near the megapixels is refused by it.
 const DECODER_ALLOCATION_MAX: u64 = 200 * 1024 * 1024;
 
 /// The quality the kept JPEGs are encoded at (spec #281).
@@ -80,12 +81,16 @@ fn decoded(file: &[u8]) -> Result<DynamicImage, CleaningRefusal> {
     let mut reader = ImageReader::with_format(Cursor::new(file), format);
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(DECODER_ALLOCATION_MAX);
-    reader.limits(limits);
+    reader.limits(limits.clone());
     let mut decoder = reader.into_decoder().map_err(refusal)?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > PIXELS_MAX {
         return Err(CleaningRefusal::TooHeavy);
     }
+    // The decoder's limits bound what it allocates beside the picture; the picture itself is
+    // counted here, as `ImageReader::decode` would, since a deep picture under the megapixels
+    // may still take more than the limit decoded.
+    limits.reserve(decoder.total_bytes()).map_err(refusal)?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut picture = DynamicImage::from_decoder(decoder).map_err(refusal)?;
     picture.apply_orientation(orientation);

@@ -271,7 +271,8 @@ crates/api/src/
       cleaner.rs           JpegCleaner, the Cleaner with the `image` crate (JPEG, PNG and WebP
                            only): the format told from the bytes, the size from the header before
                            a pixel is decoded, the decoder's allocation held to
-                           DECODER_ALLOCATION_MAX (200 MiB), the EXIF orientation applied,
+                           DECODER_ALLOCATION_MAX (200 MiB), the decoded picture counted in it,
+                           the EXIF orientation applied,
                            transparency flattened onto white, and JPEGs at JPEG_QUALITY (82)
                            that carry no metadata
       decode_queue.rs      DecodeQueue: one file decoded at a time, in a blocking task behind a

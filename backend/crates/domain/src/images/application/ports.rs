@@ -55,8 +55,11 @@ pub enum CleaningRefusal {
 /// A cleaned version of a file: a JPEG with no metadata, and its size in pixels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CleanedJpeg {
+    /// The JPEG, as it is put in the store.
     pub bytes: Vec<u8>,
+    /// Its width in pixels, which the page's `<img>` is given so it takes its place at once.
     pub width: u32,
+    /// Its height in pixels, for the same reason.
     pub height: u32,
 }
 
