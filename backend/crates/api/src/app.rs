@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, members, problems, reports};
+use crate::{health, images, members, problems, reports};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -24,6 +24,8 @@ pub struct AppState {
     pub email_sender: members::SenderAdapter,
     /// What a departed **Blocked** **Login** is hashed under on the block list (ADR 0020).
     pub block_list_key: members::BlockListKey,
+    /// Where pictures are kept (ADR 0024).
+    pub image_store: images::StoreAdapter,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.

@@ -19,7 +19,6 @@ mod sender;
 mod ses;
 mod session_repository;
 mod session_token;
-mod sigv4;
 
 use domain::members::application::RepositoryError;
 

@@ -1,5 +1,6 @@
 use std::env;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use crate::http::csrf::{InvalidPublicOrigin, PublicOrigin};
 use crate::members::BlockListKey;
@@ -21,6 +22,57 @@ pub struct Config {
     /// block list (ADR 0020). It has no default, in any mode: a guessed key would hash every
     /// departed Login under a key anyone can read, and one that changed would void the list.
     pub block_list_key: BlockListKey,
+    /// Where pictures are kept (ADR 0024). It has no default: a production that forgot it
+    /// would write them to a disk a deploy erases.
+    pub image_store: ImageStoreConfig,
+}
+
+/// Where `IMAGE_STORE` says pictures are kept. No value selects the tests' memory store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageStoreConfig {
+    /// `directory`: files under `IMAGE_STORE_DIRECTORY`, for `just dev` and `just prod-local`.
+    Directory(PathBuf),
+    /// `bucket`: objects in the private R2 bucket, production's (ADR 0024).
+    Bucket(BucketConfig),
+}
+
+impl ImageStoreConfig {
+    /// The store `IMAGE_STORE` selects, for what needs nothing else of [`Config`]: the test run
+    /// by hand against the real bucket.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigError`] when the selector or a variable its store needs is missing or wrong.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        parse_image_store("IMAGE_STORE")
+    }
+}
+
+/// What reaching the bucket needs. Terraform sets every one in production from the bucket's
+/// own attributes. The names are not the `AWS_*` ones, which hold SES's key.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BucketConfig {
+    /// `IMAGE_STORE_ENDPOINT`: the account's S3 endpoint with no bucket in it,
+    /// `https://<account id>.r2.cloudflarestorage.com`.
+    pub endpoint: String,
+    /// `IMAGE_STORE_BUCKET`: the bucket's name, which goes in the path of every request.
+    pub bucket: String,
+    /// `IMAGE_STORE_ACCESS_KEY_ID`: the bucket's S3 key.
+    pub access_key_id: String,
+    /// `IMAGE_STORE_SECRET_ACCESS_KEY`: the S3 key's secret.
+    pub secret_access_key: String,
+}
+
+/// Never prints the secret, so it cannot reach a log through `{:?}`.
+impl std::fmt::Debug for BucketConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("BucketConfig")
+            .field("endpoint", &self.endpoint)
+            .field("bucket", &self.bucket)
+            .field("access_key_id", &self.access_key_id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How `LOGIN_CODE_SENDER` says a **Login code** is sent.
@@ -93,6 +145,9 @@ pub enum ConfigError {
     /// `LOGIN_CODE_SENDER` names a sender that configuration cannot select.
     #[error("{name} must be `log` or `ses`, not `{value}`")]
     InvalidSender { name: &'static str, value: String },
+    /// `IMAGE_STORE` names a store that configuration cannot select.
+    #[error("{name} must be `directory` or `bucket`, not `{value}`")]
+    InvalidImageStore { name: &'static str, value: String },
     #[error("{name} is {reason}")]
     InvalidOrigin {
         name: &'static str,
@@ -111,6 +166,7 @@ impl Config {
             public_origin: parse_origin("PUBLIC_ORIGIN")?,
             login_code_sender: parse_sender("LOGIN_CODE_SENDER")?,
             block_list_key: parse_block_list_key("BLOCK_LIST_KEY")?,
+            image_store: parse_image_store("IMAGE_STORE")?,
         })
     }
 }
@@ -147,6 +203,24 @@ fn parse_sender(name: &'static str) -> Result<LoginCodeSenderConfig, ConfigError
             },
         })),
         _ => Err(ConfigError::InvalidSender { name, value }),
+    }
+}
+
+/// The store `name` selects. Its directory is read, and required, only for `directory`, and
+/// the bucket's settings only for `bucket`.
+fn parse_image_store(name: &'static str) -> Result<ImageStoreConfig, ConfigError> {
+    let value = required(name)?;
+    match value.as_str() {
+        "directory" => Ok(ImageStoreConfig::Directory(
+            required_and_not_empty("IMAGE_STORE_DIRECTORY")?.into(),
+        )),
+        "bucket" => Ok(ImageStoreConfig::Bucket(BucketConfig {
+            endpoint: required_and_not_empty("IMAGE_STORE_ENDPOINT")?,
+            bucket: required_and_not_empty("IMAGE_STORE_BUCKET")?,
+            access_key_id: required_and_not_empty("IMAGE_STORE_ACCESS_KEY_ID")?,
+            secret_access_key: required_and_not_empty("IMAGE_STORE_SECRET_ACCESS_KEY")?,
+        })),
+        _ => Err(ConfigError::InvalidImageStore { name, value }),
     }
 }
 

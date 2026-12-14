@@ -1,5 +1,6 @@
 # The three CI keys of ADR 0004, checked against a mocked apply: no Sevalla key and no state
-# bucket are needed. The application and database IDs stand in for infra/production/'s outputs.
+# bucket are needed. The application, database and images bucket IDs stand in for
+# infra/production/'s outputs.
 
 mock_provider "sevalla" {}
 
@@ -11,8 +12,9 @@ override_data {
   target = data.terraform_remote_state.production
   values = {
     outputs = {
-      application_id = "app-id"
-      database_id    = "database-id"
+      application_id   = "app-id"
+      database_id      = "database-id"
+      images_bucket_id = "images-bucket-id"
     }
   }
 }
@@ -24,8 +26,9 @@ run "ci_plan" {
     condition = sevalla_api_key.ci_plan.name == "ci-plan" && toset(sevalla_api_key.ci_plan.capabilities) == toset([
       { permission = "APP:READ", id_resource = "app-id" },
       { permission = "DATABASE:READ", id_resource = "database-id" },
+      { permission = "OBJECT_STORAGE:READ", id_resource = "images-bucket-id" },
     ])
-    error_message = "ci-plan must only read this project's app and database."
+    error_message = "ci-plan must only read this project's app, database and images bucket."
   }
 }
 
@@ -38,8 +41,9 @@ run "ci_apply" {
       { permission = "APP:UPDATE", id_resource = "app-id" },
       { permission = "DATABASE:READ", id_resource = "database-id" },
       { permission = "DATABASE:UPDATE", id_resource = "database-id" },
+      { permission = "OBJECT_STORAGE:READ", id_resource = "images-bucket-id" },
     ])
-    error_message = "ci-apply must only read and update this project's app and database."
+    error_message = "ci-apply must only read and update this project's app and database, and only read its images bucket."
   }
 }
 
@@ -90,10 +94,40 @@ run "every_capability_is_scoped" {
       for key in [sevalla_api_key.ci_plan, sevalla_api_key.ci_apply, sevalla_api_key.ci_deploy] :
       alltrue([
         for capability in key.capabilities :
-        contains(["app-id", "database-id"], coalesce(capability.id_resource, "company-wide"))
+        contains(["app-id", "database-id", "images-bucket-id"], coalesce(capability.id_resource, "company-wide"))
       ])
     ])
-    error_message = "Every capability must be scoped with id_resource to this project's app or database, so a leaked key cannot reach the other project in the company."
+    error_message = "Every capability must be scoped with id_resource to this project's app, database or images bucket, so a leaked key cannot reach the other project in the company."
+  }
+}
+
+# OBJECT_STORAGE:UPDATE would also delete objects, roll the bucket's S3 keys and make it public, so
+# no CI key gets it: any change to the bucket is a maintainer-local apply (ADR 0004, spec #281).
+run "images_bucket_is_read_only" {
+  command = apply
+
+  assert {
+    condition = alltrue([
+      for key in [sevalla_api_key.ci_plan, sevalla_api_key.ci_apply] :
+      [for capability in key.capabilities : capability.permission if capability.id_resource == "images-bucket-id"] == ["OBJECT_STORAGE:READ"]
+    ])
+    error_message = "ci-plan and ci-apply must hold OBJECT_STORAGE:READ on the images bucket and no other permission on it."
+  }
+
+  assert {
+    condition     = length([for capability in sevalla_api_key.ci_deploy.capabilities : capability if capability.id_resource == "images-bucket-id"]) == 0
+    error_message = "ci-deploy must hold no permission on the images bucket."
+  }
+
+  assert {
+    condition = alltrue([
+      for key in [sevalla_api_key.ci_plan, sevalla_api_key.ci_apply, sevalla_api_key.ci_deploy] :
+      alltrue([
+        for capability in key.capabilities :
+        capability.id_resource == "images-bucket-id" if startswith(capability.permission, "OBJECT_STORAGE:")
+      ])
+    ])
+    error_message = "A CI key's object storage permission must be scoped to the images bucket alone."
   }
 }
 

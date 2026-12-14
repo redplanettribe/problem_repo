@@ -42,7 +42,7 @@ Editing, removing and searching were built before **Solutions**, against the ord
 
 Committed, and built once the site is open for posting, when the catalogue has content for them to organise.
 
-- **Images** on **Problems** and **Solutions**, and an **Avatar** on a **Member's** **Public page**.
+- **Images** on **Problems** and **Solutions**, and an **Avatar** on a **Member's** **Public page** ([spec #281](https://github.com/redplanettribe/problem_repo/issues/281)).
 - **Categories and tags** on **Problems** and **Solutions**.
 - **The state of a Solution**: whether it is an idea, in progress or usable today.
 - **Comments** on **Problems** and **Solutions**.

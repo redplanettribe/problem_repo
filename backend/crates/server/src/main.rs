@@ -23,12 +23,12 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use api::{
     AppState, BlockListKey, Config, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR,
-    MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter, block_by_username, check_schema,
-    clean_up, hide_problem_by_number, init_logging, leave_by_username, list_departures,
-    list_removals, list_reports, problem_number_given, problem_removals_since, reapply_leaves,
-    reapply_removals, remove_problem_by_number, remove_votes_by_username, report_list_since,
-    router, send_operator_email_test, unblock_by_username, unblock_login_by_email,
-    unhide_problem_by_number,
+    MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter, StoreAdapter, block_by_username,
+    check_schema, clean_up, hide_problem_by_number, init_logging, leave_by_username,
+    list_departures, list_removals, list_reports, problem_number_given, problem_removals_since,
+    reapply_leaves, reapply_removals, remove_problem_by_number, remove_votes_by_username,
+    report_list_since, router, send_operator_email_test, unblock_by_username,
+    unblock_login_by_email, unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -382,6 +382,7 @@ async fn operator_pool() -> anyhow::Result<(PgPool, BlockListKey)> {
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let email_sender = SenderAdapter::from_config(&config.login_code_sender)?;
+    let image_store = StoreAdapter::from_config(&config.image_store)?;
 
     // Connect lazily: after startup, a database blip fails readiness, not the process.
     let pool = PgPoolOptions::new()
@@ -414,6 +415,7 @@ async fn serve() -> anyhow::Result<()> {
             public_origin: config.public_origin,
             email_sender,
             block_list_key: config.block_list_key,
+            image_store,
         })
         // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),

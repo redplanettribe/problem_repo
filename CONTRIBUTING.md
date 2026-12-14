@@ -141,6 +141,14 @@ To log in as `vecina`, press "Entrar", type that address, and read the **Login c
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
 
+### Pictures locally
+
+Production keeps the pictures of **Images** and **Avatars** in a private bucket ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)); the local stack needs no bucket and no keys.
+In `compose.yaml` the backend's `IMAGE_STORE` is `directory`, and `IMAGE_STORE_DIRECTORY` names `/srv/images`, where the Compose volume `image-store` is mounted, so each picture is a file on that volume.
+`just db-reset` empties it with the database, and `just down` keeps it as it keeps the database.
+`just prod-local` keeps its pictures on a volume of its own, `prod-image-store`, which it empties on every run as it starts its database empty.
+The tests keep pictures in memory and need nothing but Postgres.
+
 Before you open a pull request, run:
 
 ```sh

@@ -1,6 +1,6 @@
 # The decisions ADR 0004, ADR 0007, ADR 0008 and decision #26 encode in this root, checked against
-# a mocked apply, and those of ADR 0016 for login mail: no Sevalla key, no AWS credentials and no
-# state bucket are needed. random_password runs for real.
+# a mocked apply, those of ADR 0016 for login mail and those of ADR 0024 for the images bucket: no
+# Sevalla key, no AWS credentials and no state bucket are needed. random_password runs for real.
 
 mock_provider "sevalla" {
   # The records Sevalla asks for on DNS other than Cloudflare, as full names, grouped and in the
@@ -58,6 +58,20 @@ override_resource {
   target = sevalla_application.app
   values = {
     id = "app-id"
+  }
+}
+
+override_resource {
+  target = sevalla_object_storage.images
+  values = {
+    id          = "images-bucket-id"
+    endpoint    = "https://0123456789abcdef.r2.cloudflarestorage.com"
+    bucket_name = "problem-repo-images-1a2b3c"
+    access_key  = "example-image-store-key-id"
+    secret_key  = "example-image-store-secret"
+    # Public unless the configuration says otherwise, so images_bucket proves main.tf makes it
+    # private.
+    public_access = true
   }
 }
 
@@ -152,20 +166,24 @@ run "env_vars" {
     condition = {
       for key, env_var in sevalla_application_environment_variable.config : key => nonsensitive(env_var.value)
       } == {
-      SITE_URL              = "https://soluciones.redplanettribe.org"
-      API_INTERNAL_URL      = "http://127.0.0.1:8081"
-      RUST_LOG              = "info"
-      LOG_FORMAT            = "json"
-      PUBLIC_ORIGIN         = "https://soluciones.redplanettribe.org"
-      LOGIN_CODE_SENDER     = "ses"
-      AWS_REGION            = "us-east-1"
-      AWS_ACCESS_KEY_ID     = "AKIAEXAMPLEKEYID"
-      LOGIN_EMAIL_FROM      = "codigo@login.soluciones.redplanettribe.org"
-      SES_CONFIGURATION_SET = "problem-repo-login"
-      OPERATOR_EMAIL_TO     = "privacy@redplanettribe.org"
-      OPERATOR_EMAIL_FROM   = "avisos@login.soluciones.redplanettribe.org"
+      SITE_URL                  = "https://soluciones.redplanettribe.org"
+      API_INTERNAL_URL          = "http://127.0.0.1:8081"
+      RUST_LOG                  = "info"
+      LOG_FORMAT                = "json"
+      PUBLIC_ORIGIN             = "https://soluciones.redplanettribe.org"
+      LOGIN_CODE_SENDER         = "ses"
+      AWS_REGION                = "us-east-1"
+      AWS_ACCESS_KEY_ID         = "AKIAEXAMPLEKEYID"
+      LOGIN_EMAIL_FROM          = "codigo@login.soluciones.redplanettribe.org"
+      SES_CONFIGURATION_SET     = "problem-repo-login"
+      OPERATOR_EMAIL_TO         = "privacy@redplanettribe.org"
+      OPERATOR_EMAIL_FROM       = "avisos@login.soluciones.redplanettribe.org"
+      IMAGE_STORE               = "bucket"
+      IMAGE_STORE_ENDPOINT      = "https://0123456789abcdef.r2.cloudflarestorage.com"
+      IMAGE_STORE_BUCKET        = "problem-repo-images-1a2b3c"
+      IMAGE_STORE_ACCESS_KEY_ID = "example-image-store-key-id"
     }
-    error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info, LOG_FORMAT=json, the six plain login variables of spec #120 and the two Operator email addresses of spec #202."
+    error_message = "The plain env vars must be exactly SITE_URL, API_INTERNAL_URL, RUST_LOG=info, LOG_FORMAT=json, the six plain login variables of spec #120, the two Operator email addresses of spec #202 and the four plain image store variables of spec #281."
   }
 
   assert {
@@ -174,8 +192,8 @@ run "env_vars" {
   }
 
   assert {
-    condition     = keys(sevalla_application_environment_variable.secret) == ["AWS_SECRET_ACCESS_KEY", "BLOCK_LIST_KEY", "DATABASE_URL"]
-    error_message = "DATABASE_URL, AWS_SECRET_ACCESS_KEY and BLOCK_LIST_KEY, and nothing else, must be secret env vars."
+    condition     = keys(sevalla_application_environment_variable.secret) == ["AWS_SECRET_ACCESS_KEY", "BLOCK_LIST_KEY", "DATABASE_URL", "IMAGE_STORE_SECRET_ACCESS_KEY"]
+    error_message = "DATABASE_URL, AWS_SECRET_ACCESS_KEY, BLOCK_LIST_KEY and IMAGE_STORE_SECRET_ACCESS_KEY, and nothing else, must be secret env vars."
   }
 
   assert {
@@ -406,5 +424,46 @@ run "sending_key" {
   assert {
     condition     = output.ses_sender_key_created_at == "2026-12-09T12:00:00Z"
     error_message = "ses_sender_key_created_at must be the access key's creation time, for the weekly key-age check."
+  }
+}
+
+# The private bucket the API alone reads and writes (ADR 0024). Its guard against a plan that
+# destroys it is tests/refused/images-bucket.tftest.hcl.
+run "images_bucket" {
+  command = apply
+
+  assert {
+    condition     = sevalla_object_storage.images.public_access == false
+    error_message = "The images bucket must be private: no browser reaches it, the API serves every picture (ADR 0024)."
+  }
+
+  assert {
+    condition     = sevalla_object_storage.images.location == "enam"
+    error_message = "The images bucket must sit in enam, the location that matches the application's us-ashburn-1."
+  }
+}
+
+# Set from the bucket's attributes, apart from the AWS_* names SES owns (spec #281).
+run "image_store_env_vars" {
+  command = apply
+
+  assert {
+    condition = (
+      sevalla_application_environment_variable.config["IMAGE_STORE"].value == "bucket"
+      && sevalla_application_environment_variable.config["IMAGE_STORE_ENDPOINT"].value == sevalla_object_storage.images.endpoint
+      && sevalla_application_environment_variable.config["IMAGE_STORE_BUCKET"].value == sevalla_object_storage.images.bucket_name
+      && nonsensitive(sevalla_application_environment_variable.config["IMAGE_STORE_ACCESS_KEY_ID"].value == sevalla_object_storage.images.access_key)
+    )
+    error_message = "IMAGE_STORE must be bucket, and its endpoint, bucket and access key ID must come from the images bucket."
+  }
+
+  assert {
+    condition     = nonsensitive(sevalla_application_environment_variable.secret["IMAGE_STORE_SECRET_ACCESS_KEY"].value == sevalla_object_storage.images.secret_key)
+    error_message = "IMAGE_STORE_SECRET_ACCESS_KEY must be the images bucket's secret key."
+  }
+
+  assert {
+    condition     = issensitive(sevalla_application_environment_variable.secret["IMAGE_STORE_SECRET_ACCESS_KEY"].value)
+    error_message = "IMAGE_STORE_SECRET_ACCESS_KEY must never appear in a plan."
   }
 }

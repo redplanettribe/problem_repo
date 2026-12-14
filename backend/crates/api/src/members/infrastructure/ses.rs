@@ -12,8 +12,9 @@ use hyper_util::rt::TokioExecutor;
 use serde_json::json;
 use time::OffsetDateTime;
 
-use super::{login_email, operator_email, sigv4};
+use super::{login_email, operator_email};
 use crate::platform::config::SesConfig;
+use crate::sigv4;
 
 /// The path of the SES API v2 operation that sends one email.
 const SEND_EMAIL_PATH: &str = "/v2/email/outbound-emails";
@@ -155,6 +156,7 @@ impl SesSender {
             &sigv4::SignedRequest {
                 method: "POST",
                 path: SEND_EMAIL_PATH,
+                query: &[],
                 headers: &[
                     ("content-type", JSON),
                     ("host", &self.host),

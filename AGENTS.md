@@ -50,7 +50,7 @@ Run everything from the repository root.
 | docs | `just check-docs` | Relative links and anchors in the Markdown files, and every `just` command quoted in `README.md`, `CONTRIBUTING.md` and this file |
 | generated files | `just gen` | Rewrites `.sqlx/`, `backend/openapi.json` and the TypeScript API types; run it after changing a query, an API route or a migration |
 | local stack | `just dev` | Starts the stack, seeds sample **Problems**, **Members** and **Votes**, and prints the URL and how to log in; `just logs` follows it, `just down` stops it |
-| database | `just db-reset` | Erases the local database server, data volume included, and rebuilds it in production's `C` locale from the migrations and the seed; run it when `just check-backend` reports another locale |
+| database | `just db-reset` | Erases the local database server, data volume included, and the pictures in the image store, and rebuilds it in production's `C` locale from the migrations and the seed; run it when `just check-backend` reports another locale |
 
 `just` on its own lists every recipe.
 Never edit generated files (`.sqlx/`, `backend/openapi.json`, `frontend/lib/api-types.ts`, lockfiles) by hand; regenerate them with the tools above.

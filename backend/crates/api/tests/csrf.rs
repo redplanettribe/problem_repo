@@ -36,6 +36,7 @@ async fn send(method: Method, uri: &str, headers: &[(&str, &str)]) -> axum::resp
         public_origin: PUBLIC_ORIGIN.parse().unwrap(),
         email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
+        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
     })
     .oneshot(request.body(Body::empty()).unwrap())
     .await

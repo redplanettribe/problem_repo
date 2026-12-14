@@ -1,6 +1,7 @@
 //! What the router tests share: the app, a request as a browser on the site makes it, a
 //! **Member** who is already logged in and a person with a **Pending login**, so no test
-//! walks through the login flow, and the emails the app was asked to send.
+//! walks through the login flow, the emails the app was asked to send and the store it keeps
+//! pictures in.
 //!
 //! The Member, their Login, their session and the Pending login are stored by the same
 //! functions the API uses, so each token is hashed in one place.
@@ -13,9 +14,9 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
 use api::{
-    AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository,
-    PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
-    insert_member, login_cookie, router, session_cookie,
+    AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemoryStore,
+    PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
+    SessionToken, StoreAdapter, insert_member, login_cookie, router, session_cookie,
 };
 use axum::body::Body;
 use axum::extract::ConnectInfo;
@@ -61,11 +62,12 @@ pub fn block_list_key() -> BlockListKey {
     BlockListKey::new(BLOCK_LIST_KEY).unwrap()
 }
 
-/// The site as one test sees it: its database and the emails it was asked to send, **Login
-/// codes** and those to the **Operator**.
+/// The site as one test sees it: its database, the emails it was asked to send, **Login
+/// codes** and those to the **Operator**, and the store its pictures are kept in.
 pub struct Site {
     pub pool: PgPool,
     pub emails: RecordingSender,
+    pub images: MemoryStore,
 }
 
 impl Site {
@@ -73,6 +75,7 @@ impl Site {
         Self {
             pool: pool.clone(),
             emails: RecordingSender::default(),
+            images: MemoryStore::default(),
         }
     }
 
@@ -83,6 +86,7 @@ impl Site {
             public_origin: "http://localhost:3000".parse().unwrap(),
             email_sender: SenderAdapter::Recording(self.emails.clone()),
             block_list_key: block_list_key(),
+            image_store: StoreAdapter::Memory(self.images.clone()),
         }
     }
 
