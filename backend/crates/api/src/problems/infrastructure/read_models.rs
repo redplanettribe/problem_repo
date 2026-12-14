@@ -44,8 +44,11 @@ pub struct CategoryReadModel {
 /// A **Category** a Problem is filed under, as the reads of several Problems at once find it.
 #[derive(Debug)]
 pub struct FiledCategoryReadModel {
+    /// The Problem filed under it.
     pub problem_id: Uuid,
+    /// What names it in an address; never changed.
     pub slug: String,
+    /// Its Spanish name, which may change.
     pub name: String,
 }
 

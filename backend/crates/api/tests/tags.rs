@@ -167,3 +167,26 @@ async fn the_checks_come_in_the_order_title_description_place_categories_tags(po
     }
     assert_eq!(count(&pool, "problems").await, 0);
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_posts_at_once_with_the_same_new_tags_leave_one_row_each_and_both_carry_them(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    // The same two new Tags, typed in opposite orders.
+    let anas = format!("{FILED}&tags=Ciclov%C3%ADa%2C+Buses");
+    let betos = "title=Sin+buses+de+noche&description=Nada.&category=movilidad\
+                 &tags=buses%2C+ciclovia";
+
+    let (first, second) = tokio::join!(
+        post_problem_as(&pool, &ana, &anas),
+        post_problem_as(&pool, &beto, betos),
+    );
+
+    assert_eq!(first.status, StatusCode::SEE_OTHER);
+    assert_eq!(second.status, StatusCode::SEE_OTHER);
+    assert_eq!(count(&pool, "problems").await, 2);
+    assert_eq!(count(&pool, "tags").await, 2);
+    assert_eq!(count(&pool, "problem_tags").await, 4);
+}

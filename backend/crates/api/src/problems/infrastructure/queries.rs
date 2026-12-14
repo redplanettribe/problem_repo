@@ -325,20 +325,21 @@ pub async fn categories(pool: &PgPool) -> Result<Vec<CategoryReadModel>, sqlx::E
     .await
 }
 
-/// The **Categories** each of the Problems `problem_ids` is filed under, in the list's order,
-/// by the Problem's id; a Problem filed under none, as one posted before Categories existed,
-/// is not a key. The caller has already read the Problems, so whoever reads them sees them.
+/// The **Categories** each of `problems` is filed under, in the list's order, by the Problem's
+/// id; a Problem filed under none, as one posted before Categories existed, is not a key. The
+/// caller has already read the Problems, so whoever reads them sees them.
 pub async fn categories_of(
     pool: &PgPool,
-    problem_ids: &[Uuid],
+    problems: &[ProblemReadModel],
 ) -> Result<HashMap<Uuid, Vec<CategoryReadModel>>, sqlx::Error> {
+    let problem_ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
     let filed = sqlx::query_as!(
         FiledCategoryReadModel,
         "SELECT problem_id, slug, name
          FROM problem_categories JOIN categories ON slug = category_slug
          WHERE problem_id = ANY($1)
          ORDER BY problem_id, position",
-        problem_ids,
+        &problem_ids,
     )
     .fetch_all(pool)
     .await?;

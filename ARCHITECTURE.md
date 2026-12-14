@@ -544,12 +544,13 @@ crates/api/src/
       mod.rs
       routes.rs            the handlers (list, search, post_problem, edit_problem, remove_problem,
                            read, sitemap, categories, posting_state, cast_vote, withdraw_vote;
-                           public_page, the
-                           read of a Public page, served from public_page_routes() under
-                           /api/v1/members) and their #[utoipa::path] annotations
+                           public_page, the read of a Public page, served from
+                           public_page_routes() under /api/v1/members) and their
+                           #[utoipa::path] annotations
       requests.rs          the request DTOs (ProblemForm, what the form at /publicar posts,
                            built from its fields as pairs since `category` repeats;
-                           ProblemTextForm, what the edit form posts; VoteForm, what the pill posts, with `desde`; ListOrderParams, the
+                           ProblemTextForm, what the edit form posts; VoteForm, what the pill
+                           posts, with `desde`; ListOrderParams, the
                            list's `order`; SearchParams, a search's `q`); private to http
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
                            outcome codes their query strings carry
@@ -567,16 +568,20 @@ crates/api/src/
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full, with
                            its ProblemImageResponses and, for its poster, ImageAddingResponse,
-                           whether one more may be added and if not why,
-                           ProblemListItemResponse for the list, with the excerpt and no
-                           description, ProblemSearchResultsResponse for a search, the list's
+                           whether one more may be added and if not why, its CategoryResponses
+                           and its Tags, ProblemSummaryResponse, what every list shows of a
+                           Problem, with the excerpt and no description,
+                           ProblemListItemResponse for the list and search, a summary with its
+                           Categories, CategoryResponse for the list of Categories,
+                           ProblemSearchResultsResponse for a search, the list's
                            page with the words searched and whether its items are similar
                            rather than exact, ProblemSitemapEntryResponse for the sitemap,
                            PostingStateResponse for the form's read, with its refusal and wait,
                            PostedByResponse for Posted by, PublicPageResponse and
-                           PublicPageProblemResponse for a Public page), built with From,
-                           which adds the slug and the excerpt of the domain crate's `text` and
-                           the folded Username;
+                           PublicPageProblemResponse for a Public page, a summary and whether
+                           it is Hidden), built with From, or with a `new` or `each` that also
+                           takes each Problem's Categories, which add the slug and the excerpt
+                           of the domain crate's `text` and the folded Username;
                            private to http
     infrastructure/
       mod.rs
@@ -594,7 +599,9 @@ crates/api/src/
                            image_seen_by, whether a reader sees the Problem an Image hangs
                            from, which the Image's addresses answer by;
                            removed and removals_since, which read the records of Removed
-                           Problems for the Operator's commands)
+                           Problems for the Operator's commands; categories, the list in
+                           order; categories_of, the Categories of a page of Problems in one
+                           query; tags_of, one Problem's Tags by folded form)
                            and visible_problems!, the one place that decides which Problems a
                            read shows: every one not Hidden, and to the Member a Hidden one is
                            posted by, that one too; list, by_number and posted_by_member
@@ -602,7 +609,8 @@ crates/api/src/
       problem_repository.rs  PgProblemRepository, the sqlx implementation of ProblemRepository,
                            which reads problems directly, since it must find a Hidden one; a
                            post is one transaction that locks the Member's row, looks for the
-                           same Problem posted before and inserts; the form's read takes the
+                           same Problem posted before and inserts it, its Categories and its
+                           Tags, creating a Tag nobody has used; the form's read takes the
                            same counts without a lock; the caps count the records of Removed
                            Problems with the rows; a removal deletes the row, its Votes, its
                            Reports and its Images' rows, answering their keys, and inserts the
@@ -613,7 +621,8 @@ crates/api/src/
                            among those anyone can see; the removal reaches every Problem
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            ProblemImageReadModel, ProblemSitemapEntryReadModel,
-                           PostedByMemberCountReadModel, ProblemSearchReadModel)
+                           PostedByMemberCountReadModel, ProblemSearchReadModel,
+                           CategoryReadModel, FiledCategoryReadModel)
   reports/                 the Reports feature, a write that copies members/; its route is
                            merged into the Problems' in app.rs, since a Report hangs from one
     mod.rs                 re-exports routes(), clean_up and the Operator's command
@@ -637,7 +646,8 @@ crates/api/src/
                            a Report records it
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
-                           the page, mostly in its *_outcome.rs
+                           the page, mostly in its *_outcome.rs; percent_encoded, for what a
+                           person typed that travels back in its query string
     upload_form.rs         read_upload(): the multipart body of an upload, an Image's
                            `description` then `file` or an Avatar's `file`, read to its end; a
                            file part that never ends is TooHeavy, a body Next.js cut above
@@ -962,9 +972,9 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 |---|---|---|
 | `domain` | Pure unit tests through the constructors and accessors: no database, no async | The entity's own file, in `#[cfg(test)] mod tests` |
 | `application` | Unit tests of each use case against a handwritten in-memory fake of its port, with the time passed in; no mocking crate, and `pollster::block_on` instead of an async runtime | The use case's own file in `crates/domain`; the fakes are in the feature's `application/fakes.rs` |
-| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, editing one in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, deleting one, a maintainer erasing one with `backend image remove`, and a **Problem's** removal erasing its **Images**, in `tests/image_deleting.rs`, the hourly cleanup deleting the objects no row points at and pruning the upload log in `tests/image_cleanup.rs`, setting and removing an **Avatar**, its address, its caps, the reads that carry it, leaving the site erasing it and a maintainer removing it with `backend member remove-avatar`, in `tests/avatar.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, dropping the rows whose picture is missing after a restore with `backend image reconcile` in `tests/image_reconcile.rs`, the dev seed's sample pictures, what the reads and addresses then answer and seeding them again, in `tests/seed_pictures.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
+| `infrastructure` and `http` | The router driven in process against a freshly migrated Postgres per test (`#[sqlx::test(migrator = "api::MIGRATOR")]`), asserting on the HTTP response, and on the database itself where the schema holds the rule. A test that needs a logged-in **Member** takes the cookie from `common::logged_in_member`, and one that needs a **Pending login** from `common::pending_login`; it reads a **Login code**, or an email to the **Operator**, from `common::Site`'s `Recording` sender, never from a log, and moves time by rewriting a row's timestamps, never by sleeping | `crates/api/tests/<feature>.rs`; asking for a **Login code** is in `tests/login.rs`, logging in with one in `tests/login_code.rs`, landing where a login on the way somewhere was going in `tests/login_destination.rs`, becoming a **Member** in `tests/become_member.rs`, accepting a changed **Privacy notice** in `tests/consent.rs`, leaving the site in `tests/leave.rs`, sending, listing and cleaning up **Reports** in `tests/reports.rs`, hiding a **Problem** and showing it again in `tests/hiding.rs`, posting one in `tests/posting.rs`, filing it under **Categories** and the list of them in `tests/categories.rs`, tagging it in `tests/tags.rs`, editing one in `tests/editing.rs`, adding an **Image** to one, where each outcome lands, what the store then holds and what the read shows, in `tests/images.rs`, deleting one, a maintainer erasing one with `backend image remove`, and a **Problem's** removal erasing its **Images**, in `tests/image_deleting.rs`, the hourly cleanup deleting the objects no row points at and pruning the upload log in `tests/image_cleanup.rs`, setting and removing an **Avatar**, its address, its caps, the reads that carry it, leaving the site erasing it and a maintainer removing it with `backend member remove-avatar`, in `tests/avatar.rs`, removing one, by its poster or with `backend problem remove`, and what a **Removed** one still counts toward in `tests/removing.rs`, listing the removals and applying them again after a restore in `tests/removals_after_a_restore.rs`, dropping the rows whose picture is missing after a restore with `backend image reconcile` in `tests/image_reconcile.rs`, the dev seed's sample pictures, what the reads and addresses then answer and seeding them again, in `tests/seed_pictures.rs`, **Posted by** and whether the reader posted it in `tests/posted_by.rs`, the **Public page's** read in `tests/public_page.rs`, searching **Problems** by keyword, the similar **Problems** a search that matches nothing answers, and the dev seed's words for every state of search, in `tests/search.rs`, the sample of titles and typos that fixes the threshold of similar **Problems** in `tests/similar_problems.rs`, casting and withdrawing a **Vote**, the count of **Votes** in the reads, the list ordered by them and removing a **Blocked** **Member's** **Votes** in `tests/votes.rs`, blocking a **Member** in `tests/blocking.rs`, and the block list, leaving **Blocked** and coming back, in `tests/block_list.rs` |
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
-| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, an upload of an **Image** or of an **Avatar**, a deletion of one with a store that fails, the cleanup of pictures, a **Member's** removal of a **Problem**, `backend problem remove`, `backend image remove`, `backend member remove-avatar`, `backend image reconcile` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `avatar_logging.rs`, `image_delete_logging.rs`, `image_cleanup_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `picture_command_logging.rs`, `reconcile_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
+| The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, an upload of an **Image** or of an **Avatar**, a deletion of one with a store that fails, the cleanup of pictures, a post with **Categories** and **Tags**, a **Member's** removal of a **Problem**, `backend problem remove`, `backend image remove`, `backend member remove-avatar`, `backend image reconcile` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `avatar_logging.rs`, `image_delete_logging.rs`, `image_cleanup_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `picture_command_logging.rs`, `reconcile_command_logging.rs`, `search_logging.rs`, `tag_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store and each of the bucket's variables among it, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, that an unknown `member` subcommand prints the usage line, which names `member remove-votes`, and that `image remove` refuses a key it cannot read, and it and `member remove-avatar` run without one or without a **Username** print the usage line, as `image reconcile` does given any argument | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
@@ -983,7 +993,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 1. `http/routes.rs`: the `list` handler parses the query string into a `PageRequest` and a `ListOrderParams`, `newest` (the default) or `votes`, and calls the read queries with `page.limit()`, `page.offset()`, the order and the `CurrentMember` if there is one.
 2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
    Each **Problem's** `votes` is a count of the rows of `votes`, a **Blocked** **Member's** included, with no counter column, and `votedByMe` says whether the reader holds one; ordered by **Votes**, equal counts go newest first.
-3. `http/responses.rs`: `ProblemListItemResponse` is built with `From<ProblemReadModel>` and serialized; the read of one **Problem** builds `ProblemResponse` with `ProblemResponse::new`, from its read model and its **Images**.
+3. `http/responses.rs`: `ProblemSummaryResponse` is built with `From<ProblemReadModel>`, and `ProblemListItemResponse::each` adds each **Problem's** **Categories**, read by `categories_of` in one query for the page; the read of one **Problem** builds `ProblemResponse` with `ProblemResponse::new`, from its read model and its **Images**.
    It is named `Problem` in the contract (`#[schema(as = Problem)]`) and `ProblemResponse` in Rust, so it cannot be confused with the entity.
    The list answers `ProblemListItemResponse` instead (`ProblemListItem` in the contract): the same **Problem** with its excerpt and without its description, which only the read of one **Problem** returns.
    The slug and the excerpt are rules, so that `From` calls `domain::text::slug` and `domain::text::excerpt`: the one place a read touches the `domain` crate.

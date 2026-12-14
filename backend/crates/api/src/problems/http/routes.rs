@@ -188,8 +188,7 @@ async fn list(
     )
     .await?;
     let total = infrastructure::count(&state.pool).await?;
-    let ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
-    let categories = infrastructure::categories_of(&state.pool, &ids).await?;
+    let categories = infrastructure::categories_of(&state.pool, &problems).await?;
     let items = ProblemListItemResponse::each(problems, categories);
     Ok(Json(Page::new(page, items, total)))
 }
@@ -261,8 +260,7 @@ async fn search(
         fell_back = found.fell_back(),
         "a search ran"
     );
-    let ids: Vec<Uuid> = found.problems().iter().map(|problem| problem.id).collect();
-    let categories = infrastructure::categories_of(&state.pool, &ids).await?;
+    let categories = infrastructure::categories_of(&state.pool, found.problems()).await?;
     Ok(Json(ProblemSearchResultsResponse::new(
         found, page, query, categories,
     )))
@@ -318,7 +316,7 @@ async fn read(
     let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    let categories = infrastructure::categories_of(&state.pool, &[problem.id])
+    let categories = infrastructure::categories_of(&state.pool, std::slice::from_ref(&problem))
         .await?
         .remove(&problem.id)
         .unwrap_or_default();
@@ -580,7 +578,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
             Ok(posting_outcome::blocked())
         }
         PostProblemError::Refused(error) => Ok(posting_outcome::refused(error)),
-        // Never which Category or Tag: a Tag can hold a name.
+        // Logged nowhere, since a Tag can hold a name; only the form is told which Tag.
         PostProblemError::Categories(error) => Ok(posting_outcome::categories_refused(error)),
         PostProblemError::Tags(error) => Ok(posting_outcome::tags_refused(&error)),
         PostProblemError::Duplicate(number) => Ok(posting_outcome::duplicate(number)),

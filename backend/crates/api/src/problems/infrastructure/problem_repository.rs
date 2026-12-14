@@ -587,9 +587,12 @@ async fn tag_with(
     if tags.as_slice().is_empty() {
         return Ok(());
     }
-    let (ids, (folded, display)): (Vec<Uuid>, (Vec<&str>, Vec<&str>)) = tags
-        .as_slice()
-        .iter()
+    // Inserted in order of folded form, so two posts creating the same new Tags wait on them
+    // in the same order and never deadlock.
+    let mut sorted: Vec<_> = tags.as_slice().iter().collect();
+    sorted.sort_unstable_by_key(|tag| tag.folded());
+    let (ids, (folded, display)): (Vec<Uuid>, (Vec<&str>, Vec<&str>)) = sorted
+        .into_iter()
         .map(|tag| (Uuid::now_v7(), (tag.folded(), tag.display())))
         .unzip();
     sqlx::query!(
