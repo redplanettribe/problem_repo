@@ -7,18 +7,15 @@
 
 mod common;
 
-use api::{
-    ProblemToHide, StoreAdapter, hide_problem_by_number, problem_number_given,
-    unhide_problem_by_number,
-};
+use api::{StoreAdapter, problem_number_given, unhide_problem_by_number};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, image_form, logged_in_member,
-    multipart_type, picture, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
+    logged_in_member, multipart_type, picture, send,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -115,12 +112,6 @@ async fn lose_the_objects(site: &Site, key: &str) {
     for size in SIZES {
         store.delete(&object(key, size)).await.unwrap();
     }
-}
-
-/// What `backend problem hide --number 1 --reason personal-data` runs.
-async fn hide_the_first(pool: &PgPool) {
-    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 /// What `backend problem unhide --number 1` runs.

@@ -10,24 +10,20 @@
 
 mod common;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use api::{
     EmailToOperator, MemberCommandError, MemberToBlock, StoreAdapter, block_by_username,
     leave_by_username, remove_avatar_by_username,
 };
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use domain::images::application::ObjectStore;
 use domain::members::MemberId;
-use http_body_util::{BodyExt, Channel};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, avatar_form, from_the_site, logged_in_member,
-    multipart_type, picture,
+    multipart_type, picture, stored_keys, upload_in_pieces,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -112,20 +108,6 @@ async fn fetch(site: &Site, key: &str) -> TestResponse {
         None,
     )
     .await
-}
-
-/// The key of every object `site`'s store holds, in order.
-async fn stored_keys(site: &Site) -> Vec<String> {
-    let store = StoreAdapter::Memory(site.images.clone());
-    let mut keys: Vec<String> = store
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|object| object.key)
-        .collect();
-    keys.sort();
-    keys
 }
 
 /// How many changes of **Avatar** the upload log holds.
@@ -659,36 +641,6 @@ async fn the_changes_of_a_member_who_left_still_count_toward_the_sites_caps(pool
 // The whole body is read before anything is refused, or Node answers its bare 500 in place of
 // the 303 (spec #281, "What is accepted").
 
-/// Sends `body` as the form that sets the **Avatar**, as `cookie`'s Member or nobody, in pieces
-/// of 4 KiB, and answers the response and how many of the body's bytes the route read.
-async fn upload_in_pieces(
-    site: &Site,
-    cookie: Option<&str>,
-    body: Vec<u8>,
-) -> (TestResponse, usize) {
-    let (mut sender, channel) = Channel::<Bytes, std::convert::Infallible>::new(1);
-    let pieces: Vec<Bytes> = body.chunks(4096).map(Bytes::copy_from_slice).collect();
-    tokio::spawn(async move {
-        for piece in pieces {
-            if sender.send_data(piece).await.is_err() {
-                break;
-            }
-        }
-    });
-    let read = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&read);
-    let body = channel.map_frame(move |frame| {
-        if let Some(data) = frame.data_ref() {
-            counted.fetch_add(data.len(), Ordering::SeqCst);
-        }
-        frame
-    });
-    let response = site
-        .send_from(NODE_PEER, setting(Body::new(body), cookie))
-        .await;
-    (response, read.load(Ordering::SeqCst))
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn every_refusal_lands_on_its_page_with_the_whole_body_read(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
@@ -712,8 +664,10 @@ async fn every_refusal_lands_on_its_page_with_the_whole_body_read(pool: PgPool) 
         (Some(&ana.cookie), &unreadable, "/perfil?error=ilegible"),
     ];
     for (cookie, body, location) in cases {
-        let (response, read) =
-            upload_in_pieces(&site, cookie.map(String::as_str), body.clone()).await;
+        let (response, read) = upload_in_pieces(&site, body.clone(), |body| {
+            setting(body, cookie.map(String::as_str))
+        })
+        .await;
 
         assert_sent_to(&response, location);
         assert_eq!(read, body.len(), "{location}");

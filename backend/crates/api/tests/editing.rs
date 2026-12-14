@@ -8,13 +8,15 @@
 
 mod common;
 
-use api::{MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number};
+use api::{MemberToBlock, block_by_username};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, logged_in_member, send,
+};
 
 const FORM: &str = "application/x-www-form-urlencoded";
 
@@ -399,12 +401,6 @@ async fn the_poster_of_a_hidden_problem_is_sent_to_its_page_and_nothing_changes(
 
     assert_sent_to(&response, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(stored(&pool).await, before);
-}
-
-/// What `backend problem hide --number 1 --reason personal-data` runs.
-async fn hide_the_first(pool: &PgPool) {
-    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 // Nobody but the poster edits.

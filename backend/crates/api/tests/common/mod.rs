@@ -11,20 +11,23 @@
 
 use std::io;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use api::{
     AppState, BlockListKey, CONSENT_VERSION, JpegCleaner, LOGIN_COOKIE, LoginToken, MemoryStore,
-    PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
-    SessionToken, StoreAdapter, insert_member, login_cookie, router, session_cookie,
+    PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender, SESSION_COOKIE,
+    SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number, insert_member, login_cookie,
+    router, session_cookie,
 };
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::header::{self, HeaderMap};
 use axum::http::{Method, Request, StatusCode};
+use domain::images::application::ObjectStore;
 use domain::members::application::{LoginAttemptRepository, start_session};
 use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
-use http_body_util::BodyExt;
+use http_body_util::{BodyExt, Channel};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -122,6 +125,20 @@ impl Site {
     }
 }
 
+/// The key of every object `site`'s store holds, in order.
+pub async fn stored_keys(site: &Site) -> Vec<String> {
+    let store = StoreAdapter::Memory(site.images.clone());
+    let mut keys: Vec<String> = store
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|object| object.key)
+        .collect();
+    keys.sort();
+    keys
+}
+
 /// A request as a browser on the site's own pages makes it, to be finished with a body.
 pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder {
     Request::builder()
@@ -141,6 +158,40 @@ pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>
     Site::new(pool)
         .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
         .await
+}
+
+/// Sends `body` from Node, in pieces of 4 KiB, as the body of the request `request` wraps it
+/// in, and answers the response and how many of the body's bytes the route read.
+pub async fn upload_in_pieces(
+    site: &Site,
+    body: Vec<u8>,
+    request: impl FnOnce(Body) -> Request<Body>,
+) -> (TestResponse, usize) {
+    let (mut sender, channel) = Channel::<Bytes, std::convert::Infallible>::new(1);
+    let pieces: Vec<Bytes> = body.chunks(4096).map(Bytes::copy_from_slice).collect();
+    tokio::spawn(async move {
+        for piece in pieces {
+            if sender.send_data(piece).await.is_err() {
+                break;
+            }
+        }
+    });
+    let read = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&read);
+    let body = channel.map_frame(move |frame| {
+        if let Some(data) = frame.data_ref() {
+            counted.fetch_add(data.len(), Ordering::SeqCst);
+        }
+        frame
+    });
+    let response = site.send_from(NODE_PEER, request(Body::new(body))).await;
+    (response, read.load(Ordering::SeqCst))
+}
+
+/// What `backend problem hide --number 1 --reason personal-data` runs.
+pub async fn hide_the_first(pool: &PgPool) {
+    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
+    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 /// A **Member** logged in on one device.

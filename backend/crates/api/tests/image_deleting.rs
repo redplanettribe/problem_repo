@@ -11,18 +11,17 @@
 mod common;
 
 use api::{
-    ImageCommandError, ImageToRemove, MemberToBlock, ProblemToHide, ProblemToRemove, StoreAdapter,
-    block_by_username, hide_problem_by_number, remove_image_by_key, remove_problem_by_number,
+    ImageCommandError, ImageToRemove, MemberToBlock, ProblemToRemove, StoreAdapter,
+    block_by_username, remove_image_by_key, remove_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
-use domain::images::application::ObjectStore;
 use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, image_form, logged_in_member,
-    multipart_type, picture, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
+    logged_in_member, multipart_type, picture, send, stored_keys,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -117,20 +116,6 @@ async fn keys_read(pool: &PgPool, cookie: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// The key of every object `site`'s store holds, in order.
-async fn stored_keys(site: &Site) -> Vec<String> {
-    let store = StoreAdapter::Memory(site.images.clone());
-    let mut keys: Vec<String> = store
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|object| object.key)
-        .collect();
-    keys.sort();
-    keys
-}
-
 /// The two objects of the **Image** keyed `key`, in the store's order.
 fn objects_of(key: &str) -> Vec<String> {
     vec![
@@ -190,12 +175,6 @@ async fn block(pool: &PgPool, username: &str) {
     block_by_username(pool, &common::block_list_key(), &block)
         .await
         .unwrap();
-}
-
-/// What `backend problem hide --number 1 --reason personal-data` runs.
-async fn hide_the_first(pool: &PgPool) {
-    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 // Deleting.

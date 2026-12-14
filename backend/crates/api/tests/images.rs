@@ -8,23 +8,17 @@
 
 mod common;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-use api::{
-    EmailToOperator, MemberToBlock, ProblemToHide, StoreAdapter, block_by_username,
-    hide_problem_by_number,
-};
-use axum::body::{Body, Bytes};
+use api::{EmailToOperator, MemberToBlock, StoreAdapter, block_by_username};
+use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use domain::images::application::ObjectStore;
-use http_body_util::{BodyExt, Channel};
 use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, image_form, image_form_up_to_the_file,
-    logged_in_member, multipart_type, picture, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
+    image_form_up_to_the_file, logged_in_member, multipart_type, picture, send, stored_keys,
+    upload_in_pieces,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -92,20 +86,6 @@ async fn read(pool: &PgPool, cookie: Option<&str>) -> Value {
     response.body
 }
 
-/// The key of every object `site`'s store holds, in order.
-async fn stored_keys(site: &Site) -> Vec<String> {
-    let store = StoreAdapter::Memory(site.images.clone());
-    let mut keys: Vec<String> = store
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|object| object.key)
-        .collect();
-    keys.sort();
-    keys
-}
-
 /// The bytes `site`'s store holds under `key`.
 async fn stored(site: &Site, key: &str) -> Option<Vec<u8>> {
     StoreAdapter::Memory(site.images.clone())
@@ -156,12 +136,6 @@ async fn block(pool: &PgPool, username: &str) {
     block_by_username(pool, &common::block_list_key(), &block)
         .await
         .unwrap();
-}
-
-/// What `backend problem hide --number 1 --reason personal-data` runs.
-async fn hide_the_first(pool: &PgPool) {
-    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 /// Moves every **Member's** consent to the **Privacy notice** before the one in force.
@@ -896,36 +870,6 @@ async fn a_form_with_no_file_is_a_bad_request(pool: PgPool) {
 // The whole body is read before anything is refused, or Node answers its bare 500 in place of
 // the 303 (spec #281, "What is accepted").
 
-/// Sends `body` to the **Problem** numbered 1 as `cookie`'s Member, or nobody, in pieces of
-/// 4 KiB, and answers the response and how many of the body's bytes the route read.
-async fn upload_in_pieces(
-    site: &Site,
-    cookie: Option<&str>,
-    body: Vec<u8>,
-) -> (TestResponse, usize) {
-    let (mut sender, channel) = Channel::<Bytes, std::convert::Infallible>::new(1);
-    let pieces: Vec<Bytes> = body.chunks(4096).map(Bytes::copy_from_slice).collect();
-    tokio::spawn(async move {
-        for piece in pieces {
-            if sender.send_data(piece).await.is_err() {
-                break;
-            }
-        }
-    });
-    let read = Arc::new(AtomicUsize::new(0));
-    let counted = Arc::clone(&read);
-    let body = channel.map_frame(move |frame| {
-        if let Some(data) = frame.data_ref() {
-            counted.fetch_add(data.len(), Ordering::SeqCst);
-        }
-        frame
-    });
-    let response = site
-        .send_from(NODE_PEER, uploading("1", Body::new(body), cookie))
-        .await;
-    (response, read.load(Ordering::SeqCst))
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_read(pool: PgPool) {
     ana_and_her_problem(&pool).await;
@@ -949,8 +893,10 @@ async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_rea
         ),
     ];
     for (cookie, location) in cases {
-        let (response, read) =
-            upload_in_pieces(&site, cookie.map(String::as_str), body.clone()).await;
+        let (response, read) = upload_in_pieces(&site, body.clone(), |body| {
+            uploading("1", body, cookie.map(String::as_str))
+        })
+        .await;
 
         assert_sent_to(&response, location);
         assert_eq!(read, body.len(), "{location}");
@@ -966,12 +912,18 @@ async fn the_refusals_of_consent_and_of_a_hidden_problem_come_with_the_whole_bod
     let site = Site::new(&pool);
 
     hide_the_first(&pool).await;
-    let (hidden, read) = upload_in_pieces(&site, Some(&ana.cookie), body.clone()).await;
+    let (hidden, read) = upload_in_pieces(&site, body.clone(), |body| {
+        uploading("1", body, Some(&ana.cookie))
+    })
+    .await;
     assert_sent_to(&hidden, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(read, body.len());
 
     consent_to_the_older_notice(&pool).await;
-    let (consent, read) = upload_in_pieces(&site, Some(&ana.cookie), body.clone()).await;
+    let (consent, read) = upload_in_pieces(&site, body.clone(), |body| {
+        uploading("1", body, Some(&ana.cookie))
+    })
+    .await;
     assert_sent_to(&consent, "/privacidad/aceptar");
     assert_eq!(read, body.len());
 }

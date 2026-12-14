@@ -10,12 +10,12 @@ mod common;
 
 use api::{SeededPictures, StoreAdapter, seed_pictures};
 use axum::http::{Method, StatusCode, header};
-use domain::images::application::ObjectStore;
 use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
     NODE_PEER, Site, from_the_site, image_form, multipart_type, picture, seeded_vecina, send,
+    stored_keys,
 };
 
 /// Seeds the sample pictures into `site`, as `just seed` does after `dev.sql`.
@@ -61,20 +61,6 @@ async fn fetch(site: &Site, uri: &str, cookie: Option<&str>) -> StatusCode {
     site.send_from(NODE_PEER, request.body(axum::body::Body::empty()).unwrap())
         .await
         .status
-}
-
-/// The key of every object `site`'s store holds, in order.
-async fn stored_keys(site: &Site) -> Vec<String> {
-    let store = StoreAdapter::Memory(site.images.clone());
-    let mut keys: Vec<String> = store
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|object| object.key)
-        .collect();
-    keys.sort();
-    keys
 }
 
 /// The name of every object a row points at now, in order.
