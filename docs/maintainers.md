@@ -94,10 +94,8 @@ A database backup restored later brings back the **Problems** removed after it w
 A **Report** is about a **Problem**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
 When the **Problem** itself is fine, erase that **Image** and leave the rest:
 
-1. Hide the **Problem** at once, with `backend problem hide` and the reason the **Report** gives, as [hiding](#hiding-a-problem) says.
-   From the next request every one of its **Images** answers `404` to everyone but its poster, by its own address too, so this one step meets [the legal clock](#moderation).
-2. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the **Problem's** page opens.
-   Once the **Problem** is **Hidden**, its page answers `404` to a maintainer too, so note the keys before hiding, or read them in the production database's SQL studio in Sevalla, in upload order:
+1. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the **Problem's** page opens.
+   Once the **Problem** is **Hidden**, its page answers `404` to a maintainer too, so note the key before hiding it, or read the keys in the production database's SQL studio in Sevalla, in upload order:
 
    ```sql
    SELECT key, description, added_at FROM problem_images
@@ -105,6 +103,8 @@ When the **Problem** itself is fine, erase that **Image** and leave the rest:
    ORDER BY added_at, key;
    ```
 
+2. Hide the **Problem** at once, with `backend problem hide` and the reason the **Report** gives, as [hiding](#hiding-a-problem) says.
+   From the next request every one of its **Images** answers `404` to everyone but its poster, by its own address too, so this one step meets [the legal clock](#moderation).
 3. Once the **Report** holds, erase it, in the production container:
 
    ```sh
@@ -411,11 +411,12 @@ A failure is logged at error, "the cleanup could not delete the pictures no row 
 
 ### If the bucket's S3 keys leak
 
-**Unproven: nobody has done this yet.** Whoever does it first corrects this section with what actually happened.
+**Unproven: nobody has done this yet.**
+Whoever does it first corrects this section with what actually happened.
 
 `IMAGE_STORE_ACCESS_KEY_ID` and `IMAGE_STORE_SECRET_ACCESS_KEY` read and write the whole bucket: whoever holds them can fetch every picture, those of **Hidden** **Problems** included, and put or delete any object.
 They reach nothing else: not the database, not the application.
-Sevalla returns them only when it creates a bucket, and the provider has no way to roll them, so the only new keys Terraform can follow are a new bucket's:
+Sevalla returns them only when it creates a bucket, and the Terraform provider has no way to roll them, so the only new keys Terraform can follow are a new bucket's:
 
 1. In a pull request, declare a second bucket beside `sevalla_object_storage.images` in `infra/production/`, with its own guard, and scope the CI keys' `OBJECT_STORAGE:READ` in `infra/access/` to it too; apply both by hand, as the README's maintainer-local apply does.
    The application still uses the old bucket.
@@ -425,7 +426,7 @@ Sevalla returns them only when it creates a bucket, and the provider has no way 
 5. Last, in a third maintainer-local apply, remove the old bucket's guard and the old bucket, which deletes it with every object in it and makes the leaked keys worthless.
 
 Until step 5 the leaked keys still work; if a picture is known to be at risk, erase it first.
-If Sevalla's dashboard turns out to regenerate a bucket's keys, that is quicker, but Terraform's state keeps the old ones and the next apply would set them back on the application.
+Sevalla's own API can roll a bucket's S3 keys (`OBJECT_STORAGE:UPDATE` allows it, [ADR 0004](adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)), and that is quicker, but Terraform's state keeps the old ones and the next apply would set them back on the application.
 
 ### No CDN or edge caching for the application
 
