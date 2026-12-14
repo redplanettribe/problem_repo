@@ -1,17 +1,24 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
-import { listProblems } from "@/lib/api/problems";
 import { currentMember } from "@/lib/api/members";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
+import { listOf } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { EmptyState } from "./_components/empty-state";
-import { OrderLinks } from "./_components/order-links";
-import { ProblemList } from "@/components/problem-list";
+import { ListPage } from "@/components/list-page";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const [t, openGraph] = await Promise.all([
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}): Promise<Metadata> {
+  const query = await searchParams;
+  // Read here too, so a `pagina` that names no page of the list is the 404 page with its real
+  // status, as on /buscar, before the page renders anything.
+  const [, t, openGraph] = await Promise.all([
+    listOf(query),
     getTranslations(),
     siteOpenGraph(),
   ]);
@@ -22,7 +29,8 @@ export async function generateMetadata(): Promise<Metadata> {
     // The layout's title template only reaches child segments, not this page.
     title: { absolute: `${title} | ${siteName}` },
     description,
-    // The list by Votes is the same list in another order, so `/` is its canonical address too.
+    // The list by Votes is the same list in another order, and a later page the same list
+    // further on, so `/` is the canonical address of every page in either order.
     alternates: { canonical: "/" },
     openGraph: {
       ...openGraph,
@@ -34,18 +42,14 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-type SearchParams = Promise<Record<string, string | string[] | undefined>>;
-
 export default async function HomePage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
   const query = await searchParams;
-  // Any `orden` but `votos` is the default order, newest first.
-  const byVotes = query.orden === "votos";
-  const [problems, member, t] = await Promise.all([
-    listProblems(byVotes ? "votes" : "newest"),
+  const [{ view, page, list }, member, t] = await Promise.all([
+    listOf(query),
     currentMember(),
     getTranslations("HomePage"),
   ]);
@@ -76,38 +80,21 @@ export default async function HomePage({
   const voteBlocked = member !== null && query.error === "voto-bloqueado";
 
   return (
-    <main className="page">
-      {notice && (
-        <p className="form-status" role="status">
-          {notice}
-        </p>
-      )}
-      {voteBlocked && <VoteBlockedNotice />}
-      <header className="page-header list-header">
-        <div>
-          <h1>{t("heading")}</h1>
-          <p>{t("intro")}</p>
-        </div>
-        {/* Also the empty list's call to action, so the empty state needs no button of its own. */}
-        <Link className="button" href="/publicar">
-          {t("post")}
-        </Link>
-      </header>
-      {problems.length === 0 ? (
-        <EmptyState />
-      ) : (
+    <ListPage
+      view={view}
+      page={page}
+      list={list}
+      loggedIn={member !== null}
+      notices={
         <>
-          <OrderLinks byVotes={byVotes} />
-          {/* Logged out, the pill leads to the login page, and logging in lands back on the list newest first by
-              default, and on the list by Votes with `destino=mas-votados`. */}
-          <ProblemList
-            problems={problems}
-            loggedIn={member !== null}
-            from={byVotes ? "mas-votados" : "lista"}
-            loginPath={byVotes ? "/entrar?destino=mas-votados" : "/entrar"}
-          />
+          {notice && (
+            <p className="form-status" role="status">
+              {notice}
+            </p>
+          )}
+          {voteBlocked && <VoteBlockedNotice />}
         </>
-      )}
-    </main>
+      }
+    />
   );
 }

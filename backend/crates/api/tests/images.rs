@@ -319,6 +319,7 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
         assert_eq!(
             fields,
             [
+                "categories",
                 "createdAt",
                 "excerpt",
                 "id",
@@ -641,7 +642,9 @@ async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool
     let posting = from_the_site(Method::POST, "/api/v1/problems")
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header(header::COOKIE, &beto.cookie)
-        .body(Body::from("title=Un+bache&description=En+la+esquina."))
+        .body(Body::from(
+            "title=Un+bache&description=En+la+esquina.&category=salud",
+        ))
         .unwrap();
     let posted = site.send_from(NODE_PEER, posting).await;
 

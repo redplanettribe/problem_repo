@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM refused_tags WHERE folded = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "622bc2ee6d2c41b33a1f3e5bac6d9a907c77a81d0be8a4e544b0af0f92b14774"
+}

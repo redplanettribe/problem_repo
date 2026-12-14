@@ -231,8 +231,7 @@ async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_cou
         }
     }
     let sitemap = send(&pool, Method::GET, "/api/v1/problems/sitemap", None).await;
-    let numbers: Vec<&Value> = sitemap
-        .body
+    let numbers: Vec<&Value> = sitemap.body["problems"]
         .as_array()
         .unwrap()
         .iter()
@@ -277,6 +276,72 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
     assert_eq!(record["hidden_reason"], Value::Null);
     assert!(recorded_dates_are(&pool, "1 hour").await, "{record:?}");
     assert_no_text(&records);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_leaves_none_of_its_links_and_no_row_for_a_tag_it_alone_carried(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let jose = logged_in_member(&pool, "José").await;
+    post(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Nada.&category=seguridad&category=servicios-basicos\
+         &tags=Chillogallo%2C+buses",
+    )
+    .await;
+    post(
+        &pool,
+        &jose,
+        "title=Sin+buses&description=Nada.&category=movilidad&tags=Buses",
+    )
+    .await;
+
+    remove(&pool, &ana).await;
+
+    let links_of_another = "SELECT count(*) FROM problem_categories
+                            JOIN problems ON problems.id = problem_id WHERE number <> 2";
+    let tags_of_another = "SELECT count(*) FROM problem_tags
+                           JOIN problems ON problems.id = problem_id WHERE number <> 2";
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM problem_categories").await,
+        1
+    );
+    assert_eq!(count(&pool, links_of_another).await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM problem_tags").await, 1);
+    assert_eq!(count(&pool, tags_of_another).await, 0);
+    let tags: Vec<String> = sqlx::query_scalar("SELECT display FROM tags")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(tags, ["buses"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainers_removal_of_a_hidden_problem_deletes_the_tag_only_it_carried(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    post(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Nada.&category=seguridad&tags=Chillogallo",
+    )
+    .await;
+    hide_the_first(&pool, "").await;
+
+    let problem = ProblemToRemove::read("1", "personal-data").unwrap();
+    remove_problem_by_number(
+        &pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(count(&pool, "SELECT count(*) FROM tags").await, 0);
+    assert_eq!(count(&pool, "SELECT count(*) FROM problem_tags").await, 0);
+    assert_eq!(
+        count(&pool, "SELECT count(*) FROM problem_categories").await,
+        0
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -447,7 +512,7 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
     let response = post(
         &pool,
         &ana,
-        "title=Baches+en+la+calle&description=Desde+enero.",
+        "title=Baches+en+la+calle&description=Desde+enero.&category=salud",
     )
     .await;
 
@@ -463,7 +528,7 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
 
 /// The body of a **Problem** of its own, titled `Problema <n>`.
 fn problem_form(n: u32) -> String {
-    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.")
+    format!("title=Problema+{n}&description=Lo+que+pasa+{n}.&category=salud")
 }
 
 /// Lets `interval` (Postgres syntax, such as `1 hour`) pass for every **Problem** stored and
@@ -619,7 +684,7 @@ async fn the_same_problem_is_posted_again_after_its_removal_and_counts_toward_th
     let again = post(
         &pool,
         &ana,
-        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.",
+        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
     )
     .await;
 

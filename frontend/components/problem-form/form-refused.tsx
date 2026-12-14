@@ -7,9 +7,11 @@ import type { ReactNode } from "react";
 export type FormPurpose = "post" | "edit";
 
 // The outcome codes the API sends the browser back to the form with when it refuses a post or
-// an edit: one for each rule of the entity a field breaks (with the field it is about), the
-// duplicate, and the block and the caps, which the posting state may still name or may have
-// lifted by now. An edit fills no cap, so it is only ever sent back with the block.
+// an edit: one for each rule a field breaks (with the field it is about), those that name the
+// Tag they refused, the duplicate, and the block and the caps, which the posting state may still
+// name or may have lifted by now. An edit fills no posting cap, so it is only ever sent back with
+// the block; the cap on new Tags refuses an edit as it does a post, and is judged on the form
+// sent, never by the posting state, so it stays a refusal of what was typed.
 export const FIELD_ERRORS = {
   titulo: { copy: "refused.blankTitle", field: "title" },
   "titulo-largo": { copy: "refused.titleTooLong", field: "title" },
@@ -19,6 +21,21 @@ export const FIELD_ERRORS = {
     field: "description",
   },
   "lugar-largo": { copy: "refused.placeTooLong", field: "place" },
+  categoria: { copy: "refused.noCategory", field: "categories" },
+  "categorias-demasiadas": {
+    copy: "refused.tooManyCategories",
+    field: "categories",
+  },
+  "categoria-otro": { copy: "refused.otherAlone", field: "categories" },
+  "etiquetas-demasiadas": { copy: "refused.tooManyTags", field: "tags" },
+  "limite-etiquetas": { copy: "refused.tagCap", field: "tags" },
+} as const;
+
+// The refusals of the Tags field that name the first Tag refused, which the API sends as
+// `etiqueta=<tag>` beside the code.
+export const NAMED_TAG_ERRORS = {
+  "etiqueta-forma": "refused.tagShape",
+  "etiqueta-no-disponible": "refused.tagUnavailable",
 } as const;
 
 export const DUPLICATE = "duplicado";
@@ -39,6 +56,12 @@ export function isFieldError(
   return typeof value === "string" && Object.hasOwn(FIELD_ERRORS, value);
 }
 
+export function isNamedTagError(
+  value: unknown,
+): value is keyof typeof NAMED_TAG_ERRORS {
+  return typeof value === "string" && Object.hasOwn(NAMED_TAG_ERRORS, value);
+}
+
 // Whether the code names a block or a cap that refused the form; an edit is refused by the
 // block alone.
 export function isClosedError(
@@ -54,7 +77,10 @@ export function isClosedError(
 // written.
 export function wasRefused(purpose: FormPurpose, value: unknown): boolean {
   return (
-    isFieldError(value) || isClosedError(purpose, value) || value === DUPLICATE
+    isFieldError(value) ||
+    isNamedTagError(value) ||
+    isClosedError(purpose, value) ||
+    value === DUPLICATE
   );
 }
 

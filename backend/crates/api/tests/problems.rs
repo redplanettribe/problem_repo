@@ -91,7 +91,9 @@ async fn an_empty_table_lists_no_problems(pool: PgPool) {
     assert_eq!(response.content_type, "application/json");
     assert_eq!(
         response.body,
-        json!({ "items": [], "page": 1, "perPage": 20, "total": 0 })
+        json!({
+            "items": [], "page": 1, "perPage": 20, "total": 0, "category": null, "tag": null,
+        })
     );
 }
 
@@ -173,6 +175,7 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
             "updatedAt": "2026-11-03T14:00:00.5Z",
             "votes": 0,
             "votedByMe": false,
+            "categories": [],
         })
     );
 }
@@ -227,7 +230,9 @@ async fn pages_split_the_list_newest_first(pool: PgPool) {
     assert_eq!(past_the_end.status, StatusCode::OK);
     assert_eq!(
         past_the_end.body,
-        json!({ "items": [], "page": 4, "perPage": 2, "total": 5 })
+        json!({
+            "items": [], "page": 4, "perPage": 2, "total": 5, "category": null, "tag": null,
+        })
     );
 }
 
@@ -606,6 +611,8 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "editedAt": null,
             "votes": 0,
             "votedByMe": false,
+            "categories": [],
+            "tags": [],
             "images": [],
             "imageAdding": null,
         })
@@ -644,12 +651,12 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_sitemap_read_of_an_empty_table_is_an_empty_list(pool: PgPool) {
+async fn the_sitemap_read_of_an_empty_table_lists_no_problem_and_no_category(pool: PgPool) {
     let response = get(pool, "/api/v1/problems/sitemap").await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.content_type, "application/json");
-    assert_eq!(response.body, json!([]));
+    assert_eq!(response.body, json!({ "problems": [], "categories": [] }));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -678,7 +685,7 @@ async fn the_sitemap_read_has_every_problems_number_slug_and_last_change_in_orde
     let response = get(pool, "/api/v1/problems/sitemap").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    let entries = response.body.as_array().unwrap();
+    let entries = response.body["problems"].as_array().unwrap();
     assert_eq!(entries.len(), 102);
     assert_eq!(
         entries[..2],

@@ -1,4 +1,5 @@
-//! Searching **Problems** by keyword through `GET /api/v1/problems/search` (spec #268), calling
+//! Searching **Problems** by keyword through `GET /api/v1/problems/search` (spec #268), their
+//! **Tags** and the names of their **Categories** included (spec #311), calling
 //! the axum `Router` directly against a freshly migrated Postgres per test, in production's `C`
 //! locale.
 
@@ -7,8 +8,9 @@
 mod common;
 
 use api::{
-    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, hide_problem_by_number,
-    problem_number_given, remove_problem_by_number, unhide_problem_by_number,
+    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, TagToMerge, hide_problem_by_number,
+    merge_tag_by_name, problem_number_given, refuse_tag_by_name, remove_problem_by_number,
+    tag_given, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -16,7 +18,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, seeded_vecina, send};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, edit_problem_as, from_the_site, logged_in_member,
+    post_problem_as, seeded_vecina, send,
+};
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
 struct Stored<'a> {
@@ -545,7 +550,7 @@ async fn an_edited_problem_is_found_by_its_new_title_and_not_by_its_old(pool: Pg
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .header(header::COOKIE, &ana.cookie)
         .body(Body::from(
-            "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.",
+            "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&category=salud",
         ))
         .unwrap();
     let edited = Site::new(&pool).send_from(NODE_PEER, edit).await;
@@ -885,6 +890,176 @@ async fn a_typo_beside_a_word_left_out_is_compared_without_it(pool: PgPool) {
     assert_eq!(response.body["similar"], true);
 }
 
+// Tags and the names of Categories (spec #311, "Search").
+
+/// Asserts the form was saved: sent on with no `error=`.
+fn assert_saved(response: &TestResponse) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+    let location = response.header(header::LOCATION);
+    assert!(!location.contains("error="), "{location}");
+}
+
+/// A new **Member** named `username` posts the form `body`; each post here is its own
+/// Member's, so no posting cap is reached.
+async fn posted(pool: &PgPool, username: &str, body: &str) -> LoggedIn {
+    let member = logged_in_member(pool, username).await;
+    assert_saved(&post_problem_as(pool, &member, body).await);
+    member
+}
+
+/// Backdates the **Problem** titled `title` to `days_ago` days back, to order the matches as
+/// `Stored::posted_days_ago` does.
+async fn backdate(pool: &PgPool, title: &str, days_ago: i32) {
+    sqlx::query(
+        "UPDATE problems
+         SET created_at = now() - $2 * interval '1 day', updated_at = now() - $2 * interval '1 day'
+         WHERE title = $1",
+    )
+    .bind(title)
+    .bind(days_ago)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_tag_finds_the_problem_with_and_without_its_accent(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud\
+         &tags=Ciclov%C3%ADa+rota%2C+norte",
+    )
+    .await;
+    Stored::titled("Basura en la plaza").store(&pool).await;
+
+    for typed in ["ciclovía", "ciclovia", "CICLOVIA", "Ciclovía rota"] {
+        assert_eq!(found(&pool, typed).await, ["Falta una rampa"], "{typed:?}");
+    }
+    assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_categorys_name_finds_the_problem(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.\
+         &category=movilidad&category=servicios-basicos",
+    )
+    .await;
+    Stored::titled("Basura en la plaza").store(&pool).await;
+
+    for typed in ["transporte", "movilidad", "servicios", "basicos", "básicos"] {
+        assert_eq!(found(&pool, typed).await, ["Falta una rampa"], "{typed:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_takes_the_words_of_the_tags_and_categories_it_took_off_and_adds_the_new_ones(
+    pool: PgPool,
+) {
+    let ana = posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=movilidad\
+         &tags=ciclov%C3%ADa",
+    )
+    .await;
+    assert_eq!(found(&pool, "ciclovia").await, ["Falta una rampa"]);
+    assert_eq!(found(&pool, "transporte").await, ["Falta una rampa"]);
+
+    let edited = edit_problem_as(
+        &pool,
+        &ana,
+        1,
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud\
+         &tags=sem%C3%A1foro",
+    )
+    .await;
+    assert_saved(&edited);
+
+    for gone in ["ciclovia", "transporte", "movilidad"] {
+        assert_eq!(
+            search(&pool, gone).await.body,
+            nothing_found(gone),
+            "{gone:?}"
+        );
+    }
+    for added in ["semaforo", "semáforo", "salud"] {
+        assert_eq!(found(&pool, added).await, ["Falta una rampa"], "{added:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_match(pool: PgPool) {
+    Stored::titled("Falta un contenedor de vidrio")
+        .posted_days_ago(5)
+        .store(&pool)
+        .await;
+    Stored::titled("Basura en la esquina")
+        .at("Junto al vidrio")
+        .posted_days_ago(4)
+        .store(&pool)
+        .await;
+    posted(
+        &pool,
+        "Ana",
+        "title=Botellas+rotas&description=Nadie+recoge.&category=otro&tags=vidrio",
+    )
+    .await;
+    backdate(&pool, "Botellas rotas", 3).await;
+    Stored::titled("Basura en el parque")
+        .at("Al lado del vidrio")
+        .posted_days_ago(2)
+        .store(&pool)
+        .await;
+    posted(
+        &pool,
+        "Bea",
+        "title=Cristales+en+la+acera&description=Nadie+recoge.&category=otro&tags=vidrio",
+    )
+    .await;
+    backdate(&pool, "Cristales en la acera", 1).await;
+    Stored::titled("Botellas en la calle")
+        .described("Nadie recoge el vidrio.")
+        .store(&pool)
+        .await;
+
+    // The Place and Tag matches interleave by date alone, so they rank the same.
+    assert_eq!(
+        found(&pool, "vidrio").await,
+        [
+            "Falta un contenedor de vidrio",
+            "Cristales en la acera",
+            "Basura en el parque",
+            "Botellas rotas",
+            "Basura en la esquina",
+            "Botellas en la calle",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_tag_or_a_categorys_name_is_similar_to_nothing(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=movilidad\
+         &tags=ciclov%C3%ADa",
+    )
+    .await;
+
+    // The similar Problems are read from the title and the Place only.
+    for typo in ["ciclovya", "transprte"] {
+        assert_eq!(
+            search(&pool, typo).await.body,
+            nothing_found(typo),
+            "{typo:?}"
+        );
+    }
+}
+
 // The dev seed (spec #268, "The dev seed").
 
 /// How many of the seed's Problems hold `word` in their title, their description and their
@@ -952,6 +1127,32 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
         assert_eq!(response.body, nothing_found("inventario"), "{cookie:?}");
     }
 
+    // A word only in a Tag, typed without its ñ, and one only in a Category's name (spec
+    // #311, "Search"): found by the Problems that carry the Tag and those filed under the
+    // Category, and held by no title, description or Place.
+    let mut titles = found(&pool, "ninez").await;
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "Clases de refuerzo escolar gratuitas",
+            "Cuidado de niños entre vecinos",
+            "Internet lento en la escuela pública",
+            "Transporte escolar inseguro",
+        ]
+    );
+    assert_eq!(seeded_holding(&pool, "ninez").await, (0, 0, 0));
+    let mut titles = found(&pool, "gobierno").await;
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "Calles sin nombre ni numeración",
+            "Turnos en centros de salud del barrio",
+        ]
+    );
+    assert_eq!(seeded_holding(&pool, "gobierno").await, (0, 0, 0));
+
     // A word more than 20 Problems that are not Hidden share, so the page links show.
     let first = search(&pool, "barrio").await;
     assert_eq!(first.body["total"], 22, "{}", first.body);
@@ -964,4 +1165,61 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
     )
     .await;
     assert_eq!(second.body["items"].as_array().unwrap().len(), 2);
+}
+
+// After a maintainer's command on a Tag (spec #311, "Refusing, allowing and merging").
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_included(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud&tags=groseria%2C+norte",
+    )
+    .await;
+    posted(
+        &pool,
+        "Beto",
+        "title=Basura+en+la+plaza&description=Nada.&category=salud&tags=Groser%C3%ADa",
+    )
+    .await;
+    hide(&pool, "2").await;
+    assert_eq!(found(&pool, "groseria").await, ["Falta una rampa"]);
+
+    refuse_tag_by_name(&pool, &tag_given("groseria").unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        search(&pool, "groseria").await.body,
+        nothing_found("groseria")
+    );
+    assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
+    unhide_problem_by_number(&pool, 2).await.unwrap();
+    assert_eq!(
+        search(&pool, "groseria").await.body,
+        nothing_found("groseria")
+    );
+    assert_eq!(found(&pool, "salud").await.len(), 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_merged_away_tag_no_longer_finds_the_problem_and_the_target_does(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud&tags=basuras",
+    )
+    .await;
+    Stored::titled("Hay escombros").store(&pool).await;
+
+    merge_tag_by_name(&pool, &TagToMerge::read("basuras", "residuos").unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        search(&pool, "basuras").await.body,
+        nothing_found("basuras")
+    );
+    assert_eq!(found(&pool, "residuos").await, ["Falta una rampa"]);
 }

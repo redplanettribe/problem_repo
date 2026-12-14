@@ -13,6 +13,17 @@ _Avoid_: Need, request, necesidad, issue
 Where a Problem occurs, in the words of the Member who posted it; a Problem may have no Place, and a Place is not checked against any list of barrios or parroquias.
 _Avoid_: Location, address, barrio, sector, ubicación
 
+**Category**:
+A subject area that maintainers define and a Problem is filed under; a Problem has one to three, and Solutions have none.
+The site calls it "categoría".
+_Avoid_: Topic, section, theme, tema
+
+**Tag**:
+A word or short phrase that the Member who posted a Problem attaches to it; a Problem has up to six, and Solutions have none.
+Two Tags that differ only in capitals or accents are the same Tag.
+The site calls it "etiqueta".
+_Avoid_: Hashtag, label, keyword
+
 **Solution**:
 An open-source project that addresses at least one Problem when it is posted; it stays on the site even when none of those Problems can be seen any more.
 _Avoid_: Project, repo, app, solución

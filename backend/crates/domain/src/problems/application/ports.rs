@@ -4,8 +4,8 @@ use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
-    CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Problem, ProblemError, ProblemText,
-    Remover, StoredPosts,
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
+    ProblemText, Remover, StoredPosts, Tag, TagCapReached, TagRulings, Tags,
 };
 
 /// Whether a stored **Problem** is in view or **Hidden**.
@@ -33,6 +33,8 @@ pub enum Posting {
     AlreadyPosted(EarlierProblem),
     /// Nothing was stored: a cap in force refused it.
     CapReached(CapReached),
+    /// Nothing was stored: the **Tags** it would create pass the **Member's** cap on new Tags.
+    TagCapReached(TagCapReached),
     /// Nothing was stored: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
@@ -93,18 +95,32 @@ pub enum Removing {
     NoMember,
 }
 
+/// What the poster's edit form asks a **Problem** to become, every part of it judged.
+#[derive(Debug, Clone, Copy)]
+pub struct Revision<'a> {
+    /// The title, description and **Place**, cleaned.
+    pub text: &'a ProblemText,
+    /// The **Categories** to file it under.
+    pub categories: &'a CategoryChoice,
+    /// The **Tags** to put on it, none included.
+    pub tags: &'a Tags,
+}
+
 /// What became of an edit handed to [`ProblemRepository::edit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editing {
-    /// The text was written over the stored one, and the **Problem** marked edited.
+    /// The revision was written over what was stored, and the **Problem** marked edited.
     Edited,
-    /// Nothing was written: the text is exactly what is stored.
+    /// Nothing was written: the text, the **Categories** and the **Tags** are exactly what is
+    /// stored.
     Unchanged,
-    /// Nothing was written: the text breaks this rule of the entity.
-    Refused(ProblemError),
+    /// Nothing was written: what was typed breaks a rule, which the caller knows.
+    Refused,
     /// Nothing was written: the **Member** posted another **Problem**, still on the site, with
     /// the same title and description; this is its number.
     Duplicate(i64),
+    /// Nothing was written: the **Tags** it would create pass the **Member's** cap on new Tags.
+    TagCapReached(TagCapReached),
     /// Nothing was written: the **Problem** is **Hidden**.
     Hidden,
     /// Nothing was written: no **Problem** the **Member** posted has the number.
@@ -132,15 +148,26 @@ pub trait ProblemRepository {
     /// **Hidden**, and answers whether it did.
     async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 
-    /// Stores `problem` as posted by the **Member** `posted_by`, unless they already posted
-    /// one with the same title and description that is still on the site, a **Hidden** one
-    /// included; the **Place** is not compared. When there are several, the latest is
-    /// answered.
+    /// The slugs of every **Category** maintainers defined, in the list's order: what a
+    /// choice of **Categories** is judged against.
+    async fn category_slugs(&self) -> Result<Vec<String>, RepositoryError>;
+
+    /// Stores `problem` as posted by the **Member** `posted_by`, filed under `categories` and
+    /// carrying `tags`, unless they already posted one with the same title and description
+    /// that is still on the site, a **Hidden** one included; the **Place** is not compared,
+    /// nor how it is filed. When there are several, the latest is answered.
+    ///
+    /// A **Tag** nobody has used comes into being with the post, unique on its folded form; one
+    /// that exists is reused, whatever spelling was typed, and keeps the display form it has.
+    /// Of two posts at once with the same new Tag, one creates it and the other reuses it.
     ///
     /// When there is none, `caps` judge the post against every **Problem** posted after
     /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones and
     /// the records of **Removed** ones included (ADR 0019, ADR 0022); a refused post stores
     /// nothing. A Removed Problem is no duplicate: only one still on the site is compared.
+    /// Then `new_tags` judges the Tags of `tags` that do not exist against every Tag the Member
+    /// created after [`NewTagCap::counted_after`], as the log of Tags created records them, and
+    /// each Tag the post creates is logged, the Member and the time, never the Tag.
     ///
     /// The duplicate check, the counts and the insert are one step, serialised per **Member**,
     /// so two posts of the same **Problem** at once store one and a Member never exceeds their
@@ -149,8 +176,11 @@ pub trait ProblemRepository {
     async fn post(
         &self,
         problem: &Problem,
+        categories: &CategoryChoice,
+        tags: &Tags,
         posted_by: MemberId,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<Posting, RepositoryError>;
 
     /// When each **Problem** posted after `after` was posted, across the site and by the
@@ -163,8 +193,9 @@ pub trait ProblemRepository {
     ) -> Result<CountedPosts, RepositoryError>;
 
     /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
-    /// (ADR 0022): its row, its **Votes**, its **Reports** and the rows of its **Images** are
-    /// deleted and its record, as
+    /// (ADR 0022): its row, its **Votes**, its **Reports**, the rows of its **Images**, its
+    /// links to its **Categories** and **Tags**, and every Tag no other **Problem** carries, a
+    /// **Hidden** one counted, are deleted and its record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
     /// step, so the number is never reused and nothing of its text is left. The objects of its
     /// Images are left to the caller, which answers their keys.
@@ -179,23 +210,72 @@ pub trait ProblemRepository {
         removed_at: OffsetDateTime,
     ) -> Result<Removing, RepositoryError>;
 
-    /// Writes `text` over the title, description and **Place** of the **Problem** numbered
-    /// `number`, and marks it edited at `edited_at`, moving its last change too (ADR 0022). No
-    /// earlier version is kept.
+    /// Writes `revision` over the title, description, **Place**, **Categories** and **Tags** of
+    /// the **Problem** numbered `number`, and marks it edited at `edited_at`, moving its last
+    /// change too (ADR 0022). No earlier version is kept.
     ///
-    /// `text` is the entity's verdict on what was typed. The checks run in this order, in one
-    /// step that locks the **Problem**, and the first that fails answers: the **Member**
-    /// `edited_by` posted it; it is not **Hidden**; `text` keeps the entity's rules; it changes
-    /// something; and no other **Problem** they posted that is still on the site, a **Hidden**
-    /// one included, has the same title and description. The **Place** is not compared for a
-    /// duplicate, and the Problem edited is not its own.
+    /// `revision` is `None` when what was typed breaks a rule. The checks run in this order, in
+    /// one step that locks the **Problem**, and the first that fails answers: the **Member**
+    /// `edited_by` posted it; it is not **Hidden**; there is a `revision`; it changes
+    /// something, the Categories and the Tags compared as sets, a Tag by its folded form; and
+    /// no other **Problem** they posted that is still on the site, a **Hidden** one included,
+    /// has the same title and description; and the Tags it would create fit `new_tags`, as for
+    /// a post. The **Place** is not compared for a duplicate, nor how a Problem is filed, and
+    /// the Problem edited is not its own.
+    ///
+    /// A **Tag** nobody has used comes into being with the edit, and is logged, as with a post.
+    /// A Tag the edit takes off the last **Problem** that carried it, a **Hidden** one counted,
+    /// is deleted in the same step, since a Tag can hold a name; its creation stays logged.
     async fn edit(
         &self,
         number: i64,
         edited_by: MemberId,
-        text: Result<&ProblemText, ProblemError>,
+        revision: Option<Revision<'_>>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError>;
+
+    /// What maintainers decided about each of `typed`, and about each **Tag** one of them was
+    /// merged into: whether it is refused, and the Tag it stands for. Read outside a post or an
+    /// edit, as the list of **Categories** is.
+    async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError>;
+
+    /// Takes `tag` off every **Problem** that carries it, a **Hidden** one included, deletes
+    /// its row, records its folded form as refused and rewrites the searched words of each
+    /// Problem it was on, in one step, and answers how many Problems it was on. A word no
+    /// Problem carries is refused all the same. No Problem's edit mark moves: its poster did not
+    /// edit.
+    async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError>;
+
+    /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
+    /// the **Tag** back on no **Problem**.
+    async fn allow_tag(&self, tag: &Tag) -> Result<bool, RepositoryError>;
+
+    /// Puts `into` in the place of `from` on every **Problem** that carries `from`, a **Hidden**
+    /// one included, once on one that carried both, and answers how many Problems carried
+    /// `from`, in one step that also rewrites the searched words of every Problem that carries
+    /// `into` after it. No Problem's edit mark moves.
+    ///
+    /// `into` is created with the display form given when a Problem carries `from` and it has no
+    /// row, since a Tag no Problem carries has none; an existing one takes that display form, which
+    /// is how a maintainer fixes the spelling of a **Tag**: `from` and `into` may fold alike.
+    /// `from's` row, when they do not, is deleted.
+    ///
+    /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
+    /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
+    async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError>;
+
+    /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
+    /// which no cap counts any more.
+    async fn forget_tag_creations_before(
+        &self,
+        before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
+    /// Deletes every **Tag** no **Problem** carries, a **Hidden** one counted, and answers how
+    /// many: what a post's, an edit's or a removal's own step did not delete, as after a
+    /// release rolled back to, or removals reapplied after a restore.
+    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError>;
 
     /// Clears the poster on the record of every **Removed** **Problem** posted before
     /// `posted_before`. The records themselves stay: each
@@ -206,8 +286,8 @@ pub trait ProblemRepository {
     ) -> Result<(), RepositoryError>;
 
     /// Erases again the **Problem** `removal` names, which a restored database backup holds
-    /// although it was removed after the backup was taken (ADR 0017): its row, its **Votes**,
-    /// its **Reports** and the rows of its **Images** are deleted and its record, as
+    /// although it was removed after the backup was taken (ADR 0017): what
+    /// [`ProblemRepository::remove`] deletes is deleted and its record, as
     /// [`RemovalRecord::again`](crate::problems::RemovalRecord::again) builds it, stored, in
     /// one step. A number already recorded, and one no **Problem** has, are left alone.
     /// Answers whether the Problem was erased again.

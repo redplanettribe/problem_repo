@@ -17,7 +17,8 @@
 //! `backend image remove` and `backend member remove-avatar` erase one **Image** or one
 //! **Avatar** for a maintainer answering a **Report** (spec #281), and `backend image reconcile`
 //! is the last the Operator runs after the restore, so that no row points at a picture the
-//! store no longer holds.
+//! store no longer holds, and `backend tag refuse`, `backend tag allow` and `backend tag merge`
+//! are a maintainer's only moderation of a **Tag** (spec #311).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -28,12 +29,13 @@ use anyhow::{Context, anyhow};
 use api::{
     AppState, BlockListKey, Config, ImageToRemove, JpegCleaner, LogFormat, LoginCodeSenderConfig,
     LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter,
-    StoreAdapter, block_by_username, check_schema, clean_up, hide_problem_by_number, init_logging,
-    leave_by_username, list_departures, list_removals, list_reports, problem_number_given,
-    problem_removals_since, reapply_leaves, reapply_removals, reconcile_images,
-    remove_avatar_by_username, remove_image_by_key, remove_problem_by_number,
-    remove_votes_by_username, report_list_since, router, send_operator_email_test,
-    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
+    StoreAdapter, TagToMerge, allow_tag_by_name, block_by_username, check_schema, clean_up,
+    hide_problem_by_number, init_logging, leave_by_username, list_departures, list_removals,
+    list_reports, merge_tag_by_name, problem_number_given, problem_removals_since, reapply_leaves,
+    reapply_removals, reconcile_images, refuse_tag_by_name, remove_avatar_by_username,
+    remove_image_by_key, remove_problem_by_number, remove_votes_by_username, report_list_since,
+    router, send_operator_email_test, tag_given, unblock_by_username, unblock_login_by_email,
+    unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -49,7 +51,8 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>\
     |problem remove --number <n> --reason <category>\
     |problem removals --since <date>|problem reapply-removals\
-    |image remove --key <key>|image reconcile>";
+    |image remove --key <key>|image reconcile\
+    |tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -112,6 +115,10 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["image", "remove", "--key", key] => image_remove(key).await,
         ["image", "reconcile"] => image_reconcile().await,
         ["image", ..] => Err(anyhow!("unknown `image` command; {USAGE}")),
+        ["tag", "refuse", "--tag", tag] => tag_refuse(tag).await,
+        ["tag", "allow", "--tag", tag] => tag_allow(tag).await,
+        ["tag", "merge", "--from", from, "--into", into] => tag_merge(from, into).await,
+        ["tag", ..] => Err(anyhow!("unknown `tag` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
     };
@@ -426,6 +433,47 @@ async fn problem_reapply_removals() -> anyhow::Result<()> {
         removed_again = reapplied.removed_again,
         "the removals are applied again"
     );
+    Ok(())
+}
+
+/// Refuses a **Tag**, then exits: it comes off every **Problem**, **Hidden** ones included,
+/// and from then on a form that holds it is refused. What it was given is read before it
+/// connects, so a word that cannot be a Tag changes nothing.
+///
+/// The log line, written by `api::refuse_tag_by_name`, is its output: the Tag, which a
+/// maintainer typed, and how many Problems carried it.
+async fn tag_refuse(tag: &str) -> anyhow::Result<()> {
+    let tag = tag_given(tag)?;
+    let (pool, _) = operator_pool().await?;
+    let refused = refuse_tag_by_name(&pool, &tag).await;
+    pool.close().await;
+    refused?;
+    Ok(())
+}
+
+/// Forgets the refusal of a **Tag**, then exits: it may be typed again, and is put back on no
+/// **Problem**. The log line, written by `api::allow_tag_by_name`, names the Tag.
+async fn tag_allow(tag: &str) -> anyhow::Result<()> {
+    let tag = tag_given(tag)?;
+    let (pool, _) = operator_pool().await?;
+    let allowed = allow_tag_by_name(&pool, &tag).await;
+    pool.close().await;
+    allowed?;
+    Ok(())
+}
+
+/// Merges one **Tag** into another, then exits: every **Problem** that carries the first
+/// carries the second in its place, and a **Member** who types the first later gets the second.
+/// What it was given is read before it connects, so a word that cannot be a Tag changes nothing.
+///
+/// The log line, written by `api::merge_tag_by_name`, is its output: both Tags and how many
+/// Problems carried the first.
+async fn tag_merge(from: &str, into: &str) -> anyhow::Result<()> {
+    let merge = TagToMerge::read(from, into)?;
+    let (pool, _) = operator_pool().await?;
+    let merged = merge_tag_by_name(&pool, &merge).await;
+    pool.close().await;
+    merged?;
     Ok(())
 }
 

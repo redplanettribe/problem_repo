@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tags SET display = $2 WHERE folded = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "308e6a7a46580055bf0d0befe27af3d87b5c60dc819887c8072a42a7deaa95f9"
+}

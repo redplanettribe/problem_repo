@@ -1,7 +1,8 @@
 //! The schema check `backend serve` runs at startup (ADR 0007): every migration embedded in the
 //! binary must be applied, while migrations the binary does not know (applied by a newer
 //! release before a rollback) are tolerated. Also what the migrations leave behind that no
-//! query reads yet, and what a search finds among the rows an older release writes.
+//! query reads yet, what a search finds among the rows an older release writes, and the dev
+//! seed's Categories and Tags, whose searched words are rebuilt here from the tables.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -754,4 +755,563 @@ async fn a_member_erased_by_the_release_before_pictures_keeps_their_uploads_coun
         .map(|(kind, _, uploaded_at)| (kind, None, uploaded_at))
         .collect();
     assert_eq!(after, expected);
+}
+
+/// The migration that stores **Categories**, **Tags**, their links to a **Problem** and the
+/// searched words they add to it (spec #311, "The tables").
+const CATEGORIES_AND_TAGS: i64 = 20261214120000;
+
+/// A **Tag** as the tests below store it.
+const TAG: &str = "019af5a0-6c00-7000-8000-0000000000c1";
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_category_and_tag_tables_and_the_classification_column(
+    pool: PgPool,
+) {
+    assert!(embedded_versions().contains(&CATEGORIES_AND_TAGS));
+    check_schema(&pool).await.unwrap();
+    let columns: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text,
+                column_default::text
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND (table_name IN ('categories', 'problem_categories', 'tags', 'problem_tags',
+                               'refused_tags', 'merged_tags', 'tag_creations')
+                OR (table_name = 'problems' AND column_name = 'classification'))
+         ORDER BY table_name, ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let expected = [
+        ("categories", "slug", "text", "NO", None),
+        ("categories", "name", "text", "NO", None),
+        ("categories", "position", "bigint", "NO", None),
+        ("merged_tags", "folded", "text", "NO", None),
+        ("merged_tags", "display", "text", "NO", None),
+        ("problem_categories", "problem_id", "uuid", "NO", None),
+        ("problem_categories", "category_slug", "text", "NO", None),
+        ("problem_tags", "problem_id", "uuid", "NO", None),
+        ("problem_tags", "tag_id", "uuid", "NO", None),
+        ("problems", "classification", "text", "NO", Some("''::text")),
+        ("refused_tags", "folded", "text", "NO", None),
+        ("tag_creations", "id", "uuid", "NO", Some("uuidv7()")),
+        ("tag_creations", "member_id", "uuid", "NO", None),
+        (
+            "tag_creations",
+            "created_at",
+            "timestamp with time zone",
+            "NO",
+            None,
+        ),
+        ("tags", "id", "uuid", "NO", Some("uuidv7()")),
+        ("tags", "folded", "text", "NO", None),
+        ("tags", "display", "text", "NO", None),
+    ]
+    .map(|(table, column, kind, nullable, default)| {
+        (
+            table.to_owned(),
+            column.to_owned(),
+            kind.to_owned(),
+            nullable.to_owned(),
+            default.map(str::to_owned),
+        )
+    });
+    assert_eq!(columns, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_category_and_tag_tables_are_keyed_and_indexed_for_narrowing_and_the_cap(pool: PgPool) {
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE tablename IN ('categories', 'problem_categories', 'tags', 'problem_tags',
+                             'refused_tags', 'merged_tags', 'tag_creations')
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        indexes,
+        [
+            "CREATE UNIQUE INDEX categories_pkey ON public.categories USING btree (slug)",
+            "CREATE UNIQUE INDEX categories_position_key \
+             ON public.categories USING btree (\"position\")",
+            "CREATE UNIQUE INDEX merged_tags_pkey ON public.merged_tags USING btree (folded)",
+            "CREATE INDEX problem_categories_category_slug_problem_id_idx \
+             ON public.problem_categories USING btree (category_slug, problem_id)",
+            "CREATE UNIQUE INDEX problem_categories_pkey \
+             ON public.problem_categories USING btree (problem_id, category_slug)",
+            "CREATE UNIQUE INDEX problem_tags_pkey \
+             ON public.problem_tags USING btree (problem_id, tag_id)",
+            "CREATE INDEX problem_tags_tag_id_problem_id_idx \
+             ON public.problem_tags USING btree (tag_id, problem_id)",
+            "CREATE UNIQUE INDEX refused_tags_pkey ON public.refused_tags USING btree (folded)",
+            "CREATE INDEX tag_creations_created_at_idx \
+             ON public.tag_creations USING btree (created_at)",
+            "CREATE INDEX tag_creations_member_id_created_at_idx \
+             ON public.tag_creations USING btree (member_id, created_at)",
+            "CREATE UNIQUE INDEX tag_creations_pkey ON public.tag_creations USING btree (id)",
+            "CREATE UNIQUE INDEX tags_folded_key ON public.tags USING btree (folded)",
+            "CREATE UNIQUE INDEX tags_pkey ON public.tags USING btree (id)",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_categories_are_the_twelve_of_the_spec_in_its_order(pool: PgPool) {
+    let categories: Vec<(String, String)> =
+        sqlx::query_as("SELECT slug, name FROM categories ORDER BY position")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+    let expected = [
+        ("movilidad", "Movilidad y transporte"),
+        ("seguridad", "Seguridad"),
+        ("basura", "Basura y reciclaje"),
+        ("servicios-basicos", "Agua y servicios básicos"),
+        ("espacio-publico", "Espacio público"),
+        ("salud", "Salud"),
+        ("educacion", "Educación"),
+        ("medio-ambiente", "Medio ambiente"),
+        ("tramites", "Trámites y gobierno"),
+        ("economia", "Economía y empleo"),
+        ("comunidad", "Comunidad y cultura"),
+        ("otro", "Otro"),
+    ]
+    .map(|(slug, name)| (slug.to_owned(), name.to_owned()));
+    assert_eq!(categories, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_tag_with_the_same_folded_form_is_refused(pool: PgPool) {
+    // Two spellings that fold alike are one Tag (ADR 0026); the schema holds it, so two Members
+    // typing the same new Tag at once cannot both create it.
+    let create = "INSERT INTO tags (folded, display) VALUES ('ciclovia', $1)";
+    sqlx::query(create)
+        .bind("ciclovía")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let second = sqlx::query(create)
+        .bind("Ciclovia")
+        .execute(&pool)
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        second.as_database_error().unwrap().constraint(),
+        Some("tags_folded_key")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_cannot_be_filed_under_a_category_the_table_does_not_hold(pool: PgPool) {
+    insert_problem(&pool).await;
+
+    let refusal = sqlx::query(
+        "INSERT INTO problem_categories (problem_id, category_slug) VALUES ($1::uuid, 'deportes')",
+    )
+    .bind(PROBLEM)
+    .execute(&pool)
+    .await
+    .unwrap_err();
+
+    assert_eq!(
+        refusal.as_database_error().unwrap().constraint(),
+        Some("problem_categories_category_slug_fkey")
+    );
+}
+
+/// Files the **Problem** above under `movilidad` and `seguridad` and tags it with the **Tag**
+/// above.
+async fn file_and_tag_problem(pool: &PgPool) {
+    sqlx::query(
+        "INSERT INTO problem_categories (problem_id, category_slug)
+         VALUES ($1::uuid, 'movilidad'), ($1::uuid, 'seguridad')",
+    )
+    .bind(PROBLEM)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO tags (id, folded, display) VALUES ($1::uuid, 'buses', 'buses')")
+        .bind(TAG)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO problem_tags (problem_id, tag_id) VALUES ($1::uuid, $2::uuid)")
+        .bind(PROBLEM)
+        .bind(TAG)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_categories_posts_edits_and_removes_a_problem_as_before(pool: PgPool) {
+    // After a rollback, and while the migration runs, the older release writes with these
+    // statements, which name neither the new tables nor `classification` (ADR 0007, spec #311
+    // "Rollback"). Its removal takes the Problem's links with it by their references and leaves
+    // the Tag's row for a later release's cleanup.
+    insert_member(&pool).await;
+    sqlx::query(
+        "INSERT INTO problems (id, title, description, place, posted_by, created_at, updated_at)
+         VALUES ($1::uuid, 'Sin agua', 'Desde el lunes', 'La Floresta', $2::uuid, now(), now())
+         RETURNING number",
+    )
+    .bind(PROBLEM)
+    .bind(MEMBER)
+    .execute(&pool)
+    .await
+    .unwrap();
+    file_and_tag_problem(&pool).await;
+    sqlx::query(
+        "UPDATE problems
+         SET title = $2, description = $3, place = $4, edited_at = now(), updated_at = now()
+         WHERE id = $1::uuid",
+    )
+    .bind(PROBLEM)
+    .bind("Sin agua potable")
+    .bind("Desde el martes")
+    .bind("La Mariscal")
+    .execute(&pool)
+    .await
+    .unwrap();
+    let filed: (String, i64, i64) = sqlx::query_as(
+        "SELECT classification, (SELECT count(*) FROM problem_categories),
+                (SELECT count(*) FROM problem_tags)
+         FROM problems",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        filed,
+        (String::new(), 2, 1),
+        "the edit leaves how it is filed alone"
+    );
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM votes WHERE problem_id = $1::uuid",
+        "DELETE FROM reports WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_images WHERE problem_id = $1::uuid RETURNING key",
+        "DELETE FROM problems WHERE id = $1::uuid",
+    ] {
+        sqlx::query(older_write)
+            .bind(PROBLEM)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+    )
+    .bind(MEMBER)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+
+    let left: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM problem_categories), (SELECT count(*) FROM problem_tags),
+                (SELECT count(*) FROM tags)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, (0, 0, 1));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_member_row_deletes_their_tag_creations(pool: PgPool) {
+    // When a Member leaves, their rows in the log go with them (spec #311, "The cap").
+    insert_member(&pool).await;
+    sqlx::query(
+        "INSERT INTO tag_creations (member_id, created_at)
+         VALUES ($1::uuid, now()), ($1::uuid, now())",
+    )
+    .bind(MEMBER)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query("DELETE FROM members WHERE id = $1::uuid")
+        .bind(MEMBER)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM tag_creations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_problems_classification_is_found_with_and_without_its_accent_at_the_weight_of_place(
+    pool: PgPool,
+) {
+    sqlx::query(
+        "INSERT INTO problems (title, description, place) VALUES ('semáforo', 'basura', 'parque')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    sqlx::query("UPDATE problems SET classification = 'Movilidad y transporte ciclovía'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Found by the search of this release, which reads the `search` column, either way.
+    // `ciclov%C3%ADa` is "ciclovía", encoded.
+    for typed in ["ciclov%C3%ADa", "ciclovia", "CICLOVIA"] {
+        let response = send(
+            &pool,
+            Method::GET,
+            &format!("/api/v1/problems/search?q={typed}"),
+            None,
+        )
+        .await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.body["similar"], false, "{typed:?}");
+        assert_eq!(response.body["total"], 1, "{typed:?}");
+    }
+    let weighted: Vec<String> = sqlx::query_scalar(
+        "SELECT lexeme || ':' || array_to_string(weights, ',')
+         FROM problems, unnest(search) ORDER BY lexeme",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    // Each word twice, as written and folded: `ciclovía` and `ciclovia` stem apart.
+    assert_eq!(
+        weighted,
+        [
+            "basur:C,C",
+            "ciclov:B",
+            "ciclovi:B",
+            "movil:B,B",
+            "parqu:B,B",
+            "semafor:A,A",
+            "transport:B,B",
+        ]
+    );
+}
+
+// The dev seed's Categories and Tags (spec #311, "Locally" and "Search").
+
+/// The dev seed, run twice below to show that it is idempotent.
+const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
+
+/// Every **Problem's** number, its searched words as stored, and those words rebuilt here from
+/// the tables they mirror: its **Categories'** names in the list's order, then its **Tags'**
+/// display forms by folded form, joined by spaces. The order is the tables' own, as `classify`
+/// reads it; what this compares is the stored copy against the rows it mirrors.
+async fn searched_words(pool: &PgPool) -> Vec<(i64, String, String)> {
+    let rows: Vec<(i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT p.number, p.classification,
+                coalesce((SELECT array_agg(c.name ORDER BY c.position)
+                          FROM problem_categories AS pc
+                          JOIN categories AS c ON c.slug = pc.category_slug
+                          WHERE pc.problem_id = p.id), '{}'),
+                coalesce((SELECT array_agg(t.display ORDER BY t.folded)
+                          FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
+                          WHERE pt.problem_id = p.id), '{}')
+         FROM problems AS p ORDER BY p.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(number, stored, names, displays)| {
+            let rebuilt = names
+                .into_iter()
+                .chain(displays)
+                .collect::<Vec<_>>()
+                .join(" ");
+            (number, stored, rebuilt)
+        })
+        .collect()
+}
+
+/// The numbers of the **Problems** whose searched words are not what the tables say.
+async fn stale_searched_words(pool: &PgPool) -> Vec<i64> {
+    searched_words(pool)
+        .await
+        .into_iter()
+        .filter(|(_, stored, rebuilt)| stored != rebuilt)
+        .map(|(number, _, _)| number)
+        .collect()
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_searched_words_of_every_sample_problem_are_what_its_categories_and_tags_say(
+    pool: PgPool,
+) {
+    // The column is a copy the repository writes beside the rows it mirrors, with no trigger
+    // (spec #311, "Search"): a write that forgets it makes search go stale without an error.
+    let words = searched_words(&pool).await;
+    assert_eq!(words.len(), 26);
+    assert_eq!(
+        words
+            .iter()
+            .filter(|(_, stored, _)| stored.is_empty())
+            .count(),
+        1,
+        "only the Problem with neither has no searched words: {words:?}"
+    );
+    assert_eq!(
+        stale_searched_words(&pool).await,
+        Vec::<i64>::new(),
+        "{words:?}"
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_sample_problems_searched_words_changed_by_hand_are_found_stale(pool: PgPool) {
+    for (number, words) in [(4, "Seguridad"), (16, "Otro"), (1, "")] {
+        sqlx::query("UPDATE problems SET classification = $2 WHERE number = $1")
+            .bind(number)
+            .bind(words)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(stale_searched_words(&pool).await, [1, 4, 16]);
+}
+
+/// Each sample **Problem's** number, the slugs of its **Categories** in the list's order and
+/// the folded forms of its **Tags**, and whether it is **Hidden**.
+async fn filing(pool: &PgPool) -> Vec<(i64, Vec<String>, Vec<String>, bool)> {
+    sqlx::query_as(
+        "SELECT p.number,
+                coalesce((SELECT array_agg(c.slug ORDER BY c.position)
+                          FROM problem_categories AS pc
+                          JOIN categories AS c ON c.slug = pc.category_slug
+                          WHERE pc.problem_id = p.id), '{}'),
+                coalesce((SELECT array_agg(t.folded ORDER BY t.folded)
+                          FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
+                          WHERE pt.problem_id = p.id), '{}'),
+                p.hidden_at IS NOT NULL
+         FROM problems AS p ORDER BY p.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Every **Tag's** row, refused form and merge, so that seeding twice can be compared.
+async fn tag_rows(pool: &PgPool) -> (Vec<(String, String)>, Vec<String>, Vec<(String, String)>) {
+    let tags = sqlx::query_as("SELECT folded, display FROM tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let refused = sqlx::query_scalar("SELECT folded FROM refused_tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let merged = sqlx::query_as("SELECT folded, display FROM merged_tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    (tags, refused, merged)
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_dev_seed_shows_every_state_of_categories_and_tags(pool: PgPool) {
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    let once = (filing(&pool).await, tag_rows(&pool).await);
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    assert_eq!((filing(&pool).await, tag_rows(&pool).await), once);
+    let (problems, (tags, refused, merged)) = once;
+    let under = |count: usize| {
+        problems
+            .iter()
+            .filter(|(_, slugs, _, _)| slugs.len() == count)
+            .count()
+    };
+
+    // Most under one or two Categories, one under three, one under "Otro" and one with none,
+    // as from before the spec.
+    assert_eq!(problems.len(), 26);
+    assert!(under(1) + under(2) >= 20, "{problems:?}");
+    assert!(under(1) > 1 && under(2) > 1, "{problems:?}");
+    assert_eq!(under(3), 1, "{problems:?}");
+    assert_eq!(under(0), 1, "{problems:?}");
+    assert_eq!(
+        problems
+            .iter()
+            .filter(|(_, slugs, _, _)| slugs.contains(&"otro".to_owned()))
+            .map(|(_, slugs, _, _)| slugs.clone())
+            .collect::<Vec<_>>(),
+        [vec!["otro".to_owned()]]
+    );
+
+    // Two Tags shared by several Problems, each by a different number so the hints have an
+    // order, and a Problem with six.
+    let carriers = |folded: &str| {
+        problems
+            .iter()
+            .filter(|(_, _, carried, _)| carried.iter().any(|tag| tag == folded))
+            .collect::<Vec<_>>()
+    };
+    let mut counts: Vec<usize> = tags
+        .iter()
+        .map(|(folded, _)| carriers(folded).len())
+        .collect();
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    assert!(counts[1] >= 3 && counts[0] > counts[1], "{counts:?}");
+    assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
+    assert!(
+        problems
+            .iter()
+            .any(|(_, _, carried, _)| carried.len() == domain::problems::MAX_TAGS),
+        "{problems:?}"
+    );
+
+    // The Hidden Problem carries a Tag nobody else has.
+    let (_, _, hidden_tags, _) = problems.iter().find(|(_, _, _, hidden)| *hidden).unwrap();
+    assert!(
+        hidden_tags.iter().any(|folded| carriers(folded).len() == 1),
+        "{hidden_tags:?}"
+    );
+
+    // Each Tag as the `domain` crate cleans and folds what a Member types.
+    for (folded, display) in &tags {
+        let tag = domain::problems::Tag::new(display).unwrap();
+        assert_eq!(
+            (tag.folded(), tag.display()),
+            (folded.as_str(), display.as_str())
+        );
+    }
+
+    // One refused Tag and one merged one, carried by no Problem; the merge's target is a Tag.
+    assert_eq!(refused.len(), 1);
+    assert_eq!(merged.len(), 1);
+    let (merged_away, target) = &merged[0];
+    for folded in [&refused[0], merged_away] {
+        assert_eq!(domain::problems::Tag::new(folded).unwrap().folded(), folded);
+        assert!(tags.iter().all(|(tag, _)| tag != folded), "{folded}");
+    }
+    assert!(
+        tags.iter().any(|(_, display)| display == target),
+        "{target}"
+    );
 }

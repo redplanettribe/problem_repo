@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { CategoryLinks } from "@/components/filed-under";
 import { PostedBy } from "@/components/posted-by";
 import { VotePill } from "@/components/vote-pill";
 import {
   type ProblemListItem,
+  type ProblemSummary,
   logInToProblemPath,
   problemPath,
 } from "@/lib/api/problems";
@@ -18,13 +20,21 @@ import type { VotedFrom } from "@/lib/api/votes";
 // no pill, since nobody else could see a Vote counted. Without `from` a press of a pill lands
 // on the Problem's page; without `loginPath` the logged-out pill leads to the login that comes
 // back to that Problem.
+//
+// The home list and the search results send each Problem's Categories, which its card names on
+// its meta line; a Public page sends none, so its cards stay as they were. Each kind of card is
+// typed whole, so a read that stops sending what its cards show fails to compile.
+type Card = ProblemSummary & { hidden?: boolean } & Partial<
+    Pick<ProblemListItem, "categories">
+  >;
+
 export async function ProblemList({
   problems,
   loggedIn,
   from,
   loginPath,
 }: {
-  problems: (ProblemListItem & { hidden?: boolean })[];
+  problems: ProblemListItem[] | (ProblemSummary & { hidden: boolean })[];
   loggedIn: boolean;
   from?: VotedFrom;
   loginPath?: string;
@@ -32,7 +42,7 @@ export async function ProblemList({
   const t = await getTranslations("Problem");
   return (
     <ol className="problem-list">
-      {problems.map((problem) => (
+      {problems.map((problem: Card) => (
         <li key={problem.id}>
           <article className="problem" id={`problema-${problem.number}`}>
             <div className="problem-head">
@@ -60,6 +70,13 @@ export async function ProblemList({
                 postedBy={problem.postedBy}
                 createdAt={problem.createdAt}
               />
+              {problem.categories !== undefined &&
+                problem.categories.length > 0 && (
+                  <>
+                    {" · "}
+                    <CategoryLinks categories={problem.categories} />
+                  </>
+                )}
             </p>
           </article>
         </li>

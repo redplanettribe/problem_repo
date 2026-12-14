@@ -3,8 +3,9 @@
 //! `report` command a date it cannot read, the `problem` commands a number or a reason they
 //! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
 //! cannot read, the `login unblock` command an address it cannot read, `image remove` a
-//! key missing or one it cannot read, `member remove-avatar` no **Username**, and
-//! `image reconcile` any argument at all.
+//! key missing or one it cannot read, `member remove-avatar` no **Username**,
+//! `image reconcile` any argument at all, and the `tag` commands a word that cannot be a **Tag**
+//! or an argument missing.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -730,7 +731,7 @@ fn image_reconcile_refuses_any_argument_before_it_connects_to_anything() {
         assert!(!output.status.success(), "{arguments:?}");
         let log = log_of(&output);
         assert!(log.contains("unknown `image` command"), "{log}");
-        assert!(log.contains("|image reconcile>"), "{log}");
+        assert!(log.contains("|image reconcile|"), "{log}");
         assert!(!log.contains("cannot connect"), "{log}");
     }
 }
@@ -749,6 +750,54 @@ fn member_remove_avatar_without_a_username_is_refused_with_the_usage_line() {
         assert!(log.contains("unknown `member` command"), "{log}");
         assert!(
             log.contains("|member remove-avatar --username <name>|"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn tag_commands_refuse_a_word_that_cannot_be_a_tag_before_they_connect_to_anything() {
+    for (arguments, word) in [
+        (&["tag", "refuse", "--tag", "#basura"][..], "#basura"),
+        (&["tag", "allow", "--tag", "x"][..], "x"),
+        (
+            &["tag", "merge", "--from", "basura--s", "--into", "basura"][..],
+            "basura--s",
+        ),
+        (
+            &["tag", "merge", "--from", "basuras", "--into", "basura!"][..],
+            "basura!",
+        ),
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains(&format!("`{word}` cannot be a Tag; write 2 to 30 letters")),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn a_tag_command_it_does_not_know_is_refused_with_the_usage_line() {
+    for arguments in [
+        &["tag", "refuse"][..],
+        &["tag", "refuse", "--tag"][..],
+        &["tag", "merge", "--from", "basuras"][..],
+        &["tag", "merge", "--into", "basura", "--from", "basuras"][..],
+        &["tag", "delete", "--tag", "basura"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `tag` command"), "{log}");
+        assert!(
+            log.contains(
+                "|tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>"
+            ),
             "{log}"
         );
     }

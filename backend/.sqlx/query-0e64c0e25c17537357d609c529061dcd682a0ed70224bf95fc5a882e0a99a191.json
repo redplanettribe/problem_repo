@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO problem_tags (problem_id, tag_id) SELECT unnest($1::uuid[]), $2\n                     ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0e64c0e25c17537357d609c529061dcd682a0ed70224bf95fc5a882e0a99a191"
+}

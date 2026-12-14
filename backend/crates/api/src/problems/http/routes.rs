@@ -3,13 +3,15 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId, Username};
-use domain::problems::Remover;
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
 };
+use domain::problems::{Remover, Tag};
 use domain::text;
+use sqlx::PgPool;
 use time::OffsetDateTime;
+use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
@@ -18,10 +20,11 @@ use super::address::problem_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
-use super::requests::{ListOrderParams, ProblemForm, SearchParams, VoteForm};
+use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
 use super::responses::{
-    PostingStateResponse, ProblemListItemResponse, ProblemResponse, ProblemSearchResultsResponse,
-    ProblemSitemapEntryResponse, PublicPageProblemResponse, PublicPageResponse,
+    CategoryResponse, PostingStateResponse, ProblemListItemResponse, ProblemListResponse,
+    ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
+    ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
 };
 use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
@@ -30,16 +33,29 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::image_upload_cap_reached;
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{
-    self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
+    self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
+    ProblemSearchReadModel,
 };
+
+/// How many **Tags** the forms hint (spec #311, "The API").
+const POPULAR_TAGS_MAX: i64 = 20;
+
+/// The schemas the feature's routes name only inside another's, which utoipa then inlines:
+/// a list item is flattened into the list's answer and the search's, and the site names its
+/// type.
+#[derive(OpenApi)]
+#[openapi(components(schemas(ProblemListItemResponse)))]
+struct NamedSchemas;
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 pub fn routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new()
+    OpenApiRouter::with_openapi(NamedSchemas::openapi())
         .routes(routes!(list, post_problem))
         .routes(routes!(read))
         .routes(routes!(search))
         .routes(routes!(sitemap))
+        .routes(routes!(categories))
+        .routes(routes!(popular_tags))
         .routes(routes!(posting_state))
         .routes(routes!(cast_vote))
         .routes(routes!(withdraw_vote))
@@ -139,7 +155,15 @@ async fn public_page(
 }
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
-/// whole description, its count of **Votes**, and whether the logged-in Member asking holds one.
+/// whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
+/// the **Categories** it is filed under, but not its **Tags**.
+///
+/// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
+/// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
+/// by its display form. A Problem filed under no Category is in no list narrowed by one. A
+/// Category the list of them does not hold is a `404`; one that holds no Problems is an empty
+/// page. A Tag no visible Problem carries is a `404`, whether nobody ever used it or only
+/// Hidden Problems carry it, to their poster too.
 ///
 /// A **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either
 /// order, so a Problem may move between pages while someone pages.
@@ -149,12 +173,19 @@ async fn public_page(
     tag = "problems",
     operation_id = "listProblems",
     security((), ("sessionCookie" = [])),
-    params(PageParams, ListOrderParams),
+    params(PageParams, ListOrderParams, ListNarrowingParams),
     responses(
-        (status = OK, description = "A page of Problems", body = Page<ProblemListItemResponse>),
+        (status = OK, description = "A page of Problems, and what narrowed it", body = ProblemListResponse),
         (
             status = BAD_REQUEST,
             description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Category has the slug asked for, or no visible Problem carries the \
+                           Tag asked for",
             body = ProblemDetails,
             content_type = "application/problem+json",
         ),
@@ -171,25 +202,76 @@ async fn list(
     member: Option<CurrentMember>,
     params: Result<Query<PageParams>, QueryRejection>,
     order: Result<Query<ListOrderParams>, QueryRejection>,
-) -> Result<Json<Page<ProblemListItemResponse>>, AppError> {
+    narrowing: Result<Query<ListNarrowingParams>, QueryRejection>,
+) -> Result<Json<ProblemListResponse>, AppError> {
     let Query(params) = params?;
     let Query(order) = order?;
+    let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
+    let narrowed = Narrowed::look_up(&state.pool, narrowing).await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::list(
         &state.pool,
         ListOrder::from(order),
+        narrowed.narrowing(),
         page.limit(),
         page.offset(),
         reader,
     )
     .await?;
-    let total = infrastructure::count(&state.pool).await?;
-    let items = problems
-        .into_iter()
-        .map(ProblemListItemResponse::from)
-        .collect();
-    Ok(Json(Page::new(page, items, total)))
+    let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
+    let categories = infrastructure::categories_of(&state.pool, &problems).await?;
+    let items = ProblemListItemResponse::each(problems, categories);
+    Ok(Json(ProblemListResponse {
+        page: Page::new(page, items, total),
+        category: narrowed.category.map(CategoryResponse::from),
+        tag: narrowed.tag.map(|(_, display)| display),
+    }))
+}
+
+/// What a list was asked to be narrowed by, found: the **Category** as stored, and the **Tag**
+/// with the display form a visible Problem carries it under.
+struct Narrowed {
+    category: Option<CategoryReadModel>,
+    tag: Option<(Tag, String)>,
+}
+
+impl Narrowed {
+    /// Looks up the Category and the Tag `params` name, answering `404` for one a person cannot
+    /// see.
+    async fn look_up(pool: &PgPool, params: ListNarrowingParams) -> Result<Self, AppError> {
+        let category = match params.category {
+            Some(slug) => Some(
+                infrastructure::category_by_slug(pool, &slug)
+                    .await?
+                    .ok_or(AppError::NoCategory)?,
+            ),
+            None => None,
+        };
+        let tag = match params.tag {
+            Some(typed) => {
+                // Folded by the `domain` crate, through a Tag's own cleaning: a text that could
+                // not be a Tag is carried by no Problem.
+                let tag = Tag::new(&typed).map_err(|_| AppError::NoTag)?;
+                let display = infrastructure::visible_tag(pool, &tag)
+                    .await?
+                    .ok_or(AppError::NoTag)?;
+                Some((tag, display))
+            }
+            None => None,
+        };
+        Ok(Self { category, tag })
+    }
+
+    fn narrowing(&self) -> ListNarrowing<'_> {
+        ListNarrowing {
+            category: self
+                .category
+                .as_ref()
+                .map(|category| category.slug.as_str()),
+            tag: self.tag.as_ref().map(|(tag, _)| tag),
+        }
+    }
 }
 
 /// One page of the Problems that hold every word searched, in their title, their **Place** or
@@ -259,13 +341,16 @@ async fn search(
         fell_back = found.fell_back(),
         "a search ran"
     );
-    Ok(Json(ProblemSearchResultsResponse::from((
-        found, page, query,
-    ))))
+    let categories = infrastructure::categories_of(&state.pool, found.problems()).await?;
+    Ok(Json(ProblemSearchResultsResponse::new(
+        found, page, query, categories,
+    )))
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
-/// **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+/// **Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed
+/// under in the list's order, its **Tags** alphabetical by folded form, its Images in upload
+/// order,
 /// and, for the Member it was posted by, whether they may add one more and if not why: it is
 /// Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
 /// theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
@@ -312,6 +397,11 @@ async fn read(
     let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
+    let categories = infrastructure::categories_of(&state.pool, std::slice::from_ref(&problem))
+        .await?
+        .remove(&problem.id)
+        .unwrap_or_default();
+    let tags = infrastructure::tags_of(&state.pool, problem.id).await?;
     let images = infrastructure::images_of(&state.pool, problem.id).await?;
     // Only the poster is told whether they may add one more, so only theirs reads the caps.
     let cap = match member.filter(|_| problem.posted_by_me) {
@@ -320,20 +410,23 @@ async fn read(
         }
         None => None,
     };
-    Ok(Json(ProblemResponse::new(problem, images, cap)))
+    Ok(Json(ProblemResponse::new(
+        problem, categories, tags, images, cap,
+    )))
 }
 
-/// Every visible Problem's address and last change, in order of number, for the site's sitemap.
-/// Not paged: one sitemap file holds 50,000 addresses.
+/// What the site's sitemap lists from the Problems: every visible Problem's address and last
+/// change, in order of number, and the slug of each **Category** at least one visible Problem
+/// is filed under, in the list's order. Not paged: one sitemap file holds 50,000 addresses.
 // The router matches this static path before `/{number}`, so "sitemap" is never read as a
 // number.
 #[utoipa::path(
     get,
     path = "/sitemap",
     tag = "problems",
-    operation_id = "listProblemSitemapEntries",
+    operation_id = "readProblemSitemap",
     responses(
-        (status = OK, description = "Every visible Problem's sitemap entry", body = [ProblemSitemapEntryResponse]),
+        (status = OK, description = "What the sitemap lists from the Problems", body = ProblemSitemapResponse),
         (
             status = INTERNAL_SERVER_ERROR,
             description = "The server could not complete the request",
@@ -342,15 +435,68 @@ async fn read(
         ),
     ),
 )]
-async fn sitemap(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<ProblemSitemapEntryResponse>>, AppError> {
+async fn sitemap(State(state): State<AppState>) -> Result<Json<ProblemSitemapResponse>, AppError> {
     let problems = infrastructure::sitemap(&state.pool).await?;
-    let entries = problems
-        .into_iter()
-        .map(ProblemSitemapEntryResponse::from)
-        .collect();
-    Ok(Json(entries))
+    let categories = infrastructure::categories_holding_a_problem(&state.pool).await?;
+    Ok(Json(ProblemSitemapResponse {
+        problems: problems
+            .into_iter()
+            .map(ProblemSitemapEntryResponse::from)
+            .collect(),
+        categories,
+    }))
+}
+
+/// Every Category a Problem may be filed under, in the list's order, which the posting form
+/// shows as its boxes. "Otro", for a Problem that fits no other, is the last.
+// The router matches this static path before `/{number}`, as it does `/sitemap`.
+#[utoipa::path(
+    get,
+    path = "/categories",
+    tag = "problems",
+    operation_id = "listCategories",
+    responses(
+        (status = OK, description = "Every Category, in the list's order", body = [CategoryResponse]),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn categories(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<CategoryResponse>>, AppError> {
+    let categories = infrastructure::categories(&state.pool).await?;
+    Ok(Json(
+        categories.into_iter().map(CategoryResponse::from).collect(),
+    ))
+}
+
+/// The **Tags** the forms hint under their field, so a Member reuses a word others chose: the
+/// display forms of the 20 carried by the most visible Problems, most used first, equal counts
+/// alphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only
+/// Hidden Problems carry is not among them. Empty when no visible Problem carries a Tag.
+// The router matches this static path before `/{number}`, as it does `/sitemap`.
+#[utoipa::path(
+    get,
+    path = "/tags/popular",
+    tag = "problems",
+    operation_id = "listPopularTags",
+    responses(
+        (status = OK, description = "The display forms of the most used Tags", body = [String]),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn popular_tags(State(state): State<AppState>) -> Result<Json<Vec<String>>, AppError> {
+    let tags = infrastructure::popular_tags(&state.pool, POPULAR_TAGS_MAX).await?;
+    Ok(Json(tags))
 }
 
 /// Whether the logged-in Member may post a Problem now, which the form at `/publicar` asks
@@ -401,28 +547,42 @@ async fn posting_state(
 /// A logged-in Member posts a Problem, which appears on the site at once, then the browser is
 /// sent to its page.
 ///
-/// The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed
-/// or cross-site request is a `303`. The title and the Place are stored trimmed, with each run
-/// of whitespace made one space; the description trimmed, with its line endings made `\n` and
-/// runs of blank lines made one; a blank Place is no Place. The checks run in this order, and
-/// the first that fails answers. Nobody is logged in: `Location` is
-/// `/entrar?destino=publicar`. The Member's consent is to an older Privacy notice: it is
-/// `/privacidad/aceptar`. The Member is Blocked: `/publicar?error=bloqueado`. What was typed
-/// breaks a rule: `/publicar?error=` `titulo` (blank title), `titulo-largo` (over 120
-/// characters), `descripcion` (blank description), `descripcion-larga` (over 5,000
-/// characters) or `lugar-largo` (Place over 80 characters). The Member already posted a
-/// Problem with the same title and description, as stored, that is still on the site, a
-/// Hidden one included, and whatever its Place: within the last 10 minutes, the post is
-/// answered as a success that leads to that Problem; before that, `Location` is
-/// `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem
-/// stored in a rolling window, a Hidden one included: the whole site has taken 60 Problems in
-/// the last hour or 200 in the last day, `error=limite-sitio`; the Member posted one in the
-/// last minute, `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the
-/// last day, `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`.
-/// Each carries the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
-/// `horas=<n>` otherwise. Nothing is stored on any refusal. A Problem posted is answered with
-/// its page, `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap
-/// is also emailed to the Operator as a warning, and a failed email changes nothing.
+/// The form at `/publicar` posts here, as a plain HTML form, so every answer but a malformed or
+/// cross-site request is a `303`. The title and the Place are stored trimmed, with each run of
+/// whitespace made one space; the description trimmed, with its line endings made `\n` and runs of
+/// blank lines made one; a blank Place is no Place. The checks run in this order, and the first
+/// that fails answers. Nobody is logged in: `Location` is `/entrar?destino=publicar`. The Member's
+/// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked:
+/// `/publicar?error=bloqueado`. What was typed breaks a rule: `/publicar?error=` `titulo` (blank
+/// title), `titulo-largo` (over 120 characters), `descripcion` (blank description),
+/// `descripcion-larga` (over 5,000 characters) or `lugar-largo` (Place over 80 characters). The
+/// Categories ticked break a rule, a slug the list does not hold counting as not ticked:
+/// `categoria` (none), `categorias-demasiadas` (more than three) or `categoria-otro` ("otro" with
+/// another). The Tags break a rule, once split on commas, cleaned as the title is, empty ones
+/// dropped and repeats that differ only in capitals or accents merged into the first:
+/// `etiqueta-forma&etiqueta=<tag>` (the first Tag that is not 2 to 30 letters, digits, single
+/// spaces or hyphens, beginning and ending with a letter or digit, percent-encoded and cut to 40
+/// characters), `etiqueta-no-disponible&etiqueta=<tag>` (the first Tag a maintainer refused, or
+/// merged into one since refused, encoded and cut alike) or `etiquetas-demasiadas` (more than six,
+/// once each Tag a maintainer merged into another is read as that one). No Tags at all is no
+/// refusal. A Tag nobody has used comes into being with the post; one that exists is reused,
+/// whatever spelling was typed, and keeps the display form it has; one a maintainer merged into
+/// another is stored as that one, silently, and creates nothing. The Member already posted a
+/// Problem with the same title and description, as stored, that is still on the site, a Hidden one
+/// included, and whatever its Place: within the last 10 minutes, the post is answered as a success
+/// that leads to that Problem; before that, `Location` is
+/// `/publicar?error=duplicado&numero=<number>`. Then the caps, counted from every Problem stored in
+/// a rolling window, a Hidden one included: the whole site has taken 60 Problems in the last hour
+/// or 200 in the last day, `error=limite-sitio`; the Member posted one in the last minute,
+/// `error=limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
+/// `error=limite-primer-dia`; after that, 5 in the last day, `error=limite-diario`. Each carries
+/// the wait until one more fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>`
+/// otherwise. Last, the Tags the post would create, those nobody has used, would take the Member
+/// past 20 new Tags in the last 24 hours, counting those since taken off or whose Problem was
+/// removed: `error=limite-etiquetas&horas=<n>`, the hours until they all fit, rounded up; reusing a
+/// Tag is free. Nothing is stored on any refusal. A Problem posted is answered with its page,
+/// `/problemas/<number>-<slug>?aviso=publicado`; the one that fills a site-wide cap is also emailed
+/// to the Operator as a warning, and a failed email changes nothing.
 #[utoipa::path(
     post,
     path = "",
@@ -462,13 +622,16 @@ async fn posting_state(
 async fn post_problem(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
-    form: Result<Form<ProblemForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     // Nobody logged in is the first check, so it answers before the body is read.
     let Some(CurrentMember(member)) = member else {
         return Ok(posting_outcome::log_in_first());
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = ProblemForm::from_fields(fields);
+    let categories: Vec<&str> = form.category.iter().map(String::as_str).collect();
     let request = PostingRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -476,6 +639,8 @@ async fn post_problem(
         title: &form.title,
         description: &form.description,
         place: Some(&form.place),
+        categories: &categories,
+        tags: &form.tags,
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
@@ -526,37 +691,53 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
             Ok(posting_outcome::blocked())
         }
         PostProblemError::Refused(error) => Ok(posting_outcome::refused(error)),
+        // Logged nowhere, since a Tag can hold a name; only the form is told which Tag.
+        PostProblemError::Categories(error) => Ok(posting_outcome::categories_refused(error)),
+        PostProblemError::Tags(error) => Ok(posting_outcome::tags_refused(&error)),
         PostProblemError::Duplicate(number) => Ok(posting_outcome::duplicate(number)),
         PostProblemError::CapReached(reached) => {
             tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
             Ok(posting_outcome::cap_reached(reached))
+        }
+        PostProblemError::TagCapReached(reached) => {
+            tracing::info!(%member_id, "a Problem was refused by the cap on new Tags");
+            Ok(posting_outcome::tag_cap_reached(reached))
         }
         PostProblemError::NoMember => Ok(posting_outcome::log_in_first()),
         PostProblemError::Repository(error) => Err(error.into()),
     }
 }
 
-/// The logged-in Member edits the title, description and Place of a Problem they posted, then
-/// the browser is sent back to its page.
+/// The logged-in Member edits the title, description, Place, Categories and Tags of a Problem
+/// they posted, then the browser is sent back to its page.
 ///
-/// The edit form is a plain HTML form that posts the posting form's three fields here, so
-/// every answer but a malformed or cross-site request, or a number that is not one, is a `303`.
-/// The text is cleaned and held to the rules posting holds it to. A saved edit overwrites the
-/// text, keeps no earlier version, marks the Problem edited and moves its last change; there is
-/// no time window, no lock once it has Votes and no cap, and the last save wins. The checks run
-/// in this order, and the first that fails answers; nothing is written on any refusal. Nobody
-/// is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent is to
-/// an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the edit page,
+/// The edit form is a plain HTML form that posts the posting form's fields here, `category` once
+/// per box ticked, so every answer but a malformed or cross-site request, or a number that is not
+/// one, is a `303`. What was sent is cleaned and held to the rules posting holds it to. A saved
+/// edit overwrites the text, how the Problem is filed and its Tags, keeps no earlier version, marks
+/// the Problem edited and moves its last change; a change to the Categories or the Tags alone is an
+/// edit. A Tag nobody has used comes into being with the edit, and a Tag the edit takes off the
+/// last Problem that carried it, a Hidden one counted, is deleted. There is no time window, no lock
+/// once it has Votes and no posting cap, and the last save wins. The checks run in this order, and
+/// the first that fails answers; nothing is written on any refusal. Nobody is logged in: `Location`
+/// is `/entrar?destino=problema-<number>`. The Member's consent is to an older Privacy notice: it
+/// is `/privacidad/aceptar`. The Member is Blocked: the edit page,
 /// `/problemas/<number>-<slug>/editar?error=bloqueado`, by the number and slug as stored. No
 /// Problem this Member posted has the number: `/problemas/<number>`, which shows the Problem if
 /// anyone may see it and renders the `404` page otherwise. The Problem is Hidden: its page with
-/// `error=edicion-oculto`. What was typed breaks a rule: the edit page with the posting form's
-/// `error` (`titulo`, `titulo-largo`, `descripcion`, `descripcion-larga` or `lugar-largo`). The
-/// Member posted another Problem with the same title and description, as stored, that is still
-/// on the site, a Hidden one included, whatever its Place: the edit page with
-/// `error=duplicado&numero=<number>`. Saved, or the text once cleaned is exactly what is stored,
-/// which writes nothing and marks nothing: the Problem's page, its slug from the title now
-/// stored, with `aviso=editado`.
+/// `error=edicion-oculto`. What was sent breaks a rule: the edit page with the posting form's
+/// `error`, in the posting form's order: `titulo`, `titulo-largo`, `descripcion`,
+/// `descripcion-larga`, `lugar-largo`, `categoria`, `categorias-demasiadas`, `categoria-otro`,
+/// `etiqueta-forma&etiqueta=<tag>`, `etiqueta-no-disponible&etiqueta=<tag>` or
+/// `etiquetas-demasiadas`, a merged Tag read as posting reads it. A Problem posted before Categories
+/// existed is filed under none, so its edit is refused with `categoria` until one is ticked. The
+/// Member posted another Problem with the same title and description, as stored, that is still on
+/// the site, a Hidden one included, whatever its Place and however it is filed: the edit page with
+/// `error=duplicado&numero=<number>`. The Tags the edit would create take the Member past 20 new
+/// Tags in a day, as for posting: the edit page with `error=limite-etiquetas&horas=<n>`. Saved, or
+/// the form once cleaned is exactly what is stored, the Categories and Tags compared as sets and a
+/// Tag whatever its capitals or accents, which writes nothing and marks nothing: the Problem's
+/// page, its slug from the title now stored, with `aviso=editado`.
 #[utoipa::path(
     post,
     path = "/{number}/edit",
@@ -605,7 +786,8 @@ async fn edit_problem(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
-    form: Result<Form<ProblemForm>, FormRejection>,
+    // Every field as a pair, since `category` comes once per box ticked.
+    form: Result<Form<Vec<(String, String)>>, FormRejection>,
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
@@ -615,7 +797,9 @@ async fn edit_problem(
     let Some(CurrentMember(member)) = member else {
         return Ok(edit_outcome::log_in_first(number));
     };
-    let Form(form) = form?;
+    let Form(fields) = form?;
+    let form = ProblemForm::from_fields(fields);
+    let categories: Vec<&str> = form.category.iter().map(String::as_str).collect();
     let request = EditRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
@@ -623,6 +807,8 @@ async fn edit_problem(
         title: &form.title,
         description: &form.description,
         place: Some(&form.place),
+        categories: &categories,
+        tags: &form.tags,
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
@@ -637,32 +823,63 @@ async fn edit_problem(
             Ok(edit_outcome::saved(&problem))
         }
         Ok(ProblemEdited::Unchanged(problem)) => Ok(edit_outcome::saved(&problem)),
-        Err(EditProblemError::ConsentNotCurrent) => {
-            Ok(posting_outcome::accept_privacy_notice_first())
-        }
-        Err(EditProblemError::Blocked) => {
+        Err(refused) => answer_edit_refused(&state, number, member_id, refused).await,
+    }
+}
+
+/// Logs why an edit of the **Problem** numbered `number` was refused, where it helps, and
+/// sends the browser back.
+async fn answer_edit_refused(
+    state: &AppState,
+    number: i64,
+    member_id: MemberId,
+    refused: EditProblemError,
+) -> Result<Response, AppError> {
+    match refused {
+        EditProblemError::ConsentNotCurrent => Ok(posting_outcome::accept_privacy_notice_first()),
+        EditProblemError::Blocked => {
             // Their id alone, as for posting and voting.
             tracing::info!(%member_id, "a Blocked Member's edit was refused");
-            at_stored_title(&state, number, member_id, edit_outcome::blocked).await
+            at_stored_title(state, number, member_id, edit_outcome::blocked).await
         }
-        Err(EditProblemError::NoProblem) => Ok(edit_outcome::no_problem(number)),
-        Err(EditProblemError::Hidden) => {
-            at_stored_title(&state, number, member_id, edit_outcome::hidden).await
+        EditProblemError::NoProblem => Ok(edit_outcome::no_problem(number)),
+        EditProblemError::Hidden => {
+            at_stored_title(state, number, member_id, edit_outcome::hidden).await
         }
-        Err(EditProblemError::Refused(error)) => {
-            at_stored_title(&state, number, member_id, |number, title| {
+        EditProblemError::Refused(error) => {
+            at_stored_title(state, number, member_id, |number, title| {
                 edit_outcome::refused(number, title, error)
             })
             .await
         }
-        Err(EditProblemError::Duplicate(other)) => {
-            at_stored_title(&state, number, member_id, |number, title| {
+        EditProblemError::Categories(error) => {
+            at_stored_title(state, number, member_id, |number, title| {
+                edit_outcome::categories_refused(number, title, error)
+            })
+            .await
+        }
+        // Logged nowhere, since a Tag can hold a name; only the form is told which Tag.
+        EditProblemError::Tags(error) => {
+            at_stored_title(state, number, member_id, |number, title| {
+                edit_outcome::tags_refused(number, title, &error)
+            })
+            .await
+        }
+        EditProblemError::Duplicate(other) => {
+            at_stored_title(state, number, member_id, |number, title| {
                 edit_outcome::duplicate(number, title, other)
             })
             .await
         }
-        Err(EditProblemError::NoMember) => Ok(edit_outcome::log_in_first(number)),
-        Err(EditProblemError::Repository(error)) => Err(error.into()),
+        EditProblemError::TagCapReached(reached) => {
+            tracing::info!(%member_id, number, "an edit was refused by the cap on new Tags");
+            at_stored_title(state, number, member_id, |number, title| {
+                edit_outcome::tag_cap_reached(number, title, reached)
+            })
+            .await
+        }
+        EditProblemError::NoMember => Ok(edit_outcome::log_in_first(number)),
+        EditProblemError::Repository(error) => Err(error.into()),
     }
 }
 

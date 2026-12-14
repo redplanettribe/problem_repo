@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::OffsetDateTime;
 
-use common::{LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, send};
+use common::{LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, post_problem_as, send};
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
 async fn three_problems(pool: &PgPool) {
@@ -71,7 +71,7 @@ async fn listed(pool: &PgPool) -> (Vec<i64>, i64) {
 async fn in_the_sitemap(pool: &PgPool) -> Vec<i64> {
     let response = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
-    numbers(&response.body)
+    numbers(&response.body["problems"])
 }
 
 fn numbers(entries: &Value) -> Vec<i64> {
@@ -301,6 +301,29 @@ async fn unhiding_brings_the_problem_back_everywhere(pool: PgPool) {
     assert_eq!(read_status(&pool, 2).await, StatusCode::OK);
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_problem_keeps_its_tags_and_carries_them_again_once_unhidden(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    post_problem_as(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Nada.&category=seguridad&tags=Chillogallo",
+    )
+    .await;
+
+    hide(&pool, "1", "personal-data", None).await.unwrap();
+    let tag_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM tags")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    unhide(&pool, "1").await.unwrap();
+
+    assert_eq!(tag_rows, 1);
+    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    assert_eq!(read.body["tags"], serde_json::json!(["chillogallo"]));
+    assert_eq!(read.body["categories"][0]["slug"], "seguridad");
+}
+
 /// The constraint the database named when it refused `result`'s statement.
 fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<String> {
     let error = result.unwrap_err();
@@ -425,6 +448,7 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
     assert_eq!(
         fields,
         [
+            "categories",
             "createdAt",
             "description",
             "editedAt",
@@ -438,6 +462,7 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
             "postedBy",
             "postedByMe",
             "slug",
+            "tags",
             "title",
             "updatedAt",
             "votedByMe",
@@ -494,7 +519,7 @@ async fn a_hidden_problem_stays_out_of_the_list_its_count_and_the_sitemap_for_it
     assert_eq!(list.body["items"], serde_json::json!([]));
     assert_eq!(list.body["total"], 0);
     assert_eq!(sitemap.status, StatusCode::OK);
-    assert_eq!(sitemap.body, serde_json::json!([]));
+    assert_eq!(sitemap.body["problems"], serde_json::json!([]));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

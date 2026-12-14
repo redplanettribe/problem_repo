@@ -1,0 +1,49 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tags (id, folded, display)\n           SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])\n           ON CONFLICT (folded) DO UPDATE SET folded = EXCLUDED.folded\n           RETURNING id, folded, xmax = 0 AS \"created!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folded",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "folded"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "919c9a0854a601436ef0bd02ab314fcaefb6a3f8050c8ae28b9c8c796527d0f5"
+}

@@ -1,14 +1,16 @@
+use std::collections::HashMap;
+
 use domain::images::ImageKey;
 use domain::members::MemberId;
-use domain::problems::ListedRemoval;
+use domain::problems::{ListedRemoval, Tag};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    PostedByMemberCountReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
-    ProblemSitemapEntryReadModel,
+    CategoryReadModel, FiledCategoryReadModel, PostedByMemberCountReadModel, ProblemImageReadModel,
+    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
 };
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
@@ -60,19 +62,32 @@ pub enum ListOrder {
     Votes,
 }
 
-/// At most `limit` visible Problems after skipping `offset`, in `order`, each with whether
-/// `reader` holds a **Vote** on it. Either order ends newest first, and the id breaks ties
-/// between equal timestamps.
+/// What narrows the list: at most one **Category** and one **Tag**, both when both are given.
+#[derive(Debug, Clone, Copy)]
+pub struct ListNarrowing<'a> {
+    /// The slug of the Category its Problems are filed under.
+    pub category: Option<&'a str>,
+    /// The Tag its Problems carry, compared by the folded form the `domain` crate gave it:
+    /// SQL compares stored folded forms and never folds a Tag.
+    pub tag: Option<&'a Tag>,
+}
+
+/// At most `limit` visible Problems `narrowing` keeps, after skipping `offset`, in `order`,
+/// each with whether `reader` holds a **Vote** on it. Either order ends newest first, and the
+/// id breaks ties between equal timestamps. A Problem filed under no **Category** is in no
+/// list narrowed by one.
 pub async fn list(
     pool: &PgPool,
     order: ListOrder,
+    narrowing: ListNarrowing<'_>,
     limit: i64,
     offset: i64,
     reader: Option<MemberId>,
 ) -> Result<Vec<ProblemReadModel>, sqlx::Error> {
     let reader = reader.map(|member| member.as_uuid());
     // One query for both orders, since sqlx checks only literals: ordered newest first, the
-    // first key is null for every row and orders nothing.
+    // first key is null for every row and orders nothing. So with the narrowing: a condition
+    // left out is a null parameter, which keeps every row.
     visible_problems!(query_as!(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
@@ -82,23 +97,38 @@ pub async fn list(
             (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!",
             EXISTS (SELECT 1 FROM votes WHERE problem_id = problems.id AND member_id = $3)
                 AS "voted_by_me!""#,
-        "ORDER BY CASE WHEN $4 THEN (SELECT count(*) FROM votes WHERE problem_id = problems.id)
+        "AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM problem_categories
+                WHERE problem_id = problems.id AND category_slug = $5))
+         AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM problem_tags JOIN tags ON tags.id = tag_id
+                WHERE problem_id = problems.id AND folded = $6))
+         ORDER BY CASE WHEN $4 THEN (SELECT count(*) FROM votes WHERE problem_id = problems.id)
             END DESC NULLS LAST, created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
         offset,
         reader,
         order == ListOrder::Votes,
+        narrowing.category,
+        narrowing.tag.map(Tag::folded),
     ))
     .fetch_all(pool)
     .await
 }
 
-/// The number of visible Problems across every page.
-pub async fn count(pool: &PgPool) -> Result<i64, sqlx::Error> {
-    visible_problems!(query_scalar!(r#"SELECT count(*) AS "count!""#, ""))
-        .fetch_one(pool)
-        .await
+/// The number of visible Problems `narrowing` keeps, across every page.
+pub async fn count(pool: &PgPool, narrowing: ListNarrowing<'_>) -> Result<i64, sqlx::Error> {
+    // The narrowing repeats `list`'s, since sqlx checks only literals and cannot share one.
+    visible_problems!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM problem_categories
+                WHERE problem_id = problems.id AND category_slug = $1))
+         AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM problem_tags JOIN tags ON tags.id = tag_id
+                WHERE problem_id = problems.id AND folded = $2))",
+        narrowing.category,
+        narrowing.tag.map(Tag::folded),
+    ))
+    .fetch_one(pool)
+    .await
 }
 
 /// How long the database may spend on one search, its count included, before it is cancelled
@@ -313,6 +343,107 @@ pub async fn by_number(
     .await
 }
 
+/// Every **Category** maintainers defined, in the list's order.
+pub async fn categories(pool: &PgPool) -> Result<Vec<CategoryReadModel>, sqlx::Error> {
+    sqlx::query_as!(
+        CategoryReadModel,
+        "SELECT slug, name FROM categories ORDER BY position",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// The **Category** whose slug is `slug`, if the table holds one: the slug as stored, never
+/// another spelling of it.
+pub async fn category_by_slug(
+    pool: &PgPool,
+    slug: &str,
+) -> Result<Option<CategoryReadModel>, sqlx::Error> {
+    sqlx::query_as!(
+        CategoryReadModel,
+        "SELECT slug, name FROM categories WHERE slug = $1",
+        slug,
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// The display form `tag` is stored under, found by its folded form, if a visible Problem
+/// carries it. A **Tag** that only **Hidden** Problems carry has a row and is not found, for
+/// anyone.
+pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sqlx::Error> {
+    // visible_problems! splices the Problems anyone sees into the subquery the first literal
+    // opens.
+    visible_problems!(query_scalar!(
+        "SELECT display FROM tags WHERE folded = $1 AND EXISTS (SELECT 1 FROM problem_tags
+            WHERE tag_id = tags.id AND problem_id IN (SELECT id",
+        "))",
+        tag.folded(),
+    ))
+    .fetch_optional(pool)
+    .await
+}
+
+/// The display forms of the at most `limit` **Tags** carried by the most visible Problems,
+/// most used first, equal counts alphabetical by folded form. A **Hidden** Problem counts for
+/// none of its Tags, so a Tag only Hidden ones carry is not among them.
+pub async fn popular_tags(pool: &PgPool, limit: i64) -> Result<Vec<String>, sqlx::Error> {
+    // As in `visible_tag`, visible_problems! closes the subquery the first literal opens.
+    visible_problems!(query_scalar!(
+        r#"SELECT tags.display AS "display!" FROM tags JOIN problem_tags ON tags.id = tag_id
+            WHERE problem_id IN (SELECT id"#,
+        ") GROUP BY tags.id ORDER BY count(*) DESC, tags.folded LIMIT $1",
+        limit,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// The **Categories** each of `problems` is filed under, in the list's order, by the Problem's
+/// id; a Problem filed under none, as one posted before Categories existed, is not a key. The
+/// caller has already read the Problems, so whoever reads them sees them.
+pub async fn categories_of(
+    pool: &PgPool,
+    problems: &[ProblemReadModel],
+) -> Result<HashMap<Uuid, Vec<CategoryReadModel>>, sqlx::Error> {
+    let problem_ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
+    let filed = sqlx::query_as!(
+        FiledCategoryReadModel,
+        "SELECT problem_id, slug, name
+         FROM problem_categories JOIN categories ON slug = category_slug
+         WHERE problem_id = ANY($1)
+         ORDER BY problem_id, position",
+        &problem_ids,
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut by_problem: HashMap<Uuid, Vec<CategoryReadModel>> = HashMap::new();
+    for category in filed {
+        by_problem
+            .entry(category.problem_id)
+            .or_default()
+            .push(CategoryReadModel {
+                slug: category.slug,
+                name: category.name,
+            });
+    }
+    Ok(by_problem)
+}
+
+/// The display forms of the **Tags** the Problem `problem_id` carries, alphabetical by their
+/// folded form, so capitals and accents do not move a Tag. The caller has already read the
+/// Problem.
+pub async fn tags_of(pool: &PgPool, problem_id: Uuid) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT display FROM problem_tags JOIN tags ON id = tag_id
+         WHERE problem_id = $1
+         ORDER BY folded",
+        problem_id,
+    )
+    .fetch_all(pool)
+    .await
+}
+
 /// The **Images** of the Problem `problem_id`, in upload order: the time each was added, then
 /// its key. Whoever may read the Problem may see them; the caller has already read it.
 pub async fn images_of(
@@ -396,6 +527,19 @@ pub async fn count_posted_by_member(
         member.as_uuid(),
     ))
     .fetch_one(pool)
+    .await
+}
+
+/// The slugs of the **Categories** at least one visible Problem is filed under, in the list's
+/// order.
+pub async fn categories_holding_a_problem(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    // As in `visible_tag`, visible_problems! closes the subquery the first literal opens.
+    visible_problems!(query_scalar!(
+        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
+            WHERE category_slug = slug AND problem_id IN (SELECT id",
+        ")) ORDER BY position",
+    ))
+    .fetch_all(pool)
     .await
 }
 

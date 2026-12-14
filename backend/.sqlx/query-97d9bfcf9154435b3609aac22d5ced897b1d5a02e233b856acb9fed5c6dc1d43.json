@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT display FROM problem_tags JOIN tags ON id = tag_id\n         WHERE problem_id = $1\n         ORDER BY folded",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "display",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "display"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "97d9bfcf9154435b3609aac22d5ced897b1d5a02e233b856acb9fed5c6dc1d43"
+}

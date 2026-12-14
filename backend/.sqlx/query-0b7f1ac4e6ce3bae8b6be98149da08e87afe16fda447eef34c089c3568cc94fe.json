@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO merged_tags (folded, display) VALUES ($1, $2)\n             ON CONFLICT (folded) DO UPDATE SET display = EXCLUDED.display",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b7f1ac4e6ce3bae8b6be98149da08e87afe16fda447eef34c089c3568cc94fe"
+}

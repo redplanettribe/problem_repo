@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories\n            WHERE category_slug = slug AND problem_id IN (SELECT id FROM problems WHERE hidden_at IS NULL )) ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "categories",
+            "name": "slug"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ff3cc868cde2ae92629d036ae84384dfa0f856cca4d19dbb39a7e4b1ba3b9a49"
+}

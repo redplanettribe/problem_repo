@@ -70,6 +70,7 @@ dev: _env _mountpoints
     @echo "Log in as vecina@example.test: the Login code appears in the backend's logs ('just logs backend')."
     @echo "Her Public page, /miembros/vecina, shows her Hidden and edited Problems; tendera has one, ciclista none."
     @echo "She has an Avatar; her Problem 1 has three Images, 4 has one with a description, and her Hidden 3 has one."
+    @echo "Problem 4 is under three Categories and carries six Tags, 12 is under Otro, 16 under none; 'groseria' is a refused Tag."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":
@@ -420,7 +421,7 @@ gen-frontend: _mountpoints
 seed:
     {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
     {{ compose }} run --rm --no-deps backend cargo run --locked --quiet --bin seed-pictures
-    @echo "Seeded the sample Problems, Members, Votes, Images and Avatar."
+    @echo "Seeded the sample Problems, Members, Votes, Categories, Tags, Images and Avatar."
 
 # The whole volume and not only the database, so that the server is initialised again with
 # compose.yaml's current POSTGRES_INITDB_ARGS: a database created on an old server takes the old

@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT folded, display FROM merged_tags FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "folded",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "merged_tags",
+            "name": "folded"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "merged_tags",
+            "name": "display"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "92c1da287f89154467ef4e9b13ab89ac315feac3fc42ab509455683f47fae680"
+}

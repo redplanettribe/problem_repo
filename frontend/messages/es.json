@@ -18,6 +18,13 @@
       "title": "Aún no hay Problemas",
       "body": "Cuando alguien de la comunidad publique un Problema, aparecerá aquí."
     },
+    "narrowed": {
+      "categoryTitle": "{name} · Problemas",
+      "categoryDescription": "Los Problemas de la comunidad de Quito en la categoría «{name}».",
+      "tagTitle": "Etiqueta «{tag}» · Problemas",
+      "byTag": "Con la etiqueta «{tag}». <remove>Quitar</remove>",
+      "empty": "Todavía no hay Problemas en esta categoría."
+    },
     "notices": {
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
       "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
@@ -28,7 +35,9 @@
   "Problem": {
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
-    "hidden": "Oculto"
+    "hidden": "Oculto",
+    "categories": "Categorías:",
+    "tags": "Etiquetas:"
   },
   "Vote": {
     "cast": "Votar",
@@ -83,7 +92,7 @@
   },
   "PostingPage": {
     "title": "Publicar un Problema",
-    "lead": "Tres preguntas. Toma unos cinco minutos.",
+    "lead": "Cinco preguntas. Toma unos cinco minutos.",
     "questions": {
       "title": {
         "label": "¿Cuál es el Problema?",
@@ -102,6 +111,15 @@
       "place": {
         "label": "¿Dónde ocurre? <optional>(opcional)</optional>",
         "hint": "Un barrio, una parroquia o un lugar, con tus palabras."
+      },
+      "categories": {
+        "label": "¿De qué trata?",
+        "hint": "Elige de una a tres categorías. Si ninguna sirve, elige «Otro»."
+      },
+      "tags": {
+        "label": "Etiquetas <optional>(opcional)</optional>",
+        "hint": "Palabras que ayuden a encontrarlo, como un barrio o un tema. Hasta seis, separadas por comas.",
+        "popular": "Las más usadas: {tags}"
       }
     },
     "guidance": {
@@ -116,6 +134,8 @@
         "listed": "Aparece en la lista al instante, publicado por <strong>{username}</strong>.",
         "public": "Cualquiera puede leerlo."
       },
+      "categories": "Las categorías llevan tu Problema a quien recorre la lista por categoría. Si ninguna le queda, elige «Otro»: así vemos qué categorías faltan.",
+      "tags": "Las etiquetas son públicas, como el resto del Problema: nombra lugares o cosas, nunca a personas.",
       "publicNote": "Se publica con tu nombre de usuario, {username}, y cualquiera puede leerlo. No incluyas teléfonos, direcciones exactas ni otros datos personales, tuyos o de otras personas.",
       "rules": "Lee las <rules>Normas para publicar</rules>."
     },
@@ -129,6 +149,13 @@
       "blankDescription": "Cuenta el Problema con detalle.",
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "placeTooLong": "El lugar tiene más de 80 caracteres.",
+      "noCategory": "Elige al menos una categoría.",
+      "tooManyCategories": "Elige como máximo tres categorías.",
+      "otherAlone": "«Otro» va sola: quita las demás categorías o quita «Otro».",
+      "tooManyTags": "Puedes poner hasta seis etiquetas.",
+      "tagShape": "La etiqueta «{tag}» no es válida. Usa de 2 a 30 letras o números, con espacios o guiones, sin #.",
+      "tagUnavailable": "La etiqueta «{tag}» no está disponible. Elige otra.",
+      "tagCap": "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana.",
       "duplicate": "Ya publicaste este problema.",
       "seeDuplicate": "Ver el Problema que ya publicaste",
       "siteWidePassed": "Publicar estuvo cerrado por un momento, pero ya se abrió: ahora puedes publicarlo.",
@@ -223,6 +250,10 @@
     "previous": "← Anterior",
     "current": "Página {page} de {last}",
     "next": "Siguiente →"
+  },
+  "CategoryRow": {
+    "label": "Categorías",
+    "all": "Todas"
   },
   "ServerError": {
     "status": "Error 500",
@@ -470,7 +501,7 @@
       },
       "notAllowed": {
         "title": "Qué no se puede publicar",
-        "body": "<ul><li>Datos personales de otra persona: nombres completos, teléfonos, correos, direcciones exactas, números de cédula o placas de vehículos.</li><li>Tus propios datos de contacto. Lo que publicas es público y no podemos controlar quién lo lee.</li><li>Datos sensibles de cualquier persona: su salud, su origen étnico, su religión, sus opiniones políticas, su orientación sexual, su situación migratoria o sus antecedentes.</li><li>Fotos en las que se reconozca a una persona, y fotos de documentos, placas o pantallas con datos personales.</li><li>Nada que permita identificar a una niña, un niño o un adolescente.</li><li>Acusaciones contra personas concretas. Este sitio no es un lugar para acusar a nadie: si hubo un delito, acude a las autoridades.</li><li>Insultos, amenazas, acoso o contenido que discrimine.</li><li>Publicidad, spam o cualquier cosa que no sea un Problema de la comunidad o una Solución de código abierto.</li><li>Contenido ilegal.</li></ul>"
+        "body": "<ul><li>Datos personales de otra persona: nombres completos, teléfonos, correos, direcciones exactas, números de cédula o placas de vehículos.</li><li>Tus propios datos de contacto. Lo que publicas es público y no podemos controlar quién lo lee.</li><li>Datos sensibles de cualquier persona: su salud, su origen étnico, su religión, sus opiniones políticas, su orientación sexual, su situación migratoria o sus antecedentes.</li><li>Fotos en las que se reconozca a una persona, y fotos de documentos, placas o pantallas con datos personales.</li><li>Nada que permita identificar a una niña, un niño o un adolescente.</li><li>Acusaciones contra personas concretas. Este sitio no es un lugar para acusar a nadie: si hubo un delito, acude a las autoridades.</li><li>Insultos, amenazas, acoso o contenido que discrimine.</li><li>Publicidad, spam o cualquier cosa que no sea un Problema de la comunidad o una Solución de código abierto.</li><li>Contenido ilegal.</li></ul><p>Las etiquetas que escribes también son parte de lo que publicas, y estas normas valen igual para ellas.</p>"
       },
       "breaches": {
         "title": "Qué pasa si algo incumple estas normas",

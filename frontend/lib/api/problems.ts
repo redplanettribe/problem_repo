@@ -2,14 +2,22 @@ import type { components, paths } from "../api-types";
 import { api } from "./client";
 
 export type Problem = components["schemas"]["Problem"];
-/** A Problem as the list shows it: its excerpt, not its whole description. */
+/** A Category: the slug that names it in an address and the form, and its Spanish name. */
+export type Category = components["schemas"]["Category"];
+/** A Problem as every list shows it: its excerpt, not its whole description. */
+export type ProblemSummary = components["schemas"]["ProblemSummary"];
+/** A Problem as the list and the search results show it: a summary and its Categories. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
+/** One page of the list: its Problems, the page's number, how many a page holds, how many in all,
+ * and the Category and the Tag that narrowed it, if any. */
+export type ProblemListPage = components["schemas"]["ProblemList"];
 /** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
 export type PostedBy = components["schemas"]["PostedBy"];
 /** What a Member's Public page shows: their Username and one page of the Problems they posted. */
 export type PublicPage = components["schemas"]["PublicPage"];
-/** A Problem as the sitemap lists it: its address's parts and when it last changed. */
-export type ProblemSitemapEntry = components["schemas"]["ProblemSitemapEntry"];
+/** What the sitemap lists from the Problems: each visible one, by its address's parts and when it
+ * last changed, and the slug of each Category that holds one. */
+export type ProblemSitemap = components["schemas"]["ProblemSitemap"];
 /** What a search found: one page of Problems, the words as the API cleaned them, and whether
  * the Problems are similar ones rather than matches. */
 export type ProblemSearchResults =
@@ -97,25 +105,33 @@ export type ListOrder = NonNullable<
   NonNullable<paths["/api/v1/problems"]["get"]["parameters"]["query"]>["order"]
 >;
 
+/** What narrows the list: the slug of a Category, a Tag in any spelling, or both. */
+export type ListNarrowing = { category?: string; tag?: string };
+
 /**
- * The first page of Problems in `order`, each with its count of Votes and whether the Member
- * whose request is being rendered holds one, the API knowing who asks from the cookies the
- * client forwards.
+ * Page `page` of the Problems in `order`, 20 to a page, each with its count of Votes and whether
+ * the Member whose request is being rendered holds one, the API knowing who asks from the
+ * cookies the client forwards; with `narrowing`, only those filed under its Category and
+ * carrying its Tag, and the answer names both as the API reads them.
  *
- * A network failure rejects and an error status throws. Either way the error page renders,
- * because an empty list would claim there are no Problems.
+ * Null when the API answers 404: a Category it does not hold, or a Tag no visible Problem
+ * carries. Any other failure throws, so the error page renders, because an empty list would
+ * claim there are no Problems.
  */
 export async function listProblems(
   order: ListOrder,
-): Promise<ProblemListItem[]> {
+  page: number,
+  narrowing: ListNarrowing = {},
+): Promise<ProblemListPage | null> {
   const { data, response } = await api.GET("/api/v1/problems", {
-    params: { query: { order } },
+    params: { query: { order, page, ...narrowing } },
     cache: "no-store",
   });
+  if (response.status === 404) return null;
   if (!data) {
     throw new Error(`Listing Problems answered ${response.status}`);
   }
-  return data.items;
+  return data;
 }
 
 /**
@@ -216,14 +232,13 @@ export async function countOwnProblems(
 }
 
 /**
- * Every visible Problem's sitemap entry, in order of number.
+ * What the sitemap lists from the Problems: every visible one, in order of number, and the slug
+ * of each Category at least one of them is filed under, in the list's order.
  *
  * Any failure throws, so the sitemap fails rather than tell search engines that the Problems it
  * left out are gone.
  */
-export async function listProblemSitemapEntries(): Promise<
-  ProblemSitemapEntry[]
-> {
+export async function readProblemSitemap(): Promise<ProblemSitemap> {
   const { data, response } = await api.GET("/api/v1/problems/sitemap", {
     cache: "no-store",
   });
@@ -249,6 +264,39 @@ export async function readPostingState(): Promise<PostingState> {
   });
   if (!data) {
     throw new Error(`Reading the posting state answered ${response.status}`);
+  }
+  return data;
+}
+
+/**
+ * Every Category a Problem may be filed under, in the list's order, "Otro" last: the boxes of
+ * the posting form and the edit form.
+ *
+ * Any failure throws, so the error page renders rather than a form with no box to tick, which
+ * the API would refuse.
+ */
+export async function listCategories(): Promise<Category[]> {
+  const { data, response } = await api.GET("/api/v1/problems/categories", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Listing the Categories answered ${response.status}`);
+  }
+  return data;
+}
+
+/**
+ * The display forms of the Tags the most visible Problems carry, most used first, at most 20,
+ * which the forms hint under their Tags field; empty when no visible Problem carries one.
+ *
+ * Any failure throws, as every read of the forms' page does, so the error page renders.
+ */
+export async function listPopularTags(): Promise<string[]> {
+  const { data, response } = await api.GET("/api/v1/problems/tags/popular", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Listing the popular Tags answered ${response.status}`);
   }
   return data;
 }

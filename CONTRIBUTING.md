@@ -139,7 +139,8 @@ Their **Public pages**, at `/miembros/<username>`, show each state the page has:
 `vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
 Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
 They are cleaned from the files in `backend/seeds/pictures/` as an upload is, and written to the image store's volume; the seed logs no upload, so the API still lets her add an **Image** to 2, 4 or 5.
-A database seeded before these states were added keeps its old rows, since the seed never updates one: run `just db-reset` to see them.
+The sample **Problems** are filed under **Categories** and carry **Tags**: 4 is under three **Categories** and carries six **Tags**, 12 is under "Otro", 16 under none, as a **Problem** from before **Categories** is; "sin respuesta" and "niñez" are carried by several, the **Hidden** 3 carries one of its own, `groseria` is a refused **Tag** and `huecos` is merged into `baches`.
+A database seeded before these states were added keeps its old rows, since the seed updates none but the sample **Problems'** searched words: run `just db-reset` to see them.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.

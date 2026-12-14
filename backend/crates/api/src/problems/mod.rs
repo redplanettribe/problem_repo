@@ -1,8 +1,12 @@
-//! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them;
-//! the writes are a **Member** posting one, the commands a maintainer runs to hide one and
-//! show it again, and the hourly cleanup's step that lets the records of **Removed** ones
-//! forget their posters, which copy the shape of `members/`: a use case of the `domain` crate
-//! with an adapter from `infrastructure`.
+//! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them.
+//! A **Member** writes by posting one, giving it a **Vote** and withdrawing it, and editing or
+//! removing what they posted, an edit changing how it is filed under **Categories** and its
+//! **Tags** too. A maintainer runs commands that hide a Problem, show it again and remove it, and
+//! that refuse, allow and merge a Tag; the **Operator** runs one that reapplies removals after a
+//! restore. The hourly cleanup lets the records of **Removed** Problems forget their posters,
+//! the log of Tags created forget what is more than a day old, and deletes every Tag no Problem
+//! carries. Each write copies the shape of `members/`: a use case of the `domain` crate with an
+//! adapter from `infrastructure`.
 //!
 //! The reference shape for a feature's reads: `infrastructure` talks to Postgres and `http` talks HTTP.
 //! Each owns its representation, and the only place they meet is a `From` in `http`. Reads skip
@@ -12,12 +16,15 @@
 //! **Report** does: how a request names one, the read that finds it among those anyone may
 //! see, whether an **Image** hangs from one the reader sees, and its address on the site; and
 //! where **Votes** are kept, for the Members feature's command that removes a **Blocked**
-//! **Member's** Votes.
+//! **Member's** Votes. The rest is for code outside the crate's routes to call: its part of the
+//! hourly cleanup, and the commands of `operator` and `tag_operator`, which the binary's
+//! `backend problem` and `backend tag` subcommands call through the crate's root.
 
 mod cleanup;
 mod http;
 mod infrastructure;
 mod operator;
+mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
@@ -27,4 +34,8 @@ pub use operator::{
     RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,
     problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
     unhide_problem_by_number,
+};
+pub use tag_operator::{
+    NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
+    tag_given,
 };

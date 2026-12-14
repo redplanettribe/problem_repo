@@ -13,10 +13,12 @@ pub use problem_repository::PgProblemRepository;
 pub use vote_repository::PgVoteRepository;
 
 pub use queries::{
-    ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, by_number, count,
-    count_posted_by_member, image_seen_by, images_of, list, posted_by_member, removals_since,
-    removed, search, sitemap,
+    ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, by_number,
+    categories, categories_holding_a_problem, categories_of, category_by_slug, count,
+    count_posted_by_member, image_seen_by, images_of, list, popular_tags, posted_by_member,
+    removals_since, removed, search, sitemap, tags_of, visible_tag,
 };
 pub use read_models::{
-    ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
+    CategoryReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
+    ProblemSitemapEntryReadModel,
 };

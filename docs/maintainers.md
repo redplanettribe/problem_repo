@@ -45,16 +45,22 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 |---|---|
 | `backend operator email-test` | Sends one test email to the **Operator**, [to prove the route](#proving-that-the-sites-email-reaches-the-operator) |
 | `backend report list --since <date>` | Prints the stored **Reports** [received since a day](#reading-the-stored-reports) |
-| `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
+| `backend problem hide --number <n> --reason <reason> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
-| `backend problem remove --number <n> --reason <category>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
+| `backend problem remove --number <n> --reason <reason>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
-| `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
+| `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
+| `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
+| `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
+| `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
 | `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
 | `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
+
+A hide, a removal and a block each take a reason, one of the four a **Report** gives: `personal-data`, `spam`, `offensive-or-illegal` and `other`.
+It is never a **Problem's** **Category**, which only its poster chooses and no command changes.
 
 A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
@@ -71,21 +77,22 @@ A request to remove one, from them or from a person whose data it holds, or a **
 2. Once the request holds, remove it, in the production container:
 
    ```sh
-   backend problem remove --number <n> --reason <category>
+   backend problem remove --number <n> --reason <reason>
    ```
 
-   The category is one of the four a hide takes.
+   The reason is one of the four a hide takes.
    It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
-The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports** and its **Images** with it, in one transaction; the **Images'** objects are deleted from the store right after.
+The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
+The same transaction deletes the row of each of its **Tags** that no other **Problem** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
-What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason category given, and, when it was **Hidden**, the date and reason category of the hide, never its note.
+What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason given, and, when it was **Hidden**, the date and reason of the hide, never its note.
 The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, leaving the site clears it at once, and a **Problem** posted longer ago than that is recorded with no poster at all.
 The number is never given again, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)).
 
 The command's log line is its output: the number, the reason and how many **Votes**, **Reports** and **Images** went with it, never the text.
-It exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already **Removed**, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
+It exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already **Removed**, and then changes nothing; a number or a reason it cannot read is refused before it connects to the database.
 
 A database backup restored later brings back the **Problems** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -120,6 +127,74 @@ When the **Problem** itself is fine, erase that **Image** and leave the rest:
 
 The erased **Image** still counts toward its poster's daily cap, as one they deleted themselves does.
 When the whole **Problem** has to go, [remove it](#a-request-to-remove-a-problem) instead: its **Images** go with it, and the command's log line says how many.
+
+### A Report about a Tag
+
+A **Tag** is text its **Problem's** poster typed, so a **Report** about one is a **Report** about the **Problem**, which says in its text which **Tag** is wrong; there is no way to report, hide or remove one **Tag** on one **Problem** ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
+Choose by where the harm is:
+
+- **The word itself is the harm**, wherever it appears: a slur, a person's name, someone's phone number.
+  Refuse it, which takes it off every **Problem** at once and keeps it off.
+- **The Problem is the harm**, and the **Tag** with it: [hide the Problem](#hiding-a-problem), as for any other **Report**.
+  A **Hidden** **Problem's** **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, and a list narrowed by a **Tag** that only **Hidden** **Problems** carry answers `404`, to their poster too.
+
+Refusing meets [the legal clock](#moderation) on its own, since it takes effect at once.
+Run this in the production container:
+
+```sh
+backend tag refuse --tag <tag>
+```
+
+The **Tag** is read as a form reads one, so its capitals and accents do not matter: `Ciclovía`, `ciclovia` and `CICLOVÍA` are one **Tag**.
+In one transaction, it takes the **Tag** off every **Problem** that carries it, **Hidden** ones included, deletes its row, and records its folded form as refused; it also refuses a word no **Problem** carries yet.
+From then on a posting or edit form that holds it, in any spelling, is refused as not available (`etiqueta-no-disponible`), naming the **Tag** and never why; so is a word a maintainer had [merged](#merging-tags) into it.
+No **Problem's** "Editado el" mark moves, since its poster did not edit, and the searched words of each **Problem** it touched are rewritten in the same transaction, so a search stops finding them by it.
+A list narrowed by it answers `404`.
+
+Its log line is its output, "a maintainer refused a Tag", with the **Tag** and how many **Problems** carried it, as `problems`; the three Tag commands' lines are the only ones that name a **Tag**, since a maintainer typed it.
+A word that cannot be a **Tag** is refused before it connects to the database, with what a **Tag** may hold: 2 to 30 letters, digits, single spaces or hyphens, beginning and ending with a letter or a digit.
+Refusing the same word twice changes nothing more.
+
+A refusal is of one word, whole: `tag refuse` knows nothing of words inside a longer **Tag**, and `la floresta` and `la-floresta` fold apart, so refuse each spelling that carries the harm.
+The folded form stays in `refused_tags` for as long as the refusal holds, so the refused word itself is kept there.
+
+A database backup restored later loses the refusals made after it was taken, and brings their **Tags** back onto their **Problems**: refuse each again.
+
+#### Allowing a refused Tag
+
+To undo a refusal that was a mistake:
+
+```sh
+backend tag allow --tag <tag>
+```
+
+It forgets the refusal, so the word may be typed again; it puts the **Tag** back on no **Problem**, and its poster adds it again by editing.
+It exits with a failure that says so when the **Tag** is not refused, and then changes nothing.
+Its log line is "a maintainer allowed a Tag", with the **Tag**.
+
+### Merging Tags
+
+Folding makes `Ciclovía` and `ciclovia` one **Tag**, but not `basuras` and `basura`: merging is the only tool against such near-copies, and it is a maintainer's judgement, taken by hand.
+
+```sh
+backend tag merge --from <tag> --into <tag>
+```
+
+In one transaction, every **Problem** that carries the first **Tag**, **Hidden** ones included, carries the second in its place, once, also when it carried both; the first **Tag's** row is deleted.
+The second need not exist: it is created when a **Problem** carried the first, and whenever it has a row it takes the spelling given here, so `backend tag merge --from ciclovia --into ciclovía` is also how to fix the spelling a **Tag** shows.
+A **Tag** to merge into that is refused is a failure that says so, and nothing changes.
+
+The merge is remembered: a **Member** who types the first **Tag** later, in any spelling, gets the second, silently and free of [the cap on new **Tags**](#when-the-site-closes-posting), so the next poster cannot undo it.
+A later merge of the second into a third moves the first along with it, and merging the second back into the first reverses it: the second then stands for the first.
+Two spellings that fold alike record no merge, since they are already one **Tag**; the command then fixes the spelling, and forgets any earlier merge of that word into another, so it is a **Tag** of its own again.
+A merge can also be made before anyone uses the first word.
+
+No **Problem's** "Editado el" mark moves, and the searched words of each **Problem** that carried either **Tag** are rewritten in the same transaction.
+A list narrowed by the first **Tag** then answers `404`.
+Its log line is its output, "a maintainer merged a Tag", with both **Tags**, as `from` and `into`, and how many **Problems** carried the first, as `problems`.
+Either word that cannot be a **Tag** is refused before it connects to the database.
+
+A database backup restored later loses the merges made after it was taken: merge again.
 
 ### A bad Avatar
 
@@ -170,6 +245,9 @@ The **Problem** that reaches either cap is posted, logged as a warning and email
 The email is sent once per cap reached, and nothing is lost if it fails.
 If the flood is abuse, hide what should not be there and block who posted it, as below.
 
+A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
+Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
+
 Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
 The upload that reaches either is kept, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de fotos"; then nobody can add an **Image** or set an **Avatar** until the window rolls over, while posting, reading and removing an **Avatar** or deleting an **Image** stay open.
 If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide the Problems](#hiding-a-problem) they are on, and block who uploaded them.
@@ -181,10 +259,10 @@ A **Report** of personal data runs against [the legal clock](#moderation).
 Run this in the production container:
 
 ```sh
-backend problem hide --number <n> --reason <category> [--note <text>]
+backend problem hide --number <n> --reason <reason> [--note <text>]
 ```
 
-The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
+The reason is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
 The note is for maintainers; the person who posted the **Problem** sees neither it nor the reason.
 The command records when, why and the note on the **Problem**, and logs the number, the reason and whether a note was given, never the note itself.
 From then on the **Problem** is out of the list, its count and the sitemap, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)); a **Report** sent from a form left open is not stored.
@@ -199,7 +277,7 @@ backend problem unhide --number <n>
 ```
 
 It clears all three, logs the reason the **Problem** had been hidden for, and the **Problem** gets its address back.
-Each command exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already in that state, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
+Each command exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already in that state, and then changes nothing; a number or a reason it cannot read is refused before it connects to the database.
 A database backup restored later loses the hides made after it was taken: hide those **Problems** again.
 It also hides again the **Problems** shown again after it: unhide those again.
 
@@ -209,16 +287,16 @@ A **Member** who abuses the site, such as by posting spam again after a hide, is
 Run this in the production container:
 
 ```sh
-backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]
+backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]
 ```
 
-The category is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
+The reason is one of `personal-data`, `spam`, `offensive-or-illegal` and `other`, the reasons a **Report** gives.
 A block carries no note, so that nothing written about a person is kept.
 It is recorded on every **Login** the **Member** has, and lasts a year, or until 00:00 UTC of the date given as `YYYY-MM-DD`, which must be a later day than today in UTC.
 Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
 The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
 
-To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's category and no note.
+To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's reason and no note.
 A **Problem** already **Hidden** keeps its own reason, note and time.
 Either the block and every hide are recorded, or nothing is.
 A **Problem** the **Member** was posting at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
@@ -234,7 +312,7 @@ backend member unblock --username <name>
 ```
 
 The name is matched as the site matches one, so its capitals and accents do not matter.
-Each command exits with a failure that says so when no **Member** has that **Username**, and `unblock` when the **Member** is not **Blocked**, and then changes nothing; a category or a date it cannot read is refused before it connects to the database.
+Each command exits with a failure that says so when no **Member** has that **Username**, and `unblock` when the **Member** is not **Blocked**, and then changes nothing; a reason or a date it cannot read is refused before it connects to the database.
 A database backup restored later loses the blocks made after it was taken: block those **Members** again.
 It also undoes the unblocks made after it, by **Username** or by address, since the backup still holds those blocks and re-applying a leave lists a **Blocked** **Login** again: run those unblocks again.
 
@@ -279,6 +357,48 @@ Its log line names nobody.
 `BLOCK_LIST_KEY` is a secret Terraform generates, which no human sees.
 Losing or replacing it voids the list: every departed **Blocked** **Login** on it then comes back unblocked ([ADR 0020](adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md) accepts this).
 
+## Adding or renaming a Category
+
+The **Categories** are a fixed list that maintainers own ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)): the table `categories`, filled by migrations, never by the seed or a command.
+Each has a slug that is in every address and never changes, a Spanish name that may, and a position in the list.
+A **Category** is never deleted while a **Problem** is filed under it, and the database refuses it; "Otro" (`otro`) is the one the code names, and it is chosen alone.
+
+Both changes are a new migration in `backend/migrations/` in a pull request, as any schema change is ([ADR 0007](adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)); a migration already on `main` is never edited.
+Begin it with the `SET LOCAL lock_timeout` and `statement_timeout` lines the other migrations carry, run `just gen` after writing it, and `just check`.
+`tests/schema.rs` and `tests/categories.rs` hold the list of **Categories** by slug and name, so change them in the same pull request.
+
+To add one, insert its row.
+`position` is unique but checked at commit, so the same migration may move "Otro" to stay last:
+
+```sql
+UPDATE categories SET position = 13 WHERE slug = 'otro';
+INSERT INTO categories (slug, name, position) VALUES ('vivienda', 'Vivienda', 12);
+```
+
+The slug is lowercase words of `a` to `z` joined by single hyphens, which the table checks.
+The API reads the list from the table, in `position` order, so nothing else changes.
+
+To rename one, update its name, and in the same migration rewrite the searched words of every **Problem** filed under it, which hold the **Category's** name and which nothing else rewrites ([ADR 0023](adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+The expression is the one the repository's `classify` writes, in `backend/crates/api/src/problems/infrastructure/problem_repository.rs`: the names of the **Problem's** **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
+
+```sql
+UPDATE categories SET name = 'Movilidad, tránsito y transporte' WHERE slug = 'movilidad';
+
+UPDATE problems
+SET classification = concat_ws(' ',
+    (SELECT string_agg(name, ' ' ORDER BY position)
+     FROM problem_categories JOIN categories ON slug = category_slug
+     WHERE problem_id = problems.id),
+    (SELECT string_agg(display, ' ' ORDER BY folded)
+     FROM problem_tags JOIN tags ON id = tag_id
+     WHERE problem_id = problems.id))
+WHERE id IN (SELECT problem_id FROM problem_categories WHERE category_slug = 'movilidad');
+```
+
+Copy the expression from `classify` as it stands then, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every **Problem** filed under a **Category** that moved.
+Without it, search goes on finding those **Problems** by the old name and not by the new one, with no error.
+The addresses and links keep working through a rename, since they carry the slug.
+
 ## A Member who asks by email to leave the site
 
 A **Member** who can log in leaves the site themselves, from their profile page.
@@ -321,7 +441,7 @@ Every command below runs in the production container, like the one above.
    backend problem removals --since <YYYY-MM-DD>
    ```
 
-   It prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason category.
+   It prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason.
    It logs nothing when it succeeds, so the output is the list alone; copy it to a second file, as for the departures.
    The records of removals are never deleted, so a day before the backup only lists more: a removal the backup already holds is skipped in step 7.
    The list holds no **Member** and no text.
@@ -403,6 +523,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 ### The hourly cleanup
 
 `backend serve` runs the cleanup when it starts and every hour after.
+Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

@@ -60,4 +60,8 @@ pub use problems::{
     hide_problem_by_number, list_removals, problem_number_given, problem_removals_since,
     reapply_removals, remove_problem_by_number, unhide_problem_by_number,
 };
+pub use problems::{
+    NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
+    tag_given,
+};
 pub use reports::{ListReportsError, list_reports, report_list_since};

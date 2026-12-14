@@ -18,7 +18,7 @@ use time::Duration;
 
 use super::login_cookie::{cleared_login_cookie, login_cookie, pending_login_cookie};
 use super::session_cookie::{cleared_session_cookie, session_cookie};
-use crate::http::redirect::see_other;
+use crate::http::redirect::{percent_encoded, see_other};
 use crate::members::infrastructure::{LoginToken, SessionToken};
 use crate::problems::problem_number_path;
 
@@ -240,20 +240,6 @@ fn back_to_username_page(outcome: &str, typed: &str) -> Response {
         "{USERNAME_PAGE}?error={outcome}&nombre={}",
         percent_encoded(&refill)
     ))
-}
-
-/// `text` as the value of a query parameter: every byte but RFC 3986's unreserved ones is
-/// percent-encoded, so whatever a person typed stays one value and a valid header.
-fn percent_encoded(text: &str) -> String {
-    let mut encoded = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
 }
 
 fn see_other_logged_in(location: String, token: &SessionToken) -> Response {

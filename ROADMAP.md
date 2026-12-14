@@ -45,7 +45,9 @@ Editing, removing, searching and **Images** were built before **Solutions**, aga
 
 Committed, and built once the site is open for posting, when the catalogue has content for them to organise.
 
-- **Categories and tags** on **Problems** and **Solutions**.
+- **Categories and tags** on **Problems** ([spec #311](https://github.com/redplanettribe/problem_repo/issues/311)).
+  A **Member** files a **Problem** under one to three **Categories** and may give it up to six **Tags**; the list narrows by either, and keyword search finds a **Problem** by them.
+- **The list of every Solution**, narrowed by **Category**: the **Solutions** that address a **Problem** in it.
 - **The state of a Solution**: whether it is an idea, in progress or usable today.
 - **Comments** on **Problems** and **Solutions**.
 

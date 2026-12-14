@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE merged_tags SET display = $2 WHERE folded = ANY($1::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b2f3f4d7830ded84b893120866561e938b17a61c4bd43f2df323482a9ed51dd0"
+}
