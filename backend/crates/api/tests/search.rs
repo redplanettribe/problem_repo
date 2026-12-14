@@ -1127,6 +1127,32 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
         assert_eq!(response.body, nothing_found("inventario"), "{cookie:?}");
     }
 
+    // A word only in a Tag, typed without its ñ, and one only in a Category's name (spec
+    // #311, "Search"): found by the Problems that carry the Tag and those filed under the
+    // Category, and held by no title, description or Place.
+    let mut titles = found(&pool, "ninez").await;
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "Clases de refuerzo escolar gratuitas",
+            "Cuidado de niños entre vecinos",
+            "Internet lento en la escuela pública",
+            "Transporte escolar inseguro",
+        ]
+    );
+    assert_eq!(seeded_holding(&pool, "ninez").await, (0, 0, 0));
+    let mut titles = found(&pool, "gobierno").await;
+    titles.sort();
+    assert_eq!(
+        titles,
+        [
+            "Calles sin nombre ni numeración",
+            "Turnos en centros de salud del barrio",
+        ]
+    );
+    assert_eq!(seeded_holding(&pool, "gobierno").await, (0, 0, 0));
+
     // A word more than 20 Problems that are not Hidden share, so the page links show.
     let first = search(&pool, "barrio").await;
     assert_eq!(first.body["total"], 22, "{}", first.body);

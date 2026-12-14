@@ -1,7 +1,8 @@
 //! The schema check `backend serve` runs at startup (ADR 0007): every migration embedded in the
 //! binary must be applied, while migrations the binary does not know (applied by a newer
 //! release before a rollback) are tolerated. Also what the migrations leave behind that no
-//! query reads yet, and what a search finds among the rows an older release writes.
+//! query reads yet, what a search finds among the rows an older release writes, and the dev
+//! seed's Categories and Tags, whose searched words are rebuilt here from the tables.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -1104,5 +1105,213 @@ async fn a_word_of_a_problems_classification_is_found_with_and_without_its_accen
             "semafor:A,A",
             "transport:B,B",
         ]
+    );
+}
+
+// The dev seed's Categories and Tags (spec #311, "Locally" and "Search").
+
+/// The dev seed, run twice below to show that it is idempotent.
+const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
+
+/// Every **Problem's** number, its searched words as stored, and those words rebuilt here from
+/// the tables they mirror: its **Categories'** names in the list's order, then its **Tags'**
+/// display forms by folded form, joined by spaces. Joined in Rust, not by the repository's
+/// `classify`, so the words the tables hold are compared, not two runs of one statement.
+async fn searched_words(pool: &PgPool) -> Vec<(i64, String, String)> {
+    let rows: Vec<(i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT p.number, p.classification,
+                coalesce((SELECT array_agg(c.name ORDER BY c.position)
+                          FROM problem_categories AS pc
+                          JOIN categories AS c ON c.slug = pc.category_slug
+                          WHERE pc.problem_id = p.id), '{}'),
+                coalesce((SELECT array_agg(t.display ORDER BY t.folded)
+                          FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
+                          WHERE pt.problem_id = p.id), '{}')
+         FROM problems AS p ORDER BY p.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    rows.into_iter()
+        .map(|(number, stored, names, displays)| {
+            let rebuilt = names
+                .into_iter()
+                .chain(displays)
+                .collect::<Vec<_>>()
+                .join(" ");
+            (number, stored, rebuilt)
+        })
+        .collect()
+}
+
+/// The numbers of the **Problems** whose searched words are not what the tables say.
+async fn stale_searched_words(pool: &PgPool) -> Vec<i64> {
+    searched_words(pool)
+        .await
+        .into_iter()
+        .filter(|(_, stored, rebuilt)| stored != rebuilt)
+        .map(|(number, _, _)| number)
+        .collect()
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_searched_words_of_every_sample_problem_are_what_its_categories_and_tags_say(
+    pool: PgPool,
+) {
+    // The column is a copy the repository writes beside the rows it mirrors, with no trigger
+    // (spec #311, "Search"): a write that forgets it makes search go stale without an error.
+    let words = searched_words(&pool).await;
+    assert_eq!(words.len(), 26);
+    assert!(
+        words
+            .iter()
+            .filter(|(_, stored, _)| stored.is_empty())
+            .count()
+            == 1,
+        "only the Problem with neither has no searched words: {words:?}"
+    );
+    assert_eq!(
+        stale_searched_words(&pool).await,
+        Vec::<i64>::new(),
+        "{words:?}"
+    );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_sample_problems_searched_words_changed_by_hand_are_found_stale(pool: PgPool) {
+    for (number, words) in [(4, "Seguridad"), (16, "Otro"), (1, "")] {
+        sqlx::query("UPDATE problems SET classification = $2 WHERE number = $1")
+            .bind(number)
+            .bind(words)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(stale_searched_words(&pool).await, [1, 4, 16]);
+}
+
+/// Each sample **Problem's** number, the slugs of its **Categories** in the list's order and
+/// the folded forms of its **Tags**, and whether it is **Hidden**.
+async fn filing(pool: &PgPool) -> Vec<(i64, Vec<String>, Vec<String>, bool)> {
+    sqlx::query_as(
+        "SELECT p.number,
+                coalesce((SELECT array_agg(c.slug ORDER BY c.position)
+                          FROM problem_categories AS pc
+                          JOIN categories AS c ON c.slug = pc.category_slug
+                          WHERE pc.problem_id = p.id), '{}'),
+                coalesce((SELECT array_agg(t.folded ORDER BY t.folded)
+                          FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
+                          WHERE pt.problem_id = p.id), '{}'),
+                p.hidden_at IS NOT NULL
+         FROM problems AS p ORDER BY p.number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Every **Tag's** row, refused form and merge, so that seeding twice can be compared.
+async fn tag_rows(pool: &PgPool) -> (Vec<(String, String)>, Vec<String>, Vec<(String, String)>) {
+    let tags = sqlx::query_as("SELECT folded, display FROM tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let refused = sqlx::query_scalar("SELECT folded FROM refused_tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    let merged = sqlx::query_as("SELECT folded, display FROM merged_tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    (tags, refused, merged)
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_dev_seed_shows_every_state_of_categories_and_tags(pool: PgPool) {
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    let once = (filing(&pool).await, tag_rows(&pool).await);
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+    assert_eq!((filing(&pool).await, tag_rows(&pool).await), once);
+    let (problems, (tags, refused, merged)) = once;
+    let under = |count: usize| {
+        problems
+            .iter()
+            .filter(|(_, slugs, _, _)| slugs.len() == count)
+            .count()
+    };
+
+    // Most under one or two Categories, one under three, one under "Otro" and one with none,
+    // as from before the spec.
+    assert_eq!(problems.len(), 26);
+    assert!(under(1) + under(2) >= 20, "{problems:?}");
+    assert!(under(1) > 1 && under(2) > 1, "{problems:?}");
+    assert_eq!(under(3), 1, "{problems:?}");
+    assert_eq!(under(0), 1, "{problems:?}");
+    assert_eq!(
+        problems
+            .iter()
+            .filter(|(_, slugs, _, _)| slugs.contains(&"otro".to_owned()))
+            .map(|(_, slugs, _, _)| slugs.clone())
+            .collect::<Vec<_>>(),
+        [vec!["otro".to_owned()]]
+    );
+
+    // Two Tags shared by several Problems, each by a different number so the hints have an
+    // order, and a Problem with six.
+    let carriers = |folded: &str| {
+        problems
+            .iter()
+            .filter(|(_, _, carried, _)| carried.iter().any(|tag| tag == folded))
+            .collect::<Vec<_>>()
+    };
+    let mut counts: Vec<usize> = tags
+        .iter()
+        .map(|(folded, _)| carriers(folded).len())
+        .collect();
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    assert!(counts[1] >= 3 && counts[0] > counts[1], "{counts:?}");
+    assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
+    assert!(
+        problems
+            .iter()
+            .any(|(_, _, carried, _)| carried.len() == domain::problems::MAX_TAGS),
+        "{problems:?}"
+    );
+
+    // The Hidden Problem carries a Tag nobody else has.
+    let (_, _, hidden_tags, _) = problems.iter().find(|(_, _, _, hidden)| *hidden).unwrap();
+    assert!(
+        hidden_tags.iter().any(|folded| carriers(folded).len() == 1),
+        "{hidden_tags:?}"
+    );
+
+    // Each Tag as the `domain` crate cleans and folds what a Member types.
+    for (folded, display) in &tags {
+        let tag = domain::problems::Tag::new(display).unwrap();
+        assert_eq!(
+            (tag.folded(), tag.display()),
+            (folded.as_str(), display.as_str())
+        );
+    }
+
+    // One refused Tag and one merged one, carried by no Problem; the merge's target is a Tag.
+    assert_eq!(refused.len(), 1);
+    assert_eq!(merged.len(), 1);
+    let (merged_away, target) = &merged[0];
+    for folded in [&refused[0], merged_away] {
+        assert_eq!(domain::problems::Tag::new(folded).unwrap().folded(), folded);
+        assert!(tags.iter().all(|(tag, _)| tag != folded), "{folded}");
+    }
+    assert!(
+        tags.iter().any(|(_, display)| display == target),
+        "{target}"
     );
 }
