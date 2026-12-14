@@ -43,7 +43,8 @@ impl TagRulings {
 
     /// The **Tags** a **Problem** carries when `typed` is what was typed, as
     /// [`Tags::typed`] reads it: each merged Tag followed to its target, silently, then repeats
-    /// merged and the six counted, so a merged Tag may make a repeat.
+    /// merged and the six counted, so a merged Tag may make a repeat. Each Tag reached by
+    /// following a merge is marked so, and [`Tags::countable`] leaves it out.
     ///
     /// # Errors
     ///
@@ -52,6 +53,7 @@ impl TagRulings {
     /// to change before being told to remove one; else what [`Tags::new`] answers.
     pub fn judge(&self, typed: Vec<Tag>) -> Result<Tags, TagError> {
         let mut carried = Vec::with_capacity(typed.len());
+        let mut reached = Vec::new();
         for tag in typed {
             let target = self.followed(&tag);
             if self.refuses(&tag) || self.refuses(&target) {
@@ -59,9 +61,12 @@ impl TagRulings {
                     tag: tag.display().to_owned(),
                 });
             }
+            if self.merged.contains_key(tag.folded()) {
+                reached.push(target.clone());
+            }
             carried.push(target);
         }
-        Tags::new(carried)
+        Ok(Tags::new(carried)?.reached_by_merge(&reached))
     }
 }
 
@@ -99,6 +104,33 @@ mod tests {
                 .iter()
                 .map(|(folded, into)| ((*folded).to_owned(), tag(into))),
         )
+    }
+
+    fn countable(tags: &Tags) -> Vec<&str> {
+        tags.countable().map(Tag::folded).collect()
+    }
+
+    #[test]
+    fn a_tag_reached_by_a_merge_is_not_countable_and_one_typed_as_it_is_is() {
+        let rulings = merging(&[("basuras", "Basura")]);
+
+        let judged = rulings.judge(typed("agua, Basuras")).unwrap();
+
+        assert_eq!(countable(&judged), ["agua"]);
+        assert_eq!(
+            countable(&rulings.judge(typed("basura")).unwrap()),
+            ["basura"]
+        );
+    }
+
+    #[test]
+    fn a_target_typed_as_it_is_and_reached_by_a_merge_is_not_countable() {
+        let rulings = merging(&[("basuras", "Basura")]);
+
+        let judged = rulings.judge(typed("basura, basuras")).unwrap();
+
+        assert_eq!(displayed(Ok(judged.clone())), Ok(vec!["basura".to_owned()]));
+        assert!(countable(&judged).is_empty());
     }
 
     #[test]

@@ -1104,13 +1104,52 @@ mod tests {
     #[test]
     fn a_merged_tag_creates_no_tag_and_counts_nothing_toward_the_cap() {
         let ana = ana();
-        let problems = tags_created_by(ana.id(), 20).with_merged_tag("basuras", "basura");
+        let problems = tags_created_by(ana.id(), 20)
+            .with_merged_tag("basuras", "basura")
+            .with_tag("basura");
 
         let posted = post(&site(), &problems, tagged(&ana, "basuras"), NOW);
 
         assert_eq!(posted, Ok(stored(1, TITLE)));
         assert_eq!(problems.tags(), ["basura"]);
         assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_merged_tag_whose_target_has_no_row_is_free_of_the_cap_and_logs_no_creation() {
+        let ana = ana();
+        // As `tag merge` of a word no Problem carries leaves it: the target has no row.
+        let problems = tags_created_by(ana.id(), 20).with_merged_tag("basuras", "basura");
+
+        let posted = post(&site(), &problems, tagged(&ana, "Basuras"), NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+        assert_eq!(problems.posts()[0].tags, ["basura"]);
+        assert_eq!(problems.tags(), ["basura"]);
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_merged_tag_whose_target_has_no_row_logs_no_creation_under_the_cap() {
+        let ana = ana();
+        let problems = InMemoryProblems::default().with_merged_tag("basuras", "basura");
+
+        post(&site(), &problems, tagged(&ana, "basuras, agua"), NOW).unwrap();
+
+        assert_eq!(problems.tags(), ["agua", "basura"]);
+        assert_eq!(problems.tag_creations(), [(ana.id(), NOW)]);
+    }
+
+    #[test]
+    fn a_target_without_a_row_typed_as_it_is_still_counts_toward_the_cap() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 20).with_merged_tag("basuras", "basura");
+
+        let posted = post(&site(), &problems, tagged(&ana, "basura"), NOW);
+
+        assert!(matches!(posted, Err(PostProblemError::TagCapReached(_))));
+        assert_eq!(problems.posts(), []);
+        assert!(problems.tags().is_empty());
     }
 
     #[test]

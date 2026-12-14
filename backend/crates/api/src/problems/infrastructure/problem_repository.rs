@@ -742,7 +742,9 @@ async fn file_under(
 }
 
 /// Puts `tags` on the **Problem** `problem_id`, creating each **Tag** nobody has used yet, and
-/// answers how many it created.
+/// answers how many of those it created the cap on new Tags counts: a Tag the form reached by
+/// following a merge gets its row if it has none, but is never counted (see
+/// [`Tags::countable`]).
 ///
 /// A Tag that exists keeps its row and display form, whatever spelling was typed. Of two
 /// transactions creating the same Tag at once, the second waits on the unique folded form and,
@@ -773,14 +775,17 @@ async fn tag_with(
         r#"INSERT INTO tags (id, folded, display)
            SELECT * FROM unnest($1::uuid[], $2::text[], $3::text[])
            ON CONFLICT (folded) DO UPDATE SET folded = EXCLUDED.folded
-           RETURNING id, xmax = 0 AS "created!""#,
+           RETURNING id, folded, xmax = 0 AS "created!""#,
         &ids,
         &folded as &[&str],
         &display as &[&str],
     )
     .fetch_all(&mut *connection)
     .await?;
-    let created = rows.iter().filter(|row| row.created).count();
+    let created = rows
+        .iter()
+        .filter(|row| row.created && tags.countable().any(|tag| tag.folded() == row.folded))
+        .count();
     let tag_ids: Vec<Uuid> = rows.into_iter().map(|row| row.id).collect();
     sqlx::query!(
         "INSERT INTO problem_tags (problem_id, tag_id) SELECT $1, unnest($2::uuid[])",
@@ -865,7 +870,8 @@ async fn log_tag_creations(
 
 /// Locks, in one statement and in order of folded form, every **Tag** the **Problem**
 /// `problem_id` carries and every one of `tags` that exists, and answers how many of `tags`
-/// have no row: the ones the post or edit would create, which the cap on new Tags counts.
+/// have no row and are not reached by following a merge: the ones the post or edit would
+/// create that the cap on new Tags counts (see [`Tags::countable`]).
 ///
 /// An edit then takes no other Tag lock out of that order, so two edits swapping Tags between
 /// two Problems never deadlock. A Tag locked cannot be deleted before this commits, so it is
@@ -888,9 +894,9 @@ async fn lock_tags(
     )
     .fetch_all(connection)
     .await?;
-    Ok(folded
-        .iter()
-        .filter(|tag| !locked.iter().any(|row| row == *tag))
+    Ok(tags
+        .countable()
+        .filter(|tag| !locked.iter().any(|row| row == tag.folded()))
         .count())
 }
 

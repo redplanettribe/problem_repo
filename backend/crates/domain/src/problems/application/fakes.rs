@@ -177,12 +177,14 @@ impl InMemoryProblems {
     }
 
     /// Records that the folded form `folded` stands for the **Tag** displayed as `display`, as
-    /// `tag merge` does, and gives that Tag a row.
+    /// `tag merge` does, without giving that Tag a row: as a merge of a word no **Problem**
+    /// carries leaves it, or the edit or removal of the target's last Problem. Chain
+    /// [`InMemoryProblems::with_tag`] for a target with a row.
     pub fn with_merged_tag(self, folded: &str, display: &str) -> Self {
         self.merged_tags
             .borrow_mut()
             .insert(folded.to_owned(), display.to_owned());
-        self.with_tag(&fold_all(display))
+        self
     }
 
     /// The folded forms refused, in order.
@@ -200,8 +202,9 @@ impl InMemoryProblems {
             .collect()
     }
 
-    /// Whether the **Tags** of `tags` that have no row fit `cap` for `member_id`; if so, gives
-    /// each a row and logs it as created by them at `now`.
+    /// Whether the **Tags** of `tags` the cap counts that have no row fit `cap` for
+    /// `member_id`; if so, gives each a row and logs it as created by them at `now`, and gives
+    /// a row, logging nothing, to each Tag reached by a merge that has none.
     fn create_tags(
         &self,
         tags: &Tags,
@@ -210,8 +213,7 @@ impl InMemoryProblems {
         now: OffsetDateTime,
     ) -> Result<(), TagCapReached> {
         let new: Vec<String> = tags
-            .as_slice()
-            .iter()
+            .countable()
             .map(Tag::folded)
             .filter(|folded| !self.tags.borrow().contains(*folded))
             .map(str::to_owned)
@@ -227,6 +229,9 @@ impl InMemoryProblems {
         for folded in new {
             self.tags.borrow_mut().insert(folded);
             self.tag_creations.borrow_mut().push((member_id, now));
+        }
+        for tag in tags.as_slice() {
+            self.tags.borrow_mut().insert(tag.folded().to_owned());
         }
         Ok(())
     }

@@ -849,8 +849,27 @@ mod tests {
     }
 
     #[test]
+    fn a_merged_tag_whose_target_has_no_row_is_free_of_the_cap_on_an_edit() {
+        let beto = beto();
+        // As `tag merge` of a word no Problem carries leaves it: the target has no row.
+        let problems = beto_created_tags(20).with_merged_tag("farmacias", "farmacia");
+        let typed = EditRequest {
+            tags: "Farmacias",
+            ..as_posted(&beto)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.posts()[0].tags, ["farmacia"]);
+        assert_eq!(problems.tags(), ["farmacia"]);
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
     fn a_merged_tag_is_stored_as_its_target_free_of_the_cap_and_may_make_a_repeat() {
         let beto = beto();
+        // Typed as it is too, the target is still reached by the merge, so it is free.
         let problems = beto_created_tags(20).with_merged_tag("farmacias", "farmacia");
         let typed = EditRequest {
             tags: "Farmacias, farmacia",

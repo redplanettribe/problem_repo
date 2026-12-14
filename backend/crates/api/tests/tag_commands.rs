@@ -315,6 +315,67 @@ async fn after_a_merge_the_old_word_on_the_edit_form_is_stored_as_the_target(poo
     assert_eq!(tags_of(&pool, 1).await, json!(["basura", "metro"]));
 }
 
+/// Logs `count` **Tags** created by `member` an hour ago, as earlier forms would have.
+async fn log_created(pool: &PgPool, member: &LoggedIn, count: i32) {
+    sqlx::query(
+        "INSERT INTO tag_creations (id, member_id, created_at)
+         SELECT gen_random_uuid(), $1, now() - interval '1 hour' FROM generate_series(1, $2)",
+    )
+    .bind(member.member.id().as_uuid())
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_merged_into_a_tag_with_no_row_is_free_of_the_cap_on_a_post(pool: PgPool) {
+    // No Problem carries either word, so the merge leaves `basura` with no row.
+    merge(&pool, "basuras", "basura").await.unwrap();
+    let beto = logged_in_member(&pool, "Beto").await;
+    log_created(&pool, &beto, 20).await;
+
+    let typed_new = post_problem_as(&pool, &beto, &format!("{}&tags=otra", filed("Uno"))).await;
+    let merged = post_problem_as(&pool, &beto, &format!("{}&tags=Basuras", filed("Uno"))).await;
+
+    assert_sent_to(&typed_new, "/publicar?error=limite-etiquetas&horas=23");
+    assert_saved(&merged);
+    assert_eq!(tags_of(&pool, 1).await, json!(["basura"]));
+    assert_eq!(
+        stored_tags(&pool).await,
+        [("basura".to_owned(), "basura".to_owned())]
+    );
+    assert_eq!(count(&pool, "tag_creations").await, 20);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_merged_into_a_tag_whose_last_problem_dropped_it_is_free_of_the_cap_on_an_edit(
+    pool: PgPool,
+) {
+    let ana = posted(&pool, "Ana", "Uno", "basura").await;
+    merge(&pool, "basuras", "basura").await.unwrap();
+    // The edit takes `basura` off its last Problem, which deletes its row.
+    let dropped = edit_problem_as(&pool, &ana, 1, &filed("Uno")).await;
+    assert_saved(&dropped);
+    assert!(stored_tags(&pool).await.is_empty());
+    log_created(&pool, &ana, 19).await;
+
+    let typed_new = edit_problem_as(&pool, &ana, 1, &format!("{}&tags=otra", filed("Uno"))).await;
+    let merged = edit_problem_as(&pool, &ana, 1, &format!("{}&tags=basuras", filed("Uno"))).await;
+
+    assert_sent_to(
+        &typed_new,
+        "/problemas/1-uno/editar?error=limite-etiquetas&horas=23",
+    );
+    assert_saved(&merged);
+    assert_eq!(tags_of(&pool, 1).await, json!(["basura"]));
+    assert_eq!(
+        stored_tags(&pool).await,
+        [("basura".to_owned(), "basura".to_owned())]
+    );
+    assert_eq!(count(&pool, "tag_creations").await, 20);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn six_tags_after_merging_pass_and_seven_do_not(pool: PgPool) {
     merge(&pool, "basuras", "uno").await.unwrap();

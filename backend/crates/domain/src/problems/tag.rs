@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::text::{fold, fold_all, one_line};
 
 /// The fewest characters a **Tag** may have, counted after it is cleaned.
@@ -109,8 +111,16 @@ impl std::fmt::Display for Tag {
 }
 
 /// The **Tags** of one **Problem**: no two alike, six at most, in the order first written.
+///
+/// Each remembers whether the form reached it by following a merge a maintainer recorded, as
+/// [`TagRulings::judge`](crate::problems::TagRulings::judge) follows one: such a Tag is free of
+/// the cap on new Tags whether or not it has a row yet (spec #311, ADR 0019).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Tags(Vec<Tag>);
+pub struct Tags {
+    tags: Vec<Tag>,
+    /// The folded forms of the **Tags** reached by following a merge.
+    merge_targets: BTreeSet<String>,
+}
 
 impl Tags {
     /// The **Tags** of the field a person types them in, separated by commas.
@@ -161,13 +171,40 @@ impl Tags {
         if kept.len() > MAX_TAGS {
             return Err(TagError::TooMany);
         }
-        Ok(Self(kept))
+        Ok(Self {
+            tags: kept,
+            merge_targets: BTreeSet::new(),
+        })
+    }
+
+    /// These **Tags**, those of `targets` that they hold marked as reached by following a
+    /// merge.
+    #[must_use]
+    pub(crate) fn reached_by_merge<'a>(
+        mut self,
+        targets: impl IntoIterator<Item = &'a Tag>,
+    ) -> Self {
+        for target in targets {
+            if self.tags.contains(target) {
+                self.merge_targets.insert(target.folded().to_owned());
+            }
+        }
+        self
     }
 
     /// The **Tags**, in the order first written.
     #[must_use]
     pub fn as_slice(&self) -> &[Tag] {
-        &self.0
+        &self.tags
+    }
+
+    /// The **Tags** the cap on new Tags may count when they have no row: those typed as they
+    /// are, in the order first written. A Tag the form reached by following a merge is never
+    /// counted, even when it was also typed as it is.
+    pub fn countable(&self) -> impl Iterator<Item = &Tag> {
+        self.tags
+            .iter()
+            .filter(|tag| !self.merge_targets.contains(tag.folded()))
     }
 }
 
