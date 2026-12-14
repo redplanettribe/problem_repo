@@ -135,6 +135,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
             file_under(&mut transaction, problem.id(), categories).await?;
             let created = tag_with(&mut transaction, problem.id(), tags).await?;
             log_tag_creations(&mut transaction, posted_by, problem.created_at(), created).await?;
+            classify(&mut transaction, problem.id()).await?;
             transaction.commit().await?;
             Ok(Posting::Posted {
                 number,
@@ -296,6 +297,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
             file_under(&mut transaction, problem.id, revision.categories).await?;
             let created = tag_with(&mut transaction, problem.id, revision.tags).await?;
             log_tag_creations(&mut transaction, edited_by, edited_at, created).await?;
+            classify(&mut transaction, problem.id).await?;
             delete_unused_tags(&mut transaction, &carried).await?;
             transaction.commit().await?;
             Ok(Editing::Edited)
@@ -676,6 +678,31 @@ async fn tag_with(
     .execute(connection)
     .await?;
     Ok(created)
+}
+
+/// Writes the searched words of the **Problem** `problem_id` from the rows it mirrors: the
+/// names of its **Categories**, in the list's order, then the display forms of its **Tags**, by
+/// folded form, separated by spaces (spec #311 "Search", ADR 0023).
+///
+/// Read from the tables, in the transaction that wrote them, so it holds each Tag's stored
+/// display form, not the spelling typed. No trigger writes it: a write the code cannot see is
+/// the kind ADR 0010 keeps out. Whatever changes a Problem's Categories or Tags calls this.
+async fn classify(connection: &mut PgConnection, problem_id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE problems
+         SET classification = concat_ws(' ',
+             (SELECT string_agg(name, ' ' ORDER BY position)
+              FROM problem_categories JOIN categories ON slug = category_slug
+              WHERE problem_id = $1),
+             (SELECT string_agg(display, ' ' ORDER BY folded)
+              FROM problem_tags JOIN tags ON id = tag_id
+              WHERE problem_id = $1))
+         WHERE id = $1",
+        problem_id,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// Whether `new` more **Tags** fit `cap` beside those the **Member** `member_id` created after

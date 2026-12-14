@@ -1,4 +1,5 @@
-//! Searching **Problems** by keyword through `GET /api/v1/problems/search` (spec #268), calling
+//! Searching **Problems** by keyword through `GET /api/v1/problems/search` (spec #268), their
+//! **Tags** and the names of their **Categories** included (spec #311), calling
 //! the axum `Router` directly against a freshly migrated Postgres per test, in production's `C`
 //! locale.
 
@@ -16,7 +17,10 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, seeded_vecina, send};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, edit_problem_as, from_the_site, logged_in_member,
+    post_problem_as, seeded_vecina, send,
+};
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
 struct Stored<'a> {
@@ -883,6 +887,175 @@ async fn a_typo_beside_a_word_left_out_is_compared_without_it(pool: PgPool) {
 
     assert_eq!(titles(&response), ["Semáforo dañado"]);
     assert_eq!(response.body["similar"], true);
+}
+
+// Tags and the names of Categories (spec #311, "Search").
+
+/// A new **Member** named `username` posts the form `body` and is sent to its page; each post
+/// here is its own Member's, so no posting cap is reached.
+async fn posted(pool: &PgPool, username: &str, body: &str) -> LoggedIn {
+    let member = logged_in_member(pool, username).await;
+    let response = post_problem_as(pool, &member, body).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
+    assert!(
+        !response.header(header::LOCATION).contains("error="),
+        "{}",
+        response.header(header::LOCATION)
+    );
+    member
+}
+
+/// Moves the **Problem** numbered `number` to `days_ago` days back, to order the matches.
+async fn post_days_ago(pool: &PgPool, number: i64, days_ago: i32) {
+    sqlx::query(
+        "UPDATE problems
+         SET created_at = now() - $2 * interval '1 day', updated_at = now() - $2 * interval '1 day'
+         WHERE number = $1",
+    )
+    .bind(number)
+    .bind(days_ago)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_tag_finds_the_problem_with_and_without_its_accent(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud\
+         &tags=Ciclov%C3%ADa+rota%2C+norte",
+    )
+    .await;
+    Stored::titled("Basura en la plaza").store(&pool).await;
+
+    for typed in ["ciclovía", "ciclovia", "CICLOVIA", "Ciclovía rota"] {
+        assert_eq!(found(&pool, typed).await, ["Falta una rampa"], "{typed:?}");
+    }
+    assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_categorys_name_finds_the_problem(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.\
+         &category=movilidad&category=servicios-basicos",
+    )
+    .await;
+    Stored::titled("Basura en la plaza").store(&pool).await;
+
+    for typed in ["transporte", "movilidad", "servicios", "basicos", "básicos"] {
+        assert_eq!(found(&pool, typed).await, ["Falta una rampa"], "{typed:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_takes_the_words_of_the_tags_and_categories_it_took_off_and_adds_the_new_ones(
+    pool: PgPool,
+) {
+    let ana = posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=movilidad\
+         &tags=ciclov%C3%ADa",
+    )
+    .await;
+    assert_eq!(found(&pool, "ciclovia").await, ["Falta una rampa"]);
+    assert_eq!(found(&pool, "transporte").await, ["Falta una rampa"]);
+
+    let edited = edit_problem_as(
+        &pool,
+        &ana,
+        1,
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=salud\
+         &tags=sem%C3%A1foro",
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::SEE_OTHER);
+    assert!(!edited.header(header::LOCATION).contains("error="));
+
+    for gone in ["ciclovia", "transporte", "movilidad"] {
+        assert_eq!(
+            search(&pool, gone).await.body,
+            nothing_found(gone),
+            "{gone:?}"
+        );
+    }
+    for added in ["semaforo", "semáforo", "salud"] {
+        assert_eq!(found(&pool, added).await, ["Falta una rampa"], "{added:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_match(pool: PgPool) {
+    Stored::titled("Falta un contenedor de vidrio")
+        .posted_days_ago(5)
+        .store(&pool)
+        .await;
+    Stored::titled("Basura en la esquina")
+        .at("Junto al vidrio")
+        .posted_days_ago(4)
+        .store(&pool)
+        .await;
+    posted(
+        &pool,
+        "Ana",
+        "title=Botellas+rotas&description=Nadie+recoge.&category=otro&tags=vidrio",
+    )
+    .await;
+    post_days_ago(&pool, 3, 3).await;
+    Stored::titled("Basura en el parque")
+        .at("Al lado del vidrio")
+        .posted_days_ago(2)
+        .store(&pool)
+        .await;
+    posted(
+        &pool,
+        "Bea",
+        "title=Cristales+en+la+acera&description=Nadie+recoge.&category=otro&tags=vidrio",
+    )
+    .await;
+    post_days_ago(&pool, 5, 1).await;
+    Stored::titled("Botellas en la calle")
+        .described("Nadie recoge el vidrio.")
+        .store(&pool)
+        .await;
+
+    // The Place and Tag matches interleave by date alone, so they rank the same.
+    assert_eq!(
+        found(&pool, "vidrio").await,
+        [
+            "Falta un contenedor de vidrio",
+            "Cristales en la acera",
+            "Basura en el parque",
+            "Botellas rotas",
+            "Basura en la esquina",
+            "Botellas en la calle",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_tag_or_a_categorys_name_is_similar_to_nothing(pool: PgPool) {
+    posted(
+        &pool,
+        "Ana",
+        "title=Falta+una+rampa&description=No+hay+acceso.&category=movilidad\
+         &tags=ciclov%C3%ADa",
+    )
+    .await;
+
+    // The similar Problems are read from the title and the Place only.
+    for typo in ["ciclovya", "transprte"] {
+        assert_eq!(
+            search(&pool, typo).await.body,
+            nothing_found(typo),
+            "{typo:?}"
+        );
+    }
 }
 
 // The dev seed (spec #268, "The dev seed").

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE problems\n         SET classification = concat_ws(' ',\n             (SELECT string_agg(name, ' ' ORDER BY position)\n              FROM problem_categories JOIN categories ON slug = category_slug\n              WHERE problem_id = $1),\n             (SELECT string_agg(display, ' ' ORDER BY folded)\n              FROM problem_tags JOIN tags ON id = tag_id\n              WHERE problem_id = $1))\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "628116062a834bb624893959305283208d923b099466491bdecca75a7e2f29e5"
+}
