@@ -63,6 +63,13 @@ crates/domain/src/
     searched_words.rs      the cleaning of the words a person searches: control characters and
                            line breaks made spaces, read as one line, cut silently to
                            SEARCHED_WORDS_MAX (100) characters; and its unit tests
+  images/                  the Images feature: the pictures of Images and Avatars (ADR 0024)
+    application/
+      ports.rs             ObjectStore, where the bytes of every picture are kept under a key:
+                           put, get, delete, and the list of StoredObjects with when each was
+                           written, which the hourly cleanup measures an object's age by; a
+                           missing object is got as None and deleting one is no error, and
+                           StoreError means the store failed
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
                            removal.rs holds
@@ -228,6 +235,18 @@ crates/api/src/
                            string and `x-amz-content-sha256`; and its tests against AWS's
                            published examples
   health.rs                the health probes, a feature with no domain
+  images/                  the Images feature, which starts with the store pictures are kept in
+    mod.rs                 re-exports the store's adapters, for `server` and the tests
+    infrastructure/
+      store.rs             StoreAdapter, the enum that implements ObjectStore and that
+                           IMAGE_STORE selects: Directory, and Memory, which no configuration
+                           selects
+      directory_store.rs   DirectoryStore: each object a file under IMAGE_STORE_DIRECTORY, for
+                           `just dev` and `just prod-local`, written beside the objects and
+                           moved under its key in one step; a key is a path below the directory
+                           whose every part is a plain name, so one that would leave it, or name
+                           the directory's own files, is refused
+      memory_store.rs      MemoryStore, for the tests; clones share what they hold
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember,
                            PgMemberRepository, which a feature that writes asks may_write of,
@@ -426,7 +445,8 @@ crates/api/tests/          one file per feature or contract, driving the router
                            seeded_vecina(), which logs in the dev seed's vecina,
                            pending_login(), which hands it the cookie of a person who has yet to
                            pick a Username, Site, which keeps the Login codes a test's app
-                           was asked to send, and restore_rows(), which puts a backup's rows
+                           was asked to send and the MemoryStore its pictures are kept in, and
+                           restore_rows(), which puts a backup's rows
                            back as pg_restore does, leaving generated columns to the database
 ```
 
@@ -438,7 +458,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 ### `backend/crates/server`: the binaries
 
 `src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>] [--hide-posts]`, `member unblock --username <name>`, `member remove-votes --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]`, `problem unhide --number <n>`, `problem remove --number <n> --reason <category>`, `problem removals --since <date>` and `problem reapply-removals`), `src/bin/openapi.rs` writes `backend/openapi.json`, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, the store pictures are kept in, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, **Members** and **Votes** of the local stack, and `backend/openapi.json` the generated API contract.
 
@@ -688,9 +708,10 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, an edit, a **Member's** removal of a **Problem**, `backend problem remove` and a search leave in the logs, each in a binary of its own, since tracing caches per call site whether anything listens | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `remove_votes_logging.rs`, `edit_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `search_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store among it, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`members/infrastructure/ses.rs`, the shared `sigv4.rs`) |
+| The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
 | The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, `POST` or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 

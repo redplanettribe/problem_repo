@@ -1,5 +1,6 @@
 use std::env;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 
 use crate::http::csrf::{InvalidPublicOrigin, PublicOrigin};
 use crate::members::BlockListKey;
@@ -21,6 +22,16 @@ pub struct Config {
     /// block list (ADR 0020). It has no default, in any mode: a guessed key would hash every
     /// departed Login under a key anyone can read, and one that changed would void the list.
     pub block_list_key: BlockListKey,
+    /// Where pictures are kept (ADR 0024). It has no default: a production that forgot it
+    /// would write them to a disk a deploy erases.
+    pub image_store: ImageStoreConfig,
+}
+
+/// Where `IMAGE_STORE` says pictures are kept. No value selects the tests' memory store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImageStoreConfig {
+    /// `directory`: files under `IMAGE_STORE_DIRECTORY`, for `just dev` and `just prod-local`.
+    Directory(PathBuf),
 }
 
 /// How `LOGIN_CODE_SENDER` says a **Login code** is sent.
@@ -93,6 +104,9 @@ pub enum ConfigError {
     /// `LOGIN_CODE_SENDER` names a sender that configuration cannot select.
     #[error("{name} must be `log` or `ses`, not `{value}`")]
     InvalidSender { name: &'static str, value: String },
+    /// `IMAGE_STORE` names a store that configuration cannot select.
+    #[error("{name} must be `directory`, not `{value}`")]
+    InvalidImageStore { name: &'static str, value: String },
     #[error("{name} is {reason}")]
     InvalidOrigin {
         name: &'static str,
@@ -111,6 +125,7 @@ impl Config {
             public_origin: parse_origin("PUBLIC_ORIGIN")?,
             login_code_sender: parse_sender("LOGIN_CODE_SENDER")?,
             block_list_key: parse_block_list_key("BLOCK_LIST_KEY")?,
+            image_store: parse_image_store("IMAGE_STORE")?,
         })
     }
 }
@@ -147,6 +162,17 @@ fn parse_sender(name: &'static str) -> Result<LoginCodeSenderConfig, ConfigError
             },
         })),
         _ => Err(ConfigError::InvalidSender { name, value }),
+    }
+}
+
+/// The store `name` selects. Its directory is read, and required, only for `directory`.
+fn parse_image_store(name: &'static str) -> Result<ImageStoreConfig, ConfigError> {
+    let value = required(name)?;
+    match value.as_str() {
+        "directory" => Ok(ImageStoreConfig::Directory(
+            required_and_not_empty("IMAGE_STORE_DIRECTORY")?.into(),
+        )),
+        _ => Err(ConfigError::InvalidImageStore { name, value }),
     }
 }
 

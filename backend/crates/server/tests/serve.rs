@@ -1,4 +1,5 @@
-//! Tests of the `backend` binary itself: what `serve` refuses to start with, and what
+//! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store
+//! among it, and what
 //! `operator email-test` does without SES, the `report` command a date it cannot read, the
 //! `problem` commands a number or a reason they cannot read and `problem remove` no reason,
 //! the `member block` command a reason or a date it cannot read, and the `login unblock`
@@ -71,6 +72,21 @@ const SES_VARIABLES: [(&str, &str); 7] = [
 /// The key of the block list, plainly not a secret.
 const BLOCK_LIST_KEY: (&str, &str) = ("BLOCK_LIST_KEY", "not-a-secret-block-list-key");
 
+/// The image store of the local stack, in a directory `serve` never reaches before the database
+/// stops it.
+const DIRECTORY_STORE: [(&str, &str); 2] = [
+    ("IMAGE_STORE", "directory"),
+    ("IMAGE_STORE_DIRECTORY", "/srv/images"),
+];
+
+/// Every variable `serve` reads before the image store's, with the log sender.
+const ALL_BUT_THE_IMAGE_STORE: [(&str, &str); 4] = [
+    DATABASE_URL,
+    PUBLIC_ORIGIN,
+    ("LOGIN_CODE_SENDER", "log"),
+    BLOCK_LIST_KEY,
+];
+
 fn log_of(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
@@ -136,6 +152,7 @@ fn serve_refuses_to_start_with_the_ses_sender_in_a_region_that_names_no_endpoint
     env.extend(SES_VARIABLES.iter().skip(1));
     env.push(("AWS_REGION", "us-east-1.example.org/"));
     env.push(BLOCK_LIST_KEY);
+    env.extend(DIRECTORY_STORE);
 
     let output = serve(&env);
 
@@ -185,14 +202,59 @@ fn assert_only_the_database_stopped_it(output: &Output) {
 
 #[test]
 fn the_log_sender_needs_none_of_the_ses_variables() {
-    let output = serve(&[
-        DATABASE_URL,
-        PUBLIC_ORIGIN,
-        ("LOGIN_CODE_SENDER", "log"),
-        BLOCK_LIST_KEY,
-    ]);
+    let mut env = ALL_BUT_THE_IMAGE_STORE.to_vec();
+    env.extend(DIRECTORY_STORE);
+
+    let output = serve(&env);
 
     assert_only_the_database_stopped_it(&output);
+}
+
+#[test]
+fn serve_refuses_to_start_without_an_image_store() {
+    let output = serve(&ALL_BUT_THE_IMAGE_STORE);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(log.contains("IMAGE_STORE must be set"), "{log}");
+}
+
+#[test]
+fn serve_refuses_to_start_with_an_image_store_it_does_not_know() {
+    // `memory` is the tests' store, which no variable names; `bucket` is refused until its
+    // adapter is built.
+    for value in ["", "memory", "bucket", "Directory", "s3"] {
+        let mut env = ALL_BUT_THE_IMAGE_STORE.to_vec();
+        env.extend([
+            ("IMAGE_STORE", value),
+            ("IMAGE_STORE_DIRECTORY", "/srv/images"),
+        ]);
+
+        let output = serve(&env);
+
+        assert!(!output.status.success(), "{value:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains("IMAGE_STORE must be `directory`"),
+            "{value:?}: {log}"
+        );
+    }
+}
+
+#[test]
+fn serve_refuses_to_start_with_the_directory_store_and_no_directory() {
+    let mut missing = ALL_BUT_THE_IMAGE_STORE.to_vec();
+    missing.push(("IMAGE_STORE", "directory"));
+    let mut empty = missing.clone();
+    empty.push(("IMAGE_STORE_DIRECTORY", ""));
+
+    for env in [missing, empty] {
+        let output = serve(&env);
+
+        assert!(!output.status.success(), "{env:?}");
+        let log = log_of(&output);
+        assert!(log.contains("IMAGE_STORE_DIRECTORY must be set"), "{log}");
+    }
 }
 
 #[test]
@@ -200,6 +262,7 @@ fn the_ses_sender_starts_with_every_one_of_its_variables() {
     let mut env = vec![DATABASE_URL, PUBLIC_ORIGIN, ("LOGIN_CODE_SENDER", "ses")];
     env.extend(SES_VARIABLES);
     env.push(BLOCK_LIST_KEY);
+    env.extend(DIRECTORY_STORE);
 
     let output = serve(&env);
 

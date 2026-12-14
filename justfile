@@ -127,8 +127,13 @@ prod-local *flags: _env
     GIT_SHA="$(git rev-parse HEAD)"
     export GIT_SHA
     prod build prod
-    # A fresh in-memory database, empty as production's is.
+    # A fresh in-memory database, empty as production's is, and an image store as empty as its
+    # bucket, so no picture outlives the rows that pointed at it. The volume is removed by name,
+    # as `just db-reset` removes the database's.
     prod rm --stop --force prod prod-db
+    project="$({{ compose }} config | sed -n 's/^name: //p')"
+    [[ -n "${project}" ]] || { echo "prod-local: cannot read the Compose project's name" >&2; exit 1; }
+    docker volume rm --force "${project}_prod-image-store" > /dev/null
     prod up --detach --wait prod-db
     # The production pre-deploy job's command (ADR 0007), in a throwaway container of the same
     # image. The `migrate` job in infra/production/main.tf runs the same `backend migrate`;
@@ -415,11 +420,14 @@ seed:
 # compose.yaml's current POSTGRES_INITDB_ARGS: a database created on an old server takes the old
 # server's locale (ADR 0023). The volume is removed by name: what `down --volumes <service>`
 # removes, this one volume or every one of the project, depends on the Compose version.
-# Erase the local database server and rebuild it from scratch: migrations, then the dev seed
+# The image store is emptied rather than removed, since the backend may be running with it
+# mounted; its pictures go with the rows that pointed at them.
+# Erase the local database server and the pictures, and rebuild it from scratch: migrations, then the dev seed
 [working-directory('backend')]
 db-reset: _env _mountpoints
     #!/usr/bin/env bash
     set -euo pipefail
+    {{ compose }} run --rm --no-deps --build backend find /srv/images -mindepth 1 -delete
     {{ compose }} rm --stop --force db
     project="$({{ compose }} config | sed -n 's/^name: //p')"
     [[ -n "${project}" ]] || { echo "db-reset: cannot read the Compose project's name" >&2; exit 1; }

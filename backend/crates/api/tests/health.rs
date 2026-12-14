@@ -20,6 +20,7 @@ async fn get(pool: PgPool, version: &'static str, uri: &str) -> (StatusCode, Val
         public_origin: "http://localhost:3000".parse().unwrap(),
         email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
+        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
     })
     .oneshot(Request::get(uri).body(Body::empty()).unwrap())
     .await

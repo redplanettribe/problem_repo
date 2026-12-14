@@ -1,6 +1,6 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
-//! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
+//! Feature modules (`health`, `images`, `members`, `problems`, `reports`) hold only their feature. Shared
 //! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
 //! composition root: it defines `AppState` and builds the router. `cleanup` runs each
 //! feature's hourly cleanup, `operator_arguments` reads what several features' Operator
@@ -11,6 +11,7 @@ mod app;
 mod cleanup;
 mod health;
 mod http;
+mod images;
 mod members;
 mod operator_arguments;
 mod platform;
@@ -21,6 +22,9 @@ mod sigv4;
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
+// The memory store is for the tests' app, the directory store for the tests that hold it to
+// what the memory store promises.
+pub use images::{DirectoryStore, MemoryStore, StoreAdapter};
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code and the email to the Operator its app sent.
@@ -35,7 +39,7 @@ pub use members::{
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{
-    Config, ConfigError, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
+    Config, ConfigError, ImageStoreConfig, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
 };
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{

@@ -51,6 +51,11 @@ services:
       # in every mode, with no default; this one is plainly not a secret, and Terraform
       # generates production's.
       BLOCK_LIST_KEY: not-a-secret-local-block-list-key
+      # Pictures are kept as files on the image-store volume, so local work needs no bucket and
+      # no keys (ADR 0024); `just db-reset` empties it with the database. Production's is
+      # `bucket`.
+      IMAGE_STORE: directory
+      IMAGE_STORE_DIRECTORY: /srv/images
       RUST_LOG: ${RUST_LOG:-info}
       LOG_FORMAT: ${LOG_FORMAT:-pretty}
       # Query macros read the committed `.sqlx/` data, so the backend builds before the database
@@ -73,6 +78,7 @@ services:
     volumes:
       - .:/app
       - backend-target:/app/backend/target
+      - image-store:/srv/images
       - cargo-registry:/usr/local/cargo/registry
       - cargo-git:/usr/local/cargo/git
     depends_on:
@@ -144,6 +150,12 @@ services:
       OPERATOR_EMAIL_TO: privacy@example.test
       # As in the dev stack, plainly not a secret.
       BLOCK_LIST_KEY: not-a-secret-local-block-list-key
+      # As in the dev stack, on a volume of its own that `just prod-local` empties with its
+      # database.
+      IMAGE_STORE: directory
+      IMAGE_STORE_DIRECTORY: /srv/images
+    volumes:
+      - prod-image-store:/srv/images
     ports:
       - "127.0.0.1:${PROD_WEB_PORT:-8080}:8080"
     depends_on:
@@ -164,6 +176,8 @@ services:
 
 volumes:
   db-data:
+  image-store:
+  prod-image-store:
   backend-target:
   cargo-registry:
   cargo-git:

@@ -49,9 +49,10 @@ RUN arch="$(dpkg --print-architecture | sed 's/^amd64$/x64/')" \
     && curl -fsSL -o /usr/local/bin/squawk \
         "https://github.com/sbdchd/squawk/releases/download/v${SQUAWK_VERSION}/squawk-linux-${arch}" \
     && chmod 755 /usr/local/bin/squawk
+# /srv/images is where the image store's volume mounts (IMAGE_STORE_DIRECTORY).
 RUN rustup component add rustfmt clippy \
-    && mkdir -p /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev \
-    && chmod 777 /usr/local/cargo /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev
+    && mkdir -p /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev /srv/images \
+    && chmod 777 /usr/local/cargo /usr/local/cargo/registry /usr/local/cargo/git /app/backend/target /home/dev /srv/images
 ENV HOME=/home/dev
 WORKDIR /app/backend
 
@@ -107,6 +108,9 @@ COPY --from=frontend-build --chown=node:node /app/frontend/.next/static ./.next/
 COPY --from=frontend-build --chown=node:node /app/frontend/public ./public
 COPY --from=backend-build /usr/local/bin/backend /usr/local/bin/backend
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint
+# Where `just prod-local` mounts the image store's volume, owned by the user that writes to it;
+# production keeps pictures in a bucket and never writes here.
+RUN mkdir -p /srv/images && chown node:node /srv/images
 USER node
 EXPOSE 8080
 # tini is PID 1: it reaps zombies and forwards signals to the command. The default command runs

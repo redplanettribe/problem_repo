@@ -46,8 +46,8 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | `just logs` | Follow the logs of every service; `just logs backend` follows one |
 | `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |
 | `just seed` | Load the sample **Problems** (one **Hidden**, one edited), **Members** (`vecina` among them) and **Votes** again; running it twice changes nothing |
-| `just db-reset` | Erase the local database server, data volume included, and rebuild it in production's `C` locale from the migrations and the seed |
-| `just prod-local` | Build the production image and run it on `PROD_WEB_PORT` (8080) against an empty database, migrating first as a deploy does; `--seed` loads the sample **Problems**, **Members** and **Votes** |
+| `just db-reset` | Erase the local database server, data volume included, and the pictures in the image store, and rebuild it in production's `C` locale from the migrations and the seed |
+| `just prod-local` | Build the production image and run it on `PROD_WEB_PORT` (8080) against an empty database and an empty image store, migrating first as a deploy does; `--seed` loads the sample **Problems**, **Members** and **Votes** |
 | `just smoke <url>` | Check a running site: readiness, the home page's title and meta tags, and the version `/api/health/live` reports |
 | `just e2e` | Press the forms of the site `just prod-local --seed` started, as a browser does, logged in as a fresh **Member**, and check where each `303` lands; run it twice on one stack and both pass |
 | `just down` | Stop the stack, keeping its volumes, and the `prod-local` one |
