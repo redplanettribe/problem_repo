@@ -683,8 +683,8 @@ a {
   border-color: var(--accent);
 }
 
-/* "¿De qué trata?": a group of boxes, named by its question as the other fields are by their
-   label, in two columns at desktop width and one on a phone, "Otro" last. */
+/* "¿De qué trata?" looks like the other questions' labels; its twelve boxes take two columns
+   at desktop width so the form does not grow by a screen, and one on a phone. */
 .posting-question {
   margin: 0;
   font-size: 1.15rem;

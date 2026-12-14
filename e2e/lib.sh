@@ -322,15 +322,14 @@ untick() {
     E2E_FORM_TICKED[E2E_FIELD]=no
 }
 
-# The values of the boxes named $1 the form read last has ticked, in the form's order,
-# separated by spaces; empty when none is.
-ticked() {
+# The values of the boxes named $1 of the form read last, in the form's order, separated by
+# spaces: every one, or with `ticked` as $2 only those ticked, empty when none is.
+boxes() {
     local i values=()
     for i in "${!E2E_FORM_NAMES[@]}"; do
-        if [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == checkbox &&
-            "${E2E_FORM_TICKED[${i}]}" == yes ]]; then
-            values+=("${E2E_FORM_VALUES[${i}]}")
-        fi
+        [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == checkbox ]] || continue
+        [[ "${2:-}" != ticked || "${E2E_FORM_TICKED[${i}]}" == yes ]] || continue
+        values+=("${E2E_FORM_VALUES[${i}]}")
     done
     printf '%s' "${values[*]}"
 }

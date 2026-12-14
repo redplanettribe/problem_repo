@@ -372,17 +372,6 @@ pass
 # The slugs of the Categories, in the list's order, as the migration put them in.
 CATEGORIES="movilidad seguridad basura servicios-basicos espacio-publico salud educacion medio-ambiente tramites economia comunidad otro"
 
-# The values of the boxes named $1 of the form read last, in the form's order, separated by
-# spaces.
-box_values() {
-    local i values=()
-    for i in "${!E2E_FORM_NAMES[@]}"; do
-        [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == checkbox ]] &&
-            values+=("${E2E_FORM_VALUES[${i}]}")
-    done
-    printf '%s' "${values[*]}"
-}
-
 # The read of the Problem numbered $1 behind its page, as the API answers it to the Member
 # logged in, in E2E_BODY.
 read_problem() {
@@ -407,9 +396,9 @@ check "the posting form asks for the Categories in the list's order, none ticked
 open_page /publicar
 [[ "${E2E_PAGE}" == /publicar ]] || fail "/publicar sent a logged-in Member to ${E2E_PAGE}"
 read_form title
-[[ "$(box_values category)" == "${CATEGORIES}" ]] ||
-    fail "the boxes of /publicar are \"$(box_values category)\", not \"${CATEGORIES}\""
-[[ -z "$(ticked category)" ]] || fail "/publicar opens with \"$(ticked category)\" ticked"
+[[ "$(boxes category)" == "${CATEGORIES}" ]] ||
+    fail "the boxes of /publicar are \"$(boxes category)\", not \"${CATEGORIES}\""
+[[ -z "$(boxes category ticked)" ]] || fail "/publicar opens with \"$(boxes category ticked)\" ticked"
 expect_field tags ""
 expect_page '<p id="posting-categories-label" class="posting-question">¿De qué trata?</p>' 'question "¿De qué trata?"'
 expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».' 'hint of the Categories'
@@ -428,7 +417,7 @@ expect_page "${NO_CATEGORY}" 'summary "Elige al menos una categoría." linking t
 read_form title
 expect_field title ""
 expect_field tags ""
-[[ -z "$(ticked category)" ]] || fail "the refused form comes back with \"$(ticked category)\" ticked"
+[[ -z "$(boxes category ticked)" ]] || fail "the refused form comes back with \"$(boxes category ticked)\" ticked"
 pass
 
 check "a Member posts a Problem from the form on /publicar under two Categories, with Tags, and lands on its page"
@@ -597,8 +586,8 @@ pass
 check "the edit form opens with the Problem's Categories ticked and its Tags in the field, and saves a change of one"
 open_page "${edit_page}"
 read_form title
-[[ "$(ticked category)" == "movilidad espacio-publico" ]] ||
-    fail "${edit_page} opens with \"$(ticked category)\" ticked, not movilidad and espacio-publico"
+[[ "$(boxes category ticked)" == "movilidad espacio-publico" ]] ||
+    fail "${edit_page} opens with \"$(boxes category ticked)\" ticked, not movilidad and espacio-publico"
 expect_field tags "buses, ${TAG}"
 untick category espacio-publico
 tick category seguridad

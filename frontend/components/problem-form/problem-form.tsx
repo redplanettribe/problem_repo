@@ -265,11 +265,7 @@ export async function ProblemForm({
             name="tags"
             defaultValue={values.tags}
             aria-invalid={invalid("tags")}
-            aria-describedby={
-              popularTags.length > 0
-                ? `${FIELD_IDS.tags}-hint ${FIELD_IDS.tags}-popular`
-                : `${FIELD_IDS.tags}-hint`
-            }
+            aria-describedby={`${FIELD_IDS.tags}-hint${popularTags.length > 0 ? ` ${FIELD_IDS.tags}-popular` : ""}`}
           />
           {/* Plain text, not links nor suggestions: no client JavaScript (ADR 0001), and a Tag
               is typed. None on the site yet, no line. */}
