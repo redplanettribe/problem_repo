@@ -10,7 +10,8 @@
 #
 # Terraform does not manage deployments: CI deploys each image by digest with
 # sevalla/sevalla-deploy (ADR 0008). Creating or destroying any resource here is a
-# maintainer-local apply with a short-lived broad key; CI's keys and roles can only read and update.
+# maintainer-local apply with a short-lived broad key; CI's keys and roles can only read and update,
+# and only read the images bucket.
 
 provider "sevalla" {}
 

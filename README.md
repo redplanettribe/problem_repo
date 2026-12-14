@@ -71,7 +71,7 @@ It needs `terraform` at the version in `infra/.terraform-version`, `gcloud` and 
 - No secret is written to disk: the broad key is read hidden into the process's environment, and each CI key's token goes from `terraform output` straight into `gh secret set`.
 
 The images bucket, where the API keeps the pictures **Members** upload ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)), is created, and changed, only by a maintainer-local apply: no CI key may create, update or delete it ([ADR 0004](docs/adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)).
-On a production set up before it existed:
+On a production set up before it existed, every deploy's apply is refused from the merge that adds it until step 2 has run, so run these right after that merge, then re-run the failed deploy:
 
 1. With a short-lived broad Sevalla key in `SEVALLA_API_KEY` and the AWS account's admin SSO session, run `terraform apply` in `infra/production/`.
    It creates the bucket and sets `IMAGE_STORE` (`bucket`), `IMAGE_STORE_ENDPOINT`, `IMAGE_STORE_BUCKET`, `IMAGE_STORE_ACCESS_KEY_ID` and the secret `IMAGE_STORE_SECRET_ACCESS_KEY` on the application from it.

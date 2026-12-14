@@ -69,6 +69,9 @@ override_resource {
     bucket_name = "problem-repo-images-1a2b3c"
     access_key  = "example-image-store-key-id"
     secret_key  = "example-image-store-secret"
+    # Public unless the configuration says otherwise, so images_bucket proves main.tf makes it
+    # private.
+    public_access = true
   }
 }
 
