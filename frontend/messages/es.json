@@ -50,7 +50,8 @@
     "report": "Reportar este Problema",
     "edit": "Editar",
     "remove": "Eliminar",
-    "editedOn": "Editado el <time>{date}</time>"
+    "editedOn": "Editado el <time>{date}</time>",
+    "imageAlt": "Foto del Problema: {title}"
   },
   "ReportPage": {
     "title": "Reportar «{title}»",

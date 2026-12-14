@@ -20,6 +20,9 @@
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
 # back to an older Privacy notice in the `prod-db` container for that removal.
 #
+# The Problem the run posts gets one Image, added through the API, which its page then shows; once
+# it is Hidden, the Image's address answers its poster alone.
+#
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
 # searched for by its poster once before it is Hidden and once after.
@@ -305,6 +308,12 @@ look_within "${LINE[@]}"
 expect_page "<p>${INVITE}</p>" "line \"${INVITE}\""
 pass
 
+check "a Problem with no Image shows none, and its link preview is the site's picture"
+open_page "${seeded_page}"
+[[ "${E2E_BODY}" != *'class="problem-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
+expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" "Open Graph image at ${E2E_URL}/og-image.png"
+pass
+
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
 # tests check; this run spends its first Login code on the way back from a pill.
 check "a new Member logs in through the pill on a Problem's page and lands back on it, having cast nothing"
@@ -456,6 +465,54 @@ request GET "${problem}"
     fail "the old address ${problem} answered ${E2E_STATUS} to ${E2E_LOCATION}, not 308 to ${edited}"
 problem="${edited}"
 edit_page="${problem}/editar"
+pass
+
+# The picture the run adds: one of the seed's sample files, drawn for the repository.
+PICTURE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
+IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
+
+# The picture fetched last answered 200 as a JPEG the browser may not sniff and must revalidate.
+expect_served_picture() {
+    [[ "${E2E_STATUS}" == 200 ]] || fail "$1 answered ${E2E_STATUS}, not 200"
+    grep -qxF 'content-type: image/jpeg' <<<"${E2E_HEADERS}" || fail "$1 is not served as image/jpeg"
+    grep -qxF 'x-content-type-options: nosniff' <<<"${E2E_HEADERS}" || fail "$1 is not served with nosniff"
+    grep -qE '^cache-control: .*no-cache' <<<"${E2E_HEADERS}" || fail "$1 is not served with no-cache"
+}
+
+# The run adds its Image straight through the API, as the form the site will have does: the
+# seed `just prod-local --seed` loads has no pictures, as production's image holds neither cargo
+# nor the sample files. With no description, the page gives its own alt text.
+check "a Problem's page shows its Image, whose address answers 200 as image/jpeg with nosniff and no-cache"
+request POST "/api/v1/problems/${number}/images" -H "Origin: ${E2E_URL}" -F "file=@${PICTURE};type=image/jpeg"
+[[ "${E2E_STATUS}" == 303 ]] || fail "adding an Image answered ${E2E_STATUS}, not 303: ${E2E_BODY:0:300}"
+expect_location "^${problem}\\?aviso=foto-agregada\$"
+open_page "${problem}"
+images_on="${E2E_BODY#*<div class=\"problem-images\">}"
+[[ "${images_on}" != "${E2E_BODY}" ]] || fail "${problem} shows no Images"
+before_images="${E2E_BODY%%<div class=\"problem-images\">*}"
+[[ "${before_images}" == *'class="problem-meta"'* && "${before_images}" != *'<p>Una prueba automática'* &&
+    "${images_on}" == *'<p>Una prueba automática'* ]] ||
+    fail "${problem}'s Images are not between its meta line and its description"
+[[ "${images_on}" =~ ^\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\</div\> ]] ||
+    fail "${problem}'s one Image is no <img> inside a link to its 1600 px file"
+image="${BASH_REMATCH[1]}"
+image_tag="${BASH_REMATCH[3]}"
+[[ "${BASH_REMATCH[2]}" == "${image}" ]] || fail "${problem}'s <img> shows ${BASH_REMATCH[2]}, not ${image}"
+[[ "$(attribute "${image_tag}" alt)" == "Foto del Problema: ${edited_title}" ]] ||
+    fail "${problem}'s <img> has the alt \"$(attribute "${image_tag}" alt)\""
+[[ "$(attribute "${image_tag}" width)" == 600 && "$(attribute "${image_tag}" height)" == 900 ]] ||
+    fail "${problem}'s <img> is not 600 by 900"
+expect_page "<meta property=\"og:image\" content=\"${E2E_URL}${image}\"/>" "Open Graph image at ${E2E_URL}${image}"
+fetch_picture "${image}"
+expect_served_picture "${image}"
+pass
+
+check "the list, a search and the Public page hold no Image of the Problem"
+for page in / "/buscar?q=${run}" "${public_page}"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" == *"${card}"* ]] || fail "${page} does not list Problem ${number}"
+    [[ "${E2E_BODY}" != *"${image}"* ]] || fail "${page} shows the Image ${image}"
+done
 pass
 
 check "a Problem's page shows its poster \"Eliminar\" beside \"Editar\""
@@ -679,6 +736,16 @@ expect_page "Este problema fue ocultado por el equipo del sitio." "notice that t
 count_pills
 [[ "${E2E_PILLS}" == 0 ]] || fail "${problem}, Hidden, shows ${E2E_PILLS} pills"
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
+pass
+
+check "a Hidden Problem's page shows its poster its Image, whose address answers 404 with no session and 200 with theirs"
+expect_page "<a href=\"${image}\"><img src=\"${image}\"" "<img> of ${image}"
+put_session_aside
+fetch_picture "${image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${image}, of a Hidden Problem, answered ${E2E_STATUS} with no session"
+take_session_back
+fetch_picture "${image}"
+expect_served_picture "${image}"
 pass
 
 check "a Hidden Problem is found by no search, its poster's included"

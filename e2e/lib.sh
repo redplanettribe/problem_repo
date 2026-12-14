@@ -90,15 +90,23 @@ has_attribute() {
     [[ "${tag}" =~ ${pattern} ]]
 }
 
+# The browser's cookies as the `Cookie` header carries them, "name=value; name=value", since a
+# cookie's value holds no `;`; empty when it has none.
+cookie_header() {
+    local cookie="" name
+    for name in "${!E2E_COOKIES[@]}"; do
+        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
+    done
+    printf '%s' "${cookie}"
+}
+
 # One request, with the browser's cookies; sets E2E_STATUS, E2E_LOCATION and E2E_BODY and keeps
 # the cookies the response sets. Any further arguments go to curl.
 request() {
     local method="$1" path="$2"
     shift 2
-    local cookie="" name
-    for name in "${!E2E_COOKIES[@]}"; do
-        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
-    done
+    local cookie
+    cookie="$(cookie_header)"
     # A site that stops answering fails the check rather than the CI job's timeout.
     local args=(-sS --max-time 30 -X "${method}" -o "${E2E_TMP}/body" -D "${E2E_TMP}/headers" -w '%{http_code}')
     [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
@@ -116,6 +124,27 @@ request() {
             location) E2E_LOCATION="${value}" ;;
             set-cookie) keep_cookie "${value}" ;;
         esac
+    done <"${E2E_TMP}/headers"
+}
+
+# Fetches the picture at the path $1 as an <img> does: GET with the browser's cookies, its bytes
+# set aside, since a shell variable cannot hold them. Sets E2E_STATUS and E2E_HEADERS, the
+# response's headers, one "name: value" per line, the names lowercased.
+E2E_HEADERS=""
+fetch_picture() {
+    local path="$1" cookie
+    cookie="$(cookie_header)"
+    local args=(-sS --max-time 30 -o /dev/null -D "${E2E_TMP}/headers" -w '%{http_code}')
+    [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
+    E2E_STATUS="$(curl "${args[@]}" "${E2E_URL}${path}")" || fail "GET ${path} did not answer"
+    E2E_HEADERS=""
+    local line name value
+    while IFS= read -r line; do
+        line="${line%$'\r'}"
+        [[ "${line}" == *:* ]] || continue
+        name="${line%%:*}"
+        value="${line#*:}"
+        E2E_HEADERS+="${name,,}: ${value# }"$'\n'
     done <"${E2E_TMP}/headers"
 }
 
@@ -321,11 +350,7 @@ declare -A E2E_KEPT=()
 # Keeps the browser's cookies under the name $1, so a later check can browse as that Member
 # again with `browse_as $1`, with no second Login code.
 keep_session() {
-    local cookie="" name
-    for name in "${!E2E_COOKIES[@]}"; do
-        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
-    done
-    E2E_KEPT["$1"]="${cookie}"
+    E2E_KEPT["$1"]="$(cookie_header)"
 }
 
 # Replaces the browser's cookies with those `keep_session` kept under the name $1.

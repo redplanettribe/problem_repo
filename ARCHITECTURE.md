@@ -688,7 +688,12 @@ frontend/
                            `desde`, and a Blocked Member's refused Vote above the back link;
                            to its poster it links to the edit page and the confirmation page
                            beside the Report form and says the changes were saved; once edited,
-                           "Editado el" and the date follow Posted by; a Hidden one, which only
+                           "Editado el" and the date follow Posted by; its Images, if it has
+                           any, sit between the meta line and the description
+                           (_components/problem-images.tsx), each a plain <img> of the API's
+                           1600 px file with its stored width and height inside a link to it,
+                           its alt the description or "Foto del Problema: <title>", and the
+                           first is its Open Graph image; a Hidden one, which only
                            its poster reads, is noindex and says it was hidden instead of
                            showing the pills and linking to either form, links its poster to
                            the confirmation page alone, and says it cannot be edited when an
@@ -783,6 +788,9 @@ frontend/
                            searchProblems(), one page of a search;
                            countOwnProblems(), its total read as its own Member, which
                            /perfil and the leave confirmation show
+      images.ts            the Images API module: largeImagePath(), the address of an Image's
+                           1600 px file, which the browser fetches with its own cookies, and
+                           the ProblemImage type
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
                            and reportFormPath(), the form's address below the Problem's
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where
