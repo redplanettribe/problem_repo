@@ -1,15 +1,17 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
 //! Feature modules (`health`, `members`, `problems`, `reports`) hold only their feature. Shared
-//! HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the single
+//! HTTP plumbing lives in `http`, the adapter pieces several features share (the AWS request
+//! signer) in `infrastructure`, process wiring in `platform`, and `app` is the single
 //! composition root: it defines `AppState` and builds the router. `cleanup` runs each
-//! feature's hourly cleanup, and `operator_arguments` reads what
-//! several features' Operator commands are given alike.
+//! feature's hourly cleanup, and `operator_arguments` reads what several features' Operator
+//! commands are given alike.
 
 mod app;
 mod cleanup;
 mod health;
 mod http;
+mod infrastructure;
 mod members;
 mod operator_arguments;
 mod platform;
