@@ -7,8 +7,8 @@ use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
 use crate::problems::{
-    CapReached, CategoryChoice, CategoryError, PostingCap, PostingCaps, Problem, ProblemError,
-    TagError, Tags,
+    CapReached, CategoryChoice, CategoryError, NewTagCap, PostingCap, PostingCaps, Problem,
+    ProblemError, TagCapReached, TagError, Tags,
 };
 
 /// How long after a **Member** posts a **Problem** the same one posted again is taken for the
@@ -85,6 +85,9 @@ pub enum PostProblemError {
     /// A cap of the whole site or of the **Member** is reached (ADR 0019).
     #[error("a posting cap is reached")]
     CapReached(CapReached),
+    /// The **Tags** the post would create pass the **Member's** cap on new Tags (spec #311).
+    #[error("the cap on new Tags is reached")]
+    TagCapReached(TagCapReached),
     /// The **Member** left the site while posting.
     #[error("the Member left the site")]
     NoMember,
@@ -105,7 +108,9 @@ pub enum PostProblemError {
 /// included. Such a Problem posted within the [`REPEAT_WINDOW`] is answered as
 /// [`ProblemPosted::Repeat`], and an older one as [`PostProblemError::Duplicate`]. The
 /// **Place** is not compared. Then no cap of [`PostingCaps::POSTS`] is reached, the site-wide
-/// ones first, then the Member's, whose first day starts when they consented.
+/// ones first, then the Member's, whose first day starts when they consented. Last, the Tags
+/// that do not exist yet fit the [`NewTagCap`]: reusing one is free, and a form whose new Tags
+/// do not all fit creates none.
 ///
 /// The **Problem** that fills a site-wide cap is stored, and the **Operator** is emailed; a
 /// failed email changes nothing, since the Problem is posted whether or not they hear of it.
@@ -144,7 +149,14 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
     };
     let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
     match problems
-        .post(&problem, &categories, &tags, member.id(), &caps)
+        .post(
+            &problem,
+            &categories,
+            &tags,
+            member.id(),
+            &caps,
+            &NewTagCap::at(now),
+        )
         .await?
     {
         Posting::Posted {
@@ -168,6 +180,7 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
         }
         Posting::AlreadyPosted(earlier) => Err(PostProblemError::Duplicate(earlier.number)),
         Posting::CapReached(reached) => Err(PostProblemError::CapReached(reached)),
+        Posting::TagCapReached(reached) => Err(PostProblemError::TagCapReached(reached)),
         Posting::NoMember => Err(PostProblemError::NoMember),
     }
 }
@@ -183,9 +196,9 @@ mod tests {
     use super::super::remove_problem::remove_problem;
     use super::*;
     use crate::images::application::fakes::InMemoryStore;
-    use crate::members::Block;
     use crate::members::application::fakes::InMemoryOperator;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
+    use crate::members::{Block, MemberId};
     use crate::problems::{CategoryError, Hiding, Remover, TagError, Wait};
     use crate::reports::ReportReason;
 
@@ -948,6 +961,141 @@ mod tests {
 
         assert_eq!(posted, Err(PostProblemError::NoMember));
         assert_eq!(problems.posts(), []);
+    }
+
+    /// Problems where `member_id` created `count` new **Tags**, one a minute, the latest an
+    /// hour before [`NOW`].
+    fn tags_created_by(member_id: MemberId, count: i64) -> InMemoryProblems {
+        (0..count).fold(InMemoryProblems::default(), |problems, n| {
+            let at = NOW - Duration::hours(1) - Duration::minutes(n);
+            problems.with_tag_created(member_id, at)
+        })
+    }
+
+    fn tagged<'a>(member: &'a Member, tags: &'a str) -> PostingRequest<'a> {
+        PostingRequest {
+            tags,
+            ..request(member, 1)
+        }
+    }
+
+    #[test]
+    fn each_new_tag_is_logged_with_the_member_and_the_time_and_a_reused_one_is_not() {
+        let ana = ana();
+        let problems = InMemoryProblems::default().with_tag("agua");
+
+        post(&site(), &problems, tagged(&ana, "Agua, bache, Peñón"), NOW).unwrap();
+
+        assert_eq!(problems.tags(), ["agua", "bache", "penon"]);
+        assert_eq!(problems.tag_creations(), [(ana.id(), NOW), (ana.id(), NOW)]);
+    }
+
+    #[test]
+    fn the_twentieth_new_tag_of_a_day_is_created() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 19);
+
+        let posted = post(&site(), &problems, tagged(&ana, "bache"), NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn the_twenty_first_new_tag_of_a_day_is_refused_with_the_hours_to_wait_and_stores_nothing() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 20);
+
+        let posted = post(&site(), &problems, tagged(&ana, "bache"), NOW);
+
+        // The oldest was created an hour and 19 minutes ago: it leaves the day in 22 hours 41.
+        let Err(PostProblemError::TagCapReached(reached)) = posted else {
+            panic!("{posted:?}");
+        };
+        assert_eq!(reached.hours(), 23);
+        assert_eq!(problems.posts(), []);
+        assert!(problems.tags().is_empty());
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_form_that_would_cross_the_cap_creates_no_tag() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 18);
+
+        let posted = post(&site(), &problems, tagged(&ana, "agua, bache, luz"), NOW);
+
+        assert!(
+            matches!(posted, Err(PostProblemError::TagCapReached(_))),
+            "{posted:?}"
+        );
+        assert_eq!(problems.posts(), []);
+        assert!(problems.tags().is_empty());
+        assert_eq!(problems.tag_creations().len(), 18);
+    }
+
+    #[test]
+    fn a_member_at_the_cap_still_posts_with_tags_that_exist_in_any_spelling() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 20)
+            .with_tag("agua")
+            .with_tag("penon");
+
+        let posted = post(&site(), &problems, tagged(&ana, "AGUA, peñón"), NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn another_members_new_tags_do_not_count_toward_the_cap() {
+        let ana = ana();
+        let problems = tags_created_by(beto().id(), 20);
+
+        let posted = post(&site(), &problems, tagged(&ana, "bache"), NOW);
+
+        assert_eq!(posted, Ok(stored(1, TITLE)));
+    }
+
+    #[test]
+    fn a_new_tag_of_a_removed_problem_still_counts_toward_the_day() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 19);
+        post(&site(), &problems, tagged(&ana, "bache"), NOW).unwrap();
+        remove_the_first(&problems, Remover::Poster(ana.id()), NOW);
+        assert!(problems.tags().is_empty());
+
+        let again = PostingRequest {
+            tags: "luz",
+            ..another(&ana, 2, "No bus after ten")
+        };
+        let posted = post(&site(), &problems, again, NOW + Duration::hours(1));
+
+        assert!(
+            matches!(posted, Err(PostProblemError::TagCapReached(_))),
+            "{posted:?}"
+        );
+    }
+
+    #[test]
+    fn the_cap_on_new_tags_is_judged_after_the_duplicate_check_and_the_posting_caps() {
+        let ana = ana();
+        let problems = tags_created_by(ana.id(), 20);
+        post(&site(), &problems, request(&ana, 1), NOW).unwrap();
+        let later = NOW + Duration::hours(1);
+
+        let duplicate = post(&site(), &problems, tagged(&ana, "bache"), later);
+        let too_soon = PostingRequest {
+            tags: "bache",
+            ..another(&ana, 2, "No bus after ten")
+        };
+        let capped = post(&site(), &problems, too_soon, NOW + Duration::seconds(30));
+
+        assert_eq!(duplicate, Err(PostProblemError::Duplicate(1)));
+        assert!(
+            matches!(capped, Err(PostProblemError::CapReached(_))),
+            "{capped:?}"
+        );
     }
 
     #[test]

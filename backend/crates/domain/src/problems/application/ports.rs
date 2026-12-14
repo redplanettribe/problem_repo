@@ -4,8 +4,8 @@ use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
-    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, PostingCap, Problem,
-    ProblemText, Remover, StoredPosts, Tags,
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
+    ProblemText, Remover, StoredPosts, TagCapReached, Tags,
 };
 
 /// Whether a stored **Problem** is in view or **Hidden**.
@@ -33,6 +33,8 @@ pub enum Posting {
     AlreadyPosted(EarlierProblem),
     /// Nothing was stored: a cap in force refused it.
     CapReached(CapReached),
+    /// Nothing was stored: the **Tags** it would create pass the **Member's** cap on new Tags.
+    TagCapReached(TagCapReached),
     /// Nothing was stored: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
@@ -117,6 +119,8 @@ pub enum Editing {
     /// Nothing was written: the **Member** posted another **Problem**, still on the site, with
     /// the same title and description; this is its number.
     Duplicate(i64),
+    /// Nothing was written: the **Tags** it would create pass the **Member's** cap on new Tags.
+    TagCapReached(TagCapReached),
     /// Nothing was written: the **Problem** is **Hidden**.
     Hidden,
     /// Nothing was written: no **Problem** the **Member** posted has the number.
@@ -161,6 +165,9 @@ pub trait ProblemRepository {
     /// [`CapsInForce::counted_after`], across the site and by the Member, **Hidden** ones and
     /// the records of **Removed** ones included (ADR 0019, ADR 0022); a refused post stores
     /// nothing. A Removed Problem is no duplicate: only one still on the site is compared.
+    /// Then `new_tags` judges the Tags of `tags` that do not exist against every Tag the Member
+    /// created after [`NewTagCap::counted_after`], as the log of Tags created records them, and
+    /// each Tag the post creates is logged, the Member and the time, never the Tag.
     ///
     /// The duplicate check, the counts and the insert are one step, serialised per **Member**,
     /// so two posts of the same **Problem** at once store one and a Member never exceeds their
@@ -173,6 +180,7 @@ pub trait ProblemRepository {
         tags: &Tags,
         posted_by: MemberId,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<Posting, RepositoryError>;
 
     /// When each **Problem** posted after `after` was posted, across the site and by the
@@ -211,19 +219,33 @@ pub trait ProblemRepository {
     /// `edited_by` posted it; it is not **Hidden**; there is a `revision`; it changes
     /// something, the Categories and the Tags compared as sets, a Tag by its folded form; and
     /// no other **Problem** they posted that is still on the site, a **Hidden** one included,
-    /// has the same title and description. The **Place** is not compared for a duplicate, nor
-    /// how a Problem is filed, and the Problem edited is not its own.
+    /// has the same title and description; and the Tags it would create fit `new_tags`, as for
+    /// a post. The **Place** is not compared for a duplicate, nor how a Problem is filed, and
+    /// the Problem edited is not its own.
     ///
-    /// A **Tag** nobody has used comes into being with the edit, as with a post. A Tag the edit
-    /// takes off the last **Problem** that carried it, a **Hidden** one counted, is deleted in
-    /// the same step, since a Tag can hold a name.
+    /// A **Tag** nobody has used comes into being with the edit, and is logged, as with a post.
+    /// A Tag the edit takes off the last **Problem** that carried it, a **Hidden** one counted,
+    /// is deleted in the same step, since a Tag can hold a name; its creation stays logged.
     async fn edit(
         &self,
         number: i64,
         edited_by: MemberId,
         revision: Option<Revision<'_>>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError>;
+
+    /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
+    /// which no cap counts any more.
+    async fn forget_tag_creations_before(
+        &self,
+        before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
+
+    /// Deletes every **Tag** no **Problem** carries, a **Hidden** one counted, and answers how
+    /// many: what a post's, an edit's or a removal's own step did not delete, as after a
+    /// release rolled back to, or removals reapplied after a restore.
+    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError>;
 
     /// Clears the poster on the record of every **Removed** **Problem** posted before
     /// `posted_before`. The records themselves stay: each

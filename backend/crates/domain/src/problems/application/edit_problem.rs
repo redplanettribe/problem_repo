@@ -3,7 +3,10 @@ use time::OffsetDateTime;
 use super::ports::{Editing, ProblemRepository, Revision};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::{CategoryChoice, CategoryError, ProblemError, ProblemText, TagError, Tags};
+use crate::problems::{
+    CategoryChoice, CategoryError, NewTagCap, ProblemError, ProblemText, TagCapReached, TagError,
+    Tags,
+};
 
 /// A **Member** saving the edit form of a **Problem**.
 #[derive(Debug, Clone, Copy)]
@@ -73,6 +76,9 @@ pub enum EditProblemError {
     /// stored, that is still on the site; this is its number.
     #[error("the Member already posted this Problem")]
     Duplicate(i64),
+    /// The **Tags** the edit would create pass the **Member's** cap on new Tags (spec #311).
+    #[error("the cap on new Tags is reached")]
+    TagCapReached(TagCapReached),
     /// The **Member** left the site while editing.
     #[error("the Member left the site")]
     NoMember,
@@ -90,16 +96,17 @@ pub enum EditProblemError {
 /// a **Problem** they posted; it is not **Hidden**; what they typed keeps the entity's rules,
 /// once cleaned as posting cleans it, then the Categories ticked are a choice
 /// [`CategoryChoice`] accepts and the Tags typed are ones [`Tags::from_field`] accepts, as
-/// posting judges them; it changes something; and no other Problem they posted that is still
-/// on the site has the same title and description. The repository runs the last five in one
-/// step. A **Problem** posted before Categories existed is filed under none, so its edit is
+/// posting judges them; it changes something; no other Problem they posted that is still on
+/// the site has the same title and description; and the Tags that do not exist yet fit the
+/// [`NewTagCap`], as for a post. The repository runs the last six in one step. A **Problem** posted before Categories existed is filed under none, so its edit is
 /// refused until one is ticked.
 ///
 /// A change to the Categories or the Tags alone is an edit and sets the edit mark. An edit
 /// that changes nothing writes nothing and sets no mark, and is a success.
 ///
-/// There is no time window, no lock once the Problem has **Votes**, and no cap: an edit is no
-/// post (ADR 0019). The last save wins.
+/// There is no time window, no lock once the Problem has **Votes**, and no posting cap: an
+/// edit is no post (ADR 0019). The cap on new Tags holds, since the edit form would otherwise
+/// be a way around it; a Tag created and taken off again still counts. The last save wins.
 ///
 /// # Errors
 ///
@@ -122,7 +129,13 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
     let judged = JudgedForm::new(&request, &known);
     let revision = judged.as_ref().ok().map(JudgedForm::revision);
     let editing = problems
-        .edit(request.number, member.id(), revision, now)
+        .edit(
+            request.number,
+            member.id(),
+            revision,
+            now,
+            &NewTagCap::at(now),
+        )
         .await?;
     // A repository answers a saved edit only for a form that was judged sound, and a refusal
     // only for one that was not, so `judged` agrees with it; if one did not, nothing that breaks
@@ -136,6 +149,7 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
         Editing::Unchanged => Ok(ProblemEdited::Unchanged(edited(judged?))),
         Editing::Refused => Err(judged.err().unwrap_or(RepositoryError.into())),
         Editing::Duplicate(number) => Err(EditProblemError::Duplicate(number)),
+        Editing::TagCapReached(reached) => Err(EditProblemError::TagCapReached(reached)),
         Editing::Hidden => Err(EditProblemError::Hidden),
         Editing::NoProblem => Err(EditProblemError::NoProblem),
         Editing::NoMember => Err(EditProblemError::NoMember),
@@ -738,6 +752,121 @@ mod tests {
 
         assert_eq!(refused, Err(EditProblemError::NoMember));
         assert_eq!(the_first(&problems).title(), TITLE);
+    }
+
+    /// Beto's **Problem** after he created `count` new **Tags** the day he edits, one a minute,
+    /// the latest an hour before [`later`].
+    fn beto_created_tags(count: i64) -> InMemoryProblems {
+        (0..count).fold(betos_problem(), |problems, n| {
+            let at = later() - Duration::hours(1) - Duration::minutes(n);
+            problems.with_tag_created(beto().id(), at)
+        })
+    }
+
+    #[test]
+    fn the_twentieth_new_tag_of_a_day_is_created_by_an_edit_and_logged() {
+        let beto = beto();
+        let problems = beto_created_tags(19);
+        let typed = EditRequest {
+            tags: "farmacia",
+            ..as_posted(&beto)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.tags(), ["farmacia"]);
+        assert_eq!(problems.tag_creations().last(), Some(&(beto.id(), later())));
+    }
+
+    #[test]
+    fn the_twenty_first_new_tag_of_a_day_is_refused_with_the_hours_to_wait_and_writes_nothing() {
+        let beto = beto();
+        let problems = beto_created_tags(20);
+        let before = problems.posts();
+        let typed = EditRequest {
+            tags: "farmacia, guamaní",
+            ..request(&beto, 1)
+        };
+
+        let refused = edit(&site(), &problems, typed);
+
+        // The oldest was created an hour and 19 minutes before: it leaves the day in 22 hours
+        // 41 minutes.
+        let Err(EditProblemError::TagCapReached(reached)) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(reached.hours(), 23);
+        assert_eq!(problems.posts(), before);
+        assert_eq!(problems.edited_at(1), None);
+        assert!(problems.tags().is_empty());
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_member_at_the_cap_still_edits_with_tags_that_exist() {
+        let beto = beto();
+        let problems = beto_created_tags(20).with_tag("farmacia");
+        let typed = EditRequest {
+            tags: "Farmacia",
+            ..as_posted(&beto)
+        };
+
+        let saved = edit(&site(), &problems, typed);
+
+        assert_eq!(saved, Ok(ProblemEdited::Saved(edited(TITLE))));
+        assert_eq!(problems.tag_creations().len(), 20);
+    }
+
+    #[test]
+    fn a_tag_created_and_taken_off_again_still_counts_toward_the_day() {
+        let beto = beto();
+        let problems = beto_created_tags(19);
+        let tagged = EditRequest {
+            tags: "farmacia",
+            ..as_posted(&beto)
+        };
+        edit(&site(), &problems, tagged).unwrap();
+        let untagged = block_on(edit_problem(
+            &site(),
+            &problems,
+            as_posted(&beto),
+            later() + Duration::minutes(1),
+        ));
+        assert!(untagged.is_ok(), "{untagged:?}");
+        assert!(problems.tags().is_empty());
+
+        let again = block_on(edit_problem(
+            &site(),
+            &problems,
+            EditRequest {
+                tags: "farmacia",
+                ..as_posted(&beto)
+            },
+            later() + Duration::minutes(2),
+        ));
+
+        assert!(
+            matches!(again, Err(EditProblemError::TagCapReached(_))),
+            "{again:?}"
+        );
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_is_no_cap_matter_and_a_duplicate_answers_before_the_cap() {
+        let beto = beto();
+        let problems = beto_created_tags(20);
+        beto_posts_another(&problems, NEW_TITLE);
+        let typed = EditRequest {
+            tags: "farmacia",
+            ..request(&beto, 1)
+        };
+
+        let duplicate = edit(&site(), &problems, typed);
+        let unchanged = edit(&site(), &problems, as_posted(&beto));
+
+        assert_eq!(duplicate, Err(EditProblemError::Duplicate(2)));
+        assert_eq!(unchanged, Ok(ProblemEdited::Unchanged(edited(TITLE))));
     }
 
     #[test]

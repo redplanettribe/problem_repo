@@ -9,10 +9,10 @@
 
 use axum::response::Response;
 use domain::problems::application::EditedProblem;
-use domain::problems::{CategoryError, ProblemError, TagError};
+use domain::problems::{CategoryError, ProblemError, TagCapReached, TagError};
 
 use super::address::problem_path;
-use super::posting_outcome::{category_refusal_code, refusal_code, tag_refusal};
+use super::posting_outcome::{category_refusal_code, refusal_code, tag_cap_code, tag_refusal};
 use crate::http::redirect::see_other;
 
 // Nobody logged in, and no Problem this Member posted, are answered as for a removal.
@@ -51,6 +51,12 @@ pub fn tags_refused(number: i64, title: &str, error: &TagError) -> Response {
 pub fn duplicate(number: i64, title: &str, duplicate: i64) -> Response {
     let page = edit_page(number, title);
     see_other(format!("{page}?error=duplicado&numero={duplicate}"))
+}
+
+/// The edit page, which says the **Tags** the edit would create pass the cap on new Tags and
+/// how many hours until they fit.
+pub fn tag_cap_reached(number: i64, title: &str, reached: TagCapReached) -> Response {
+    back_to_edit_page(number, title, &tag_cap_code(reached))
 }
 
 /// The **Problem's** page, which says a **Hidden** **Problem** cannot be edited.

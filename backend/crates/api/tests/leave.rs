@@ -350,6 +350,32 @@ async fn a_problem_keeps_its_categories_and_tags_once_its_member_leaves(pool: Pg
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_who_created_tags_leaves_and_the_log_holds_no_row_of_theirs(pool: PgPool) {
+    let jose = logged_in_member(&pool, "José").await;
+    let ana = logged_in_member(&pool, "Ana").await;
+    post_problem_as(
+        &pool,
+        &jose,
+        "title=Sin+agua&description=Nada.&category=servicios-basicos&tags=Chillogallo%2C+agua",
+    )
+    .await;
+    post_problem_as(
+        &pool,
+        &ana,
+        "title=Sin+luz&description=Nada.&category=servicios-basicos&tags=luz",
+    )
+    .await;
+
+    leave(&pool, &jose.cookie).await;
+
+    let members: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM tag_creations")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(members, [ana.member.id().as_uuid()]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn leaving_retires_the_folded_username_and_records_the_departure(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 

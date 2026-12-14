@@ -9,7 +9,7 @@ pub struct PostingCap {
 }
 
 impl PostingCap {
-    const fn new(limit: u32, window: Duration) -> Self {
+    pub(super) const fn new(limit: u32, window: Duration) -> Self {
         Self { limit, window }
     }
 
@@ -39,12 +39,30 @@ impl PostingCap {
         counted
     }
 
-    /// How long until one more post fits, when the cap is reached at `now`. The count falls
-    /// below the limit when the post that is `limit`-th newest leaves the window, so a cap a
-    /// few posts landing at once overshot waits for the right one.
+    /// How long until one more post fits, when the cap is reached at `now`.
     fn wait(&self, posted_at: &[OffsetDateTime], now: OffsetDateTime) -> Option<Duration> {
+        self.wait_for(posted_at, now, 1)
+    }
+
+    /// How long until `more` posts fit at once, when they do not fit at `now`. The count falls
+    /// to `limit - more` when the post that is `limit - more + 1`-th newest leaves the window,
+    /// so a cap a few posts landing at once overshot waits for the right one. `more` is at most
+    /// the limit.
+    pub(super) fn wait_for(
+        &self,
+        posted_at: &[OffsetDateTime],
+        now: OffsetDateTime,
+        more: u32,
+    ) -> Option<Duration> {
         let counted = self.counted(posted_at, now);
-        let index = usize::try_from(self.limit).ok()?.checked_sub(1)?;
+        let fits = u32::try_from(counted.len())
+            .ok()
+            .and_then(|counted| counted.checked_add(more))
+            .is_some_and(|total| total <= self.limit);
+        if fits {
+            return None;
+        }
+        let index = usize::try_from(self.limit.saturating_sub(more)).ok()?;
         counted.get(index).map(|at| *at + self.window - now)
     }
 
@@ -296,7 +314,7 @@ impl Wait {
     }
 }
 
-fn whole_units_rounded_up(wait: Duration, unit: Duration) -> u32 {
+pub(super) fn whole_units_rounded_up(wait: Duration, unit: Duration) -> u32 {
     let wait = wait.whole_nanoseconds().max(0);
     let unit = unit.whole_nanoseconds();
     u32::try_from((wait + unit - 1) / unit).unwrap_or(u32::MAX)

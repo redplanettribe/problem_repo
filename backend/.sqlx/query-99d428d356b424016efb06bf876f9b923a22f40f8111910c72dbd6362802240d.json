@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM tags\n         WHERE id IN (SELECT tag_id FROM problem_tags WHERE problem_id = $1)\n            OR folded = ANY($2::text[])\n         ORDER BY folded\n         FOR UPDATE",
+  "query": "SELECT id FROM tags\n                 WHERE NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)",
   "describe": {
     "columns": [
       {
@@ -16,14 +16,11 @@
       }
     ],
     "parameters": {
-      "Left": [
-        "Uuid",
-        "TextArray"
-      ]
+      "Left": []
     },
     "nullable": [
       false
     ]
   },
-  "hash": "f3a7d2a11b866b64ad969841fff14a7875a1f4028fe6a064b93c1392932caa87"
+  "hash": "99d428d356b424016efb06bf876f9b923a22f40f8111910c72dbd6362802240d"
 }

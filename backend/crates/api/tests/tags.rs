@@ -172,7 +172,7 @@ async fn the_checks_come_in_the_order_title_description_place_categories_tags(po
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn two_posts_at_once_with_the_same_new_tags_leave_one_row_each_and_both_carry_them(
+async fn two_posts_at_once_with_the_same_new_tags_leave_one_row_and_one_log_row_each_and_both_carry_them(
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
@@ -192,6 +192,8 @@ async fn two_posts_at_once_with_the_same_new_tags_leave_one_row_each_and_both_ca
     assert_eq!(count(&pool, "problems").await, 2);
     assert_eq!(count(&pool, "tags").await, 2);
     assert_eq!(count(&pool, "problem_tags").await, 4);
+    // Each Tag was created once, by whichever post got there first, and logged once.
+    assert_eq!(count(&pool, "tag_creations").await, 2);
 }
 
 // A Tag's row goes with the last Problem that carried it.

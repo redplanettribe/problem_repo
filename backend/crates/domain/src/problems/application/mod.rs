@@ -4,6 +4,7 @@
 //! knows nothing of cookies, HTTP or the clock.
 
 mod cast_vote;
+mod clean_up_tags;
 mod edit_problem;
 #[cfg(test)]
 mod fakes;
@@ -20,6 +21,7 @@ mod vote_request;
 mod withdraw_vote;
 
 pub use cast_vote::cast_vote;
+pub use clean_up_tags::clean_up_tags;
 pub use edit_problem::{EditProblemError, EditRequest, EditedProblem, ProblemEdited, edit_problem};
 pub use forget_old_posters::forget_old_posters;
 pub use hide_problem::{HideProblemError, hide_problem};

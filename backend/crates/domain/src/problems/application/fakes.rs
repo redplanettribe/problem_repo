@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pollster::block_on;
 use time::OffsetDateTime;
@@ -23,7 +23,8 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, Problem, RemovalRecord, Remover, Tags,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, Problem, RemovalRecord, Remover,
+    Tag, Tags,
 };
 use crate::reports::ReportReason;
 use crate::text::fold_all;
@@ -69,6 +70,10 @@ pub struct InMemoryProblems {
     /// The key of each **Image**, by the number of the **Problem** it is on.
     images: RefCell<Vec<(i64, ImageKey)>>,
     edited: RefCell<BTreeMap<i64, OffsetDateTime>>,
+    /// The folded form of each **Tag** that has a row.
+    tags: RefCell<BTreeSet<String>>,
+    /// The log of **Tags** created: who created one, and when.
+    tag_creations: RefCell<Vec<(MemberId, OffsetDateTime)>>,
     departed: RefCell<Vec<MemberId>>,
     numbers_taken_through: Cell<i64>,
     failing: Cell<bool>,
@@ -137,6 +142,74 @@ impl InMemoryProblems {
         self.votes.borrow().clone()
     }
 
+    /// Keeps a row for the **Tag** folded as `folded`, whether or not a **Problem** carries it.
+    pub fn with_tag(self, folded: &str) -> Self {
+        self.tags.borrow_mut().insert(folded.to_owned());
+        self
+    }
+
+    /// Logs a **Tag** created by `member_id` at `created_at`.
+    pub fn with_tag_created(self, member_id: MemberId, created_at: OffsetDateTime) -> Self {
+        self.tag_creations
+            .borrow_mut()
+            .push((member_id, created_at));
+        self
+    }
+
+    /// The folded form of each **Tag** that has a row, in order.
+    pub fn tags(&self) -> Vec<String> {
+        self.tags.borrow().iter().cloned().collect()
+    }
+
+    /// The log of **Tags** created, in the order they were logged.
+    pub fn tag_creations(&self) -> Vec<(MemberId, OffsetDateTime)> {
+        self.tag_creations.borrow().clone()
+    }
+
+    /// Whether the **Tags** of `tags` that have no row fit `cap` for `member_id`; if so, gives
+    /// each a row and logs it as created by them at `now`.
+    fn create_tags(
+        &self,
+        tags: &Tags,
+        member_id: MemberId,
+        cap: &NewTagCap,
+        now: OffsetDateTime,
+    ) -> Result<(), crate::problems::TagCapReached> {
+        let new: Vec<String> = tags
+            .as_slice()
+            .iter()
+            .map(Tag::folded)
+            .filter(|folded| !self.tags.borrow().contains(*folded))
+            .map(str::to_owned)
+            .collect();
+        let created: Vec<_> = self
+            .tag_creations
+            .borrow()
+            .iter()
+            .filter(|(by, at)| *by == member_id && *at > cap.counted_after())
+            .map(|(_, at)| *at)
+            .collect();
+        cap.judge(&created, new.len())?;
+        for folded in new {
+            self.tags.borrow_mut().insert(folded);
+            self.tag_creations.borrow_mut().push((member_id, now));
+        }
+        Ok(())
+    }
+
+    /// Deletes the row of every **Tag** no **Problem** carries, and answers how many.
+    fn drop_unused_tags(&self) -> u64 {
+        let carried: BTreeSet<String> = self
+            .posts
+            .borrow()
+            .iter()
+            .flat_map(|post| folded(&post.tags))
+            .collect();
+        drop_where_in(&mut self.tags.borrow_mut(), |folded| {
+            !carried.contains(folded)
+        })
+    }
+
     /// The number the next **Problem** posted takes: past every stored one, every **Removed**
     /// one, and every one kept taken, as a sequence never hands a number out twice (ADR 0018).
     pub fn next_number(&self) -> i64 {
@@ -174,6 +247,7 @@ impl InMemoryProblems {
             .into_iter()
             .partition(|(on, _)| *on == number);
         *self.images.borrow_mut() = kept;
+        self.drop_unused_tags();
         RemovedProblem {
             votes,
             reports,
@@ -290,6 +364,7 @@ impl ProblemRepository for InMemoryProblems {
         tags: &Tags,
         posted_by: MemberId,
         caps: &CapsInForce,
+        new_tags: &NewTagCap,
     ) -> Result<Posting, RepositoryError> {
         self.check()?;
         if self.departed.borrow().contains(&posted_by) {
@@ -312,6 +387,10 @@ impl ProblemRepository for InMemoryProblems {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(Posting::CapReached(reached)),
         };
+        let created_at = problem.created_at();
+        if let Err(reached) = self.create_tags(tags, posted_by, new_tags, created_at) {
+            return Ok(Posting::TagCapReached(reached));
+        }
         let number = self.next_number();
         self.states.borrow_mut().insert(number, ProblemState::Shown);
         self.posts.borrow_mut().push(Post {
@@ -379,6 +458,7 @@ impl ProblemRepository for InMemoryProblems {
         edited_by: MemberId,
         revision: Option<Revision<'_>>,
         edited_at: OffsetDateTime,
+        new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError> {
         self.check()?;
         if self.departed.borrow().contains(&edited_by) {
@@ -430,6 +510,9 @@ impl ProblemRepository for InMemoryProblems {
         if let Some(duplicate) = duplicate {
             return Ok(Editing::Duplicate(duplicate.number));
         }
+        if let Err(reached) = self.create_tags(revision.tags, edited_by, new_tags, edited_at) {
+            return Ok(Editing::TagCapReached(reached));
+        }
         let stored = &posts[index].problem;
         let edited = Problem::from_storage(
             stored.id(),
@@ -444,7 +527,25 @@ impl ProblemRepository for InMemoryProblems {
         post.categories = categories;
         post.tags = tags;
         self.edited.borrow_mut().insert(number, edited_at);
+        drop(posts);
+        self.drop_unused_tags();
         Ok(Editing::Edited)
+    }
+
+    async fn forget_tag_creations_before(
+        &self,
+        before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.check()?;
+        drop_where(&mut self.tag_creations.borrow_mut(), |(_, at)| {
+            *at <= before
+        });
+        Ok(())
+    }
+
+    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError> {
+        self.check()?;
+        Ok(self.drop_unused_tags())
     }
 
     async fn forget_posters_before(
@@ -510,6 +611,13 @@ fn folded(displays: &[String]) -> Vec<String> {
 fn sorted(mut items: Vec<String>) -> Vec<String> {
     items.sort_unstable();
     items
+}
+
+/// Drops every item of the set `kept` that is `gone`, and answers how many it dropped.
+fn drop_where_in(kept: &mut BTreeSet<String>, gone: impl Fn(&String) -> bool) -> u64 {
+    let before = kept.len();
+    kept.retain(|item| !gone(item));
+    u64::try_from(before - kept.len()).unwrap()
 }
 
 /// Drops every item of `kept` that is `gone`, and answers how many it dropped.

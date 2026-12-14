@@ -8,7 +8,7 @@
 
 use axum::response::Response;
 use domain::problems::application::PostedProblem;
-use domain::problems::{CapReached, CategoryError, ProblemError, TagError, Wait};
+use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, TagError, Wait};
 
 use super::address::problem_path;
 use crate::http::redirect::{percent_encoded, see_other};
@@ -119,6 +119,18 @@ pub fn cap_reached(reached: CapReached) -> Response {
         Wait::Hours(hours) => format!("horas={hours}"),
     };
     see_other(format!("{POSTING_PAGE}?error={outcome}&{wait}"))
+}
+
+/// Back to the form, which says the **Tags** it would create pass the cap on new Tags and how
+/// many hours until they fit.
+pub fn tag_cap_reached(reached: TagCapReached) -> Response {
+    back_to_posting_page(&tag_cap_code(reached))
+}
+
+/// The code of a refusal by the cap on new **Tags**, with the wait as `horas=<n>`, which the
+/// edit form shares with the posting form.
+pub fn tag_cap_code(reached: TagCapReached) -> String {
+    format!("limite-etiquetas&horas={}", reached.hours())
 }
 
 fn back_to_posting_page(outcome: &str) -> Response {
