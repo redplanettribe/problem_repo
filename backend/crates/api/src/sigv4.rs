@@ -15,12 +15,15 @@ const ALGORITHM: &str = "AWS4-HMAC-SHA256";
 
 /// The access key a request is signed with.
 pub(crate) struct Credentials<'a> {
+    /// The key's ID, which the `Authorization` header names.
     pub access_key_id: &'a str,
+    /// The key's secret, which derives the signing key and never travels.
     pub secret_access_key: &'a str,
 }
 
 /// What of a request is signed.
 pub(crate) struct SignedRequest<'a> {
+    /// The HTTP method, in uppercase.
     pub method: &'a str,
     /// The path, already as the URI carries it: encoded once and never normalised, as S3 wants
     /// it and SES takes it.
@@ -32,8 +35,11 @@ pub(crate) struct SignedRequest<'a> {
     /// `host` and `x-amz-date`, the latter as [`amz_date`] writes `now`; S3 also wants
     /// `x-amz-content-sha256`, as [`payload_hash`] writes it for `body`.
     pub headers: &'a [(&'a str, &'a str)],
+    /// The body exactly as it is sent; empty when there is none.
     pub body: &'a [u8],
+    /// The region the key is scoped to: SES's AWS region, or `auto` for R2.
     pub region: &'a str,
+    /// The name the service signs under: `ses`, or `s3` for the bucket.
     pub service: &'a str,
 }
 
@@ -341,7 +347,8 @@ mod tests {
     #[test]
     fn a_paged_list_of_the_bucket_is_signed_with_its_parameters_sorted_and_encoded() {
         // Values fixed here, in R2's region and service, with a query that needs both sorting
-        // and encoding; the signature was checked against an independent implementation.
+        // and encoding. The signature was checked against a separate implementation of the
+        // signing process written with Python's `hmac`, `hashlib` and `urllib.parse.quote`.
         let query = [
             ("prefix", "problems/12 \u{f1}/"),
             ("list-type", "2"),

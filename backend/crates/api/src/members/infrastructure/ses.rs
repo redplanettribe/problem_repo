@@ -13,8 +13,8 @@ use serde_json::json;
 use time::OffsetDateTime;
 
 use super::{login_email, operator_email};
-use crate::infrastructure::sigv4;
 use crate::platform::config::SesConfig;
+use crate::sigv4;
 
 /// The path of the SES API v2 operation that sends one email.
 const SEND_EMAIL_PATH: &str = "/v2/email/outbound-emails";

@@ -223,6 +223,10 @@ crates/api/src/
   operator_arguments.rs    what several features' Operator commands read alike: date_given()
                            and NotADate, a date strictly as YYYY-MM-DD, for `--since` and
                            `--until`; and reason_names(), the four reasons a refusal lists
+  sigv4.rs                 AWS Signature Version 4 (ADR 0016), which the adapters of several
+                           features sign their requests with: SES's, and S3's, with a query
+                           string and `x-amz-content-sha256`; and its tests against AWS's
+                           published examples
   health.rs                the health probes, a feature with no domain
   members/                 the Members feature, the shape a feature that writes copies
     mod.rs                 re-exports the feature's surface: routes(), CurrentMember,
@@ -276,7 +280,7 @@ crates/api/src/
                            the emails to the Operator in memory for the tests, and can be told
                            to refuse the latter
       ses.rs               SesSender: the one request to the SES HTTP API, signed with
-                           infrastructure/sigv4.rs
+                           the shared sigv4.rs
       login_email.rs       the subject and the body of the Login code email, in Spanish
       operator_email.rs    the subject, the body and the Reply-To of each email to the
                            Operator (the test email, a Report and the warning that the site
@@ -410,10 +414,6 @@ crates/api/src/
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
                            the page, mostly in its *_outcome.rs
-  infrastructure/          adapter pieces several features' adapters share
-    sigv4.rs               AWS Signature Version 4 (ADR 0016), which signs the request to SES
-                           and, with its query string and `x-amz-content-sha256`, those to S3;
-                           and its tests against AWS's published examples
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check
@@ -432,7 +432,7 @@ crates/api/tests/          one file per feature or contract, driving the router
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.
 A feature's `mod.rs` and a layer's keep their modules private and re-export what the folder offers.
-The shared `http/mod.rs`, `infrastructure/mod.rs` and `platform/mod.rs` declare theirs `pub` and re-export nothing, so the crate names the full path, such as `crate::http::error::AppError`.
+The shared `http/mod.rs` and `platform/mod.rs` declare theirs `pub` and re-export nothing, so the crate names the full path, such as `crate::http::error::AppError`.
 The map leaves out `build.rs`, which rebuilds the crate when a migration changes.
 
 ### `backend/crates/server`: the binaries
@@ -612,7 +612,7 @@ frontend/
 | A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and a **Public page's** read lists a **Member's** **Hidden** **Problems** only to them, and the list and the read of one **Problem** say whether they hold a **Vote** on it; never a cookie or a session |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
-| A piece of an adapter that several features' adapters use, such as signing a request to AWS | `crates/api/src/infrastructure/`, under the same rules as a feature's `infrastructure` |
+| A piece of an adapter that several features' adapters use, such as signing a request to AWS | `crates/api/src/<piece>.rs`, as `sigv4.rs`, under the same rules as a feature's `infrastructure` |
 | Configuration, the migrator, the schema check, logging: process wiring no feature owns | `crates/api/src/platform/` |
 | Building the pool and `AppState`, a subcommand of the binary | `crates/server/src/main.rs` |
 | Reading an argument that the Operator's commands of several features take alike, such as a date | `crates/api/src/operator_arguments.rs`; what one feature's command reads stays in its `operator.rs` |
@@ -641,7 +641,7 @@ Never silence a check to get past it: move the code to where it belongs.
 | The `domain` crate depends on no framework | `[[bans.deny]]` in `backend/deny.toml`: each framework crate it lists (`axum`, `sqlx`, `serde`, `utoipa`, `tower`, `tokio` and their siblings) may only be depended on by the crates its `wrappers` names, never by `domain` |
 | The `domain` crate never imports from `api` | The crate graph: `domain` does not depend on `api`, so the compiler refuses it |
 | `infrastructure` cannot name a DTO | The compiler: `http/responses` is a private module of the feature's `http` |
-| `infrastructure`, a feature's or the shared one, imports nothing from `http`, the feature's or the shared one, and derives no `serde` or `utoipa` trait | Review |
+| `infrastructure`, and an adapter piece several features share, import nothing from `http`, the feature's or the shared one, and derive no `serde` or `utoipa` trait | Review |
 | `http` uses `infrastructure` only to call its queries and adapters, and to map with `From` | Review |
 | A feature imports from another feature only what its `mod.rs` re-exports, never its layers | Review |
 | Inside the `domain` crate, entities import nothing from `application` | Review |
@@ -690,7 +690,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, and that an unknown `member` subcommand prints the usage line, which names `member remove-votes` | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
-| An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`members/infrastructure/ses.rs`, the shared `infrastructure/sigv4.rs`) |
+| An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples | The adapter's own file (`members/infrastructure/ses.rs`, the shared `sigv4.rs`) |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
 | The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, `POST` or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
