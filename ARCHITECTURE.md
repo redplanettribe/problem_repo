@@ -150,7 +150,7 @@ crates/domain/src/
                            and ObjectStore, compiled for tests only
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
-                           removal.rs holds
+                           removal.rs, tag.rs and category_choice.rs hold
     problem.rs             the Problem entity, ProblemText, the cleaned title, description and
                            Place that posting and editing both build under the same rules
                            (ProblemError), and their unit tests
@@ -161,6 +161,12 @@ crates/domain/src/
                            Remover, the poster or a maintainer with a reason; ListedRemoval, a
                            line of the list of removals the Operator saves before a restore;
                            and their unit tests
+    tag.rs                 Tag, a word or short phrase cleaned, held to its shape and equal
+                           to another that folds alike (ADR 0013, ADR 0026); Tags, the field
+                           split on commas, repeats merged, MAX_TAGS at most (TagError); and
+                           their unit tests
+    category_choice.rs     CategoryChoice, one to MAX_CATEGORIES slugs of the list or "Otro"
+                           (OTHER_CATEGORY) alone (CategoryError), and its unit tests
     hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
                            one of the four reasons of a Report and a note for maintainers
     posting_cap.rs         PostingCaps: the caps on posting (ADR 0019), per Member, tighter on

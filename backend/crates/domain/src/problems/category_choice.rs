@@ -23,15 +23,15 @@ pub enum CategoryError {
 }
 
 /// The **Categories** a **Problem** is filed under, by slug: one to three, or "Otro" alone, in
-/// the order they were chosen.
+/// the list's order, which is the order a **Problem's** read gives them in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CategoryChoice(Vec<String>);
 
 impl CategoryChoice {
     /// The **Categories** of `chosen` that `known`, the list maintainers define, holds.
     ///
-    /// A slug the list does not hold is treated as nothing chosen, as a box the form never
-    /// showed would be, and a slug chosen twice counts once.
+    /// `known` is in the list's order. A slug the list does not hold is treated as nothing
+    /// chosen, as a box the form never showed would be, and a slug chosen twice counts once.
     ///
     /// # Errors
     ///
@@ -42,13 +42,12 @@ impl CategoryChoice {
         C: AsRef<str>,
         K: AsRef<str>,
     {
-        let mut slugs: Vec<String> = Vec::new();
-        for slug in chosen.iter().map(AsRef::as_ref) {
-            let is_known = known.iter().any(|known| known.as_ref() == slug);
-            if is_known && !slugs.iter().any(|kept| kept == slug) {
-                slugs.push(slug.to_owned());
-            }
-        }
+        let slugs: Vec<String> = known
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|slug| chosen.iter().any(|chosen| chosen.as_ref() == *slug))
+            .map(str::to_owned)
+            .collect();
         if slugs.is_empty() {
             return Err(CategoryError::NoneChosen);
         }
@@ -61,7 +60,7 @@ impl CategoryChoice {
         Ok(Self(slugs))
     }
 
-    /// The slugs of the **Categories** chosen, in the order they were chosen.
+    /// The slugs of the **Categories** chosen, in the list's order.
     #[must_use]
     pub fn slugs(&self) -> &[String] {
         &self.0
@@ -107,10 +106,11 @@ mod tests {
     }
 
     #[test]
-    fn three_categories_pass_in_the_order_chosen() {
-        let three = ["salud", "movilidad", "basura"];
-
-        assert_eq!(chosen(&three), Ok(owned(&three)));
+    fn three_categories_pass_in_the_lists_order() {
+        assert_eq!(
+            chosen(&["salud", "movilidad", "basura"]),
+            Ok(owned(&["movilidad", "basura", "salud"]))
+        );
     }
 
     #[test]

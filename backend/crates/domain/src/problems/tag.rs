@@ -151,12 +151,6 @@ impl Tags {
     pub fn as_slice(&self) -> &[Tag] {
         &self.0
     }
-
-    /// Whether there are no **Tags**.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
 }
 
 fn has_shape(cleaned: &str) -> bool {
