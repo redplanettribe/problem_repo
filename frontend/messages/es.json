@@ -134,8 +134,8 @@
         "listed": "Aparece en la lista al instante, publicado por <strong>{username}</strong>.",
         "public": "Cualquiera puede leerlo."
       },
-      "categories": "Las categorías llevan tu Problema a quien busca por tema. Si ninguna le queda, elige «Otro»: así vemos qué categorías faltan.",
-      "tags": "Las etiquetas son públicas, como el resto del Problema: nombra lugares o temas, nunca a personas.",
+      "categories": "Las categorías llevan tu Problema a quien recorre la lista por categoría. Si ninguna le queda, elige «Otro»: así vemos qué categorías faltan.",
+      "tags": "Las etiquetas son públicas, como el resto del Problema: nombra lugares o cosas, nunca a personas.",
       "publicNote": "Se publica con tu nombre de usuario, {username}, y cualquiera puede leerlo. No incluyas teléfonos, direcciones exactas ni otros datos personales, tuyos o de otras personas.",
       "rules": "Lee las <rules>Normas para publicar</rules>."
     },
