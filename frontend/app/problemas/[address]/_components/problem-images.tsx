@@ -2,10 +2,17 @@
    API serves each Image already sized, so a plain <img> points at its route. */
 import { largeImagePath, type ProblemImage } from "@/lib/api/images";
 
-// A Problem's Images, whole, one under another at the column's width, in the order the API
-// answers them, which is their upload order; a tall one is capped in height and centred, never
-// cropped (globals.css). Each keeps its stored width and height, so the page does not jump as it
-// loads, and links to its 1600 px file. With none, nothing takes their place.
+/**
+ * What an Image says to whoever cannot see it: its poster's description, or `fallback`, which
+ * names the Problem. The page and its link preview both take it, so the two never disagree.
+ */
+export function imageAlt(image: ProblemImage, fallback: string): string {
+  return image.description ?? fallback;
+}
+
+// The API answers the Images in upload order, which the page keeps. Each keeps its stored width
+// and height, so the page does not jump as it loads, and links to its 1600 px file for a closer
+// look.
 export function ProblemImages({
   images,
   alt,
@@ -23,7 +30,7 @@ export function ProblemImages({
           <a key={image.key} href={path}>
             <img
               src={path}
-              alt={image.description ?? alt}
+              alt={imageAlt(image, alt)}
               width={image.width}
               height={image.height}
             />

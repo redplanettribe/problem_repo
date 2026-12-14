@@ -467,12 +467,12 @@ problem="${edited}"
 edit_page="${problem}/editar"
 pass
 
-# The picture the run adds: one of the seed's sample files, drawn for the repository.
-PICTURE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
+# The file of the Image the run adds: one of the seed's sample files, drawn for the repository.
+IMAGE_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
 IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
 
-# The picture fetched last answered 200 as a JPEG the browser may not sniff and must revalidate.
-expect_served_picture() {
+# The Image fetched last answered 200 as a JPEG the browser may not sniff and must revalidate.
+expect_served_image() {
     [[ "${E2E_STATUS}" == 200 ]] || fail "$1 answered ${E2E_STATUS}, not 200"
     grep -qxF 'content-type: image/jpeg' <<<"${E2E_HEADERS}" || fail "$1 is not served as image/jpeg"
     grep -qxF 'x-content-type-options: nosniff' <<<"${E2E_HEADERS}" || fail "$1 is not served with nosniff"
@@ -483,7 +483,7 @@ expect_served_picture() {
 # seed `just prod-local --seed` loads has no pictures, as production's image holds neither cargo
 # nor the sample files. With no description, the page gives its own alt text.
 check "a Problem's page shows its Image, whose address answers 200 as image/jpeg with nosniff and no-cache"
-request POST "/api/v1/problems/${number}/images" -H "Origin: ${E2E_URL}" -F "file=@${PICTURE};type=image/jpeg"
+request POST "/api/v1/problems/${number}/images" -H "Origin: ${E2E_URL}" -F "file=@${IMAGE_FILE};type=image/jpeg"
 [[ "${E2E_STATUS}" == 303 ]] || fail "adding an Image answered ${E2E_STATUS}, not 303: ${E2E_BODY:0:300}"
 expect_location "^${problem}\\?aviso=foto-agregada\$"
 open_page "${problem}"
@@ -504,7 +504,7 @@ image_tag="${BASH_REMATCH[3]}"
     fail "${problem}'s <img> is not 600 by 900"
 expect_page "<meta property=\"og:image\" content=\"${E2E_URL}${image}\"/>" "Open Graph image at ${E2E_URL}${image}"
 fetch_picture "${image}"
-expect_served_picture "${image}"
+expect_served_image "${image}"
 pass
 
 check "the list, a search and the Public page hold no Image of the Problem"
@@ -745,7 +745,7 @@ fetch_picture "${image}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${image}, of a Hidden Problem, answered ${E2E_STATUS} with no session"
 take_session_back
 fetch_picture "${image}"
-expect_served_picture "${image}"
+expect_served_image "${image}"
 pass
 
 check "a Hidden Problem is found by no search, its poster's included"

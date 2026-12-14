@@ -5,13 +5,13 @@ import type { ReactNode } from "react";
 import { PostedBy } from "@/components/posted-by";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
+import { largeImagePath } from "@/lib/api/images";
 import {
   editFormPath,
   logInToProblemPath,
   problemPath,
   removalFormPath,
 } from "@/lib/api/problems";
-import { largeImagePath } from "@/lib/api/images";
 import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
@@ -19,7 +19,7 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemDescription } from "./_components/problem-description";
-import { ProblemImages } from "./_components/problem-images";
+import { imageAlt, ProblemImages } from "./_components/problem-images";
 
 export async function generateMetadata({
   params,
@@ -52,7 +52,7 @@ export async function generateMetadata({
             type: "image/jpeg",
             width: first.width,
             height: first.height,
-            alt: first.description ?? t("imageAlt", { title: problem.title }),
+            alt: imageAlt(first, t("imageAlt", { title: problem.title })),
           },
         ],
       }),
@@ -63,8 +63,8 @@ export async function generateMetadata({
 }
 
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
-// and when it was last edited if it ever was, its Images if it has any, a description, the count again with a line
-// inviting the reader to vote, and the way to report it, with "Editar" and "Eliminar" beside it
+// and when it was last edited if it ever was, its Images if it has any, a description, the count
+// again with a line inviting the reader to vote, and the way to report it, with "Editar" and "Eliminar" beside it
 // for its poster, and above them the notice that it was just posted or its changes saved. A
 // Hidden one, which only its poster reads, says so instead of offering a Vote, the Report or an
 // edit: nobody else could see a Vote counted, and what a maintainer is reviewing must not change

@@ -1,6 +1,6 @@
 import type { components, paths } from "../api-types";
 
-/** An Image of a Problem as its read carries it: its key, its 1600 px size and its description. */
+/** An Image of a Problem as its read carries it. */
 export type ProblemImage = components["schemas"]["ProblemImage"];
 
 // An Image's 1600 px file. The browser itself fetches it, at a path of the site which Next

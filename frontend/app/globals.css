@@ -197,8 +197,9 @@ a {
   overflow-wrap: break-word;
 }
 
-/* A Problem's Images, whole, one under another at the column's width. A tall one is capped in
-   height and centred on the bordered surface, never cropped. */
+/* Each Image fills the column's width at the shape its width and height attributes give, so its
+   box is the same before and after it loads. A tall one's box is capped in height, and
+   `object-fit: contain` centres the whole picture in it on the bordered surface, never cropped. */
 .problem-images {
   display: grid;
   gap: 1.25rem;
@@ -206,8 +207,7 @@ a {
 }
 
 .problem-images a {
-  display: flex;
-  justify-content: center;
+  display: block;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
@@ -216,10 +216,10 @@ a {
 
 .problem-images img {
   display: block;
-  width: auto;
-  max-width: 100%;
+  width: 100%;
   height: auto;
   max-height: 32rem;
+  object-fit: contain;
 }
 
 /* The pill again under the description, with the line that invites the reader to vote. */

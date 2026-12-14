@@ -113,39 +113,42 @@ request() {
     E2E_STATUS="$(curl "${args[@]}" "$@" "${E2E_URL}${path}")" ||
         fail "${method} ${path} did not answer"
     E2E_BODY="$(<"${E2E_TMP}/body")"
+    read_headers
+}
+
+# The headers of the response just received: sets E2E_HEADERS to them, one "name: value" per
+# line with the names lowercased, and E2E_LOCATION (empty when it has none), and keeps the
+# cookies the response sets.
+E2E_HEADERS=""
+read_headers() {
+    E2E_HEADERS=""
     E2E_LOCATION=""
-    local line header value
+    local line name value
     while IFS= read -r line; do
         line="${line%$'\r'}"
-        header="${line%%:*}"
+        [[ "${line}" == *:* ]] || continue
+        name="${line%%:*}"
+        name="${name,,}"
         value="${line#*:}"
         value="${value# }"
-        case "${header,,}" in
+        E2E_HEADERS+="${name}: ${value}"$'\n'
+        case "${name}" in
             location) E2E_LOCATION="${value}" ;;
             set-cookie) keep_cookie "${value}" ;;
         esac
     done <"${E2E_TMP}/headers"
 }
 
-# Fetches the picture at the path $1 as an <img> does: GET with the browser's cookies, its bytes
-# set aside, since a shell variable cannot hold them. Sets E2E_STATUS and E2E_HEADERS, the
-# response's headers, one "name: value" per line, the names lowercased.
-E2E_HEADERS=""
+# Fetches the picture at the path $1, an Image or an Avatar, as an <img> does: GET with the
+# browser's cookies, its bytes left out, since a shell variable cannot hold them. Sets
+# E2E_STATUS and, through read_headers, E2E_HEADERS.
 fetch_picture() {
     local path="$1" cookie
     cookie="$(cookie_header)"
     local args=(-sS --max-time 30 -o /dev/null -D "${E2E_TMP}/headers" -w '%{http_code}')
     [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
     E2E_STATUS="$(curl "${args[@]}" "${E2E_URL}${path}")" || fail "GET ${path} did not answer"
-    E2E_HEADERS=""
-    local line name value
-    while IFS= read -r line; do
-        line="${line%$'\r'}"
-        [[ "${line}" == *:* ]] || continue
-        name="${line%%:*}"
-        value="${line#*:}"
-        E2E_HEADERS+="${name,,}: ${value# }"$'\n'
-    done <"${E2E_TMP}/headers"
+    read_headers
 }
 
 # Keeps the cookie a `Set-Cookie` value sets, or forgets it when the value clears it.
