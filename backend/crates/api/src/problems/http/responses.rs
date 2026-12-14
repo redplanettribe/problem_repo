@@ -152,7 +152,8 @@ pub struct ImageAddingResponse {
     /// Why one more would be refused now, or null when it would not.
     #[schema(required = true)]
     pub refusal: Option<ImageAddingRefusalResponse>,
-    /// How long until one more fits, for a cap; null otherwise.
+    /// How long until one more fits, for the Member's own cap; null otherwise, the site's cap
+    /// included, which closes uploading for an unknown while.
     #[schema(required = true)]
     pub wait: Option<WaitResponse>,
 }
@@ -170,6 +171,10 @@ impl ImageAddingResponse {
             // The poster asks about their own Problem, so it is never someone else's.
             Err(NotAdded::Full | NotAdded::NoProblem) => {
                 (Some(ImageAddingRefusalResponse::Three), None)
+            }
+            // The form says to try later, as the route's answer carries no wait either.
+            Err(NotAdded::CapReached(reached @ CapReached::SiteWide(_))) => {
+                (Some(ImageAddingRefusalResponse::from(reached)), None)
             }
             Err(NotAdded::CapReached(reached)) => (
                 Some(ImageAddingRefusalResponse::from(reached)),

@@ -451,9 +451,9 @@ export interface paths {
          * One Problem in full, by the public number its address carries (ADR 0018), with its count of
          *     **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
          *     and, for the Member it was posted by, whether they may add one more and if not why: it is
-         *     Hidden, it already holds three, or an upload cap is reached, with the wait until one more
-         *     fits: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
-         *     theirs (10 Images a day, 3 within 24 hours of consenting).
+         *     Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
+         *     theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
+         *     fits.
          * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
          *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
          *     hidden is never sent.

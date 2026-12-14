@@ -713,7 +713,7 @@ async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgP
 
     assert_eq!(
         problem["imageAdding"],
-        serde_json::json!({ "refusal": "siteWide", "wait": { "minutes": 30 } })
+        serde_json::json!({ "refusal": "siteWide", "wait": null })
     );
 }
 

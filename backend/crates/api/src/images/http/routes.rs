@@ -234,8 +234,10 @@ const fn outcome(added: &Result<ImageAdded, AddImageError>) -> &'static str {
         Err(AddImageError::Full) => "full",
         Err(AddImageError::CapReached(CapReached::SiteWide(_))) => "cap-site-wide",
         Err(AddImageError::CapReached(CapReached::FirstDay(_))) => "cap-first-day",
-        Err(AddImageError::CapReached(CapReached::PerDay(_))) => "cap-per-day",
-        Err(AddImageError::CapReached(CapReached::PerMinute(_))) => "cap-per-minute",
+        // IMAGE_UPLOAD_CAPS has no cap by the minute, so only the daily one comes here.
+        Err(AddImageError::CapReached(CapReached::PerDay(_) | CapReached::PerMinute(_))) => {
+            "cap-per-day"
+        }
         Err(AddImageError::Description(_)) => "description-too-long",
         Err(AddImageError::Refused(CleaningRefusal::TooHeavy)) => "too-heavy",
         Err(AddImageError::Refused(CleaningRefusal::Unreadable)) => "unreadable",

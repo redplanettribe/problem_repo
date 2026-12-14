@@ -1235,7 +1235,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, its Images in upload order,\nand, for the Member it was posted by, whether they may add one more and if not why: it is\nHidden, it already holds three, or an upload cap is reached, with the wait until one more\nfits: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or\ntheirs (10 Images a day, 3 within 24 hours of consenting).",
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, its Images in upload order,\nand, for the Member it was posted by, whether they may add one more and if not why: it is\nHidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or\ntheirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more\nfits.",
         "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
@@ -1938,7 +1938,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Wait",
-                "description": "How long until one more fits, for a cap; null otherwise."
+                "description": "How long until one more fits, for the Member's own cap; null otherwise, the site's cap\nincluded, which closes uploading for an unknown while."
               },
               {
                 "type": "null"

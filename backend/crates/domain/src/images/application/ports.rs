@@ -125,11 +125,11 @@ pub trait ImageRepository {
     /// in this order and the first that fails answers, with nothing written: `added_by` posted
     /// it, it is not **Hidden**, and it holds fewer than `IMAGES_PER_PROBLEM_MAX` **Images**,
     /// as [`judge_adding`](crate::images::judge_adding) answers; then `caps` judge one more
-    /// upload at `added_at` against the log, where the whole site counts every kind of upload, those of
-    /// **Members** who left included, and the **Member** counts their **Images**. Under the
-    /// locks, two uploads at once cannot make one too many for the **Problem** or the
+    /// upload at `added_at` against the log, where the whole site counts every kind of upload,
+    /// those of **Members** who left included, and the **Member** counts their **Images**.
+    /// Under the locks, two uploads at once cannot make one too many for the **Problem** or the
     /// **Member**; other **Members'** uploads may step over a site-wide cap together, the
-    /// overshoot ADR 0019 accepts.
+    /// overshoot ADR 0019 accepts, and then none fills it exactly and the Operator is not told.
     ///
     /// Answers the site-wide cap the upload fills, if it fills one, as
     /// [`CapsInForce::judge`] names it.

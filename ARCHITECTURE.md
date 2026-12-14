@@ -82,7 +82,8 @@ crates/domain/src/
                            the key an address names, if it is one; judge_adding, the one
                            place the rule is written that a Problem takes one more Image while it
                            is not Hidden and holds fewer than three (NotAdded: NoProblem, Hidden,
-                           Full, or CapReached, which the repository answers); NewImage, the row an Image is added as; and their unit tests
+                           Full, or CapReached, which the repository answers); NewImage, the
+                           row an Image is added as; and their unit tests
     application/
       add_image.rs         add_image: the poster adds an Image to their Problem, refused unless
                            their consent is current, may_write lets them, it is theirs, not
@@ -300,8 +301,9 @@ crates/api/src/
       image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository: the
                            add locks the Member's row, then the Problem's, so two uploads at once
                            cannot make four nor step over the Member's cap
-      upload_log.rs        picture_uploads read as the caps count it, in the add's transaction;
-                           and image_upload_cap_reached, the read the poster's Problem asks
+      upload_log.rs        CountedUploads, picture_uploads read as the caps count it, in the
+                           add's transaction and by queries.rs
+      queries.rs           image_upload_cap_reached, the read query the poster's Problem asks
       image_key.rs         new_image_key(), 128 bits from the shared randomness.rs
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
