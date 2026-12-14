@@ -20,6 +20,18 @@ impl ImageKey {
         Self(format!("{bits:032x}"))
     }
 
+    /// The key an address names, if `written` is one: exactly 32 lowercase hexadecimal digits,
+    /// as [`Self::from_bits`] writes them. Anything else names no **Image**, and must never
+    /// become part of an object's name.
+    #[must_use]
+    pub fn parse(written: &str) -> Option<Self> {
+        let is_key = written.len() == 32
+            && written
+                .bytes()
+                .all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
+        is_key.then(|| Self(written.to_owned()))
+    }
+
     /// The key as stored and as its address carries it.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -114,6 +126,29 @@ mod tests {
             "0000000000000000000000000000abcd"
         );
         assert_eq!(ImageKey::from_bits(u128::MAX).as_str(), "f".repeat(32));
+    }
+
+    #[test]
+    fn a_key_is_read_back_from_what_it_writes() {
+        let key = ImageKey::from_bits(0x0123_4567_89ab_cdef);
+
+        assert_eq!(ImageKey::parse(key.as_str()), Some(key));
+    }
+
+    #[test]
+    fn only_32_lowercase_hexadecimal_digits_are_a_key() {
+        let key = "0123456789abcdef0123456789abcdef";
+        for not_a_key in [
+            "",
+            &key[1..],
+            &format!("{key}0"),
+            &key.to_uppercase(),
+            "0123456789abcdef0123456789abcdeg",
+            "../../avatars/0123456789abcdef0",
+            "+123456789abcdef0123456789abcdef",
+        ] {
+            assert_eq!(ImageKey::parse(not_a_key), None, "{not_a_key:?}");
+        }
     }
 
     #[test]

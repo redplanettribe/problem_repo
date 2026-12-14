@@ -62,6 +62,242 @@
         }
       }
     },
+    "/api/v1/images/{key}/1600.jpg": {
+      "get": {
+        "tags": [
+          "images"
+        ],
+        "summary": "An Image of a Problem, at most 1600 pixels on its longest side: the version a Problem's page\nshows.",
+        "description": "Anyone may fetch it whose eyes the Problem is for: an Image of a Hidden Problem answers only\nto the Member who posted it, logged in. A key no Image has (it never had one, or the Image\nwas deleted, its Problem Removed) and an Image someone may not see answer the same `404`,\nas an address the API does not have does. Every picture is answered as `image/jpeg`,\n`nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks\nagain on each use, so a picture hidden or erased stops showing at once, and a copy it still\nholds is answered `304` once the Problem is found visible. A store that fails, or lacks the\nobject its row names, is the site's failure, `503`.",
+        "operationId": "getLargeImage",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The Image's key: 32 lowercase hexadecimal digits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The `ETag` of a copy the browser holds",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Image, as a JPEG with no metadata",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`private, no-cache`"
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`default-src 'none'; sandbox`"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The Image's key and size, quoted"
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`nosniff`"
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the browser holds is the Image",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The Image's key and size, quoted"
+              }
+            }
+          },
+          "404": {
+            "description": "No Image this reader may see has the key",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The store of pictures failed or lacks the Image",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/images/{key}/400.jpg": {
+      "get": {
+        "tags": [
+          "images"
+        ],
+        "summary": "An Image of a Problem, at most 400 pixels on its longest side.",
+        "description": "Answered as the 1600 pixel version is, to the same readers, with an `ETag` of its own.",
+        "operationId": "getSmallImage",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The Image's key: 32 lowercase hexadecimal digits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "The `ETag` of a copy the browser holds",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Image, as a JPEG with no metadata",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`private, no-cache`"
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`default-src 'none'; sandbox`"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The Image's key and size, quoted"
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`nosniff`"
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The copy the browser holds is the Image",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The Image's key and size, quoted"
+              }
+            }
+          },
+          "404": {
+            "description": "No Image this reader may see has the key",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The store of pictures failed or lacks the Image",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/login/attempt": {
       "get": {
         "tags": [

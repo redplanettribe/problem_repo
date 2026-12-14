@@ -18,7 +18,7 @@ use api::{
     PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
     SessionToken, StoreAdapter, insert_member, login_cookie, router, session_cookie,
 };
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::header::{self, HeaderMap};
 use axum::http::{Method, Request, StatusCode};
@@ -35,8 +35,10 @@ use uuid::Uuid;
 pub struct TestResponse {
     pub status: StatusCode,
     pub headers: HeaderMap,
-    /// The body as JSON, or `Null` when there is none.
+    /// The body as JSON, or `Null` when there is none or it is not JSON.
     pub body: Value,
+    /// The body as it was sent, for one that is not JSON, such as a picture.
+    pub bytes: Bytes,
 }
 
 impl TestResponse {
@@ -110,6 +112,7 @@ impl Site {
             status,
             headers,
             body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+            bytes: body,
         }
     }
 }

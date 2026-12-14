@@ -75,6 +75,8 @@ fn the_document_describes_every_endpoint() {
         [
             "/api/health/live",
             "/api/health/ready",
+            "/api/v1/images/{key}/1600.jpg",
+            "/api/v1/images/{key}/400.jpg",
             "/api/v1/login/attempt",
             "/api/v1/login/attempt/cancel",
             "/api/v1/login/attempt/code",
@@ -268,6 +270,53 @@ fn adding_an_image_takes_a_multipart_form_and_the_session_cookie_and_answers_wit
     assert_eq!(add["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {
         assert!(add["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn an_images_two_addresses_answer_a_jpeg_its_304_or_a_404_with_the_session_cookie_optional() {
+    let document = document();
+    for size in ["1600", "400"] {
+        let get = &document["paths"][format!("/api/v1/images/{{key}}/{size}.jpg")]["get"];
+
+        // Anyone may fetch an Image; the session only lets a poster see their Hidden Problem's.
+        assert_eq!(get["security"], json!([{}, { "sessionCookie": [] }]));
+        let parameters: Vec<(&str, &str)> = get["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter["name"].as_str().unwrap(),
+                    parameter["in"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(parameters, [("key", "path"), ("If-None-Match", "header")]);
+        let responses = &get["responses"];
+        assert!(
+            responses["200"]["content"]["image/jpeg"].is_object(),
+            "{size}"
+        );
+        for header in [
+            "ETag",
+            "Cache-Control",
+            "X-Content-Type-Options",
+            "Content-Security-Policy",
+        ] {
+            assert!(
+                responses["200"]["headers"][header].is_object(),
+                "{size} {header}"
+            );
+        }
+        assert!(responses["304"]["headers"]["ETag"].is_object(), "{size}");
+        for status in ["404", "500", "503"] {
+            assert_eq!(
+                responses[status]["content"]["application/problem+json"]["schema"],
+                json!({ "$ref": "#/components/schemas/ProblemDetails" }),
+                "{size} {status}"
+            );
+        }
     }
 }
 

@@ -75,7 +75,8 @@ crates/domain/src/
     image.rs               ImageKey, 128 bits written as 32 lowercase hex digits, and the names
                            of an Image's two objects, images/<key>/1600.jpg and 400.jpg;
                            image_description, what a Member typed read as one line, None when
-                           blank, refused past 200 characters (ImageError); judge_adding, the one
+                           blank, refused past 200 characters (ImageError); ImageKey::parse,
+                           the key an address names, if it is one; judge_adding, the one
                            place the rule is written that a Problem takes one more Image while it
                            is not Hidden and holds fewer than three (NotAdded: NoProblem, Hidden
                            or Full); NewImage, the row an Image is added as; and their unit tests
@@ -267,12 +268,17 @@ crates/api/src/
                            string and `x-amz-content-sha256`; and its tests against AWS's
                            published examples
   health.rs                the health probes, a feature with no domain
-  images/                  the Images feature: the store pictures are kept in, the cleaner, and
-                           a Member adding an Image; its route is merged into the Problems' in
-                           app.rs, since an Image hangs from one
-    mod.rs                 re-exports routes(), the store's adapters, for `server` and the
-                           tests, and the cleaner, for `server` and the tests
+  images/                  the Images feature: the store pictures are kept in, the cleaner, a
+                           Member adding an Image, and the addresses an Image is fetched from;
+                           the upload's route is merged into the Problems' in app.rs, since an
+                           Image hangs from one, and the addresses sit under /api/v1/images
+    mod.rs                 re-exports routes(), serving_routes(), the store's adapters, for
+                           `server` and the tests, and the cleaner, for `server` and the tests
     http/
+      serving.rs           serving_routes(): GET /api/v1/images/{key}/1600.jpg and 400.jpg, a
+                           read that goes straight to image_seen_by, so a key with no row and an
+                           Image of a Hidden Problem to anyone but its poster are the same 404,
+                           then answers with the shared picture.rs; their #[utoipa::path]
       routes.rs            the handler (add_image), which reads the whole body before it judges
                            anything, logs one line per upload (its outcome, the bytes in and
                            out and the decode time, never the file's name nor the description),
@@ -461,6 +467,8 @@ crates/api/src/
                            posted_by_member for a Public page, and count_posted_by_member, its
                            total and whether any of it is Hidden; images_of, the Images of one
                            Problem in upload order, which only its read carries;
+                           image_seen_by, whether a reader sees the Problem an Image hangs
+                           from, which the Image's addresses answer by;
                            removed and removals_since, which read the records of Removed
                            Problems for the Operator's commands)
                            and visible_problems!, the one place that decides which Problems a
@@ -505,6 +513,12 @@ crates/api/src/
     csrf.rs                the CSRF check on every non-safe method, and PublicOrigin
     redirect.rs            see_other: the 303 every form is answered with; each feature picks
                            the page, mostly in its *_outcome.rs
+    picture.rs             StoredPicture, the answer of a stored picture whose row the route
+                           found, an Image's or an Avatar's: image/jpeg, nosniff, a sandboxing
+                           Content-Security-Policy, `private, no-cache` and an ETag of the key
+                           and the size; a 304 to a matching If-None-Match before the store is
+                           asked; a store that fails or lacks the object is a 503 logged with
+                           the key
   platform/                process wiring
     config.rs              environment configuration
     db.rs                  MIGRATOR and the schema check

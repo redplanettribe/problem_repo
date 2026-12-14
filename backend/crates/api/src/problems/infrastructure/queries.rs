@@ -1,3 +1,4 @@
+use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::problems::ListedRemoval;
 use domain::reports::ReportReason;
@@ -327,6 +328,25 @@ pub async fn images_of(
     )
     .fetch_all(pool)
     .await
+}
+
+/// Whether `reader` may see the **Image** `key`: it hangs from a Problem `reader` sees. Its
+/// address answers by this, so an Image of a **Hidden** Problem is seen by its poster alone,
+/// and a key with no row, deleted or gone with its **Removed** Problem, by nobody.
+pub async fn image_seen_by(
+    pool: &PgPool,
+    key: &ImageKey,
+    reader: Option<MemberId>,
+) -> Result<bool, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    let seen = visible_problems!(to reader, query_scalar!(
+        r#"SELECT true AS "seen!""#,
+        "AND id = (SELECT problem_id FROM problem_images WHERE key = $2)",
+        key.as_str(),
+    ))
+    .fetch_optional(pool)
+    .await?;
+    Ok(seen.is_some())
 }
 
 /// At most `limit` of the Problems `member` posted that `reader` sees, after skipping

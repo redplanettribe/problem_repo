@@ -38,6 +38,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/images/{key}/1600.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An Image of a Problem, at most 1600 pixels on its longest side: the version a Problem's page
+         *     shows.
+         * @description Anyone may fetch it whose eyes the Problem is for: an Image of a Hidden Problem answers only
+         *     to the Member who posted it, logged in. A key no Image has (it never had one, or the Image
+         *     was deleted, its Problem Removed) and an Image someone may not see answer the same `404`,
+         *     as an address the API does not have does. Every picture is answered as `image/jpeg`,
+         *     `nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks
+         *     again on each use, so a picture hidden or erased stops showing at once, and a copy it still
+         *     holds is answered `304` once the Problem is found visible. A store that fails, or lacks the
+         *     object its row names, is the site's failure, `503`.
+         */
+        get: operations["getLargeImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{key}/400.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An Image of a Problem, at most 400 pixels on its longest side.
+         * @description Answered as the 1600 pixel version is, to the same readers, with an `ETag` of its own.
+         */
+        get: operations["getSmallImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login/attempt": {
         parameters: {
             query?: never;
@@ -1227,6 +1275,146 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ready"];
+                };
+            };
+        };
+    };
+    getLargeImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of a copy the browser holds */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image, as a JPEG with no metadata */
+            200: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The copy the browser holds is the Image */
+            304: {
+                headers: {
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Image this reader may see has the key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The store of pictures failed or lacks the Image */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSmallImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of a copy the browser holds */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image, as a JPEG with no metadata */
+            200: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The copy the browser holds is the Image */
+            304: {
+                headers: {
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Image this reader may see has the key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The store of pictures failed or lacks the Image */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

@@ -10,8 +10,9 @@
 //!
 //! What it re-exports beside its routes is for a feature that hangs from a **Problem**, as a
 //! **Report** does: how a request names one, the read that finds it among those anyone may
-//! see, and its address on the site; and where **Votes** are kept, for the Members feature's
-//! command that removes a **Blocked** **Member's** Votes.
+//! see, whether an **Image** hangs from one the reader sees, and its address on the site; and
+//! where **Votes** are kept, for the Members feature's command that removes a **Blocked**
+//! **Member's** Votes.
 
 mod cleanup;
 mod http;
@@ -20,7 +21,7 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
-pub use infrastructure::{PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, by_number};
+pub use infrastructure::{PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, by_number, image_seen_by};
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
     RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,

@@ -52,6 +52,11 @@ pub enum AppError {
     /// A use case's port failed. The adapter logged the detail; it is answered generically.
     #[error("the repository failed")]
     Repository,
+    /// The store of pictures failed, or lacks an object a row names (ADR 0024). Logged with
+    /// the key where it was found; answered generically, as a failure that a repair of the
+    /// store, not the request, ends.
+    #[error("the store of pictures failed")]
+    StoreUnavailable,
     /// The operating system supplied no random bytes for a token or a **Login code**. Logged
     /// where it failed; answered generically.
     #[error("the system could not supply random bytes")]
@@ -103,6 +108,10 @@ impl IntoResponse for AppError {
             }
             Self::Repository | Self::NoRandomness => (
                 StatusCode::INTERNAL_SERVER_ERROR,
+                SERVER_ERROR_DETAIL.to_owned(),
+            ),
+            Self::StoreUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
                 SERVER_ERROR_DETAIL.to_owned(),
             ),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, detail),
