@@ -30,6 +30,15 @@ pub struct HeldPictures {
     pub avatars: Vec<AvatarKey>,
 }
 
+/// How many rows [`ImageRepository::drop_pictures`] dropped.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DroppedPictures {
+    /// How many **Images** were deleted.
+    pub images: usize,
+    /// How many **Avatar** keys were cleared.
+    pub avatars: usize,
+}
+
 /// Where the bytes of every picture are kept, under a key (ADR 0024): a bucket in production, a
 /// directory locally and memory in the tests.
 ///
@@ -173,6 +182,16 @@ pub trait ImageRepository {
 
     /// Every picture a row points at now.
     async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError>;
+
+    /// Deletes the row of every **Image** keyed one of `missing.images`, whichever **Problem**
+    /// holds it, and clears every **Avatar** key that is one of `missing.avatars`, in one step:
+    /// both or neither. As [`Self::erase`], no edit mark is set and the upload log keeps its
+    /// rows. A key no row holds any more is skipped, so a picture deleted or replaced since
+    /// it was read is not counted. Answers how many of each were dropped.
+    async fn drop_pictures(
+        &self,
+        missing: &HeldPictures,
+    ) -> Result<DroppedPictures, RepositoryError>;
 
     /// Deletes every row of the upload log uploaded at or before `before`.
     async fn forget_uploads_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError>;

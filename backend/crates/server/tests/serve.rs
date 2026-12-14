@@ -3,7 +3,8 @@
 //! `report` command a date it cannot read, the `problem` commands a number or a reason they
 //! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
 //! cannot read, the `login unblock` command an address it cannot read, `image remove` a
-//! key missing or one it cannot read, and `member remove-avatar` no **Username**.
+//! key missing or one it cannot read, `member remove-avatar` no **Username**, and
+//! `image reconcile` any argument at all.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -708,6 +709,29 @@ fn image_remove_without_a_key_is_refused_with_the_usage_line() {
         let log = log_of(&output);
         assert!(log.contains("unknown `image` command"), "{log}");
         assert!(log.contains("|image remove --key <key>"), "{log}");
+    }
+}
+
+#[test]
+fn image_reconcile_refuses_any_argument_before_it_connects_to_anything() {
+    for arguments in [
+        &[
+            "image",
+            "reconcile",
+            "--key",
+            "0123456789abcdef0123456789abcdef",
+        ][..],
+        &["image", "reconcile", "--dry-run"][..],
+        &["image", "reconcile", ""][..],
+    ] {
+        // A database it would reach, were the arguments read after connecting.
+        let output = backend(arguments, &[DATABASE_URL]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `image` command"), "{log}");
+        assert!(log.contains("|image reconcile>"), "{log}");
+        assert!(!log.contains("cannot connect"), "{log}");
     }
 }
 

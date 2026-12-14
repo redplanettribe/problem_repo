@@ -1,4 +1,4 @@
-use domain::images::application::{HeldPictures, ImageRepository};
+use domain::images::application::{DroppedPictures, HeldPictures, ImageRepository};
 use domain::images::{ImageKey, NewImage, NotAdded, judge_adding};
 use domain::members::application::RepositoryError;
 use domain::members::{AvatarKey, MemberId};
@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::upload_log::{UploadKind, judge_upload, log_upload};
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
-/// case makes: adding an **Image**, deleting one, a maintainer erasing one, and the hourly
-/// cleanup. It reads `problems` directly, since a **Hidden** **Problem** is one it must find to
+/// case makes: adding an **Image**, deleting one, a maintainer erasing one, the hourly
+/// cleanup, and reconciling the rows with the store after a restore. It reads `problems` directly, since a **Hidden** **Problem** is one it must find to
 /// refuse it, and `members` for the **Avatars** the cleanup keeps.
 pub struct PgImageRepository<'a> {
     pool: &'a PgPool,
@@ -185,6 +185,41 @@ impl ImageRepository for PgImageRepository<'_> {
         };
         read.await.map_err(|error: sqlx::Error| {
             tracing::error!(%error, "cannot read the pictures rows point at");
+            RepositoryError
+        })
+    }
+
+    async fn drop_pictures(
+        &self,
+        missing: &HeldPictures,
+    ) -> Result<DroppedPictures, RepositoryError> {
+        let images: Vec<&str> = missing.images.iter().map(ImageKey::as_str).collect();
+        let avatars: Vec<&str> = missing.avatars.iter().map(AvatarKey::as_str).collect();
+        let dropped = async {
+            // Both or neither, so a refusal halfway leaves the rows as they were.
+            let mut transaction = self.pool.begin().await?;
+            let images = sqlx::query!(
+                "DELETE FROM problem_images WHERE key = ANY($1::text[])",
+                &images as &[&str],
+            )
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+            let avatars = sqlx::query!(
+                "UPDATE members SET avatar_key = NULL WHERE avatar_key = ANY($1::text[])",
+                &avatars as &[&str],
+            )
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+            transaction.commit().await?;
+            Ok(DroppedPictures {
+                images: usize::try_from(images).unwrap_or(usize::MAX),
+                avatars: usize::try_from(avatars).unwrap_or(usize::MAX),
+            })
+        };
+        dropped.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot drop the rows whose picture is missing");
             RepositoryError
         })
     }

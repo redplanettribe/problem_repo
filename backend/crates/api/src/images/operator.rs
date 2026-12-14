@@ -1,5 +1,7 @@
 use domain::images::ImageKey;
-use domain::images::application::{EraseImageError, erase_image};
+use domain::images::application::{
+    DroppedPictures, EraseImageError, ReconcilePicturesError, erase_image, reconcile_pictures,
+};
 use sqlx::PgPool;
 
 use super::infrastructure::{PgImageRepository, StoreAdapter};
@@ -74,6 +76,46 @@ pub async fn remove_image_by_key(
         })?;
     tracing::info!(number, key = image.key(), "a maintainer erased an Image");
     Ok(number)
+}
+
+/// Why `backend image reconcile` dropped nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ReconcileCommandError {
+    /// The store could not be listed, so no picture can be told missing; why is in the log.
+    #[error("the store failed; nothing was dropped")]
+    Store,
+    /// The database refused; why is already in the log, and the rows are as they were.
+    #[error("the database refused; nothing was dropped")]
+    Failed,
+}
+
+/// Drops every row whose picture `store` does not hold, for a maintainer after the restore of
+/// a database backup, once the leaves and the removals are applied again (spec #281, "The
+/// cleanup and the commands"; ADR 0024): the row of an **Image** missing either of its two
+/// objects is deleted, and an **Avatar** key whose object is missing is cleared, so the site
+/// never shows a broken picture. No edit mark is set, and the upload log keeps its rows.
+///
+/// Logs how many of each it dropped, and nothing of whose they were. Answers the same.
+///
+/// # Errors
+///
+/// [`ReconcileCommandError`] when the store or the database failed; nothing was dropped.
+pub async fn reconcile_images(
+    pool: &PgPool,
+    store: &StoreAdapter,
+) -> Result<DroppedPictures, ReconcileCommandError> {
+    let dropped = reconcile_pictures(&PgImageRepository::new(pool), store)
+        .await
+        .map_err(|error| match error {
+            ReconcilePicturesError::Store => ReconcileCommandError::Store,
+            ReconcilePicturesError::Repository(_) => ReconcileCommandError::Failed,
+        })?;
+    tracing::info!(
+        images_dropped = dropped.images,
+        avatars_cleared = dropped.avatars,
+        "the rows whose picture is missing are dropped"
+    );
+    Ok(dropped)
 }
 
 #[cfg(test)]

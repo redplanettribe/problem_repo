@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
 use super::ports::{
-    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, HeldPictures, ImageRepository,
-    ObjectStore, StoreError, StoredObject,
+    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, DroppedPictures, HeldPictures,
+    ImageRepository, ObjectStore, StoreError, StoredObject,
 };
 use crate::images::{
     AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey, NewImage, NotAdded, judge_adding,
@@ -85,7 +85,7 @@ pub struct InMemoryImages {
     /// Who uploaded each picture, `None` once they left, and when.
     uploads: RefCell<Vec<(Option<MemberId>, OffsetDateTime)>>,
     /// The **Avatars** **Members** have, which the cleanup asks for beside the **Images**.
-    avatars: Vec<AvatarKey>,
+    avatars: RefCell<Vec<AvatarKey>>,
     failing: Cell<bool>,
     failing_to_add: Cell<bool>,
     landing_first: RefCell<Option<NewImage>>,
@@ -125,9 +125,21 @@ impl InMemoryImages {
     }
 
     /// Lets a **Member** have the **Avatar** keyed `key`.
-    pub fn with_avatar(mut self, key: AvatarKey) -> Self {
-        self.avatars.push(key);
+    pub fn with_avatar(self, key: AvatarKey) -> Self {
+        self.avatars.borrow_mut().push(key);
         self
+    }
+
+    /// The key of every **Avatar** a **Member** has now.
+    pub fn avatars(&self) -> Vec<AvatarKey> {
+        self.avatars.borrow().clone()
+    }
+
+    /// The key of every **Image**, **Problem** by **Problem** in number order.
+    pub fn image_keys(&self) -> Vec<ImageKey> {
+        let problems = self.problems.borrow();
+        let images = problems.values().flat_map(|problem| &problem.images);
+        images.map(|image| image.key.clone()).collect()
     }
 
     /// Hides the **Problem** numbered `number`.
@@ -279,12 +291,32 @@ impl ImageRepository for InMemoryImages {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        let problems = self.problems.borrow();
-        let images = problems.values().flat_map(|problem| &problem.images);
         Ok(HeldPictures {
-            images: images.map(|image| image.key.clone()).collect(),
-            avatars: self.avatars.clone(),
+            images: self.image_keys(),
+            avatars: self.avatars(),
         })
+    }
+
+    async fn drop_pictures(
+        &self,
+        missing: &HeldPictures,
+    ) -> Result<DroppedPictures, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let mut dropped = DroppedPictures::default();
+        for problem in self.problems.borrow_mut().values_mut() {
+            let held = problem.images.len();
+            problem
+                .images
+                .retain(|image| !missing.images.contains(&image.key));
+            dropped.images += held - problem.images.len();
+        }
+        let mut avatars = self.avatars.borrow_mut();
+        let held = avatars.len();
+        avatars.retain(|key| !missing.avatars.contains(key));
+        dropped.avatars = held - avatars.len();
+        Ok(dropped)
     }
 
     async fn forget_uploads_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
