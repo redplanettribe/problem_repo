@@ -1,6 +1,6 @@
 use time::OffsetDateTime;
 
-use crate::images::{NewImage, NotAdded};
+use crate::images::{ImageKey, NewImage, NotAdded};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{CapsInForce, PostingCap};
@@ -141,4 +141,17 @@ pub trait ImageRepository {
         added_at: OffsetDateTime,
         caps: &CapsInForce,
     ) -> Result<Result<Option<PostingCap>, NotAdded>, RepositoryError>;
+
+    /// Deletes the **Image** keyed `key` from the **Problem** numbered `number`, if the
+    /// **Member** `member_id` posted it, **Hidden** or not, and sets the **Problem's** edit mark
+    /// at `deleted_at`, as an edit sets it, in one step that locks the **Problem**. The upload
+    /// log keeps its row, so the **Image** still counts toward the caps. Answers whether an
+    /// **Image** was deleted; with none, nothing changed.
+    async fn delete(
+        &self,
+        number: i64,
+        key: &ImageKey,
+        member_id: MemberId,
+        deleted_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError>;
 }

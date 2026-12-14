@@ -160,6 +160,7 @@ mod tests {
     use super::super::hide_problem::hide_problem;
     use super::super::remove_problem::remove_problem;
     use super::*;
+    use crate::images::application::fakes::InMemoryStore;
     use crate::members::Block;
     use crate::members::application::fakes::InMemoryOperator;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
@@ -560,7 +561,14 @@ mod tests {
 
     /// Removes the **Problem** numbered 1 as `remover`, at `now`.
     fn remove_the_first(problems: &InMemoryProblems, remover: Remover, now: OffsetDateTime) {
-        block_on(remove_problem(problems, 1, remover, now)).unwrap();
+        block_on(remove_problem(
+            problems,
+            &InMemoryStore::default(),
+            1,
+            remover,
+            now,
+        ))
+        .unwrap();
     }
 
     #[test]

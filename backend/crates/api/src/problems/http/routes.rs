@@ -955,8 +955,14 @@ async fn remove_problem(
     let member_id = member.id();
     let problems = PgProblemRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let removal =
-        application::remove_problem(&problems, number, Remover::Poster(member_id), now).await;
+    let removal = application::remove_problem(
+        &problems,
+        &state.image_store,
+        number,
+        Remover::Poster(member_id),
+        now,
+    )
+    .await;
     match removal {
         Ok(ProblemRemoved::Removed(removed)) => {
             // The number and the counts, never the title or any text: the log is not a copy of
@@ -966,6 +972,7 @@ async fn remove_problem(
                 number,
                 votes = removed.votes,
                 reports = removed.reports,
+                images = removed.images.len(),
                 "a Member removed a Problem"
             );
             Ok(removal_outcome::removed())

@@ -1472,6 +1472,86 @@
         ]
       }
     },
+    "/api/v1/problems/{number}/images/{key}/delete": {
+      "post": {
+        "tags": [
+          "images"
+        ],
+        "summary": "The logged-in Member who posted a Problem deletes one of its Images, then the browser is\nsent to its page.",
+        "description": "The confirmation page at `/problemas/<number>-<slug>/foto/<key>/eliminar` posts here, as a\nplain HTML form, so every answer but a cross-site request or an address that names no\nProblem or no Image is a `303`. The Member deletes whether they are Blocked or not, and\nwhether the Problem is Hidden or not; there is no undo. The Image is gone from the\nProblem's read and both its addresses answer `404` at once, its two files are deleted from\nthe store, and the Problem is marked edited; it still counts toward the Member's uploads of\nthe day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:\n`/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member\nposted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit\nroute answers a Problem that is not theirs.",
+        "operationId": "deleteImage",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Problem's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The Image's key: 32 lowercase hexadecimal digits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "The Image was deleted, and `Location` is the Problem's page with `aviso=foto-eliminada`; or nothing changed and `Location` is the login page or `/problemas/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Problem could have, or the key not one an Image could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/problems/{number}/remove": {
       "post": {
         "tags": [

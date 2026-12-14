@@ -4,7 +4,7 @@ use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use domain::images::application::{
-    self, AddImageError, AddImageRequest, CleaningRefusal, ImageAdded,
+    self, AddImageError, AddImageRequest, CleaningRefusal, DeleteImageError, ImageAdded,
 };
 use domain::images::{IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey};
 use domain::members::MemberId;
@@ -29,6 +29,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(add_image))
         .layer(DefaultBodyLimit::max(UPLOAD_BODY_MAX))
+        .routes(routes!(delete_image))
 }
 
 /// The logged-in Member who posted a Problem adds an Image to it, then the browser is sent to
@@ -270,6 +271,92 @@ fn log_upload(
         decode_ms,
         "an Image upload was answered"
     );
+}
+
+/// The logged-in Member who posted a Problem deletes one of its Images, then the browser is
+/// sent to its page.
+///
+/// The confirmation page at `/problemas/<number>-<slug>/foto/<key>/eliminar` posts here, as a
+/// plain HTML form, so every answer but a cross-site request or an address that names no
+/// Problem or no Image is a `303`. The Member deletes whether they are Blocked or not, and
+/// whether the Problem is Hidden or not; there is no undo. The Image is gone from the
+/// Problem's read and both its addresses answer `404` at once, its two files are deleted from
+/// the store, and the Problem is marked edited; it still counts toward the Member's uploads of
+/// the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
+/// `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member
+/// posted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit
+/// route answers a Problem that is not theirs.
+#[utoipa::path(
+    post,
+    path = "/{number}/images/{key}/delete",
+    tag = "images",
+    operation_id = "deleteImage",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("number" = i64, Path, description = "The Problem's public number, from 1"),
+        ("key" = String, Path, description = "The Image's key: 32 lowercase hexadecimal digits"),
+    ),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Image was deleted, and `Location` is the Problem's page with \
+                           `aviso=foto-eliminada`; or nothing changed and `Location` is the \
+                           login page or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have, or the key not one an \
+                           Image could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn delete_image(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    address: Result<Path<(String, String)>, PathRejection>,
+) -> Result<Response, AppError> {
+    let Ok(Path((number, key))) = address else {
+        return Err(AppError::NoProblem);
+    };
+    let number = problem_number(&number).ok_or(AppError::NoProblem)?;
+    // Anything but a key names no Image, so it never reaches an object's name.
+    let key = ImageKey::parse(&key).ok_or(AppError::NotFound)?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(image_outcome::log_in_first(number));
+    };
+    let member_id = member.id();
+    let images = PgImageRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let deleted =
+        application::delete_image(&images, &state.image_store, member_id, number, &key, now).await;
+    match deleted {
+        Ok(()) => {
+            tracing::info!(
+                %member_id,
+                number,
+                key = key.as_str(),
+                "a Member deleted an Image"
+            );
+            at_stored_title(&state, number, member_id, image_outcome::deleted).await
+        }
+        Err(DeleteImageError::NoImage) => Ok(image_outcome::no_problem(number)),
+        Err(DeleteImageError::Repository(error)) => Err(error.into()),
+    }
 }
 
 /// The addresses of an **Image's** two versions, relative to where `app` nests them, with their

@@ -1,5 +1,5 @@
 //! Where the browser is sent after a **Member** sent the form that adds an **Image** to a
-//! **Problem** (spec #281, "The API").
+//! **Problem**, or the one that deletes it (spec #281, "The API").
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! sent back to the form names why with a short code in the query string, and the page picks
@@ -22,6 +22,12 @@ const RECONSENT_PAGE: &str = "/privacidad/aceptar";
 pub fn added(number: i64, title: &str) -> Response {
     let page = problem_path(number, title);
     see_other(format!("{page}?aviso=foto-agregada"))
+}
+
+/// The **Problem's** page, which says the **Image** was deleted.
+pub fn deleted(number: i64, title: &str) -> Response {
+    let page = problem_path(number, title);
+    see_other(format!("{page}?aviso=foto-eliminada"))
 }
 
 /// The login page, told to come back to the **Problem** once the person is logged in, as for

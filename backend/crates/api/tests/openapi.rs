@@ -93,6 +93,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/edit",
             "/api/v1/problems/{number}/images",
+            "/api/v1/problems/{number}/images/{key}/delete",
             "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
             "/api/v1/problems/{number}/vote",
@@ -398,6 +399,32 @@ fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_
     assert!(remove["responses"]["303"].is_object());
     assert!(remove["responses"]["403"].is_object());
     assert!(remove["responses"]["404"].is_object());
+}
+
+#[test]
+fn deleting_an_image_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let delete = &document["paths"]["/api/v1/problems/{number}/images/{key}/delete"]["post"];
+
+    // "Sí, eliminar" posts a form with no fields, so no body is read, as for removing.
+    assert!(delete["requestBody"].is_null());
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(delete["security"], json!([{}, { "sessionCookie": [] }]));
+    let parameters: Vec<(&str, &str)> = delete["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(parameters, [("number", "path"), ("key", "path")]);
+    for status in ["303", "403", "404", "500"] {
+        assert!(delete["responses"][status].is_object(), "{status}");
+    }
 }
 
 #[test]

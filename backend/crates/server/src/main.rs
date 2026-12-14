@@ -314,12 +314,15 @@ async fn problem_unhide(number: &str) -> anyhow::Result<()> {
 /// was given is read before it connects, so an unknown reason changes nothing. It asks for no
 /// confirmation, as no command does; a maintainer who is unsure hides first.
 ///
+/// Its **Images** go with it, their objects deleted from the store `IMAGE_STORE` names.
+///
 /// The log line, written by `api::remove_problem_by_number`, is its output: the number, the
-/// reason and how many **Votes** and **Reports** went, never the text.
+/// reason and how many **Votes**, **Reports** and **Images** went, never the text.
 async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let problem = ProblemToRemove::read(number, reason)?;
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, _) = operator_pool().await?;
-    let removed = remove_problem_by_number(&pool, &problem).await;
+    let removed = remove_problem_by_number(&pool, &store, &problem).await;
     pool.close().await;
     removed?;
     Ok(())

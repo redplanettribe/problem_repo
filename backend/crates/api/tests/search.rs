@@ -7,8 +7,8 @@
 mod common;
 
 use api::{
-    ProblemToHide, ProblemToRemove, hide_problem_by_number, problem_number_given,
-    remove_problem_by_number, unhide_problem_by_number,
+    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, hide_problem_by_number,
+    problem_number_given, remove_problem_by_number, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -522,7 +522,13 @@ async fn a_removed_problem_is_not_found(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
     let problem = ProblemToRemove::read("1", "spam").unwrap();
-    remove_problem_by_number(&pool, &problem).await.unwrap();
+    remove_problem_by_number(
+        &pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(search(&pool, "vidrio").await.body, nothing_found("vidrio"));
 }

@@ -63,6 +63,7 @@ mod tests {
     use super::super::post_problem::{PostingRequest, post_problem};
     use super::super::remove_problem::remove_problem;
     use super::*;
+    use crate::images::application::fakes::InMemoryStore;
     use crate::members::Block;
     use crate::members::application::fakes::{
         InMemoryMembers, InMemoryOperator, NOW, address, member,
@@ -224,7 +225,14 @@ mod tests {
         others_post(&problems, 60, settled());
         let maintainer = Remover::Maintainer(ReportReason::SpamOrAdvertising);
         for number in 1..=60 {
-            block_on(remove_problem(&problems, number, maintainer, settled())).unwrap();
+            block_on(remove_problem(
+                &problems,
+                &InMemoryStore::default(),
+                number,
+                maintainer,
+                settled(),
+            ))
+            .unwrap();
         }
 
         let state = state_of_ana(&members, &problems, settled() + Duration::seconds(20));

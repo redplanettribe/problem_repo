@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM problem_images WHERE problem_id = $1 AND key = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "306d3fd8bf48aa7aa0fe4a21e9a614c6acb25e998cd92ac3263c4ced508f4abb"
+}

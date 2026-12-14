@@ -34,6 +34,7 @@ mod tests {
     use super::super::post_problem::{PostingRequest, post_problem};
     use super::super::remove_problem::remove_problem;
     use super::*;
+    use crate::images::application::fakes::InMemoryStore;
     use crate::members::application::fakes::{InMemoryOperator, NOW};
     use crate::problems::{RemovalRecord, Remover};
 
@@ -67,7 +68,14 @@ mod tests {
         let removed_at = NOW + Duration::minutes(3);
         for number in [1, 2] {
             let remover = Remover::Poster(ana().id());
-            block_on(remove_problem(&problems, number, remover, removed_at)).unwrap();
+            block_on(remove_problem(
+                &problems,
+                &InMemoryStore::default(),
+                number,
+                remover,
+                removed_at,
+            ))
+            .unwrap();
         }
         problems
     }

@@ -92,6 +92,12 @@ crates/domain/src/
                            added, judged again with IMAGE_UPLOAD_CAPS, and an add the repository
                            refuses deletes the objects again; the upload that fills a site-wide
                            cap emails the Operator; and its unit tests
+      delete_image.rs      delete_image: the poster deletes an Image of their Problem, Blocked
+                           or not, Hidden or not, asking neither consent nor may_write; the row
+                           and the edit mark go first, then the objects; and delete_objects,
+                           which deletes an Image's two objects and never fails, the adapter
+                           having logged a failure for the hourly cleanup to finish; and its
+                           unit tests
       ports.rs             ObjectStore, where the bytes of every picture are kept under a key:
                            put, get, delete, and the list of StoredObjects with when each was
                            written, which the hourly cleanup measures an object's age by; a
@@ -101,7 +107,8 @@ crates/domain/src/
                            Avatar's one, or a CleaningRefusal that names its reason: TooHeavy,
                            Unreadable or Busy; ImageRepository, which judges whether a Member may
                            add an Image to a Problem and
-                           adds its row, a line of the upload log and the edit mark in one step
+                           adds its row, a line of the upload log and the edit mark in one step,
+                           and deletes an Image's row with the edit mark, keeping the log's line
       fakes.rs             FakeCleaner, which decodes nothing and answers fixed versions or the
                            refusal it was told to, and the in-memory fakes of ImageRepository
                            and ObjectStore, compiled for tests only
@@ -164,8 +171,9 @@ crates/domain/src/
                            rules, changed and no duplicate; and its unit tests
       remove_problem.rs    remove_problem: its poster, or a maintainer with a reason, removes a
                            Problem, Hidden or not; for the poster it asks neither consent nor
-                           may_write, and it answers how many Votes and Reports went with it;
-                           and its unit tests
+                           may_write, and it answers how many Votes and Reports went with it
+                           and the keys of its Images, whose objects it deletes from the store
+                           once the removal is stored; and its unit tests
       forget_old_posters.rs  forget_old_posters: the hourly cleanup's step that clears the poster
                            on every record of a Problem posted more than 24 hours ago; and its
                            unit tests
@@ -274,9 +282,10 @@ crates/api/src/
                            published examples
   health.rs                the health probes, a feature with no domain
   images/                  the Images feature: the store pictures are kept in, the cleaner, a
-                           Member adding an Image, and the addresses an Image is fetched from;
-                           the upload's route is merged into the Problems' in app.rs, since an
-                           Image hangs from one, and the addresses sit under /api/v1/images
+                           Member adding and deleting an Image, and the addresses an Image is
+                           fetched from; the upload's and the deletion's routes are merged into
+                           the Problems' in app.rs, since an Image hangs from one, and the
+                           addresses sit under /api/v1/images
     mod.rs                 re-exports routes(), serving_routes(), the store's adapters, for
                            `server` and the tests, and the cleaner, for `server` and the tests
     http/
@@ -287,12 +296,14 @@ crates/api/src/
                            serving_routes(), GET /api/v1/images/{key}/1600.jpg and 400.jpg, a
                            read that goes straight to image_seen_by, so a key with no row and an
                            Image of a Hidden Problem to anyone but its poster are the same 404,
-                           then answers with the shared picture.rs
+                           then answers with the shared picture.rs; and the handler
+                           delete_image, POST /api/v1/problems/{number}/images/{key}/delete
       upload_form.rs       read_upload(): the multipart body, `description` then `file`, read to
                            its end; a file part that never ends is TooHeavy, a body Next.js cut
                            above 10 MiB; UPLOAD_BODY_MAX (12 MiB)
       requests.rs          ImageForm, which only describes the multipart body in the contract
-      image_outcome.rs     where the browser is sent after an upload: the Problem's page, the
+      image_outcome.rs     where the browser is sent after an upload or a deletion: the
+                           Problem's page with its `aviso`, the
                            form at /problemas/<number>-<slug>/foto with or without an `error`
                            (a cap's code carries its wait, as posting's does), and as the edit
                            route answers a Blocked Member, a Hidden Problem or
@@ -490,8 +501,9 @@ crates/api/src/
                            post is one transaction that locks the Member's row, looks for the
                            same Problem posted before and inserts; the form's read takes the
                            same counts without a lock; the caps count the records of Removed
-                           Problems with the rows; a removal deletes the row, its Votes and its
-                           Reports and inserts the record in one transaction, and an edit
+                           Problems with the rows; a removal deletes the row, its Votes, its
+                           Reports and its Images' rows, answering their keys, and inserts the
+                           record in one transaction, and an edit
                            locks the row it overwrites
       vote_repository.rs   PgVoteRepository, the sqlx implementation of VoteRepository: a cast
                            and a withdraw are one statement each, which finds the Problem
@@ -985,7 +997,7 @@ It settles two questions every such write meets:
 
 **May this Member write?** `may_write` (`crates/domain/src/members/application/may_write.rs`) is the one place that answers it: not while a block on one of the **Member's** **Logins** is in force ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
 Posting asks it from its use case, through the Members feature's `MemberRepository`, after the consent and before the entity's rules; editing a **Problem** asks it from `edit_problem`, after the consent and before the port; casting and withdrawing a **Vote** ask it from `cast_vote` and `withdraw_vote`, after the consent and before the port; and so will a **Solution**.
-Removing does not ask it, nor for current consent: `remove_problem` takes only the `ProblemRepository`, since removing only takes content off the site, so a **Blocked** **Member** still removes what they posted ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
+Removing does not ask it, nor for current consent: `remove_problem` takes only the `ProblemRepository` and the store, and `delete_image` only the `ImageRepository` and the store, since removing and deleting only take content off the site, so a **Blocked** **Member** still removes what they posted and deletes its **Images** ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
 The form's read, `posting_state`, asks it too, so `/publicar` shows the block in place of the form.
 `remove_votes` asks it the other way round: the maintainer's command removes a **Member's** **Votes** only when `may_write` refuses them.
 Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **Privacy notice**, sends a **Report**, removes a **Problem** they posted and leaves the site, and `GET /api/v1/me` does not say they are **Blocked**.

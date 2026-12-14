@@ -14,8 +14,8 @@
 mod common;
 
 use api::{
-    MemberToBlock, ProblemCommandError, ProblemToHide, ProblemToRemove, UnreadableProblemCommand,
-    block_by_username, hide_problem_by_number, remove_problem_by_number,
+    MemberToBlock, MemoryStore, ProblemCommandError, ProblemToHide, ProblemToRemove, StoreAdapter,
+    UnreadableProblemCommand, block_by_username, hide_problem_by_number, remove_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -684,9 +684,13 @@ async fn maintainer_removes(
     reason: &str,
 ) -> Result<(u64, u64), ProblemCommandError> {
     let problem = ProblemToRemove::read(number, reason).unwrap();
-    remove_problem_by_number(pool, &problem)
-        .await
-        .map(|removed| (removed.votes, removed.reports))
+    remove_problem_by_number(
+        pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await
+    .map(|removed| (removed.votes, removed.reports))
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

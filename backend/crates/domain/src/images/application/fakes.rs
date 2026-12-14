@@ -10,7 +10,7 @@ use super::ports::{
     StoredObject,
 };
 use crate::images::{
-    AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, NewImage, NotAdded, judge_adding,
+    AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, ImageKey, NewImage, NotAdded, judge_adding,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
@@ -73,7 +73,7 @@ pub struct KeptProblem {
     pub hidden: bool,
     /// Its **Images**, in the order they were added.
     pub images: Vec<NewImage>,
-    /// When an **Image** was last added, as the edit mark.
+    /// When an **Image** was last added or deleted, as the edit mark.
     pub edited_at: Option<OffsetDateTime>,
 }
 
@@ -220,12 +220,37 @@ impl ImageRepository for InMemoryImages {
         self.uploads.borrow_mut().push((Some(added_by), added_at));
         Ok(Ok(fills_site_cap))
     }
+
+    async fn delete(
+        &self,
+        number: i64,
+        key: &ImageKey,
+        member_id: MemberId,
+        deleted_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        if self.failing.get() {
+            return Err(RepositoryError);
+        }
+        let mut problems = self.problems.borrow_mut();
+        let Some(problem) = problems
+            .get_mut(&number)
+            .filter(|problem| problem.posted_by == Some(member_id))
+        else {
+            return Ok(false);
+        };
+        let Some(at) = problem.images.iter().position(|image| image.key == *key) else {
+            return Ok(false);
+        };
+        problem.images.remove(at);
+        problem.edited_at = Some(deleted_at);
+        Ok(true)
+    }
 }
 
 /// An **Image** whose key is written from `bits`, with no description.
 pub fn image(bits: u128) -> NewImage {
     NewImage {
-        key: crate::images::ImageKey::from_bits(bits),
+        key: ImageKey::from_bits(bits),
         description: None,
         width: IMAGE_LARGE_SIDE,
         height: IMAGE_LARGE_SIDE * 3 / 4,

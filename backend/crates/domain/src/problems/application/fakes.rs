@@ -18,6 +18,7 @@ use super::ports::{
 };
 use super::post_problem::{PostingRequest, post_problem};
 use super::vote_request::VoteRequest;
+use crate::images::ImageKey;
 use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
@@ -34,8 +35,8 @@ pub struct Post {
     pub posted_by: MemberId,
 }
 
-/// The state of each **Problem**, by number, the ones **Members** posted, the **Votes** and
-/// **Reports** on them and the records of the **Removed** ones, kept in memory. It can be told
+/// The state of each **Problem**, by number, the ones **Members** posted, the **Votes**,
+/// **Reports** and **Images** on them and the records of the **Removed** ones, kept in memory. It can be told
 /// to fail, and that a **Member** left the site.
 #[derive(Default)]
 pub struct InMemoryProblems {
@@ -44,6 +45,8 @@ pub struct InMemoryProblems {
     votes: RefCell<Vec<(i64, MemberId)>>,
     reports: RefCell<Vec<i64>>,
     records: RefCell<Vec<RemovalRecord>>,
+    /// The key of each **Image**, by the number of the **Problem** it is on.
+    images: RefCell<Vec<(i64, ImageKey)>>,
     edited: RefCell<BTreeMap<i64, OffsetDateTime>>,
     departed: RefCell<Vec<MemberId>>,
     numbers_taken_through: Cell<i64>,
@@ -68,6 +71,17 @@ impl InMemoryProblems {
     pub fn with_vote(self, number: i64, member_id: MemberId) -> Self {
         self.votes.borrow_mut().push((number, member_id));
         self
+    }
+
+    /// Keeps an **Image** keyed `key` on the **Problem** numbered `number`.
+    pub fn with_image(self, number: i64, key: ImageKey) -> Self {
+        self.images.borrow_mut().push((number, key));
+        self
+    }
+
+    /// Every **Image** kept, as the number of its **Problem** and its key.
+    pub fn images(&self) -> Vec<(i64, ImageKey)> {
+        self.images.borrow().clone()
     }
 
     /// Keeps a **Report** about the **Problem** numbered `number`.
@@ -133,7 +147,17 @@ impl InMemoryProblems {
         self.posts.borrow_mut().retain(|post| post.number != number);
         let votes = drop_where(&mut self.votes.borrow_mut(), |(on, _)| *on == number);
         let reports = drop_where(&mut self.reports.borrow_mut(), |about| *about == number);
-        RemovedProblem { votes, reports }
+        let (images, kept) = self
+            .images
+            .take()
+            .into_iter()
+            .partition(|(on, _)| *on == number);
+        *self.images.borrow_mut() = kept;
+        RemovedProblem {
+            votes,
+            reports,
+            images: images.into_iter().map(|(_, key)| key).collect(),
+        }
     }
 
     /// Makes every later call fail.

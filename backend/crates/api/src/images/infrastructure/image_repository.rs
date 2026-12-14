@@ -1,5 +1,5 @@
 use domain::images::application::ImageRepository;
-use domain::images::{NewImage, NotAdded, judge_adding};
+use domain::images::{ImageKey, NewImage, NotAdded, judge_adding};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::{CapsInForce, PostingCap};
@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::upload_log::CountedUploads;
 
 /// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
-/// case makes. It reads `problems` directly, since a **Hidden** **Problem** is one it must find
+/// case makes: adding an **Image** and deleting one. It reads `problems` directly, since a **Hidden** **Problem** is one it must find
 /// to refuse it.
 pub struct PgImageRepository<'a> {
     pool: &'a PgPool,
@@ -98,6 +98,57 @@ impl ImageRepository for PgImageRepository<'_> {
             Ok(Ok(fills_site_cap))
         };
         add.await.map_err(failed)
+    }
+
+    async fn delete(
+        &self,
+        number: i64,
+        key: &ImageKey,
+        member_id: MemberId,
+        deleted_at: OffsetDateTime,
+    ) -> Result<bool, RepositoryError> {
+        let delete = async {
+            let mut transaction = self.pool.begin().await?;
+            // Locking the Problem's row, Hidden or not, makes an upload to it, an edit, a hide
+            // or a removal wait for the deletion, and a departure too, which clears
+            // `posted_by` first. Someone else's Problem, and one posted by nobody, is not found.
+            let problem_id = sqlx::query_scalar!(
+                "SELECT id FROM problems WHERE number = $1 AND posted_by = $2 FOR UPDATE",
+                number,
+                member_id.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(problem_id) = problem_id else {
+                return Ok(false);
+            };
+            // The upload log is not touched: a deleted Image still counts toward the caps.
+            let deleted = sqlx::query!(
+                "DELETE FROM problem_images WHERE problem_id = $1 AND key = $2",
+                problem_id,
+                key.as_str(),
+            )
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+            if deleted == 0 {
+                return Ok(false);
+            }
+            // As an edit marks it: the Problem is no longer as first posted.
+            sqlx::query!(
+                "UPDATE problems SET edited_at = $2, updated_at = $2 WHERE id = $1",
+                problem_id,
+                deleted_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(true)
+        };
+        delete.await.map_err(|error: sqlx::Error| {
+            tracing::error!(%error, "cannot delete the Image");
+            RepositoryError
+        })
     }
 }
 

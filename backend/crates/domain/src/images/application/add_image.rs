@@ -1,5 +1,6 @@
 use time::OffsetDateTime;
 
+use super::delete_image::delete_objects;
 use super::ports::{
     CleanedImage, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
 };
@@ -153,8 +154,7 @@ where
         Ok(fills_site_cap) => fills_site_cap,
         Err(refused) => {
             // Nothing points at them; the cleanup would find them, but there is no need to wait.
-            let _ = store.delete(&key.large_object()).await;
-            let _ = store.delete(&key.small_object()).await;
+            delete_objects(store, &key).await;
             return Err(refused.into());
         }
     };

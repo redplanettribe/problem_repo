@@ -543,6 +543,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/images/{key}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Problem deletes one of its Images, then the browser is
+         *     sent to its page.
+         * @description The confirmation page at `/problemas/<number>-<slug>/foto/<key>/eliminar` posts here, as a
+         *     plain HTML form, so every answer but a cross-site request or an address that names no
+         *     Problem or no Image is a `303`. The Member deletes whether they are Blocked or not, and
+         *     whether the Problem is Hidden or not; there is no undo. The Image is gone from the
+         *     Problem's read and both its addresses answer `404` at once, its two files are deleted from
+         *     the store, and the Problem is marked edited; it still counts toward the Member's uploads of
+         *     the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
+         *     `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member
+         *     posted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit
+         *     route answers a Problem that is not theirs.
+         */
+        post: operations["deleteImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/remove": {
         parameters: {
             query?: never;
@@ -2216,6 +2246,58 @@ export interface operations {
                 };
             };
             /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image was deleted, and `Location` is the Problem's page with `aviso=foto-eliminada`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have, or the key not one an Image could have */
             404: {
                 headers: {
                     [name: string]: unknown;

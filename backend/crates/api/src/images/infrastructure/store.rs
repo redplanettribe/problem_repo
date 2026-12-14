@@ -40,10 +40,7 @@ impl ObjectStore for StoreAdapter {
         match self {
             Self::Bucket(bucket) => bucket.put(key, bytes).await,
             Self::Directory(directory) => directory.put(key, bytes).await,
-            Self::Memory(memory) => {
-                memory.put(key, bytes);
-                Ok(())
-            }
+            Self::Memory(memory) => memory.put(key, bytes),
         }
     }
 
@@ -51,7 +48,7 @@ impl ObjectStore for StoreAdapter {
         match self {
             Self::Bucket(bucket) => bucket.get(key).await,
             Self::Directory(directory) => directory.get(key).await,
-            Self::Memory(memory) => Ok(memory.get(key)),
+            Self::Memory(memory) => memory.get(key),
         }
     }
 
@@ -59,10 +56,7 @@ impl ObjectStore for StoreAdapter {
         match self {
             Self::Bucket(bucket) => bucket.delete(key).await,
             Self::Directory(directory) => directory.delete(key).await,
-            Self::Memory(memory) => {
-                memory.delete(key);
-                Ok(())
-            }
+            Self::Memory(memory) => memory.delete(key),
         }
     }
 
@@ -70,7 +64,7 @@ impl ObjectStore for StoreAdapter {
         match self {
             Self::Bucket(bucket) => bucket.list().await,
             Self::Directory(directory) => directory.list().await,
-            Self::Memory(memory) => Ok(memory.list()),
+            Self::Memory(memory) => memory.list(),
         }
     }
 }

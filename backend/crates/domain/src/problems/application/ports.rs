@@ -1,5 +1,6 @@
 use time::OffsetDateTime;
 
+use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{
@@ -67,16 +68,19 @@ impl CountedPosts {
 }
 
 /// What went with a **Problem** that was removed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedProblem {
     /// How many **Votes** it held, deleted with it.
     pub votes: u64,
     /// How many **Reports** were about it, deleted with it.
     pub reports: u64,
+    /// The keys of the **Images** it held, whose rows were deleted with it and whose objects
+    /// are deleted next.
+    pub images: Vec<ImageKey>,
 }
 
 /// What became of a removal handed to [`ProblemRepository::remove`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Removing {
     /// The **Problem** was deleted with its **Votes** and **Reports**, and its record stored.
     Removed(RemovedProblem),
@@ -159,9 +163,11 @@ pub trait ProblemRepository {
     ) -> Result<CountedPosts, RepositoryError>;
 
     /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
-    /// (ADR 0022): its row, its **Votes** and its **Reports** are deleted and its record, as
+    /// (ADR 0022): its row, its **Votes**, its **Reports** and the rows of its **Images** are
+    /// deleted and its record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
-    /// step, so the number is never reused and nothing of its text is left.
+    /// step, so the number is never reused and nothing of its text is left. The objects of its
+    /// Images are left to the caller, which answers their keys.
     ///
     /// A **Member** may remove only a **Problem** they posted, **Hidden** or not; a number
     /// whose record still names them answers [`Removing::AlreadyRemoved`]. A maintainer may
@@ -200,8 +206,8 @@ pub trait ProblemRepository {
     ) -> Result<(), RepositoryError>;
 
     /// Erases again the **Problem** `removal` names, which a restored database backup holds
-    /// although it was removed after the backup was taken (ADR 0017): its row, its **Votes**
-    /// and its **Reports** are deleted and its record, as
+    /// although it was removed after the backup was taken (ADR 0017): its row, its **Votes**,
+    /// its **Reports** and the rows of its **Images** are deleted and its record, as
     /// [`RemovalRecord::again`](crate::problems::RemovalRecord::again) builds it, stored, in
     /// one step. A number already recorded, and one no **Problem** has, are left alone.
     /// Answers whether the Problem was erased again.
