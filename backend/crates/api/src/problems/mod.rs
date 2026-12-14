@@ -1,12 +1,12 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md). Anyone reads them.
-//! The writes are a **Member** posting one, giving it a **Vote** and taking it back, and editing
-//! or removing what they posted, an edit changing how it is filed under **Categories** and its
-//! **Tags** too; the commands a maintainer runs to hide one, show it again and remove it, and the
-//! one the **Operator** runs to reapply removals after a restore; the commands that refuse, allow
-//! and merge a Tag; and the hourly cleanup's steps: the records of **Removed** Problems forget
-//! their posters, the log of Tags created forgets what is more than a day old, and every Tag no
-//! Problem carries is deleted. Each copies the shape of `members/`: a use case of the `domain`
-//! crate with an adapter from `infrastructure`.
+//! A **Member** writes by posting one, giving it a **Vote** and withdrawing it, and editing or
+//! removing what they posted, an edit changing how it is filed under **Categories** and its
+//! **Tags** too. A maintainer runs commands that hide a Problem, show it again and remove it, and
+//! that refuse, allow and merge a Tag; the **Operator** runs one that reapplies removals after a
+//! restore. The hourly cleanup lets the records of **Removed** Problems forget their posters,
+//! the log of Tags created forget what is more than a day old, and deletes every Tag no Problem
+//! carries. Each write copies the shape of `members/`: a use case of the `domain` crate with an
+//! adapter from `infrastructure`.
 //!
 //! The reference shape for a feature's reads: `infrastructure` talks to Postgres and `http` talks HTTP.
 //! Each owns its representation, and the only place they meet is a `From` in `http`. Reads skip
