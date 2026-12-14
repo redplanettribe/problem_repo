@@ -1,13 +1,14 @@
 //! The store pictures are kept in (ADR 0024): one set of tests run against the memory store the
 //! router tests use and the directory store of the local stack, so that what the one promises
-//! the other keeps; and what only the directory must refuse, a key that would leave it.
+//! the other keeps; and what only the directory must refuse, a key that would leave it. One more
+//! test, ignored, holds the bucket of production to the same promises; it is run by hand.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use api::{DirectoryStore, MemoryStore, StoreAdapter};
+use api::{DirectoryStore, ImageStoreConfig, MemoryStore, StoreAdapter};
 use domain::images::application::{ObjectStore, StoreError};
 use time::OffsetDateTime;
 
@@ -220,4 +221,53 @@ async fn the_directory_store_refuses_to_get_or_delete_under_a_key_that_leaves_it
     }
 
     assert_eq!(std::fs::read(&outside).unwrap(), BYTES);
+}
+
+/// What the memory store promises, held true of the real R2 bucket (ADR 0024, spec #281's
+/// story 72). No check runs it: it needs the bucket's keys, and it writes to the bucket.
+///
+/// A maintainer runs it by hand, from the repository root, with the bucket's four values from
+/// the `sevalla_object_storage.images` resource of `infra/production`'s state (its `endpoint`,
+/// `bucket_name`, `access_key` and `secret_key`), each read with `read -rs` so that none lands
+/// in the shell's history:
+///
+/// ```sh
+/// read -rs IMAGE_STORE_ENDPOINT; read -rs IMAGE_STORE_BUCKET
+/// read -rs IMAGE_STORE_ACCESS_KEY_ID; read -rs IMAGE_STORE_SECRET_ACCESS_KEY
+/// export IMAGE_STORE=bucket IMAGE_STORE_ENDPOINT IMAGE_STORE_BUCKET \
+///   IMAGE_STORE_ACCESS_KEY_ID IMAGE_STORE_SECRET_ACCESS_KEY
+/// docker compose run --rm --no-deps -e IMAGE_STORE -e IMAGE_STORE_ENDPOINT \
+///   -e IMAGE_STORE_BUCKET -e IMAGE_STORE_ACCESS_KEY_ID -e IMAGE_STORE_SECRET_ACCESS_KEY \
+///   -e CARGO_TARGET_DIR=/app/backend/target/oneshot backend \
+///   cargo test -p api --test image_store -- --ignored the_real_bucket
+/// ```
+///
+/// It puts one object under `bucket-test/`, gets it, finds it in the list, deletes it and gets
+/// it again as missing. One that fails half-way may leave its object behind, which the hourly
+/// cleanup deletes once nothing points at it for an hour.
+#[tokio::test]
+#[ignore = "needs the real bucket's keys; its comment says how to run it by hand"]
+async fn the_real_bucket_keeps_what_it_is_given_until_it_is_deleted() {
+    let config = ImageStoreConfig::from_env().unwrap();
+    assert!(
+        matches!(config, ImageStoreConfig::Bucket(_)),
+        "IMAGE_STORE must be `bucket`"
+    );
+    let store = StoreAdapter::from_config(&config).unwrap();
+    let key = format!(
+        "bucket-test/{}.jpg",
+        OffsetDateTime::now_utc().unix_timestamp_nanos()
+    );
+
+    store.put(&key, BYTES.to_vec()).await.unwrap();
+    let got = store.get(&key).await;
+    let listed = store.list().await;
+    store.delete(&key).await.unwrap();
+
+    assert_eq!(got, Ok(Some(BYTES.to_vec())));
+    assert!(
+        listed.unwrap().iter().any(|object| object.key == key),
+        "{key} is not in the list"
+    );
+    assert_eq!(store.get(&key).await, Ok(None));
 }

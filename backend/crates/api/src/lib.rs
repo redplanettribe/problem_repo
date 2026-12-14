@@ -24,7 +24,7 @@ pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
 // what the memory store promises.
-pub use images::{DirectoryStore, MemoryStore, StoreAdapter};
+pub use images::{DirectoryStore, InvalidBucketSettings, MemoryStore, StoreAdapter};
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code and the email to the Operator its app sent.
@@ -39,7 +39,8 @@ pub use members::{
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{
-    Config, ConfigError, ImageStoreConfig, LoginCodeSenderConfig, OperatorAddresses, SesConfig,
+    BucketConfig, Config, ConfigError, ImageStoreConfig, LoginCodeSenderConfig, OperatorAddresses,
+    SesConfig,
 };
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{

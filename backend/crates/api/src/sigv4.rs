@@ -129,7 +129,7 @@ pub(crate) fn payload_hash(body: &[u8]) -> String {
 }
 
 /// Every byte but the unreserved characters, as `%XX` in uppercase; a space is `%20`, never `+`.
-fn uri_encode(text: &str) -> String {
+pub(crate) fn uri_encode(text: &str) -> String {
     let mut encoded = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {

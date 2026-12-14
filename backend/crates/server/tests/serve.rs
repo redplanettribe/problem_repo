@@ -1,8 +1,8 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store
-//! among it, and what `operator email-test` does without SES, the `report` command a date it
-//! cannot read, the `problem` commands a number or a reason they cannot read and
-//! `problem remove` no reason, the `member block` command a reason or a date it cannot read,
-//! and the `login unblock` command an address it cannot read.
+//! and the bucket's variables among it, and what `operator email-test` does without SES, the
+//! `report` command a date it cannot read, the `problem` commands a number or a reason they
+//! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
+//! cannot read, and the `login unblock` command an address it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -220,9 +220,8 @@ fn serve_refuses_to_start_without_an_image_store() {
 
 #[test]
 fn serve_refuses_to_start_with_an_image_store_it_does_not_know() {
-    // `memory` is the tests' store, which no variable names; `bucket` is refused until its
-    // adapter is built.
-    for value in ["", "memory", "bucket", "Directory", "s3"] {
+    // `memory` is the tests' store, which no variable names.
+    for value in ["", "memory", "Bucket", "Directory", "s3"] {
         let mut env = ALL_BUT_THE_IMAGE_STORE.to_vec();
         env.extend([
             ("IMAGE_STORE", value),
@@ -234,7 +233,7 @@ fn serve_refuses_to_start_with_an_image_store_it_does_not_know() {
         assert!(!output.status.success(), "{value:?}");
         let log = log_of(&output);
         assert!(
-            log.contains("IMAGE_STORE must be `directory`"),
+            log.contains("IMAGE_STORE must be `directory` or `bucket`"),
             "{value:?}: {log}"
         );
     }
@@ -254,6 +253,102 @@ fn serve_refuses_to_start_with_the_directory_store_and_no_directory() {
         let log = log_of(&output);
         assert!(log.contains("IMAGE_STORE_DIRECTORY must be set"), "{log}");
     }
+}
+
+/// Every variable the bucket store needs, with values no bucket knows.
+const BUCKET_VARIABLES: [(&str, &str); 4] = [
+    (
+        "IMAGE_STORE_ENDPOINT",
+        "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+    ),
+    ("IMAGE_STORE_BUCKET", "problem_repo-images-ab12c"),
+    (
+        "IMAGE_STORE_ACCESS_KEY_ID",
+        "0123456789abcdef0123456789abcdef",
+    ),
+    (
+        "IMAGE_STORE_SECRET_ACCESS_KEY",
+        "not-a-real-secret-of-the-bucket",
+    ),
+];
+
+/// Every variable `serve` reads, with the bucket store and the bucket's variables `with`.
+fn with_the_bucket_store<'a>(
+    with: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Vec<(&'a str, &'a str)> {
+    let mut env = ALL_BUT_THE_IMAGE_STORE.to_vec();
+    env.push(("IMAGE_STORE", "bucket"));
+    env.extend(with);
+    env
+}
+
+#[test]
+fn serve_refuses_to_start_with_the_bucket_store_when_one_of_its_variables_is_missing() {
+    for (missing, _) in BUCKET_VARIABLES {
+        let env = with_the_bucket_store(
+            BUCKET_VARIABLES
+                .into_iter()
+                .filter(|(name, _)| *name != missing),
+        );
+
+        let output = serve(&env);
+
+        assert!(!output.status.success(), "{missing}");
+        let log = log_of(&output);
+        assert!(log.contains(&format!("{missing} must be set")), "{log}");
+    }
+}
+
+#[test]
+fn serve_refuses_to_start_with_the_bucket_store_when_one_of_its_variables_is_empty() {
+    for (empty, _) in BUCKET_VARIABLES {
+        let env = with_the_bucket_store(
+            BUCKET_VARIABLES
+                .into_iter()
+                .map(|(name, value)| (name, if name == empty { "" } else { value })),
+        );
+
+        let output = serve(&env);
+
+        assert!(!output.status.success(), "{empty}");
+        let log = log_of(&output);
+        assert!(log.contains(&format!("{empty} must be set")), "{log}");
+    }
+}
+
+#[test]
+fn serve_refuses_to_start_with_the_bucket_store_at_an_endpoint_that_is_not_an_https_origin() {
+    let env = with_the_bucket_store(BUCKET_VARIABLES.into_iter().map(|(name, value)| {
+        if name == "IMAGE_STORE_ENDPOINT" {
+            (
+                name,
+                "http://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+            )
+        } else {
+            (name, value)
+        }
+    }));
+
+    let output = serve(&env);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("IMAGE_STORE_ENDPOINT is not an https:// origin"),
+        "{log}"
+    );
+}
+
+#[test]
+fn the_bucket_store_starts_with_every_one_of_its_variables_and_logs_no_secret() {
+    let output = serve(&with_the_bucket_store(BUCKET_VARIABLES));
+
+    assert_only_the_database_stopped_it(&output);
+    assert!(
+        !log_of(&output).contains("not-a-real-secret-of-the-bucket"),
+        "{}",
+        log_of(&output)
+    );
 }
 
 #[test]

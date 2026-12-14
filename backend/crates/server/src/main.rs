@@ -382,7 +382,7 @@ async fn operator_pool() -> anyhow::Result<(PgPool, BlockListKey)> {
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let email_sender = SenderAdapter::from_config(&config.login_code_sender)?;
-    let image_store = StoreAdapter::from_config(&config.image_store);
+    let image_store = StoreAdapter::from_config(&config.image_store)?;
 
     // Connect lazily: after startup, a database blip fails readiness, not the process.
     let pool = PgPoolOptions::new()

@@ -5,4 +5,4 @@
 
 mod infrastructure;
 
-pub use infrastructure::{DirectoryStore, MemoryStore, StoreAdapter};
+pub use infrastructure::{DirectoryStore, InvalidBucketSettings, MemoryStore, StoreAdapter};
