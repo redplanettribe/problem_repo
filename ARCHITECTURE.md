@@ -252,6 +252,9 @@ crates/domain/src/
                            and its unit tests
       remove_avatar.rs     remove_avatar: any Member, Blocked or not, clears their Avatar, then
                            its object is deleted; and its unit tests
+      avatar_object.rs     delete_avatar_object: an Avatar's object deleted once nothing points
+                           at it, which setting, removing and leaving share; a store that fails
+                           fails nothing
       may_write.rs         may_write: the one place that answers whether a Member may write,
                            which every write asks: not while a block on one of their Logins is
                            in force; and its unit tests

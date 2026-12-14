@@ -1,5 +1,5 @@
+use super::avatar_object::delete_avatar_object;
 use super::ports::{AvatarRepository, RepositoryError};
-use super::set_avatar::delete_object;
 use crate::images::application::ObjectStore;
 use crate::members::MemberId;
 
@@ -31,7 +31,7 @@ where
     let Some(key) = avatars.remove_avatar(member_id).await? else {
         return Ok(false);
     };
-    delete_object(store, &key).await;
+    delete_avatar_object(store, &key).await;
     Ok(true)
 }
 

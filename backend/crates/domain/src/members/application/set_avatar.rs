@@ -1,5 +1,6 @@
 use time::OffsetDateTime;
 
+use super::avatar_object::delete_avatar_object;
 use super::may_write::may_write;
 use super::ports::{
     AvatarRepository, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, RepositoryError,
@@ -122,12 +123,12 @@ where
         Ok(replaced) => replaced,
         Err(refused) => {
             // Nothing points at it; the cleanup would find it, but there is no need to wait.
-            delete_object(store, &key).await;
+            delete_avatar_object(store, &key).await;
             return Err(refused.into());
         }
     };
     if let Some(previous) = &replaced.previous {
-        delete_object(store, previous).await;
+        delete_avatar_object(store, previous).await;
     }
     if let Some(cap) = replaced.fills_site_cap {
         // A failed email fails nothing: the sender logged why, and the Avatar stands.
@@ -139,13 +140,6 @@ where
         key,
         fills_site_cap: replaced.fills_site_cap,
     })
-}
-
-/// Deletes the object of the **Avatar** keyed `key`, once nothing points at it. A store that
-/// fails fails nothing here: the adapter logged why, and the hourly cleanup deletes what it
-/// left (ADR 0024).
-pub(super) async fn delete_object<S: ObjectStore>(store: &S, key: &AvatarKey) {
-    let _ = store.delete(&key.object()).await;
 }
 
 #[cfg(test)]

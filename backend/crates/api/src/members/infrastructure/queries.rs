@@ -57,6 +57,7 @@ pub async fn member_with_username(
 /// A **Member** as their **Public page** shows them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NamedMember {
+    /// Their internal identity, which their Problems are posted by.
     pub id: MemberId,
     /// Their **Username** as they typed it.
     pub username: Username,

@@ -5,6 +5,7 @@
 
 mod accept_privacy_notice;
 mod authenticate;
+mod avatar_object;
 mod become_member;
 mod block_member;
 mod block_member_hiding_posts;

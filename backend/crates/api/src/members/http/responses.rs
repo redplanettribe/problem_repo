@@ -72,19 +72,22 @@ pub struct AvatarSettingResponse {
 }
 
 impl AvatarSettingResponse {
-    /// For a Member who is `blocked` or not, whom the upload `cap` refuses one more change, if
-    /// one does. A block comes first, as the change checks it before it reads the file and the
-    /// caps after.
-    pub fn new(blocked: bool, cap: Option<CapReached>) -> Self {
-        let (refusal, wait) = match (blocked, cap) {
-            (true, _) => (Some(AvatarSettingRefusalResponse::Blocked), None),
-            (false, None) => (None, None),
+    /// For a **Blocked** Member, whom the change refuses before it reads the file or the caps.
+    pub const fn blocked() -> Self {
+        Self {
+            refusal: Some(AvatarSettingRefusalResponse::Blocked),
+            wait: None,
+        }
+    }
+
+    /// For a Member who may write, whom the upload `cap` refuses one more change, if one does.
+    pub fn capped(cap: Option<CapReached>) -> Self {
+        let (refusal, wait) = match cap {
+            None => (None, None),
             // `/perfil` says to try later, as the route's answer carries no wait either.
-            (false, Some(CapReached::SiteWide(_))) => {
-                (Some(AvatarSettingRefusalResponse::SiteWide), None)
-            }
-            // AVATAR_CHANGE_CAPS allows 3 a day, the first day too, and none by the minute.
-            (false, Some(reached)) => (
+            Some(CapReached::SiteWide(_)) => (Some(AvatarSettingRefusalResponse::SiteWide), None),
+            // Every cap of the Member's is the daily one (AVATAR_CHANGE_CAPS).
+            Some(reached) => (
                 Some(AvatarSettingRefusalResponse::PerDay),
                 Some(WaitResponse::from(reached.wait())),
             ),

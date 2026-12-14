@@ -13,7 +13,7 @@ use domain::members::application::{
     CodeChecked, ConsentRequest, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent,
     MembershipRequest, PrivacyNoticeAccepted, SendLoginCodeError, SetAvatarError, SetAvatarRequest,
 };
-use domain::members::{AvatarKey, EmailAddress, LoginCode, LoginDestination, MemberId};
+use domain::members::{AvatarKey, EmailAddress, LoginCode, LoginDestination, Member, MemberId};
 use domain::problems::CapReached;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -90,22 +90,28 @@ async fn me(
 ) -> Result<Json<CurrentMemberResponse>, AppError> {
     let email = infrastructure::login_email(&state.pool, member.id()).await?;
     let avatar = infrastructure::avatar_of(&state.pool, member.id()).await?;
-    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
-    let now = OffsetDateTime::now_utc();
-    let blocked = !application::may_write(&members, member.id(), now).await?;
-    // Only a Member who may write is told of the caps, as the change judges them after the
-    // block.
-    let cap = if blocked {
-        None
-    } else {
-        avatar_change_cap_reached(&state.pool, &member, now).await?
-    };
+    let setting = avatar_setting(&state, &member).await?;
     Ok(Json(CurrentMemberResponse::new(
         &member,
         email,
         avatar.as_ref(),
-        AvatarSettingResponse::new(blocked, cap),
+        setting,
     )))
+}
+
+/// Whether `member` may set an **Avatar** now, judged in the order the change judges it: the
+/// block first, then the caps.
+async fn avatar_setting(
+    state: &AppState,
+    member: &Member,
+) -> Result<AvatarSettingResponse, AppError> {
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let now = OffsetDateTime::now_utc();
+    if !application::may_write(&members, member.id(), now).await? {
+        return Ok(AvatarSettingResponse::blocked());
+    }
+    let cap = avatar_change_cap_reached(&state.pool, member, now).await?;
+    Ok(AvatarSettingResponse::capped(cap))
 }
 
 /// Logs the Member out of this device only, then sends the browser to the home page.

@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
+use super::avatar_object::delete_avatar_object;
 use super::ports::{MemberRepository, RepositoryError};
-use super::set_avatar::delete_object;
 use crate::images::application::ObjectStore;
 use crate::members::MemberId;
 
@@ -42,7 +42,7 @@ where
         return Ok(false);
     };
     if let Some(avatar) = &erased.avatar {
-        delete_object(store, avatar).await;
+        delete_avatar_object(store, avatar).await;
     }
     Ok(true)
 }
