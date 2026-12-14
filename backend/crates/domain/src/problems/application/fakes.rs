@@ -226,13 +226,10 @@ impl InMemoryProblems {
             .map(|(_, at)| *at)
             .collect();
         cap.judge(&created, new.len())?;
-        for folded in new {
-            self.tags.borrow_mut().insert(folded);
-            self.tag_creations.borrow_mut().push((member_id, now));
-        }
-        for tag in tags.as_slice() {
-            self.tags.borrow_mut().insert(tag.folded().to_owned());
-        }
+        let mut rows = self.tags.borrow_mut();
+        rows.extend(tags.as_slice().iter().map(|tag| tag.folded().to_owned()));
+        let mut log = self.tag_creations.borrow_mut();
+        log.extend(new.iter().map(|_| (member_id, now)));
         Ok(())
     }
 

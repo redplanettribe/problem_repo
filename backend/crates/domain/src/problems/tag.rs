@@ -153,7 +153,9 @@ impl Tags {
     }
 
     /// `tags` with each repeat merged into the first that folds alike, which keeps its
-    /// spelling, without complaint.
+    /// spelling, without complaint. None is marked as reached by a merge: only
+    /// [`TagRulings::judge`](crate::problems::TagRulings::judge) marks them, so a form's Tags
+    /// are built there.
     ///
     /// The six are counted after the merge, so the caller that follows a merged **Tag** to its
     /// target (spec #311) counts what the **Problem** would carry by building these again.
@@ -202,9 +204,14 @@ impl Tags {
     /// are, in the order first written. A Tag the form reached by following a merge is never
     /// counted, even when it was also typed as it is.
     pub fn countable(&self) -> impl Iterator<Item = &Tag> {
-        self.tags
-            .iter()
-            .filter(|tag| !self.merge_targets.contains(tag.folded()))
+        self.tags.iter().filter(|tag| self.counts(tag.folded()))
+    }
+
+    /// Whether the **Tag** folded as `folded` is one of these and the cap on new Tags may
+    /// count it, as [`Tags::countable`] answers.
+    #[must_use]
+    pub fn counts(&self, folded: &str) -> bool {
+        !self.merge_targets.contains(folded) && self.tags.iter().any(|tag| tag.folded() == folded)
     }
 }
 

@@ -742,14 +742,14 @@ async fn file_under(
 }
 
 /// Puts `tags` on the **Problem** `problem_id`, creating each **Tag** nobody has used yet, and
-/// answers how many of those it created the cap on new Tags counts: a Tag the form reached by
-/// following a merge gets its row if it has none, but is never counted (see
-/// [`Tags::countable`]).
+/// answers how many of the Tags it created count toward the cap on new Tags: a Tag the form
+/// reached by following a merge gets its row if it has none, but never counts (see
+/// [`Tags::counts`]).
 ///
 /// A Tag that exists keeps its row and display form, whatever spelling was typed. Of two
 /// transactions creating the same Tag at once, the second waits on the unique folded form and,
-/// once the first commits, reuses its row, so only the first counts it as created; the id is
-/// issued here, never by the database.
+/// once the first commits, reuses its row, so only the first may count it as created; the id
+/// is issued here, never by the database.
 async fn tag_with(
     connection: &mut PgConnection,
     problem_id: Uuid,
@@ -784,7 +784,7 @@ async fn tag_with(
     .await?;
     let created = rows
         .iter()
-        .filter(|row| row.created && tags.countable().any(|tag| tag.folded() == row.folded))
+        .filter(|row| row.created && tags.counts(&row.folded))
         .count();
     let tag_ids: Vec<Uuid> = rows.into_iter().map(|row| row.id).collect();
     sqlx::query!(

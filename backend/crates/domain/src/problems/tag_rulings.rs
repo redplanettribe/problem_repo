@@ -55,16 +55,17 @@ impl TagRulings {
         let mut carried = Vec::with_capacity(typed.len());
         let mut reached = Vec::new();
         for tag in typed {
-            let target = self.followed(&tag);
-            if self.refuses(&tag) || self.refuses(&target) {
+            let merged_into = self.merged.get(tag.folded());
+            let target = merged_into.unwrap_or(&tag);
+            if self.refuses(&tag) || self.refuses(target) {
                 return Err(TagError::Unavailable {
                     tag: tag.display().to_owned(),
                 });
             }
-            if self.merged.contains_key(tag.folded()) {
+            if let Some(target) = merged_into {
                 reached.push(target.clone());
             }
-            carried.push(target);
+            carried.push(target.clone());
         }
         Ok(Tags::new(carried)?.reached_by_merge(&reached))
     }
