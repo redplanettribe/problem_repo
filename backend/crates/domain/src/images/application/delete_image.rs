@@ -37,9 +37,9 @@ pub enum DeleteImageError {
 pub async fn delete_image<I, S>(
     images: &I,
     store: &S,
-    member_id: MemberId,
     number: i64,
     key: &ImageKey,
+    member_id: MemberId,
     now: OffsetDateTime,
 ) -> Result<(), DeleteImageError>
 where
@@ -80,7 +80,7 @@ mod tests {
         member(2, "beto").id()
     }
 
-    /// When Beto deletes.
+    /// A day after Beto posted.
     fn later() -> OffsetDateTime {
         NOW + Duration::days(1)
     }
@@ -90,7 +90,6 @@ mod tests {
         image(1000).key
     }
 
-    /// The key of the second.
     fn second_key() -> ImageKey {
         image(1001).key
     }
@@ -113,7 +112,7 @@ mod tests {
         member_id: MemberId,
         key: &ImageKey,
     ) -> Result<(), DeleteImageError> {
-        block_on(delete_image(images, store, member_id, 1, key, later()))
+        block_on(delete_image(images, store, 1, key, member_id, later()))
     }
 
     fn keys_held(images: &InMemoryImages) -> Vec<ImageKey> {

@@ -559,7 +559,7 @@ export interface paths {
          *     plain HTML form, so every answer but a cross-site request or an address that names no
          *     Problem or no Image is a `303`. The Member deletes whether they are Blocked or not, and
          *     whether the Problem is Hidden or not; there is no undo. The Image is gone from the
-         *     Problem's read and both its addresses answer `404` at once, its two files are deleted from
+         *     Problem's read and both its addresses answer `404` at once, its two objects are deleted from
          *     the store, and the Problem is marked edited; it still counts toward the Member's uploads of
          *     the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
          *     `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member

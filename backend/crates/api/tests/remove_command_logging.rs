@@ -87,4 +87,5 @@ async fn a_maintainers_removal_is_logged_with_the_number_the_reason_and_the_coun
     assert_eq!(removal["reason"], "personal-data");
     assert_eq!(removal["votes"], 1);
     assert_eq!(removal["reports"], 1);
+    assert_eq!(removal["images"], 0);
 }

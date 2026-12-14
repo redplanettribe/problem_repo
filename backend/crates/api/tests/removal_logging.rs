@@ -60,4 +60,5 @@ async fn a_removal_is_logged_with_the_member_and_the_number_and_never_the_text(p
         .unwrap_or_else(|| panic!("the removal is logged: {logs}"));
     assert_eq!(removal["member_id"], ana.member.id().to_string().as_str());
     assert_eq!(removal["number"], 1);
+    assert_eq!(removal["images"], 0);
 }

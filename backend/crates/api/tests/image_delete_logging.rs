@@ -1,7 +1,7 @@
 //! What deleting an **Image** leaves in the logs when the store fails to delete its objects,
 //! through the router and the same subscriber the `backend` binary installs, writing to a
-//! buffer: the deletion stands, and each object left for the hourly cleanup is logged with its
-//! key.
+//! buffer: the deletion stands and is logged with the Member, the number and the key, and
+//! each object left for the hourly cleanup is logged with its key.
 //!
 //! A binary of its own with one test: the subscriber is the test thread's default, and tracing
 //! caches per call site whether anything listens, so tests running beside it on other threads
@@ -23,9 +23,7 @@ use common::{Buffer, NODE_PEER, Site, from_the_site, logged_in_member};
 const KEY: &str = "0123456789abcdef0123456789abcdef";
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_store_that_fails_to_delete_is_logged_with_each_object_and_the_deletion_stands(
-    pool: PgPool,
-) {
+async fn a_deletion_is_logged_and_so_is_each_object_a_failing_store_left(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     sqlx::query(
         "WITH problem AS (
@@ -88,4 +86,13 @@ async fn a_store_that_fails_to_delete_is_logged_with_each_object_and_the_deletio
     for line in &failed {
         assert_eq!(line["operation"], "delete", "{logs}");
     }
+    let deleted = buffer
+        .lines()
+        .into_iter()
+        .find(|line| line["message"] == "a Member deleted an Image")
+        .unwrap_or_else(|| panic!("the deletion is logged: {logs}"));
+    assert_eq!(deleted["member_id"], ana.member.id().to_string().as_str());
+    assert_eq!(deleted["number"], 1);
+    assert_eq!(deleted["key"], KEY);
+    assert_eq!(deleted["level"], "info");
 }
