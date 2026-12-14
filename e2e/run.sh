@@ -486,6 +486,154 @@ open_page /problemas/4
 expect_page '<a href="/problemas?etiqueta=alumbrado+p%C3%BAblico">alumbrado público</a>' 'Tag "alumbrado público" linking to its encoded address'
 pass
 
+# The row of Categories on the page fetched last: the address of each link, decoded, then its
+# text, one link per line, "Todas" first; a link marked current is prefixed with `*`.
+category_row() {
+    local row whole link text
+    row="${E2E_BODY#*<nav class=\"category-row\" aria-label=\"Categorías\">}"
+    [[ "${row}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no row of Categories"
+    row="${row%%</nav>*}"
+    while [[ "${row}" =~ (<a[^>]*>)([^<]*)\</a\> ]]; do
+        # Kept before `has_attribute`, whose own match replaces BASH_REMATCH.
+        whole="${BASH_REMATCH[0]}" link="${BASH_REMATCH[1]}" text="${BASH_REMATCH[2]}"
+        if has_attribute "${link}" aria-current; then printf '*'; fi
+        printf '%s %s\n' "$(attribute "${link}" href)" "${text}"
+        row="${row#*"${whole}"}"
+    done
+}
+
+# `*`, the row's mark of the current link, when $1 is $2.
+current_if() {
+    if [[ "$1" == "$2" ]]; then printf '*'; fi
+}
+
+# The row of the page fetched last links "Todas" to $3, then the twelve Categories in the
+# list's order, each to the list it narrows to with $1 after its `categoria` (`&orden=votos`,
+# say), and marks the one whose slug is $2 ("" for "Todas") as current.
+expect_category_row() {
+    local slug expected
+    expected="$(current_if "" "$2")$3"
+    for slug in ${CATEGORIES}; do
+        expected+=$'\n'"$(current_if "${slug}" "$2")/problemas?categoria=${slug}$1"
+    done
+    [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
+        fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
+    [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
+}
+
+# The canonical address of a narrowed list, as the site's origin writes it.
+site_origin="${home_canonical%/}"
+NO_CARD_OF_6='id="problema-6"'
+
+check "the home list shows the row of Categories with \"Todas\" marked, each link keeping orden and dropping pagina"
+open_page "/?orden=votos&pagina=2"
+expect_category_row "&orden=votos" "" "/?orden=votos"
+open_page /
+expect_category_row "" "" "/"
+[[ "$(category_row | sed -n 2p)" == "/problemas?categoria=movilidad Movilidad y transporte" ]] ||
+    fail "the row's first Category on / is \"$(category_row | sed -n 2p)\""
+pass
+
+check "following a Category's link from the home list shows its Problems under its name, the run's Problem and not one of another Category"
+movilidad="$(category_row | sed -n 's#^\(/problemas?categoria=movilidad\) .*#\1#p')"
+open_page "${movilidad}"
+[[ "${E2E_PAGE}" == "/problemas?categoria=movilidad" ]] || fail "the row's link opened ${E2E_PAGE}"
+expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
+expect_page '<title>Movilidad y transporte · Problemas | Problem Repository</title>' 'title "Movilidad y transporte · Problemas"'
+[[ "${E2E_BODY}" != *'<p>Lo que necesitan las personas de Quito.</p>'* ]] || fail "${E2E_PAGE} shows the home list's intro"
+expect_category_row "" movilidad "/"
+expect_page "${card}" "card of Problem ${number}, filed under Movilidad y transporte"
+# The seed's 6 is filed under "Agua y servicios básicos" alone.
+[[ "${E2E_BODY}" != *"${NO_CARD_OF_6}"* ]] || fail "${E2E_PAGE} shows the seed's Problem 6, of another Category"
+pass
+
+check "a Category's list holding a Problem is indexable and canonical to itself without orden or pagina, and in the sitemap"
+for page in "/problemas?categoria=movilidad" "/problemas?categoria=movilidad&orden=votos&pagina=1"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${page} is not indexable"
+    [[ "$(canonical)" == "${site_origin}/problemas?categoria=movilidad" ]] ||
+        fail "${page}'s canonical link is \"$(canonical)\", not ${site_origin}/problemas?categoria=movilidad"
+done
+expect_page '<a href="/problemas?categoria=movilidad">Más recientes</a>' '"Más recientes" keeping the Category'
+expect_page '<a aria-current="page" href="/problemas?categoria=movilidad&amp;orden=votos">Más votados</a>' '"Más votados" marked current, keeping the Category'
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+expect_page "<loc>${site_origin}/problemas?categoria=movilidad</loc>" "address of the list of Movilidad y transporte"
+pass
+
+check "a Tag followed from the Problem's page narrows the list in any spelling, says so with \"Quitar\", and is noindex and out of the sitemap"
+open_page "${problem}"
+tag_link="$(sed -n "s#.*<a href=\"\(/problemas?etiqueta=prueba+${run}\)\">prueba ${run}</a>.*#\1#p" <<<"${E2E_BODY}")"
+[[ -n "${tag_link}" ]] || fail "${problem} shows no link of the Tag \"prueba ${run}\""
+open_page "${tag_link}"
+expect_page "${NOINDEX}" 'noindex, follow'
+expect_page "<p class=\"list-narrowed-by\">Con la etiqueta «prueba ${run}». <a href=\"/\">Quitar</a></p>" "line \"Con la etiqueta «prueba ${run}».\" with \"Quitar\" leading to /"
+expect_page "${card}" "card of Problem ${number}, which carries the Tag"
+[[ "$(card_numbers)" == "${number}" ]] || fail "${E2E_PAGE} shows other cards than Problem ${number}'s: $(card_numbers)"
+expect_category_row "&etiqueta=prueba+${run}" "" "/problemas?etiqueta=prueba+${run}"
+open_page "/problemas?etiqueta=PRUEBA+${run}&orden=votos"
+expect_page "Con la etiqueta «prueba ${run}». <a href=\"/?orden=votos\">Quitar</a>" "the Tag in its display form, and \"Quitar\" keeping the order"
+expect_page "${card}" "card of Problem ${number}"
+request GET /sitemap.xml
+[[ "${E2E_BODY}" != *etiqueta* ]] || fail "/sitemap.xml lists a Tag's list"
+pass
+
+check "a Category and a Tag combine, with orden=votos, and \"Quitar\" keeps the Category and the order"
+open_page "/problemas?categoria=movilidad&etiqueta=Buses&orden=votos"
+expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
+expect_page '<p class="list-narrowed-by">Con la etiqueta «buses». <a href="/problemas?categoria=movilidad&amp;orden=votos">Quitar</a></p>' 'line of the Tag with "Quitar" keeping the Category and the order'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/problemas?categoria=movilidad&amp;etiqueta=buses" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_category_row "&etiqueta=buses&orden=votos" movilidad "/problemas?etiqueta=buses&orden=votos"
+expect_page '<a aria-current="page" href="/problemas?categoria=movilidad&amp;etiqueta=buses&amp;orden=votos">Más votados</a>' '"Más votados" marked current, keeping both'
+expect_page "${card}" "card of Problem ${number}, filed under Movilidad y transporte with the Tag buses"
+# The seed's 1 and 18 are filed under movilidad with buses; its 13 under movilidad without.
+expect_page 'id="problema-1"' "the seed's Problem 1"
+expect_page 'id="problema-18"' "the seed's Problem 18"
+[[ "${E2E_BODY}" != *'id="problema-13"'* ]] || fail "${E2E_PAGE} shows the seed's 13, which carries no Tag buses"
+# A press of a pill on a narrowed list names no list to come back to, so it lands on the
+# Problem's page.
+look_within "${CARD[@]}"
+read_form
+! form_has desde || fail "the pill of Problem ${number} on a narrowed list sends desde"
+pass
+
+# The seed files under economia only its Hidden 3.
+check "a Category with no Problem, or none with the Tag, shows the empty sentence and \"Publicar un Problema\", noindex and out of the sitemap"
+for page in "/problemas?categoria=economia" "/problemas?categoria=seguridad&etiqueta=buses"; do
+    open_page "${page}"
+    expect_page '<h2 id="empty-state-title">Todavía no hay Problemas en esta categoría.</h2>' 'sentence "Todavía no hay Problemas en esta categoría."'
+    expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
+    expect_page "${NOINDEX}" 'noindex, follow'
+    [[ -n "$(category_row)" ]] || fail "${page} shows no row of Categories"
+done
+request GET /sitemap.xml
+[[ "${E2E_BODY}" != *'categoria=economia'* ]] || fail "/sitemap.xml lists the empty list of economia"
+pass
+
+check "/problemas with neither a Category nor a Tag redirects to the home list in its order"
+request GET /problemas
+[[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == / ]] ||
+    fail "/problemas answered ${E2E_STATUS} to ${E2E_LOCATION}"
+request GET "/problemas?orden=votos&pagina=2"
+[[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/?orden=votos" ]] ||
+    fail "/problemas?orden=votos&pagina=2 answered ${E2E_STATUS} to ${E2E_LOCATION}"
+pass
+
+# The seed: "mercados populares" only on the Hidden 3, `groseria` refused, `huecos` merged away.
+check "an unknown Category, a Tag no visible Problem carries, a parameter twice or empty, and a pagina past the last show the 404 page"
+for page in "/problemas?categoria=nada" "/problemas?etiqueta=mercados+populares" "/problemas?etiqueta=groseria" \
+    "/problemas?etiqueta=huecos" "/problemas?etiqueta=nunca-${run}" "/problemas?categoria=movilidad&etiqueta=nunca-${run}" \
+    "/problemas?categoria=" "/problemas?categoria=movilidad&categoria=salud" "/problemas?categoria=movilidad&pagina=2"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+    # The page's body may come in its React payload; its title is always in the HTML.
+    [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||
+        fail "${page} is not the site's 404 page"
+done
+pass
+
 # The poster's Public page: the Username this run picked is already in its folded form.
 public_page="/miembros/${username}"
 OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'

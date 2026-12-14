@@ -64,7 +64,8 @@ pass() {
 }
 
 # The HTML entities React writes in an attribute or a text, decoded. `&amp;` goes last, so an
-# encoded entity is not decoded twice.
+# encoded entity is not decoded twice; its `&` is escaped, since bash 5.2 reads a bare one in a
+# replacement as the text matched.
 html_decode() {
     local text="$1"
     text="${text//&quot;/\"}"
@@ -72,7 +73,7 @@ html_decode() {
     text="${text//&#39;/\'}"
     text="${text//&lt;/<}"
     text="${text//&gt;/>}"
-    text="${text//&amp;/&}"
+    text="${text//&amp;/\&}"
     printf '%s' "${text}"
 }
 

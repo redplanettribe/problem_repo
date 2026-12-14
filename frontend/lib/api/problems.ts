@@ -105,22 +105,29 @@ export type ListOrder = NonNullable<
   NonNullable<paths["/api/v1/problems"]["get"]["parameters"]["query"]>["order"]
 >;
 
+/** What narrows the list: the slug of a Category, a Tag in any spelling, or both. */
+export type ListNarrowing = { category?: string; tag?: string };
+
 /**
  * Page `page` of the Problems in `order`, 20 to a page, each with its count of Votes and whether
  * the Member whose request is being rendered holds one, the API knowing who asks from the
- * cookies the client forwards.
+ * cookies the client forwards; with `narrowing`, only those filed under its Category and
+ * carrying its Tag, and the answer names both as the API reads them.
  *
- * A network failure rejects and an error status throws. Either way the error page renders,
- * because an empty list would claim there are no Problems.
+ * Null when the API answers 404: a Category it does not hold, or a Tag no visible Problem
+ * carries. Any other failure throws, so the error page renders, because an empty list would
+ * claim there are no Problems.
  */
 export async function listProblems(
   order: ListOrder,
   page: number,
-): Promise<ProblemListPage> {
+  narrowing: ListNarrowing = {},
+): Promise<ProblemListPage | null> {
   const { data, response } = await api.GET("/api/v1/problems", {
-    params: { query: { order, page } },
+    params: { query: { order, page, ...narrowing } },
     cache: "no-store",
   });
+  if (response.status === 404) return null;
   if (!data) {
     throw new Error(`Listing Problems answered ${response.status}`);
   }

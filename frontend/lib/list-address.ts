@@ -1,6 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import {
+  type ListNarrowing,
   type ListOrder,
   type ProblemListPage,
   listProblems,
@@ -8,73 +9,118 @@ import {
 import { lastPageOf, pageNumber } from "@/lib/page-number";
 
 /**
- * Which list of Problems an address shows, apart from its page: the order today. Every link
- * that keeps the list and changes the page or the order is built from this, so what narrows
- * a list later joins it here and the links carry it without being rewritten.
+ * Which list of Problems an address shows, apart from its page: the order, and what narrows it,
+ * the slug of a Category and a Tag in its display form. Every link that keeps the list and
+ * changes the page, the order or what narrows it is built from this, so each carries the rest.
  */
-export type ListView = { order: ListOrder };
+export type ListView = { order: ListOrder } & ListNarrowing;
 
 /** The order an `orden` in the query names: by Votes for `votos`, and newest first for any other. */
 export function listOrderOf(orden: string | string[] | undefined): ListOrder {
   return orden === "votos" ? "votes" : "newest";
 }
 
-/**
- * The address of page `page` of `view`, as the order links and the page links write it: the
- * newest first and page 1 are the address without `orden` and without `pagina`, so each page
- * has one address.
- */
-export function listPath(view: ListView, page = 1): string {
-  const query = new URLSearchParams();
-  if (view.order === "votes") query.set("orden", "votos");
-  if (page > 1) query.set("pagina", String(page));
-  const search = query.toString();
-  return search === "" ? "/" : `/?${search}`;
-}
-
 // The address of the list narrowed by a Category or a Tag (ADR 0026); the home list is `/`.
 const NARROWED_LIST_PATH = "/problemas";
 
 /**
- * The list narrowed by what `narrowing` names: the slug of a Category, or a Tag in its display
- * form, which `?etiqueta=` matches folded. A link from a Problem to its Category's or Tag's
- * list starts that list afresh, with no order or page, so it needs no `ListView`; it is built
- * here so a Tag with a space or an accent is always encoded the one way.
+ * The address of page `page` of `view`, as the row of Categories, the order links and the page
+ * links write it: at `/` when nothing narrows it and at /problemas when something does, the
+ * Tag in its display form, encoded by URLSearchParams (a space is `+`). The newest first and
+ * page 1 are the address without `orden` and without `pagina`, so each page has one address.
+ */
+export function listPath(view: ListView, page = 1): string {
+  const query = new URLSearchParams();
+  if (view.category !== undefined) query.set("categoria", view.category);
+  if (view.tag !== undefined) query.set("etiqueta", view.tag);
+  if (view.order === "votes") query.set("orden", "votos");
+  if (page > 1) query.set("pagina", String(page));
+  const search = query.toString();
+  const narrowed = view.category !== undefined || view.tag !== undefined;
+  const path = narrowed ? NARROWED_LIST_PATH : "/";
+  return search === "" ? path : `${path}?${search}`;
+}
+
+/**
+ * The list narrowed by what `narrowing` names, newest first: a link from a Problem to its
+ * Category's or its Tag's list starts that list afresh, with no order or page.
  */
 export function narrowedListPath(
   narrowing: { category: string } | { tag: string },
 ): string {
-  const query = new URLSearchParams(
-    "category" in narrowing
-      ? { categoria: narrowing.category }
-      : { etiqueta: narrowing.tag },
-  );
-  return `${NARROWED_LIST_PATH}?${query}`;
+  return listPath({ order: "newest", ...narrowing });
 }
 
 /**
- * Page `page` of `view`, read once per request for the metadata and the page. A page past the
- * last is the 404 page, thrown before anything renders, as /buscar's is; an empty list has its
- * one page.
+ * Page `page` of `view`, read once per request for the metadata and the page. What the API
+ * answers 404 for (a Category it does not hold, a Tag no visible Problem carries) and a page
+ * past the last are the 404 page, thrown before anything renders, as /buscar's is; an empty
+ * list has its one page.
  */
 export function listAt(view: ListView, page: number): Promise<ProblemListPage> {
   // React's cache tells its arguments apart by identity, so the view goes in as its fields.
-  return readListOnce(view.order, page);
+  return readListOnce(view.order, page, view.category, view.tag);
 }
 
 const readListOnce = cache(
-  async (order: ListOrder, page: number): Promise<ProblemListPage> => {
-    const list = await listProblems(order, page);
-    if (page > lastPageOf(list)) notFound();
+  async (
+    order: ListOrder,
+    page: number,
+    category: string | undefined,
+    tag: string | undefined,
+  ): Promise<ProblemListPage> => {
+    const list = await listProblems(order, page, { category, tag });
+    if (list === null || page > lastPageOf(list)) notFound();
     return list;
   },
 );
 
-/** The view and the page an address's query names, and that page of the list. */
+type Query = Record<string, string | string[] | undefined>;
+
+/** The home list's view and page an address's query names, and that page of the list. */
 export async function listOf(
-  query: Record<string, string | string[] | undefined>,
+  query: Query,
 ): Promise<{ view: ListView; page: number; list: ProblemListPage }> {
   const view = { order: listOrderOf(query.orden) };
   const page = pageNumber(query.pagina);
   return { view, page, list: await listAt(view, page) };
+}
+
+/**
+ * The narrowed list an address at /problemas names, and that page of it. With neither
+ * `categoria` nor `etiqueta` there is nothing to narrow, so it redirects to the home list in
+ * the same order. A parameter given twice, or empty, names nothing a list is narrowed by, and is
+ * the 404 page.
+ *
+ * The view it answers names the Tag as the API displays it, whatever spelling was asked for,
+ * so every link the page writes carries the display form.
+ */
+export async function narrowedListOf(
+  query: Query,
+): Promise<{ view: ListView; page: number; list: ProblemListPage }> {
+  const order = listOrderOf(query.orden);
+  if (query.categoria === undefined && query.etiqueta === undefined) {
+    redirect(listPath({ order }));
+  }
+  const page = pageNumber(query.pagina);
+  const list = await listAt(
+    {
+      order,
+      category: oneValue(query.categoria),
+      tag: oneValue(query.etiqueta),
+    },
+    page,
+  );
+  const view = {
+    order,
+    category: list.category?.slug,
+    tag: list.tag ?? undefined,
+  };
+  return { view, page, list };
+}
+
+function oneValue(value: string | string[] | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value === "") notFound();
+  return value;
 }

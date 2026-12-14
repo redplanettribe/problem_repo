@@ -1,16 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
-import { PageLinks } from "@/components/page-links";
 import { currentMember } from "@/lib/api/members";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
-import { listOf, listPath } from "@/lib/list-address";
+import { listOf } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
-import { lastPageOf } from "@/lib/page-number";
-import { EmptyState } from "./_components/empty-state";
-import { OrderLinks } from "./_components/order-links";
-import { ProblemList } from "@/components/problem-list";
+import { ListPage } from "./_components/list-page";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -58,7 +53,6 @@ export default async function HomePage({
     currentMember(),
     getTranslations("HomePage"),
   ]);
-  const byVotes = view.order === "votes";
   // Where the API lands a Member who just removed a Problem they posted, consent or not: the
   // notice that it worked is theirs to read, so a Member on an older consent is let through with
   // this outcome and sent to the re-consent page without it (lib/consent.ts). Typed by hand, the
@@ -86,43 +80,21 @@ export default async function HomePage({
   const voteBlocked = member !== null && query.error === "voto-bloqueado";
 
   return (
-    <main className="page">
-      {notice && (
-        <p className="form-status" role="status">
-          {notice}
-        </p>
-      )}
-      {voteBlocked && <VoteBlockedNotice />}
-      <header className="page-header list-header">
-        <div>
-          <h1>{t("heading")}</h1>
-          <p>{t("intro")}</p>
-        </div>
-        {/* Also the empty list's call to action, so the empty state needs no button of its own. */}
-        <Link className="button" href="/publicar">
-          {t("post")}
-        </Link>
-      </header>
-      {list.items.length === 0 ? (
-        <EmptyState />
-      ) : (
+    <ListPage
+      view={view}
+      page={page}
+      list={list}
+      loggedIn={member !== null}
+      notices={
         <>
-          <OrderLinks view={view} />
-          {/* Logged out, the pill leads to the login page, and logging in lands back on the list newest first by
-              default, and on the list by Votes with `destino=mas-votados`. */}
-          <ProblemList
-            problems={list.items}
-            loggedIn={member !== null}
-            from={byVotes ? "mas-votados" : "lista"}
-            loginPath={byVotes ? "/entrar?destino=mas-votados" : "/entrar"}
-          />
-          <PageLinks
-            page={page}
-            last={lastPageOf(list)}
-            pathOf={(to) => listPath(view, to)}
-          />
+          {notice && (
+            <p className="form-status" role="status">
+              {notice}
+            </p>
+          )}
+          {voteBlocked && <VoteBlockedNotice />}
         </>
-      )}
-    </main>
+      }
+    />
   );
 }
