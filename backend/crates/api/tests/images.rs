@@ -385,6 +385,50 @@ async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPo
     assert_eq!(stored_keys(&site).await.len(), 2);
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwhile(pool: PgPool) {
+    let ana = ana_and_her_problem(&pool).await;
+    images_already_there(&pool, 2).await;
+    // Another upload holds the Problem's row and has added the third Image, not yet committed.
+    let mut other_upload = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM problems WHERE number = 1 FOR UPDATE")
+        .execute(&mut *other_upload)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = 1",
+    )
+    .bind("f".repeat(32))
+    .execute(&mut *other_upload)
+    .await
+    .unwrap();
+    let site = Site::new(&pool);
+    let file = picture("small.webp");
+
+    let commit_once_the_upload_waits = async {
+        for _ in 0..100 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if waiting > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        other_upload.commit().await.unwrap();
+    };
+    let (response, ()) = tokio::join!(add(&site, &ana, "", &file), commit_once_the_upload_waits);
+
+    assert_sent_to(&response, FORM_PAGE);
+    assert_eq!(rows(&pool).await, (3, 0));
+    assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
 // Refusals, where each sends the browser, and that nothing is kept.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

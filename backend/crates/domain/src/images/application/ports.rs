@@ -1,6 +1,6 @@
 use time::OffsetDateTime;
 
-use crate::images::NewImage;
+use crate::images::{NewImage, NotAdded};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 
@@ -102,17 +102,6 @@ pub trait Cleaner {
     async fn clean_avatar(&self, file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal>;
 }
 
-/// Why an **Image** is not added to a **Problem**, as the repository judges it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NotAdded {
-    /// No **Problem** the **Member** posted has the number, whoever else can see one there.
-    NoProblem,
-    /// The **Problem** is **Hidden**, so what a maintainer reviews does not grow under them.
-    Hidden,
-    /// The **Problem** already holds `IMAGES_PER_PROBLEM_MAX` **Images**.
-    Full,
-}
-
 /// Where the **Images** of **Problems** are kept, the rows their objects hang from, and the log
 /// of the uploads the caps will count. A **Problem** is named by its public number (ADR 0018).
 #[expect(
@@ -133,7 +122,8 @@ pub trait ImageRepository {
     /// at `added_at`: its row, a row in the upload log, and the **Problem's** edit mark, as an
     /// edit sets it, in one step that locks the **Problem**. The checks run in this order and
     /// the first that fails answers, with nothing written: `added_by` posted it, it is not
-    /// **Hidden**, and it holds fewer than `IMAGES_PER_PROBLEM_MAX` **Images**; under the lock,
+    /// **Hidden**, and it holds fewer than `IMAGES_PER_PROBLEM_MAX` **Images**, as
+    /// [`judge_adding`](crate::images::judge_adding) answers; under the lock,
     /// two uploads at once cannot make one too many.
     async fn add(
         &self,

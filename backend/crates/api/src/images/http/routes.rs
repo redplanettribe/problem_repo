@@ -117,7 +117,7 @@ async fn add_image(
         member: &member,
         consent_version: CONSENT_VERSION,
         number,
-        key: new_image_key().map_err(|_| AppError::NoRandomness)?,
+        key: new_image_key()?,
         description: &description,
         file,
     };

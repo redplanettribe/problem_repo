@@ -7,6 +7,8 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::randomness::NoRandomness;
+
 /// The `target` of this module's events, kept from before it moved into `http` so log queries
 /// and `RUST_LOG` directives naming `api::error` keep matching.
 const TARGET: &str = "api::error";
@@ -54,6 +56,12 @@ pub enum AppError {
     /// where it failed; answered generically.
     #[error("the system could not supply random bytes")]
     NoRandomness,
+}
+
+impl From<NoRandomness> for AppError {
+    fn from(_: NoRandomness) -> Self {
+        Self::NoRandomness
+    }
 }
 
 impl From<QueryRejection> for AppError {

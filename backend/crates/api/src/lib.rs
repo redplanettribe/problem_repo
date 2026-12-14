@@ -16,6 +16,7 @@ mod members;
 mod operator_arguments;
 mod platform;
 mod problems;
+mod randomness;
 mod reports;
 mod sigv4;
 

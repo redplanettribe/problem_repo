@@ -2,25 +2,10 @@ use std::fmt::Write as _;
 
 use sha2::{Digest as _, Sha256};
 
+pub use crate::randomness::{NoRandomness, fill_random};
+
 /// How many random bytes make a token: enough that guessing one is hopeless.
 const TOKEN_BYTES: usize = 32;
-
-/// The operating system could not supply random bytes, so nothing was issued.
-#[derive(Debug, thiserror::Error)]
-#[error("the system could not supply random bytes")]
-pub struct NoRandomness;
-
-/// Fills `bytes` from the operating system's random source.
-///
-/// # Errors
-///
-/// [`NoRandomness`] when that source fails; why is logged here.
-pub(super) fn fill_random(bytes: &mut [u8]) -> Result<(), NoRandomness> {
-    getrandom::fill(bytes).map_err(|error| {
-        tracing::error!(%error, "the system could not supply random bytes");
-        NoRandomness
-    })
-}
 
 /// The secret a cookie of this API carries: 32 random bytes, written as 64 lowercase
 /// hexadecimal digits (ADR 0011, ADR 0012).

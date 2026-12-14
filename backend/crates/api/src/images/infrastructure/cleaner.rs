@@ -83,8 +83,6 @@ impl Cleaner for JpegCleaner {
 /// What a log line says of one file cleaned: never its name, nor anything the **Member** typed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cleaning {
-    /// How many bytes the file had.
-    pub bytes_in: usize,
     /// How many bytes the versions kept of it have together; 0 when it was refused.
     pub bytes_out: usize,
     /// How long decoding it and making the versions took; `None` when it was refused before.
@@ -112,37 +110,36 @@ impl<'a> MeasuredCleaner<'a> {
     pub fn cleaning(&self) -> Option<Cleaning> {
         *self.cleaning.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
 
-    fn remember(&self, cleaning: Cleaning) {
-        *self.cleaning.lock().unwrap_or_else(PoisonError::into_inner) = Some(cleaning);
+impl MeasuredCleaner<'_> {
+    /// Cleans `file` with `versions`, and remembers the bytes the versions have together.
+    async fn clean_measured<T: Send + 'static>(
+        &self,
+        file: Vec<u8>,
+        versions: fn(DynamicImage) -> Result<T, CleaningRefusal>,
+        bytes_out: fn(&T) -> usize,
+    ) -> Result<T, CleaningRefusal> {
+        let (cleaned, decode_time) = self.cleaner.clean(file, versions).await;
+        *self.cleaning.lock().unwrap_or_else(PoisonError::into_inner) = Some(Cleaning {
+            bytes_out: cleaned.as_ref().map_or(0, bytes_out),
+            decode_time,
+        });
+        cleaned
     }
 }
 
 impl Cleaner for MeasuredCleaner<'_> {
     async fn clean_image(&self, file: Vec<u8>) -> Result<CleanedImage, CleaningRefusal> {
-        let bytes_in = file.len();
-        let (cleaned, decode_time) = self.cleaner.clean(file, image_versions).await;
-        let bytes_out = cleaned.as_ref().map_or(0, |cleaned| {
+        self.clean_measured(file, image_versions, |cleaned| {
             cleaned.large.bytes.len() + cleaned.small.bytes.len()
-        });
-        self.remember(Cleaning {
-            bytes_in,
-            bytes_out,
-            decode_time,
-        });
-        cleaned
+        })
+        .await
     }
 
     async fn clean_avatar(&self, file: Vec<u8>) -> Result<CleanedJpeg, CleaningRefusal> {
-        let bytes_in = file.len();
-        let (cleaned, decode_time) = self.cleaner.clean(file, avatar).await;
-        let bytes_out = cleaned.as_ref().map_or(0, |cleaned| cleaned.bytes.len());
-        self.remember(Cleaning {
-            bytes_in,
-            bytes_out,
-            decode_time,
-        });
-        cleaned
+        self.clean_measured(file, avatar, |cleaned| cleaned.bytes.len())
+            .await
     }
 }
 

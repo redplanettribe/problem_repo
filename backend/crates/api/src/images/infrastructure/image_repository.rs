@@ -1,5 +1,5 @@
-use domain::images::application::{ImageRepository, NotAdded};
-use domain::images::{IMAGES_PER_PROBLEM_MAX, NewImage};
+use domain::images::application::ImageRepository;
+use domain::images::{NewImage, NotAdded, judge_adding};
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use sqlx::{PgConnection, PgPool};
@@ -28,7 +28,7 @@ impl ImageRepository for PgImageRepository<'_> {
         member_id: MemberId,
     ) -> Result<Result<(), NotAdded>, RepositoryError> {
         let mut connection = self.pool.acquire().await.map_err(failed)?;
-        judged(&mut connection, number, member_id, Lock::None)
+        judged(&mut connection, number, member_id)
             .await
             .map(|judged| judged.map(|_| ()))
             .map_err(failed)
@@ -45,8 +45,7 @@ impl ImageRepository for PgImageRepository<'_> {
             let mut transaction = self.pool.begin().await?;
             // Locking the Problem's row serialises the uploads to it, so two at once cannot
             // make four, and makes a hide or a removal wait for the Image.
-            let problem_id = match judged(&mut transaction, number, added_by, Lock::Problem).await?
-            {
+            let problem_id = match judged(&mut transaction, number, added_by).await? {
                 Ok(problem_id) => problem_id,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -85,60 +84,31 @@ impl ImageRepository for PgImageRepository<'_> {
     }
 }
 
-/// Whether the **Problem's** row is locked while it is judged.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lock {
-    None,
-    Problem,
-}
-
 /// The id of the **Problem** numbered `number`, if `member_id` may add an **Image** to it: they
-/// posted it, it is not **Hidden** and it holds fewer than `IMAGES_PER_PROBLEM_MAX`.
+/// posted it, and [`judge_adding`] lets one more in. The row is locked until the end of the
+/// transaction `connection` is in, if any; outside one the lock ends with the statement.
 async fn judged(
     connection: &mut PgConnection,
     number: i64,
     member_id: MemberId,
-    lock: Lock,
 ) -> Result<Result<Uuid, NotAdded>, sqlx::Error> {
     // Someone else's Problem is not locked: it is answered as no Problem, whoever can see it.
-    let problem = if lock == Lock::Problem {
-        sqlx::query!(
-            r#"SELECT id, hidden_at IS NOT NULL AS "hidden!" FROM problems
-               WHERE number = $1 AND posted_by = $2
-               FOR UPDATE"#,
-            number,
-            member_id.as_uuid(),
-        )
-        .fetch_optional(&mut *connection)
-        .await?
-        .map(|problem| (problem.id, problem.hidden))
-    } else {
-        sqlx::query!(
-            r#"SELECT id, hidden_at IS NOT NULL AS "hidden!" FROM problems
-               WHERE number = $1 AND posted_by = $2"#,
-            number,
-            member_id.as_uuid(),
-        )
-        .fetch_optional(&mut *connection)
-        .await?
-        .map(|problem| (problem.id, problem.hidden))
-    };
-    let Some((problem_id, hidden)) = problem else {
+    let problem = sqlx::query!(
+        r#"SELECT id, hidden_at IS NOT NULL AS "hidden!",
+               (SELECT count(*) FROM problem_images WHERE problem_id = problems.id) AS "held!"
+           FROM problems
+           WHERE number = $1 AND posted_by = $2
+           FOR UPDATE"#,
+        number,
+        member_id.as_uuid(),
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some(problem) = problem else {
         return Ok(Err(NotAdded::NoProblem));
     };
-    if hidden {
-        return Ok(Err(NotAdded::Hidden));
-    }
-    let held = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "held!" FROM problem_images WHERE problem_id = $1"#,
-        problem_id,
-    )
-    .fetch_one(&mut *connection)
-    .await?;
-    if usize::try_from(held).unwrap_or(usize::MAX) >= IMAGES_PER_PROBLEM_MAX {
-        return Ok(Err(NotAdded::Full));
-    }
-    Ok(Ok(problem_id))
+    let held = usize::try_from(problem.held).unwrap_or(usize::MAX);
+    Ok(judge_adding(problem.hidden, held).map(|()| problem.id))
 }
 
 fn failed(error: sqlx::Error) -> RepositoryError {

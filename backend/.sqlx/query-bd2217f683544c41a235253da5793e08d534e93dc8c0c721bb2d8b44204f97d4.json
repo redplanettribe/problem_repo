@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, hidden_at IS NOT NULL AS \"hidden!\" FROM problems\n               WHERE number = $1 AND posted_by = $2\n               FOR UPDATE",
+  "query": "SELECT id, hidden_at IS NOT NULL AS \"hidden!\",\n               (SELECT count(*) FROM problem_images WHERE problem_id = problems.id) AS \"held!\"\n           FROM problems\n           WHERE number = $1 AND posted_by = $2\n           FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -19,6 +19,12 @@
         "name": "hidden!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "held!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -29,8 +35,9 @@
     },
     "nullable": [
       false,
+      null,
       null
     ]
   },
-  "hash": "51dbea9b1782a3e06ec84d01658760d118edfd311a5586124557b37ebee97a3e"
+  "hash": "bd2217f683544c41a235253da5793e08d534e93dc8c0c721bb2d8b44204f97d4"
 }

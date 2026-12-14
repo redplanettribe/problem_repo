@@ -75,8 +75,10 @@ crates/domain/src/
     image.rs               ImageKey, 128 bits written as 32 lowercase hex digits, and the names
                            of an Image's two objects, images/<key>/1600.jpg and 400.jpg;
                            image_description, what a Member typed read as one line, None when
-                           blank, refused past 200 characters (ImageError); NewImage, the row
-                           an Image is added as; and their unit tests
+                           blank, refused past 200 characters (ImageError); judge_adding, the one
+                           place the rule is written that a Problem takes one more Image while it
+                           is not Hidden and holds fewer than three (NotAdded: NoProblem, Hidden
+                           or Full); NewImage, the row an Image is added as; and their unit tests
     application/
       add_image.rs         add_image: the poster adds an Image to their Problem, refused unless
                            their consent is current, may_write lets them, it is theirs, not
@@ -92,7 +94,7 @@ crates/domain/src/
                            what is kept of it, a CleanedImage of two CleanedJpegs or an
                            Avatar's one, or a CleaningRefusal that names its reason: TooHeavy,
                            Unreadable or Busy; ImageRepository, which judges whether a Member may
-                           add an Image to a Problem (NotAdded: NoProblem, Hidden or Full) and
+                           add an Image to a Problem and
                            adds its row, a line of the upload log and the edit mark in one step
       fakes.rs             FakeCleaner, which decodes nothing and answers fixed versions or the
                            refusal it was told to, and the in-memory fakes of ImageRepository
@@ -257,6 +259,9 @@ crates/api/src/
   operator_arguments.rs    what several features' Operator commands read alike: date_given()
                            and NotADate, a date strictly as YYYY-MM-DD, for `--since` and
                            `--until`; and reason_names(), the four reasons a refusal lists
+  randomness.rs            fill_random() and NoRandomness: the operating system's random
+                           source, which the Members feature's tokens and Login codes and the
+                           Images feature's keys are drawn from
   sigv4.rs                 AWS Signature Version 4 (ADR 0016), which the adapters of several
                            features sign their requests with: SES's, and S3's, with a query
                            string and `x-amz-content-sha256`; and its tests against AWS's
@@ -283,7 +288,7 @@ crates/api/src/
     infrastructure/
       image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository: the
                            add locks the Problem's row, so two uploads at once cannot make four
-      image_key.rs         new_image_key(), 128 bits from the operating system's random source
+      image_key.rs         new_image_key(), 128 bits from the shared randomness.rs
       store.rs             StoreAdapter, the enum that implements ObjectStore and that
                            IMAGE_STORE selects: Bucket, Directory, and Memory, which no
                            configuration selects

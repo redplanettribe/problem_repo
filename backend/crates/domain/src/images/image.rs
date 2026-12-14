@@ -1,7 +1,7 @@
 //! An **Image** of a **Problem**: the key its objects are kept under and what the **Member**
 //! said it shows.
 
-use crate::images::DESCRIPTION_CHARS_MAX;
+use crate::images::{DESCRIPTION_CHARS_MAX, IMAGES_PER_PROBLEM_MAX};
 use crate::text::one_line;
 
 /// The key an **Image's** two objects are kept under, and which its address carries: 128 random
@@ -62,6 +62,34 @@ pub fn image_description(typed: &str) -> Result<Option<String>, ImageError> {
     Ok(Some(description).filter(|description| !description.is_empty()))
 }
 
+/// Why an **Image** is not added to a **Problem**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotAdded {
+    /// No **Problem** the **Member** posted has the number, whoever else can see one there.
+    NoProblem,
+    /// The **Problem** is **Hidden**, so what a maintainer reviews does not grow under them.
+    Hidden,
+    /// The **Problem** already holds `IMAGES_PER_PROBLEM_MAX` **Images**.
+    Full,
+}
+
+/// Whether one more **Image** may be added to a **Problem** of its **Member's**, as stored: it
+/// is not **Hidden**, and it holds fewer than [`IMAGES_PER_PROBLEM_MAX`]. The one place the rule
+/// is written, for the adapters that read the **Problem** and for its read.
+///
+/// # Errors
+///
+/// [`NotAdded::Hidden`] first, then [`NotAdded::Full`].
+pub const fn judge_adding(hidden: bool, held: usize) -> Result<(), NotAdded> {
+    if hidden {
+        Err(NotAdded::Hidden)
+    } else if held >= IMAGES_PER_PROBLEM_MAX {
+        Err(NotAdded::Full)
+    } else {
+        Ok(())
+    }
+}
+
 /// An **Image** as it is added to a **Problem**: its key, its description and the size of the
 /// version its page shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +127,25 @@ mod tests {
         assert_eq!(
             key.small_object(),
             "images/00000000000000000000000000000001/400.jpg"
+        );
+    }
+
+    #[test]
+    fn a_problem_takes_an_image_until_it_holds_three() {
+        assert_eq!(judge_adding(false, 0), Ok(()));
+        assert_eq!(judge_adding(false, IMAGES_PER_PROBLEM_MAX - 1), Ok(()));
+        assert_eq!(
+            judge_adding(false, IMAGES_PER_PROBLEM_MAX),
+            Err(NotAdded::Full)
+        );
+    }
+
+    #[test]
+    fn a_hidden_problem_takes_no_image_whatever_it_holds() {
+        assert_eq!(judge_adding(true, 0), Err(NotAdded::Hidden));
+        assert_eq!(
+            judge_adding(true, IMAGES_PER_PROBLEM_MAX),
+            Err(NotAdded::Hidden)
         );
     }
 

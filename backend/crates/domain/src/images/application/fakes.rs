@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
 use super::ports::{
-    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, NotAdded, ObjectStore,
-    StoreError, StoredObject,
+    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
+    StoredObject,
 };
 use crate::images::{
-    AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, IMAGES_PER_PROBLEM_MAX, NewImage,
+    AVATAR_SIDE, IMAGE_LARGE_SIDE, IMAGE_SMALL_SIDE, NewImage, NotAdded, judge_adding,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
@@ -139,13 +139,7 @@ impl InMemoryImages {
             .get(&number)
             .filter(|problem| problem.posted_by == Some(member_id))
             .ok_or(NotAdded::NoProblem)?;
-        if problem.hidden {
-            return Err(NotAdded::Hidden);
-        }
-        if problem.images.len() >= IMAGES_PER_PROBLEM_MAX {
-            return Err(NotAdded::Full);
-        }
-        Ok(())
+        judge_adding(problem.hidden, problem.images.len())
     }
 }
 

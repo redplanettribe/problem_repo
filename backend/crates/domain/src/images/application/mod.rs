@@ -7,6 +7,6 @@ mod ports;
 
 pub use add_image::{AddImageError, AddImageRequest, add_image};
 pub use ports::{
-    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, NotAdded, ObjectStore,
-    StoreError, StoredObject,
+    CleanedImage, CleanedJpeg, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
+    StoredObject,
 };

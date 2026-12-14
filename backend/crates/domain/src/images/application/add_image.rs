@@ -1,9 +1,9 @@
 use time::OffsetDateTime;
 
 use super::ports::{
-    CleanedImage, Cleaner, CleaningRefusal, ImageRepository, NotAdded, ObjectStore, StoreError,
+    CleanedImage, Cleaner, CleaningRefusal, ImageRepository, ObjectStore, StoreError,
 };
-use crate::images::{ImageError, ImageKey, NewImage, image_description};
+use crate::images::{ImageError, ImageKey, NewImage, NotAdded, image_description};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
 

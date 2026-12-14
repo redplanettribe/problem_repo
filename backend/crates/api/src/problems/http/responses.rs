@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use domain::images::IMAGES_PER_PROBLEM_MAX;
+use domain::images::{NotAdded, judge_adding};
 use domain::members::Username;
 use domain::problems::application::PostingState;
 use domain::problems::{CapReached, Wait};
@@ -152,12 +152,11 @@ pub struct ImageAddingResponse {
 impl ImageAddingResponse {
     /// For a Problem that is `hidden` or not and holds `held` **Images**.
     fn new(hidden: bool, held: usize) -> Self {
-        let refusal = if hidden {
-            Some(ImageAddingRefusalResponse::Hidden)
-        } else if held >= IMAGES_PER_PROBLEM_MAX {
-            Some(ImageAddingRefusalResponse::Three)
-        } else {
-            None
+        let refusal = match judge_adding(hidden, held) {
+            Ok(()) => None,
+            Err(NotAdded::Hidden) => Some(ImageAddingRefusalResponse::Hidden),
+            // The poster asks about their own Problem, so it is never someone else's.
+            Err(NotAdded::Full | NotAdded::NoProblem) => Some(ImageAddingRefusalResponse::Three),
         };
         Self { refusal }
     }
