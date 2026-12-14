@@ -19,6 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
 // What leaving does, in the order the page says it.
 const CONSEQUENCES = [
   "erased",
+  "avatar",
   "sessions",
   "username",
   "posts",

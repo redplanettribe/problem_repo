@@ -136,7 +136,7 @@ Run `just db-reset` once: it erases the local database server with all its data,
 
 The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
 Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el"; `tendera` posted one; `ciclista` posted none.
-`vecina` has an **Avatar**, which the reads of her **Public page** and of `/perfil` carry, and `tendera` and `ciclista` have none.
+`vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
 Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
 They are cleaned from the files in `backend/seeds/pictures/` as an upload is, and written to the image store's volume; the seed logs no upload, so the API still lets her add an **Image** to 2, 4 or 5.
 A database seeded before these states were added keeps its old rows, since the seed never updates one: run `just db-reset` to see them.

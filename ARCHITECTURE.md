@@ -726,7 +726,8 @@ frontend/
                            the 404 page, while its poster may open it Hidden, Blocked or on an
                            older consent
     miembros/[username]/page.tsx  a Member's Public page at /miembros/<folded Username> (ADR
-                           0021): the Username as typed, "Problemas (N)" and the Problems they
+                           0021): their Avatar as a small circle at the left of the Username
+                           as typed, or nothing without one, "Problemas (N)" and the Problems they
                            posted on the list's cards, newest first, 20 to a page with the page
                            links under them at `?pagina=N`; to its own Member a notice linking
                            to /perfil, whose second line explains "Oculto" on every page while
@@ -764,9 +765,13 @@ frontend/
     entrar/codigo/page.tsx the page that says where the Login code went and asks for it
     entrar/nombre/page.tsx the page where a person with a Pending login picks a Username and
                            consents
-    perfil/page.tsx        the private profile page: what the site holds about the Member, and
-                           "Lo que publicaste", how many Problems they posted, with a link to
-                           their Public page
+    perfil/page.tsx        the private profile page: what the site holds about the Member, the
+                           row "Foto de perfil", whose multipart form posts a file to the API's
+                           /api/v1/me/avatar and whose "Quitar la foto" posts a plain form,
+                           both coming back here with a notice or a refusal in that row, and in
+                           place of the file control the block or the daily or site-wide cap
+                           the read's `avatarSetting` names; and "Lo que publicaste", how many
+                           Problems they posted, with a link to their Public page
     perfil/dejar/page.tsx  the page that says what leaving the site erases and asks to confirm;
                            it is also where "No acepto" of the re-consent page leads; to a
                            Member with Problems still on the site it says they can no longer
@@ -776,7 +781,9 @@ frontend/
                            home list, of a Public page and of /buscar, which carry the id `problema-<number>`
                            a Vote's 303 returns to; posted-by.tsx, who a Problem was posted by
                            and when, in the list, on its page and on a Public page, the Username
-                           a link to that Member's Public page; page-links.tsx, "← Anterior",
+                           a link to that Member's Public page; avatar.tsx, a Member's Avatar
+                           as a small circle, its alt their Username, which only their Public
+                           page and /perfil show (ADR 0021); page-links.tsx, "← Anterior",
                            "Página N de M" and "Siguiente →" under a list of more than one page,
                            which any list can take with its own addresses; vote-pill.tsx, a
                            Problem's count of Votes, which for a Member is a plain form posted
@@ -814,7 +821,9 @@ frontend/
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where
                            the pill posts, and VotedFrom, the places its `desde` names
       members.ts           the Members API module: currentMember(), cached for the request being
-                           rendered, loginAttempt(), and their types
+                           rendered, loginAttempt(), and their types; SET_AVATAR_PATH and
+                           REMOVE_AVATAR_PATH, where /perfil's forms post, and avatarPath(),
+                           the address of an Avatar's file, which the browser fetches itself
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id, the cookies an API
                            call forwards and the words the header's search box holds
@@ -939,7 +948,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
 | The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory. One more test, ignored, puts, gets, lists and deletes in the real bucket; a maintainer runs it by hand as its comment says, and no check runs it | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block` and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, sets an **Avatar** from `/perfil` with a text file refused first, which the **Public page** then shows, changes it, removes it and sets it again, the third of the day, so `/perfil` says the daily cap, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block`, who still removes their **Avatar** from `/perfil`, and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 

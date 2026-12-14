@@ -26,6 +26,10 @@
 # deletes the third from its confirmation page. Once it is Hidden, an Image's address answers
 # its poster alone, who may still delete it.
 #
+# The Member this run logs in sets an Avatar from /perfil, which their Public page then shows,
+# changes it, removes it and sets it again, the third of the day, so /perfil then says the
+# daily cap; once Blocked, they remove it.
+#
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
 # searched for by its poster once before it is Hidden and once after.
@@ -384,8 +388,12 @@ pass
 # "Lo que publicaste" on /perfil and the paragraph of the leave confirmation, each counting the
 # Problems still on the site of the Member logged in, Hidden ones included, as their own Public
 # page does.
-POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, sin tu nombre.</li>'
-POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio sin tu nombre y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, hazlo antes de dejar el sitio. '
+POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.</li>'
+POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
+# What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
+# the Member's Problems, whether or not they have either.
+LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.</p>'
+AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 
 # /perfil and the leave confirmation count the one Problem the Member logged in posted, with a
 # link to their Public page at $1.
@@ -394,7 +402,9 @@ expect_one_problem_counted() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page "<p><a href=\"$1\">1 problema</a>.</p>" "\"1 problema.\" linking to $1"
     expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
     open_page /perfil/dejar
+    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
     expect_page "${POSTS_TO_REMOVE}<a href=\"$1\">Publicaste 1 problema</a>.</li>" "paragraph with \"Publicaste 1 problema\" linking to $1"
     [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
 }
@@ -406,8 +416,10 @@ expect_nothing_counted() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page '<p>Todavía no has publicado nada.</p>' 'sentence "Todavía no has publicado nada."'
     expect_page "<a href=\"$1\">Ver mi página pública</a>" "\"Ver mi página pública\" linking to $1"
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
     open_page /perfil/dejar
-    expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, sin tu nombre."'
+    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
+    expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre."'
     [[ "${E2E_BODY}" != *"${POSTS_TO_REMOVE}"* ]] || fail "/perfil/dejar tells a Member who has nothing on the site to remove it"
 }
 
@@ -479,8 +491,9 @@ IMAGE_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-st
 IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
 IMAGE_DESCRIPTION="Una parada de bus alta, de la prueba ${run}"
 
-# The Image fetched last answered 200 as a JPEG the browser may not sniff and must revalidate.
-expect_served_image() {
+# The picture fetched last, an Image or an Avatar, answered 200 as a JPEG the browser may not
+# sniff and must revalidate.
+expect_served_picture() {
     [[ "${E2E_STATUS}" == 200 ]] || fail "$1 answered ${E2E_STATUS}, not 200"
     grep -qxF 'content-type: image/jpeg' <<<"${E2E_HEADERS}" || fail "$1 is not served as image/jpeg"
     grep -qxF 'x-content-type-options: nosniff' <<<"${E2E_HEADERS}" || fail "$1 is not served with nosniff"
@@ -599,7 +612,7 @@ image_deletion="${image_form}/${image_key}/eliminar"
     fail "${problem}'s <img> is not 600 by 900"
 expect_page "<meta property=\"og:image\" content=\"${E2E_URL}${image}\"/>" "Open Graph image at ${E2E_URL}${image}"
 fetch_picture "${image}"
-expect_served_image "${image}"
+expect_served_picture "${image}"
 pass
 
 check "the list, a search and the Public page hold no Image of the Problem"
@@ -692,6 +705,140 @@ for page in "${deletion_page}" "${image_form}/0123456789abcdef0123456789abcdef/e
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered its poster ${E2E_STATUS}, not 404"
 done
+pass
+
+# The file of the Avatar the run sets: the seed's own, drawn for the repository.
+AVATAR_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/avatar-sun.jpg"
+AVATAR_LABEL='<dt id="avatar-label">Foto de perfil</dt>'
+AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
+AVATAR_BLOCKED='<p class="profile-hint">Mientras tu cuenta está bloqueada no puedes cambiar tu foto de perfil. Puedes quitarla.</p>'
+# The form "Quitar la foto" is in, as `look_within` takes it.
+AVATAR_REMOVAL=('<form action="/api/v1/me/avatar/remove" method="post">' '</form>' 'form "Quitar la foto"')
+
+# Opens /perfil and reads the form that sets the Avatar, with the file $1 of type $2 attached.
+read_avatar_form() {
+    open_page /perfil
+    read_form file
+    attach file "$1" "$2"
+}
+
+# The page fetched last shows no Avatar at all, to $1.
+expect_no_avatar() {
+    [[ "${E2E_BODY}" != *'<img class="avatar"'* && "${E2E_BODY}" != *'/api/v1/avatars/'* ]] ||
+        fail "${E2E_PAGE} shows $1 an Avatar"
+}
+
+# /perfil, fetched last, shows the row "Foto de perfil" of a Member with no Avatar: the file
+# control and "Subir la foto", and no "Quitar la foto".
+expect_no_avatar_row() {
+    expect_page "${AVATAR_LABEL}" 'row "Foto de perfil"'
+    expect_page "${AVATAR_HINT}" 'hint of the row "Foto de perfil"'
+    expect_page '>Subir la foto</button>' 'button "Subir la foto"'
+    [[ "${E2E_BODY}" != *'>Quitar la foto</button>'* ]] || fail "/perfil shows \"Quitar la foto\" with no Avatar"
+    expect_no_avatar "a Member with none"
+}
+
+check "/perfil shows the row \"Foto de perfil\" after the email with the file control and \"Subir la foto\", posting a multipart body"
+open_page /perfil
+expect_no_avatar_row
+after_email="${E2E_BODY#*<dt>Correo</dt>}"
+[[ "${after_email}" == *"${AVATAR_LABEL}"* ]] || fail "/perfil shows the row \"Foto de perfil\" before the email"
+read_form file
+[[ "${E2E_FORM_ACTION}" == /api/v1/me/avatar && "${E2E_FORM_METHOD}" == post && "${E2E_FORM_ENCODING}" == multipart ]] ||
+    fail "the Avatar's form on /perfil sends ${E2E_FORM_METHOD} ${E2E_FORM_ENCODING} to ${E2E_FORM_ACTION}"
+[[ "${E2E_FORM_NAMES[*]}" == file ]] || fail "the Avatar's form on /perfil has the fields ${E2E_FORM_NAMES[*]}, not file"
+[[ "${E2E_BODY}" =~ \<input[^\>]*name=\"file\"[^\>]*\> && "$(attribute "${BASH_REMATCH[0]}" accept)" == "image/jpeg,image/png,image/webp" ]] ||
+    fail "the Avatar's file control on /perfil does not accept JPEG, PNG and WebP"
+open_page "${public_page}"
+expect_no_avatar "anyone, for a Member with none"
+pass
+
+check "a text file comes back to /perfil with its sentence in the row \"Foto de perfil\", above the file control"
+printf 'Esto no es una foto.\n' >"${E2E_TMP}/not-an-avatar.txt"
+read_avatar_form "${E2E_TMP}/not-an-avatar.txt" text/plain
+press
+expect_location '^/perfil\?error=ilegible$'
+follow
+avatar_row="${E2E_BODY#*"${AVATAR_LABEL}"}"
+avatar_row="${avatar_row%%name=\"file\"*}"
+[[ "${avatar_row}" == *'<p id="avatar-error" class="form-error" role="alert">No pudimos leer esa imagen. Usa JPG, PNG o WebP.</p>'* ]] ||
+    fail "/perfil shows no \"No pudimos leer esa imagen.\" in the row \"Foto de perfil\" above the file control"
+pass
+
+# Attaches the Avatar's file on /perfil and presses "Subir la foto" or, with one already,
+# "Cambiar la foto", named $1; lands on /perfil, which says it was saved and shows the circle and
+# "Quitar la foto". Sets avatar to the Avatar's address.
+set_avatar() {
+    read_avatar_form "${AVATAR_FILE}" image/jpeg
+    expect_page ">$1</button>" "button \"$1\""
+    press
+    expect_location '^/perfil\?aviso=foto-guardada$'
+    follow
+    expect_page 'role="status">Tu foto de perfil fue guardada.</p>' 'notice "Tu foto de perfil fue guardada."'
+    [[ "${E2E_BODY}" =~ \<img\ class=\"avatar\"\ src=\"(/api/v1/avatars/[0-9a-f]{32}\.jpg)\"\ alt=\"([^\"]*)\" ]] ||
+        fail "/perfil shows no circle of the Avatar just set"
+    avatar="${BASH_REMATCH[1]}"
+    [[ "${BASH_REMATCH[2]}" == "${username}" ]] || fail "the Avatar on /perfil has the alt \"${BASH_REMATCH[2]}\", not ${username}"
+    expect_page '>Quitar la foto</button>' 'button "Quitar la foto"'
+    fetch_picture "${avatar}"
+    expect_served_picture "${avatar}"
+}
+
+check "a Member attaches a JPEG on /perfil, presses \"Subir la foto\" and comes back to /perfil with the notice, the circle and \"Cambiar la foto\""
+set_avatar "Subir la foto"
+expect_page '>Cambiar la foto</button>' 'button "Cambiar la foto"'
+pass
+
+check "the Public page shows the circle at the left of the Username, its alt the Username, to anyone; no Problem page, list or search does"
+open_page "${public_page}"
+expect_page "<header class=\"page-header public-page-head\"><img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" \
+    "circle of ${avatar} at the left of the Username, its alt ${username}"
+expect_page "alt=\"${username}\" width=\"256\" height=\"256\"/><h1 class=\"public-page-username\">${username}</h1></header>" \
+    "Username right after its circle"
+put_session_aside
+open_page "${public_page}"
+expect_page "<img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" "circle of ${avatar} to nobody"
+fetch_picture "${avatar}"
+expect_served_picture "${avatar} to nobody"
+take_session_back
+for page in / "/buscar?q=${run}" "${problem}"; do
+    open_page "${page}"
+    expect_no_avatar "anyone, as it is not ${username}'s Public page"
+done
+pass
+
+check "\"Cambiar la foto\" replaces the Avatar: the Public page shows the new one, and the old address answers 404"
+replaced="${avatar}"
+set_avatar "Cambiar la foto"
+[[ "${avatar}" != "${replaced}" ]] || fail "the Avatar changed keeps its address ${avatar}"
+fetch_picture "${replaced}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${replaced}, replaced, answered ${E2E_STATUS}, not 404"
+open_page "${public_page}"
+expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of the new Avatar ${avatar}"
+pass
+
+check "\"Quitar la foto\" removes the Avatar with no confirmation: /perfil and the Public page show no circle, and its address answers 404"
+open_page /perfil
+look_within "${AVATAR_REMOVAL[@]}"
+read_form
+press
+expect_location '^/perfil$'
+follow
+expect_no_avatar_row
+open_page "${public_page}"
+expect_no_avatar "anyone, once its Member removed it"
+fetch_picture "${avatar}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
+pass
+
+# The third Avatar of the day, a removed one counted, which leaves one for the Blocked Member's
+# /perfil below to remove.
+AVATAR_PER_DAY='<p class="profile-hint">Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.</p>'
+
+check "a third Avatar in a day is set, after which /perfil says the daily cap in place of the file control and keeps \"Quitar la foto\""
+set_avatar "Subir la foto"
+expect_page "${AVATAR_PER_DAY}" 'sentence that the Avatar was changed 3 times today'
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "/perfil shows the file control at the daily cap"
 pass
 
 check "a Problem's page shows its poster \"Eliminar\" beside \"Editar\""
@@ -886,6 +1033,23 @@ expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está 
 [[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
 pass
 
+check "a Blocked Member's /perfil shows the block in place of the file control, and \"Quitar la foto\" still removes the Avatar"
+open_page /perfil
+expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "/perfil shows a Blocked Member the file control"
+expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of ${avatar}"
+look_within "${AVATAR_REMOVAL[@]}"
+read_form
+press
+expect_location '^/perfil$'
+follow
+expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
+[[ "${E2E_BODY}" != *'>Quitar la foto</button>'* ]] || fail "/perfil shows \"Quitar la foto\" once the Avatar is removed"
+expect_no_avatar "a Blocked Member who removed theirs"
+fetch_picture "${avatar}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
+pass
+
 check "another Member casts a Vote from the card on its poster's Public page and lands on the Problem's page"
 put_session_aside
 browse_as other
@@ -929,7 +1093,7 @@ fetch_picture "${image}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${image}, of a Hidden Problem, answered ${E2E_STATUS} with no session"
 take_session_back
 fetch_picture "${image}"
-expect_served_image "${image}"
+expect_served_picture "${image}"
 open_page "${image_deletion}"
 [[ "${E2E_PAGE}" == "${image_deletion}" ]] || fail "${image_deletion}, Hidden, sent its poster to ${E2E_PAGE}"
 expect_page '<h1>Eliminar una foto</h1>' 'heading "Eliminar una foto"'

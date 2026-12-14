@@ -310,6 +310,24 @@
       "label": "Correo",
       "hint": "Solo tú lo ves. Lo usamos únicamente para enviarte códigos de acceso."
     },
+    "avatar": {
+      "label": "Foto de perfil",
+      "hint": "Se muestra en tu página pública. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.",
+      "upload": "Subir la foto",
+      "change": "Cambiar la foto",
+      "remove": "Quitar la foto",
+      "saved": "Tu foto de perfil fue guardada.",
+      "refused": {
+        "tooHeavy": "La foto pesa más de 8 MB.",
+        "unreadable": "No pudimos leer esa imagen. Usa JPG, PNG o WebP.",
+        "busy": "Hay muchas fotos subiendo en este momento. Intenta de nuevo en un minuto."
+      },
+      "closed": {
+        "blocked": "Mientras tu cuenta está bloqueada no puedes cambiar tu foto de perfil. Puedes quitarla.",
+        "perDay": "Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.",
+        "siteWide": "En este momento no se pueden subir fotos. Intenta más tarde."
+      }
+    },
     "consented": "Aceptaste el <privacy>Aviso de privacidad</privacy> el <when>{date}</when>.",
     "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo.",
     "posted": {
@@ -321,7 +339,7 @@
     },
     "leave": {
       "title": "Dejar el sitio",
-      "body": "Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento.",
+      "body": "Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.",
       "link": "Dejar el sitio"
     }
   },
@@ -330,10 +348,11 @@
     "lead": "Si dejas el sitio, esto pasa en el momento y no se puede deshacer:",
     "consequences": {
       "erased": "Borramos tu correo, tu nombre de usuario y la fecha en que aceptaste el Aviso de privacidad.",
+      "avatar": "Tu foto de perfil se borra.",
       "sessions": "Cerramos tu sesión en todos tus dispositivos.",
       "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
-      "posts": "Lo que hayas publicado se queda en el sitio, sin tu nombre.",
-      "postsToRemove": "Lo que publicaste seguirá en el sitio sin tu nombre y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, hazlo antes de dejar el sitio. <page>Publicaste {count, plural, one {# problema} other {# problemas}}</page>.",
+      "posts": "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.",
+      "postsToRemove": "Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. <page>Publicaste {count, plural, one {# problema} other {# problemas}}</page>.",
       "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
     },
     "confirm": "Sí, dejar el sitio",
