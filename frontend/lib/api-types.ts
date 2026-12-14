@@ -51,9 +51,9 @@ export interface paths {
          * @description Anyone may fetch it whose eyes the Problem is for: an Image of a Hidden Problem answers only
          *     to the Member who posted it, logged in. A key no Image has (it never had one, or the Image
          *     was deleted, its Problem Removed) and an Image someone may not see answer the same `404`,
-         *     as an address the API does not have does. Every picture is answered as `image/jpeg`,
+         *     as an address the API does not have does. Every Image is answered as `image/jpeg`,
          *     `nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks
-         *     again on each use, so a picture hidden or erased stops showing at once, and a copy it still
+         *     again on each use, so an Image whose Problem is Hidden, or that is deleted, stops showing at once, and a copy it still
          *     holds is answered `304` once the Problem is found visible. A store that fails, or lacks the
          *     object its row names, is the site's failure, `503`.
          */
@@ -1314,8 +1314,14 @@ export interface operations {
             /** @description The copy the browser holds is the Image */
             304: {
                 headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
                     /** @description The Image's key and size, quoted */
                     ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;
@@ -1384,8 +1390,14 @@ export interface operations {
             /** @description The copy the browser holds is the Image */
             304: {
                 headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
                     /** @description The Image's key and size, quoted */
                     ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
                     [name: string]: unknown;
                 };
                 content?: never;

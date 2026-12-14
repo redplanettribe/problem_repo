@@ -7,8 +7,6 @@
 mod image_outcome;
 mod requests;
 mod routes;
-mod serving;
 mod upload_form;
 
-pub use routes::routes;
-pub use serving::serving_routes;
+pub use routes::{routes, serving_routes};

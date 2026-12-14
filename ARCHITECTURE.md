@@ -275,14 +275,14 @@ crates/api/src/
     mod.rs                 re-exports routes(), serving_routes(), the store's adapters, for
                            `server` and the tests, and the cleaner, for `server` and the tests
     http/
-      serving.rs           serving_routes(): GET /api/v1/images/{key}/1600.jpg and 400.jpg, a
-                           read that goes straight to image_seen_by, so a key with no row and an
-                           Image of a Hidden Problem to anyone but its poster are the same 404,
-                           then answers with the shared picture.rs; their #[utoipa::path]
       routes.rs            the handler (add_image), which reads the whole body before it judges
                            anything, logs one line per upload (its outcome, the bytes in and
                            out and the decode time, never the file's name nor the description),
-                           and its #[utoipa::path] annotation; the route's own body limit
+                           and its #[utoipa::path] annotation; the route's own body limit; and
+                           serving_routes(), GET /api/v1/images/{key}/1600.jpg and 400.jpg, a
+                           read that goes straight to image_seen_by, so a key with no row and an
+                           Image of a Hidden Problem to anyone but its poster are the same 404,
+                           then answers with the shared picture.rs
       upload_form.rs       read_upload(): the multipart body, `description` then `file`, read to
                            its end; a file part that never ends is TooHeavy, a body Next.js cut
                            above 10 MiB; UPLOAD_BODY_MAX (12 MiB)

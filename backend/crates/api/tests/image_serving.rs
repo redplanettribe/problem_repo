@@ -167,7 +167,7 @@ async fn assert_served(site: &Site, response: &TestResponse, key: &str, size: &s
 // What an address answers.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn an_images_two_addresses_answer_its_kept_jpegs_with_the_headers_of_a_picture(pool: PgPool) {
+async fn an_images_two_addresses_answer_its_kept_jpegs_with_the_headers_of_an_image(pool: PgPool) {
     let site = Site::new(&pool);
     let (_, key) = ana_and_her_image(&site).await;
 
