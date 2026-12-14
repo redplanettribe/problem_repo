@@ -123,7 +123,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` starts the stack, loads sample **Problems** and prints the URL to open; the first run compiles the backend and takes several minutes.
+`just dev` starts the stack, loads sample **Problems**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 ### The local database's locale
@@ -136,6 +136,9 @@ Run `just db-reset` once: it erases the local database server with all its data,
 
 The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
 Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el"; `tendera` posted one; `ciclista` posted none.
+`vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
+Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
+They are cleaned from the files in `backend/seeds/pictures/` as an upload is, and written to the image store's volume; the seed logs no upload, so the API still lets her add an **Image** to 2, 4 or 5.
 A database seeded before these states were added keeps its old rows, since the seed never updates one: run `just db-reset` to see them.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.

@@ -197,6 +197,58 @@ a {
   overflow-wrap: break-word;
 }
 
+/* Each Image fills the column's width at the shape its width and height attributes give, so its
+   box is the same before and after it loads. A tall one's box is capped in height, and
+   `object-fit: contain` centres the whole picture in it on the bordered surface, never cropped. */
+.problem-images {
+  display: grid;
+  gap: 1.25rem;
+  margin: 0 0 2rem;
+}
+
+.problem-image > a {
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+
+.problem-image > a > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 32rem;
+  object-fit: contain;
+}
+
+/* Its poster's line under each Image: where it stands among them at the left, and the link that
+   deletes it at the right. */
+.problem-image-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* The Image its poster is asked about, small: enough to tell it from the others. A tall one is
+   capped and centred on the bordered surface, never cropped. */
+.image-to-delete {
+  display: block;
+  width: 14rem;
+  max-width: 100%;
+  height: auto;
+  max-height: 14rem;
+  object-fit: contain;
+  margin: 0 0 1.5rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
 /* The pill again under the description, with the line that invites the reader to vote. */
 .vote-line {
   display: flex;
@@ -502,6 +554,35 @@ a {
   color: var(--accent);
 }
 
+/* The form that adds an Image: space above each label, so the hint and field above it are not read
+   as the next field's. */
+.image-form label:not(:first-child) {
+  margin-top: 0.75rem;
+}
+
+.image-form button {
+  justify-self: start;
+}
+
+/* The browser's own file control, with the site's type, in a dashed field; its button stays
+   the system's. */
+.form .file-field {
+  max-width: 100%;
+  padding: 0.5rem;
+  font-size: 0.925rem;
+  border-style: dashed;
+}
+
+/* What not to upload: read before the button, so it stands out from the hints. */
+.image-guidance {
+  margin: 0.75rem 0 0;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.9rem;
+  background: var(--surface);
+  border-left: 0.3rem solid var(--muted);
+  border-radius: 0.3rem;
+}
+
 .form-notice {
   margin-top: 2rem;
   font-size: 0.875rem;
@@ -689,6 +770,9 @@ a {
 
 .profile {
   display: grid;
+  /* One column no wider than the page, so the Avatar's file control shrinks to a phone's width
+     instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   margin: 0 0 2rem;
 }
@@ -706,6 +790,40 @@ a {
   margin: 0;
   font-size: 0.875rem;
   color: var(--muted);
+}
+
+/* The row "Foto de perfil": the circle at the left of its forms, which take the rest. */
+.profile .profile-avatar {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-top: 0.35rem;
+}
+
+.profile-avatar-forms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+/* The file control with its button beside it, which goes under it on a narrow screen. */
+.form.avatar-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  max-width: 30rem;
+}
+
+.avatar-form .file-field {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.form.avatar-form button {
+  margin-top: 0;
 }
 
 /* A part of the profile page that is about something else than the data above it. */
@@ -760,6 +878,31 @@ a {
 /* A Username is one word of up to 20 characters, which a phone may still not fit. */
 .public-page-username {
   overflow-wrap: anywhere;
+}
+
+/* A Member's Avatar, drawn as a small circle from the square the API keeps; only their Public
+   page and their /perfil show it (ADR 0021). */
+.avatar {
+  flex: none;
+  display: block;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* The Avatar at the left of the Username, centred on its first line. */
+.public-page-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.page-header.public-page-head h1 {
+  min-width: 0;
+  margin: 0;
 }
 
 /* The line of counts of a Public page and of /buscar. */

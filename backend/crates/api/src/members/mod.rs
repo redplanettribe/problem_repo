@@ -15,7 +15,10 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use consent::CONSENT_VERSION;
-pub use http::{CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, login_cookie, routes, session_cookie};
+pub use http::{
+    CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, avatar_serving_routes, login_cookie, routes,
+    session_cookie,
+};
 pub use infrastructure::{
     BlockListKey, EmailToOperator, InvalidSesSettings, LoginToken, NoRandomness,
     PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository, RecordingSender,
@@ -24,6 +27,7 @@ pub use infrastructure::{
 pub use operator::{
     LeavesReapplied, LoginToUnblock, MemberBlocked, MemberCommandError, MemberToBlock,
     OperatorCommandError, ReapplyLeavesError, UnreadableMemberCommand, block_by_username,
-    leave_by_username, list_departures, reapply_leaves, remove_votes_by_username,
-    send_operator_email_test, unblock_by_username, unblock_login_by_email,
+    leave_by_username, list_departures, reapply_leaves, remove_avatar_by_username,
+    remove_votes_by_username, send_operator_email_test, unblock_by_username,
+    unblock_login_by_email,
 };

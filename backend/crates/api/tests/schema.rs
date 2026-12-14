@@ -475,3 +475,283 @@ async fn a_problem_whose_title_is_edited_has_the_new_titles_words_and_none_of_th
 
     assert_eq!(search_words(&pool).await, ["rot", "semafor"]);
 }
+
+/// The migration that stores a **Problem's** **Images**, a **Member's** **Avatar** key and the
+/// upload log (spec #281, "The tables").
+const PICTURES: i64 = 20261213140000;
+
+/// A key as the API makes them: 128 random bits in lowercase hex (spec #281, "Keys").
+const IMAGE_KEY: &str = "00112233445566778899aabbccddeeff";
+/// The key of a second **Image** on the same **Problem**.
+const OTHER_IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
+/// The key of the **Avatar** of the **Member** above.
+const AVATAR_KEY: &str = "ffeeddccbbaa99887766554433221100";
+
+async fn insert_problem(pool: &PgPool) {
+    sqlx::query("INSERT INTO problems (id, title, description) VALUES ($1::uuid, 'Sin agua', '')")
+        .bind(PROBLEM)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Stores an **Image** keyed `key` on the **Problem** above, with `description`.
+async fn add_image(pool: &PgPool, key: &str, description: Option<&str>) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
+         VALUES ($1, $2::uuid, $3, 1600, 1200, now())",
+    )
+    .bind(key)
+    .bind(PROBLEM)
+    .bind(description)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_picture_tables_and_the_avatar_column(pool: PgPool) {
+    assert!(embedded_versions().contains(&PICTURES));
+    let columns: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND (table_name IN ('problem_images', 'picture_uploads')
+                OR (table_name = 'members' AND column_name = 'avatar_key'))
+         ORDER BY table_name, ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let expected = [
+        ("members", "avatar_key", "text", "YES"),
+        ("picture_uploads", "id", "uuid", "NO"),
+        ("picture_uploads", "kind", "text", "NO"),
+        ("picture_uploads", "member_id", "uuid", "YES"),
+        (
+            "picture_uploads",
+            "uploaded_at",
+            "timestamp with time zone",
+            "NO",
+        ),
+        ("problem_images", "key", "text", "NO"),
+        ("problem_images", "problem_id", "uuid", "NO"),
+        ("problem_images", "description", "text", "YES"),
+        ("problem_images", "width", "bigint", "NO"),
+        ("problem_images", "height", "bigint", "NO"),
+        (
+            "problem_images",
+            "added_at",
+            "timestamp with time zone",
+            "NO",
+        ),
+    ]
+    .map(|(table, column, kind, nullable)| {
+        (
+            table.to_owned(),
+            column.to_owned(),
+            kind.to_owned(),
+            nullable.to_owned(),
+        )
+    });
+    assert_eq!(columns, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_picture_tables_are_indexed_for_upload_order_and_the_caps(pool: PgPool) {
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE tablename IN ('problem_images', 'picture_uploads') ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        indexes,
+        [
+            "CREATE INDEX picture_uploads_member_id_uploaded_at_idx \
+             ON public.picture_uploads USING btree (member_id, uploaded_at)",
+            "CREATE UNIQUE INDEX picture_uploads_pkey ON public.picture_uploads USING btree (id)",
+            "CREATE INDEX picture_uploads_uploaded_at_idx \
+             ON public.picture_uploads USING btree (uploaded_at)",
+            "CREATE UNIQUE INDEX problem_images_pkey ON public.problem_images USING btree (key)",
+            "CREATE INDEX problem_images_problem_id_added_at_key_idx \
+             ON public.problem_images USING btree (problem_id, added_at, key)",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_description_of_200_characters_is_kept_and_one_of_201_is_refused(pool: PgPool) {
+    insert_problem(&pool).await;
+    // Characters, not bytes: "ñ" is two bytes.
+    add_image(&pool, IMAGE_KEY, Some(&"ñ".repeat(200)))
+        .await
+        .unwrap();
+
+    let refusal = add_image(&pool, OTHER_IMAGE_KEY, Some(&"ñ".repeat(201)))
+        .await
+        .unwrap_err();
+
+    assert_eq!(
+        refusal.as_database_error().unwrap().constraint(),
+        Some("problem_images_description_at_most_200_characters")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_image_without_a_description_is_kept(pool: PgPool) {
+    insert_problem(&pool).await;
+
+    add_image(&pool, IMAGE_KEY, None).await.unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_key_that_is_not_128_bits_in_lowercase_hex_is_refused(pool: PgPool) {
+    // A key becomes part of an object's name, so nothing else may reach the store (ADR 0024).
+    insert_problem(&pool).await;
+    insert_member(&pool).await;
+
+    for key in [
+        "../../avatars/x",
+        "00112233445566778899AABBCCDDEEFF",
+        "0011",
+    ] {
+        let image = add_image(&pool, key, None).await.unwrap_err();
+        assert_eq!(
+            image.as_database_error().unwrap().constraint(),
+            Some("problem_images_key_is_128_bits_in_hex"),
+            "{key:?}"
+        );
+        let avatar = sqlx::query("UPDATE members SET avatar_key = $1")
+            .bind(key)
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            avatar.as_database_error().unwrap().constraint(),
+            Some("members_avatar_key_is_128_bits_in_hex"),
+            "{key:?}"
+        );
+    }
+}
+
+/// An upload as the log holds it: the kind, the **Member** and the time.
+type LoggedUpload = (String, Option<uuid::Uuid>, time::OffsetDateTime);
+
+/// Logs an accepted upload of `kind` by the **Member** above, `hours_ago` hours ago.
+async fn log_upload(pool: &PgPool, kind: &str, hours_ago: i32) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
+         VALUES ($1, $2::uuid, '2026-12-13T12:00:00Z'::timestamptz - make_interval(hours => $3))",
+    )
+    .bind(kind)
+    .bind(MEMBER)
+    .bind(hours_ago)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_upload_of_an_unknown_kind_is_refused(pool: PgPool) {
+    insert_member(&pool).await;
+    log_upload(&pool, "image", 0).await.unwrap();
+    log_upload(&pool, "avatar", 0).await.unwrap();
+
+    let refusal = log_upload(&pool, "video", 0).await.unwrap_err();
+
+    assert_eq!(
+        refusal.as_database_error().unwrap().constraint(),
+        Some("picture_uploads_kind_is_known")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_removed_by_the_release_before_pictures_takes_its_images_with_it(pool: PgPool) {
+    // After a rollback, the older release removes a Problem with these statements, which name
+    // no picture table (ADR 0007, spec #281 "Rollback"); the reference takes its Images.
+    insert_member(&pool).await;
+    insert_problem(&pool).await;
+    add_image(&pool, IMAGE_KEY, Some("La esquina"))
+        .await
+        .unwrap();
+    add_image(&pool, OTHER_IMAGE_KEY, None).await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM votes WHERE problem_id = $1::uuid",
+        "DELETE FROM reports WHERE problem_id = $1::uuid",
+        "DELETE FROM problems WHERE id = $1::uuid",
+    ] {
+        sqlx::query(older_write)
+            .bind(PROBLEM)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
+         VALUES ('problem', 1, now(), now(), $1::uuid)",
+    )
+    .bind(MEMBER)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+
+    let images: i64 = sqlx::query_scalar("SELECT count(*) FROM problem_images")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(images, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_release_before_pictures_keeps_their_uploads_counted(pool: PgPool) {
+    // After a rollback, the older release's leave runs these statements, which name neither the
+    // Avatar nor the upload log (ADR 0007, spec #281 "Rollback"). The Avatar key goes with the
+    // row; the log keeps each upload's time, naming nobody, so the site-wide caps still count it.
+    insert_member(&pool).await;
+    sqlx::query("UPDATE members SET avatar_key = $1 WHERE id = $2::uuid")
+        .bind(AVATAR_KEY)
+        .bind(MEMBER)
+        .execute(&pool)
+        .await
+        .unwrap();
+    log_upload(&pool, "avatar", 2).await.unwrap();
+    log_upload(&pool, "image", 1).await.unwrap();
+    let logged = "SELECT kind, member_id, uploaded_at FROM picture_uploads ORDER BY uploaded_at";
+    let before: Vec<LoggedUpload> = sqlx::query_as(logged).fetch_all(&pool).await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM sessions WHERE member_id = $1::uuid",
+        "DELETE FROM logins WHERE member_id = $1::uuid",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "DELETE FROM members WHERE id = $1::uuid",
+    ] {
+        sqlx::query(older_write)
+            .bind(MEMBER)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    transaction.commit().await.unwrap();
+
+    let avatars: i64 = sqlx::query_scalar("SELECT count(avatar_key) FROM members")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(avatars, 0);
+    let after: Vec<LoggedUpload> = sqlx::query_as(logged).fetch_all(&pool).await.unwrap();
+    let expected: Vec<_> = before
+        .into_iter()
+        .map(|(kind, _, uploaded_at)| (kind, None, uploaded_at))
+        .collect();
+    assert_eq!(after, expected);
+}

@@ -16,6 +16,7 @@ mod members;
 mod operator_arguments;
 mod platform;
 mod problems;
+mod randomness;
 mod reports;
 mod sigv4;
 
@@ -23,8 +24,14 @@ pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
-// what the memory store promises.
-pub use images::{DirectoryStore, InvalidBucketSettings, MemoryStore, StoreAdapter};
+// what the memory store promises, and the cleaner for the tests that hand it real files until
+// the app holds it. `image remove` and `image reconcile` are for `server`, and the sample
+// pictures for its `seed-pictures`.
+pub use images::{
+    DirectoryStore, ImageCommandError, ImageToRemove, InvalidBucketSettings, JpegCleaner,
+    MemoryStore, ReconcileCommandError, SeedPicturesError, SeededPictures, StoreAdapter,
+    UnreadableImageCommand, reconcile_images, remove_image_by_key, seed_pictures,
+};
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
 // and to read the Login code and the email to the Operator its app sent.
@@ -34,8 +41,8 @@ pub use members::{
     NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
     ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
     UnreadableMemberCommand, block_by_username, insert_member, leave_by_username, list_departures,
-    login_cookie, reapply_leaves, remove_votes_by_username, send_operator_email_test,
-    session_cookie, unblock_by_username, unblock_login_by_email,
+    login_cookie, reapply_leaves, remove_avatar_by_username, remove_votes_by_username,
+    send_operator_email_test, session_cookie, unblock_by_username, unblock_login_by_email,
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{

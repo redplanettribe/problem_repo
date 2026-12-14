@@ -525,9 +525,14 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
     assert_eq!(kept_of(&pool, &pena).await, kept_of(&pool, &jose).await);
 
     leave(&pool, &jose.cookie).await;
-    let left = api::leave_by_username(&pool, &common::block_list_key(), "Peña")
-        .await
-        .unwrap();
+    let left = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "Peña",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
     assert_eq!(kept_of(&pool, &pena).await, (0, 0, true, 1));
@@ -540,9 +545,14 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
 async fn the_operators_command_finds_the_member_whatever_the_capitals_and_accents(pool: PgPool) {
     let pena = logged_in_member(&pool, "Peña").await;
 
-    let left = api::leave_by_username(&pool, &common::block_list_key(), "PENA")
-        .await
-        .unwrap();
+    let left = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "PENA",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
@@ -553,9 +563,14 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
     member_with_a_row_in_every_table(&pool, "José").await;
     let before = rows(&pool).await;
 
-    let left = api::leave_by_username(&pool, &common::block_list_key(), "josefa")
-        .await
-        .unwrap();
+    let left = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "josefa",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(left, None);
     assert_eq!(rows(&pool).await, before);
@@ -565,12 +580,22 @@ async fn the_operators_command_for_a_username_nobody_has_changes_nothing(pool: P
 async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
     logged_in_member(&pool, "José").await;
 
-    api::leave_by_username(&pool, &common::block_list_key(), "José")
-        .await
-        .unwrap();
-    let again = api::leave_by_username(&pool, &common::block_list_key(), "José")
-        .await
-        .unwrap();
+    api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "José",
+    )
+    .await
+    .unwrap();
+    let again = api::leave_by_username(
+        &pool,
+        &common::empty_store(),
+        &common::block_list_key(),
+        "José",
+    )
+    .await
+    .unwrap();
 
     assert_eq!(again, None);
     assert_eq!(count(&pool, "SELECT count(*) FROM departures").await, 1);
@@ -606,7 +631,7 @@ async fn the_cleanup_clears_the_member_id_of_a_departure_after_8_days_and_not_so
     departed(&pool, "8 days 1 minute").await;
     departed(&pool, "400 days").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -623,7 +648,7 @@ async fn the_cleanup_deletes_a_departure_after_5_years_and_not_sooner(pool: PgPo
     departed(&pool, "5 years 3 days").await;
     departed(&pool, "9 years").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -635,7 +660,7 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
     let jose = logged_in_member(&pool, "José").await;
     leave(&pool, &jose.cookie).await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -946,7 +971,7 @@ async fn the_departures_list_holds_each_departure_that_still_has_its_member_id(p
     departed(&pool, "9 days").await;
     let earlier = departed(&pool, "2 days").await;
     let later = departed(&pool, "1 day").await;
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 

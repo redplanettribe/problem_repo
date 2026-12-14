@@ -67,7 +67,8 @@ pub const FIRST_DAY: Duration = Duration::days(1);
 /// will take its own numbers in the same shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostingCaps {
-    per_minute: PostingCap,
+    /// `None` for a kind of post with no cap by the minute, as an **Image**.
+    per_minute: Option<PostingCap>,
     first_day: PostingCap,
     per_day: PostingCap,
     site_wide: [PostingCap; 2],
@@ -77,7 +78,7 @@ impl PostingCaps {
     /// The caps on posting **Problems**: a **Member** posts 1 a minute and 5 a day, or 2 a day
     /// on their [`FIRST_DAY`]; the whole site takes 60 an hour and 200 a day.
     pub const POSTS: Self = Self {
-        per_minute: PostingCap::new(1, Duration::minutes(1)),
+        per_minute: Some(PostingCap::new(1, Duration::minutes(1))),
         first_day: PostingCap::new(2, Duration::days(1)),
         per_day: PostingCap::new(5, Duration::days(1)),
         site_wide: [
@@ -85,6 +86,27 @@ impl PostingCaps {
             PostingCap::new(200, Duration::days(1)),
         ],
     };
+
+    /// Caps by the day alone: a **Member** posts `per_day` a day, or `first_day` on their
+    /// [`FIRST_DAY`]; the whole site takes `site_per_hour` an hour and `site_per_day` a day.
+    /// Another feature names its numbers with it, as the **Images** do.
+    #[must_use]
+    pub const fn daily(
+        first_day: u32,
+        per_day: u32,
+        site_per_hour: u32,
+        site_per_day: u32,
+    ) -> Self {
+        Self {
+            per_minute: None,
+            first_day: PostingCap::new(first_day, Duration::days(1)),
+            per_day: PostingCap::new(per_day, Duration::days(1)),
+            site_wide: [
+                PostingCap::new(site_per_hour, Duration::hours(1)),
+                PostingCap::new(site_per_day, Duration::days(1)),
+            ],
+        }
+    }
 
     /// The caps of the whole site, the hourly one then the daily one.
     #[must_use]
@@ -105,7 +127,10 @@ impl PostingCaps {
         };
         CapsInForce {
             site_wide: self.site_wide,
-            member: [daily, (MemberCap::PerMinute, self.per_minute)],
+            member: [
+                Some(daily),
+                self.per_minute.map(|cap| (MemberCap::PerMinute, cap)),
+            ],
             after_first_day: on_first_day.then_some((first_day_ends, self.per_day)),
             now,
         }
@@ -125,7 +150,8 @@ enum MemberCap {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapsInForce {
     site_wide: [PostingCap; 2],
-    member: [(MemberCap, PostingCap); 2],
+    /// The daily cap in force, and the cap by the minute when the kind of post has one.
+    member: [Option<(MemberCap, PostingCap)>; 2],
     /// On the first day, when it ends and the daily cap that holds after it.
     after_first_day: Option<(OffsetDateTime, PostingCap)>,
     now: OffsetDateTime,
@@ -149,7 +175,7 @@ impl CapsInForce {
         let longest = self
             .site_wide
             .iter()
-            .chain(self.member.iter().map(|(_, cap)| cap))
+            .chain(self.member.iter().flatten().map(|(_, cap)| cap))
             .map(PostingCap::window)
             .max()
             .unwrap_or(Duration::ZERO);
@@ -178,6 +204,7 @@ impl CapsInForce {
         let member_wait = self
             .member
             .iter()
+            .flatten()
             .filter_map(|(which, cap)| {
                 let wait = cap.wait(stored.by_the_member, now)?;
                 let wait = match which {
@@ -277,6 +304,8 @@ fn whole_units_rounded_up(wait: Duration, unit: Duration) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -328,7 +357,7 @@ mod tests {
         let caps = PostingCaps::POSTS;
 
         assert_eq!(
-            self::caps(&[caps.per_minute, caps.per_day, caps.first_day]),
+            self::caps(&[caps.per_minute.unwrap(), caps.per_day, caps.first_day]),
             [
                 (1, Duration::seconds(60)),
                 (5, Duration::seconds(86_400)),

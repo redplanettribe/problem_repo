@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE members SET avatar_key = NULL WHERE avatar_key = ANY($1::text[])",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ef402f7d406bfff4d71b2ad0d07d609f2665fd7b6b37135abbd2bb6726730891"
+}

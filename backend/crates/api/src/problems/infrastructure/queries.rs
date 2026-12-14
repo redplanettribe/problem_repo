@@ -1,3 +1,4 @@
+use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::problems::ListedRemoval;
 use domain::reports::ReportReason;
@@ -6,7 +7,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
+    PostedByMemberCountReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
     ProblemSitemapEntryReadModel,
 };
 
@@ -310,6 +311,42 @@ pub async fn by_number(
     ))
     .fetch_optional(pool)
     .await
+}
+
+/// The **Images** of the Problem `problem_id`, in upload order: the time each was added, then
+/// its key. Whoever may read the Problem may see them; the caller has already read it.
+pub async fn images_of(
+    pool: &PgPool,
+    problem_id: Uuid,
+) -> Result<Vec<ProblemImageReadModel>, sqlx::Error> {
+    sqlx::query_as!(
+        ProblemImageReadModel,
+        "SELECT key, description, width, height FROM problem_images
+         WHERE problem_id = $1
+         ORDER BY added_at, key",
+        problem_id,
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Whether `reader` may see the **Image** `key`: it hangs from a Problem `reader` sees. Its
+/// address answers by this, so an Image of a **Hidden** Problem is seen by its poster alone,
+/// and a key with no row, deleted or gone with its **Removed** Problem, by nobody.
+pub async fn image_seen_by(
+    pool: &PgPool,
+    key: &ImageKey,
+    reader: Option<MemberId>,
+) -> Result<bool, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    let seen = visible_problems!(to reader, query_scalar!(
+        r#"SELECT true AS "seen!""#,
+        "AND id = (SELECT problem_id FROM problem_images WHERE key = $2)",
+        key.as_str(),
+    ))
+    .fetch_optional(pool)
+    .await?;
+    Ok(seen.is_some())
 }
 
 /// At most `limit` of the Problems `member` posted that `reader` sees, after skipping

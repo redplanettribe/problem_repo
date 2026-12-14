@@ -1,40 +1,55 @@
 use std::net::SocketAddr;
 
-use axum::extract::rejection::FormRejection;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::multipart::MultipartRejection;
+use axum::extract::rejection::{FormRejection, PathRejection};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Form, Json};
+use domain::images::AVATAR_SIDE;
+use domain::images::application::CleaningRefusal;
 use domain::members::application::{
-    self, AcceptPrivacyNoticeError, BecameMember, BecomeMemberError, CodeCheck, CodeChecked,
-    ConsentRequest, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent, MembershipRequest,
-    PrivacyNoticeAccepted, SendLoginCodeError,
+    self, AcceptPrivacyNoticeError, AvatarSet, BecameMember, BecomeMemberError, CodeCheck,
+    CodeChecked, ConsentRequest, LoginAttemptRepository, LoginCodeRequest, LoginCodeSent,
+    MembershipRequest, PrivacyNoticeAccepted, SendLoginCodeError, SetAvatarError, SetAvatarRequest,
 };
-use domain::members::{EmailAddress, LoginCode, LoginDestination, MemberId};
+use domain::members::{AvatarKey, EmailAddress, LoginCode, LoginDestination, Member, MemberId};
+use domain::problems::CapReached;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+use super::avatar_outcome;
 use super::login_cookie::login_token;
 use super::login_outcome;
 use super::requests::{ConsentForm, LoginCodeForm, MembershipForm, TypedLoginCodeForm};
-use super::responses::{CurrentMemberResponse, LoginAttemptResponse};
+use super::responses::{AvatarSettingResponse, CurrentMemberResponse, LoginAttemptResponse};
 use super::session_cookie::{cleared_session_cookie, session_token};
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
+use crate::http::picture::StoredPicture;
 use crate::http::redirect::see_other;
+use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
+// Through the Images feature's surface: the cleaner and the cap's read are pictures' business.
+use crate::images::{Cleaning, MeasuredCleaner, avatar_change_cap_reached};
 use crate::members::infrastructure::{
     self, LoginToken, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
-    SessionToken, issue_login_code,
+    SessionToken, avatar_is_held, issue_login_code, new_avatar_key,
 };
 // Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::{CONSENT_VERSION, CurrentMember};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
+///
+/// The upload's own body limit sits above the 10 MiB Next.js forwards, as the Image's does, so
+/// that Rust decides what is too heavy, not axum's 2 MB default.
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(set_avatar))
+        .layer(DefaultBodyLimit::max(UPLOAD_BODY_MAX))
+        .routes(routes!(remove_avatar))
         .routes(routes!(me))
         .routes(routes!(log_out))
         .routes(routes!(send_login_code))
@@ -46,7 +61,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(leave_the_site))
 }
 
-/// The Member who is logged in.
+/// The Member who is logged in, with their Avatar and whether they may set one now.
 #[utoipa::path(
     get,
     path = "/me",
@@ -74,7 +89,29 @@ async fn me(
     CurrentMember(member): CurrentMember,
 ) -> Result<Json<CurrentMemberResponse>, AppError> {
     let email = infrastructure::login_email(&state.pool, member.id()).await?;
-    Ok(Json(CurrentMemberResponse::new(&member, email)))
+    let avatar = infrastructure::avatar_of(&state.pool, member.id()).await?;
+    let setting = avatar_setting(&state, &member).await?;
+    Ok(Json(CurrentMemberResponse::new(
+        &member,
+        email,
+        avatar.as_ref(),
+        setting,
+    )))
+}
+
+/// Whether `member` may set an **Avatar** now, judged in the order the change judges it: the
+/// block first, then the caps.
+async fn avatar_setting(
+    state: &AppState,
+    member: &Member,
+) -> Result<AvatarSettingResponse, AppError> {
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let now = OffsetDateTime::now_utc();
+    if !application::may_write(&members, member.id(), now).await? {
+        return Ok(AvatarSettingResponse::blocked());
+    }
+    let cap = avatar_change_cap_reached(&state.pool, member, now).await?;
+    Ok(AvatarSettingResponse::capped(cap))
 }
 
 /// Logs the Member out of this device only, then sends the browser to the home page.
@@ -598,7 +635,8 @@ async fn accept_privacy_notice(
 /// is asked for. In one transaction the Member, their Logins, their consent, every session
 /// on every device, and every login attempt, Pending login and record of a sent Login code
 /// for their address are deleted; their Username is retired, so nobody can take it again,
-/// and the departure is recorded. `Location` is then `/?aviso=despedida`. When nobody is
+/// and the departure is recorded. Their Avatar goes with them: its address answers `404` and
+/// its object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is
 /// logged in nothing changes and `Location` is `/entrar`.
 #[utoipa::path(
     post,
@@ -647,8 +685,311 @@ async fn leave_the_site(
     // `false` when the Member left from another device a moment ago: this browser is told
     // the same, since they are gone either way. The log line names nobody: the id is kept
     // in the departure alone, which forgets it after 8 days (ADR 0017).
-    if application::leave_the_site(&members, member.id(), now).await? {
+    if application::leave_the_site(&members, &state.image_store, member.id(), now).await? {
         tracing::info!("a Member left the site");
     }
     Ok(login_outcome::left_the_site())
+}
+
+/// The logged-in Member sets their Avatar, in place of the one they had, then the browser is
+/// sent to `/perfil`.
+///
+/// The form on `/perfil` posts here, as a plain HTML multipart form, so every answer but a
+/// malformed or cross-site request is a `303`. The whole body is read before anything is
+/// judged. The file is told from its bytes, never from its name or declared type: a JPEG, a PNG
+/// or a WebP of at most 8 MB and 50 megapixels, kept only as the 256 pixel square taken from its
+/// centre, re-drawn as a JPEG with no metadata, under a new key. The checks run in this order,
+/// and the first that fails answers; nothing changes on any refusal. Nobody is logged in:
+/// `Location` is `/entrar`. The Member's consent is to an older Privacy notice:
+/// `/privacidad/aceptar`. The Member is Blocked: `/perfil?error=bloqueado`. The file weighs over
+/// 8 MB, claims over 50 megapixels, or its part never ended (a body cut short): `error=pesada`;
+/// it is no picture the site reads: `error=ilegible`; too many files are being cleaned at once:
+/// `error=ocupado`. The whole site took 100 uploads in the last hour or 300 in the last day:
+/// `error=limite-sitio`. The Member changed their Avatar 3 times in the last day:
+/// `error=limite-diario` with `minutos=<n>` or `horas=<n>`, the wait rounded up. A refused file
+/// counts toward no cap. Set, the old Avatar's address answers `404` and its object is deleted,
+/// and `Location` is `/perfil?aviso=foto-guardada`. The log line of an upload holds its
+/// outcome, the sizes in and out and the time the decode took, never the file's name.
+#[utoipa::path(
+    post,
+    path = "/me/avatar",
+    tag = "members",
+    operation_id = "setAvatar",
+    security((), ("sessionCookie" = [])),
+    request_body(content = super::requests::AvatarForm, content_type = "multipart/form-data"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Avatar was set, and `Location` is `/perfil?aviso=foto-guardada`; \
+                           or it was refused and `Location` is the login page, the page that \
+                           asks to accept the Privacy notice, or `/perfil` with an `error`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a multipart form, breaks before its file, or has no \
+                           file",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn set_avatar(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    multipart: Result<Multipart, MultipartRejection>,
+) -> Result<Response, AppError> {
+    let multipart = multipart.map_err(|rejection| AppError::BadRequest(rejection.body_text()))?;
+    // Read before anything is refused, the visitor who is logged out included.
+    let UploadForm {
+        file, file_bytes, ..
+    } = read_upload(multipart).await?;
+    let Some(CurrentMember(member)) = member else {
+        log_avatar_upload(None, "logged-out", file_bytes, None);
+        return Ok(avatar_outcome::log_in_first());
+    };
+    let request = SetAvatarRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        key: new_avatar_key()?,
+        file,
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let cleaner = MeasuredCleaner::new(&state.image_cleaner);
+    let now = OffsetDateTime::now_utc();
+    let set = application::set_avatar(
+        &members,
+        &members,
+        &cleaner,
+        &state.image_store,
+        &state.email_sender,
+        request,
+        now,
+    )
+    .await;
+    let member_id = member.id();
+    log_avatar_upload(
+        Some(member_id),
+        avatar_upload_outcome(&set),
+        file_bytes,
+        cleaner.cleaning(),
+    );
+    match set {
+        Ok(set) => {
+            if let Some(cap) = set.fills_site_cap {
+                tracing::warn!(
+                    %member_id,
+                    limit = cap.limit(),
+                    window_hours = cap.window().whole_hours(),
+                    "an upload filled the site-wide upload cap; uploading is closed until the window rolls over"
+                );
+            }
+            Ok(avatar_outcome::saved())
+        }
+        Err(SetAvatarError::ConsentNotCurrent) => Ok(avatar_outcome::accept_privacy_notice_first()),
+        Err(SetAvatarError::Blocked) => Ok(avatar_outcome::blocked()),
+        Err(SetAvatarError::NoMember) => Ok(avatar_outcome::log_in_first()),
+        Err(SetAvatarError::CapReached(reached)) => Ok(avatar_outcome::cap_reached(reached)),
+        Err(SetAvatarError::Refused(refusal)) => Ok(avatar_outcome::refused(refusal)),
+        // The store logged why; to the browser it is the site's failure, as storage's is.
+        Err(SetAvatarError::Store(_)) => Err(AppError::Repository),
+        Err(SetAvatarError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// The outcome of an upload of an **Avatar**, as its log line names it.
+const fn avatar_upload_outcome(set: &Result<AvatarSet, SetAvatarError>) -> &'static str {
+    match set {
+        Ok(_) => "set",
+        Err(SetAvatarError::ConsentNotCurrent) => "consent-not-current",
+        Err(SetAvatarError::Blocked) => "blocked",
+        Err(SetAvatarError::NoMember) => "no-member",
+        Err(SetAvatarError::CapReached(CapReached::SiteWide(_))) => "cap-site-wide",
+        // AVATAR_CHANGE_CAPS allows 3 a day, the first day too, and none by the minute.
+        Err(SetAvatarError::CapReached(_)) => "cap-per-day",
+        Err(SetAvatarError::Refused(CleaningRefusal::TooHeavy)) => "too-heavy",
+        Err(SetAvatarError::Refused(CleaningRefusal::Unreadable)) => "unreadable",
+        Err(SetAvatarError::Refused(CleaningRefusal::Busy)) => "busy",
+        Err(SetAvatarError::Store(_)) => "store-failed",
+        Err(SetAvatarError::Repository(_)) => "repository-failed",
+    }
+}
+
+/// The one line an upload of an **Avatar** leaves: who sent it, its outcome, the bytes that
+/// arrived and that were kept, and how long the decode took. Never the file's name, which may
+/// name a person.
+fn log_avatar_upload(
+    member_id: Option<MemberId>,
+    outcome: &'static str,
+    bytes_in: usize,
+    cleaning: Option<Cleaning>,
+) {
+    let bytes_out = cleaning.map_or(0, |cleaning| cleaning.bytes_out);
+    let decode_ms = cleaning
+        .and_then(|cleaning| cleaning.decode_time)
+        .map(|took| u64::try_from(took.as_millis()).unwrap_or(u64::MAX));
+    tracing::info!(
+        member_id = member_id.map(tracing::field::display),
+        outcome,
+        bytes_in,
+        bytes_out,
+        decode_ms,
+        "an Avatar upload was answered"
+    );
+}
+
+/// The logged-in Member removes their Avatar, then the browser is sent to `/perfil`.
+///
+/// The "Quitar la foto" button of `/perfil` posts here, as a plain HTML form, with no body and
+/// no confirmation. Any Member may, a Blocked one too. The Avatar's address answers `404` at
+/// once and its object is deleted from the store; the change it was still counts toward the
+/// day's. `Location` is `/perfil`, whether there was an Avatar to remove or not, as when the
+/// button is pressed twice. When nobody is logged in nothing changes and `Location` is
+/// `/entrar`.
+#[utoipa::path(
+    post,
+    path = "/me/avatar/remove",
+    tag = "members",
+    operation_id = "removeAvatar",
+    security((), ("sessionCookie" = [])),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Member has no Avatar and `Location` is `/perfil`; or nobody is \
+                           logged in, and `Location` is `/entrar`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn remove_avatar(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+) -> Result<Response, AppError> {
+    let Some(CurrentMember(member)) = member else {
+        return Ok(avatar_outcome::log_in_first());
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let member_id = member.id();
+    if application::remove_avatar(&members, &state.image_store, member_id).await? {
+        tracing::info!(%member_id, "a Member removed their Avatar");
+    }
+    Ok(avatar_outcome::removed())
+}
+
+/// The address of an **Avatar**, relative to where `app` nests it, with its OpenAPI path. It is
+/// a read, so it goes straight to a read query (rule 3 of `AGENTS.md`).
+pub fn avatar_serving_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(avatar))
+}
+
+/// A Member's Avatar, the 256 pixel square their Public page shows, at
+/// `/api/v1/avatars/<key>.jpg`.
+///
+/// An Avatar has no hidden state: anyone may fetch it while a Member holds it, logged in or
+/// not. A key no Member holds (it never was one, or its Member changed or removed it, or left
+/// the site) answers the same `404` as an address the API does not have. It is answered as
+/// `image/jpeg`, `nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a
+/// copy and asks again on each use, so an Avatar changed or removed stops showing at once, and
+/// a copy it still holds is answered `304` once the key is found held. A store that fails, or
+/// lacks the object the row names, is the site's failure, `503`.
+#[utoipa::path(
+    get,
+    path = "/{file}",
+    tag = "members",
+    operation_id = "getAvatar",
+    params(
+        (
+            "file" = String, Path,
+            description = "The Avatar's key, 32 lowercase hexadecimal digits, then `.jpg`"
+        ),
+        (
+            "If-None-Match" = Option<String>, Header,
+            description = "The `ETag` of a copy the browser holds"
+        ),
+    ),
+    responses(
+        (
+            status = OK,
+            description = "The Avatar, as a JPEG with no metadata",
+            body = String,
+            content_type = "image/jpeg",
+            headers(
+                ("ETag" = String, description = "The Avatar's key and size, quoted"),
+                ("Cache-Control" = String, description = "`private, no-cache`"),
+                ("X-Content-Type-Options" = String, description = "`nosniff`"),
+                ("Content-Security-Policy" = String, description = "`default-src 'none'; sandbox`"),
+            ),
+        ),
+        (
+            status = NOT_MODIFIED,
+            description = "The copy the browser holds is the Avatar",
+            headers(
+                ("ETag" = String, description = "The Avatar's key and size, quoted"),
+                ("Cache-Control" = String, description = "`private, no-cache`"),
+                ("X-Content-Type-Options" = String, description = "`nosniff`"),
+                ("Content-Security-Policy" = String, description = "`default-src 'none'; sandbox`"),
+            ),
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Member holds an Avatar with the key",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = SERVICE_UNAVAILABLE,
+            description = "The store of pictures failed or lacks the Avatar",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn avatar(
+    State(state): State<AppState>,
+    file: Result<Path<String>, PathRejection>,
+    request: HeaderMap,
+) -> Result<Response, AppError> {
+    // axum captures whole segments only, so the `.jpg` is taken off here. Anything but a key
+    // names no Avatar, so it never reaches an object's name.
+    let key = file
+        .ok()
+        .and_then(|Path(file)| file.strip_suffix(".jpg").and_then(AvatarKey::parse))
+        .ok_or(AppError::NotFound)?;
+    // The row first, on every request, so a `304` is never given for a key no Member holds.
+    if !avatar_is_held(&state.pool, &key).await? {
+        return Err(AppError::NotFound);
+    }
+    StoredPicture::new(key.as_str(), AVATAR_SIDE, key.object())
+        .answer(&request, &state.image_store)
+        .await
 }

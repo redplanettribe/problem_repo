@@ -14,8 +14,8 @@
 mod common;
 
 use api::{
-    MemberToBlock, ProblemCommandError, ProblemToHide, ProblemToRemove, UnreadableProblemCommand,
-    block_by_username, hide_problem_by_number, remove_problem_by_number,
+    MemberToBlock, MemoryStore, ProblemCommandError, ProblemToHide, ProblemToRemove, StoreAdapter,
+    UnreadableProblemCommand, block_by_username, hide_problem_by_number, remove_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
@@ -661,7 +661,7 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     recorded_as_posted(&pool, 2, "23 hours 59 minutes").await;
     let before = records(&pool).await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -684,9 +684,13 @@ async fn maintainer_removes(
     reason: &str,
 ) -> Result<(u64, u64), ProblemCommandError> {
     let problem = ProblemToRemove::read(number, reason).unwrap();
-    remove_problem_by_number(pool, &problem)
-        .await
-        .map(|removed| (removed.votes, removed.reports))
+    remove_problem_by_number(
+        pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await
+    .map(|removed| (removed.votes, removed.reports))
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

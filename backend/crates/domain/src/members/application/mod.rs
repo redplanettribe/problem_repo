@@ -5,6 +5,7 @@
 
 mod accept_privacy_notice;
 mod authenticate;
+mod avatar_object;
 mod become_member;
 mod block_member;
 mod block_member_hiding_posts;
@@ -23,7 +24,9 @@ mod log_out;
 mod may_write;
 mod ports;
 mod reapply_leave;
+mod remove_avatar;
 mod send_login_code;
+mod set_avatar;
 mod start_session;
 mod unblock_login;
 mod unblock_member;
@@ -46,11 +49,14 @@ pub use log_in_with_code::{CodeCheck, CodeChecked, log_in_with_code};
 pub use log_out::log_out;
 pub use may_write::may_write;
 pub use ports::{
-    LoginAttemptRepository, LoginCodeSender, MemberCreation, MemberRepository, OperatorEmail,
-    OperatorEmailSender, RepositoryError, SenderError, SendsCounted, SessionRepository,
+    AvatarReplaced, AvatarRepository, ErasedMember, LoginAttemptRepository, LoginCodeSender,
+    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, RepositoryError,
+    SenderError, SendsCounted, SessionRepository,
 };
 pub use reapply_leave::reapply_leave;
+pub use remove_avatar::remove_avatar;
 pub use send_login_code::{LoginCodeRequest, LoginCodeSent, SendLoginCodeError, send_login_code};
+pub use set_avatar::{AvatarSet, SetAvatarError, SetAvatarRequest, set_avatar};
 pub use start_session::start_session;
 pub use unblock_login::{UnblockLoginError, unblock_login};
 pub use unblock_member::{UnblockMemberError, unblock_member};

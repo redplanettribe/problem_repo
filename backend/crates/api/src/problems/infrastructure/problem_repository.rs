@@ -1,3 +1,4 @@
+use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::{
@@ -365,9 +366,10 @@ async fn removed_by(
     Ok(recorded.is_some())
 }
 
-/// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes** and its
-/// **Reports** first, by themselves rather than through the references, as the erase of a
-/// **Member** handles every reference itself; then stores `record`. Answers what went.
+/// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes**, its **Reports**
+/// and the rows of its **Images** first, by themselves rather than through the references, as
+/// the erase of a **Member** handles every reference itself; then stores `record`. Answers what
+/// went, the keys of the Images included, whose objects the caller deletes once this commits.
 async fn erase(
     connection: &mut PgConnection,
     problem_id: Uuid,
@@ -381,6 +383,19 @@ async fn erase(
         .execute(&mut *connection)
         .await?
         .rows_affected();
+    let images = sqlx::query_scalar!(
+        "DELETE FROM problem_images WHERE problem_id = $1 RETURNING key",
+        problem_id
+    )
+    .fetch_all(&mut *connection)
+    .await?
+    .iter()
+    .map(|key| {
+        // The schema holds only keys of 128 bits in lowercase hex.
+        ImageKey::parse(key)
+            .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
+    })
+    .collect::<Result<Vec<_>, _>>()?;
     sqlx::query!("DELETE FROM problems WHERE id = $1", problem_id)
         .execute(&mut *connection)
         .await?;
@@ -400,7 +415,11 @@ async fn erase(
     )
     .execute(connection)
     .await?;
-    Ok(RemovedProblem { votes, reports })
+    Ok(RemovedProblem {
+        votes,
+        reports,
+        images,
+    })
 }
 
 /// What was recorded when a **Problem** was hidden, from its columns, or `None` when it is

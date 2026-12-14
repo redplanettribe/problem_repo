@@ -11,20 +11,23 @@
 
 use std::io;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use api::{
-    AppState, BlockListKey, CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemoryStore,
-    PgLoginAttemptRepository, PgSessionRepository, RecordingSender, SESSION_COOKIE, SenderAdapter,
-    SessionToken, StoreAdapter, insert_member, login_cookie, router, session_cookie,
+    AppState, BlockListKey, CONSENT_VERSION, JpegCleaner, LOGIN_COOKIE, LoginToken, MemoryStore,
+    PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender, SESSION_COOKIE,
+    SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number, insert_member, login_cookie,
+    router, session_cookie,
 };
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::header::{self, HeaderMap};
 use axum::http::{Method, Request, StatusCode};
+use domain::images::application::ObjectStore;
 use domain::members::application::{LoginAttemptRepository, start_session};
 use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
-use http_body_util::BodyExt;
+use http_body_util::{BodyExt, Channel};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -35,8 +38,10 @@ use uuid::Uuid;
 pub struct TestResponse {
     pub status: StatusCode,
     pub headers: HeaderMap,
-    /// The body as JSON, or `Null` when there is none.
+    /// The body as JSON, or `Null` when there is none or it is not JSON.
     pub body: Value,
+    /// The body as it was sent, for one that is not JSON, such as a picture.
+    pub bytes: Bytes,
 }
 
 impl TestResponse {
@@ -62,12 +67,19 @@ pub fn block_list_key() -> BlockListKey {
     BlockListKey::new(BLOCK_LIST_KEY).unwrap()
 }
 
+/// A store of pictures that holds nothing, for a command run outside a [`Site`].
+pub fn empty_store() -> StoreAdapter {
+    StoreAdapter::Memory(MemoryStore::default())
+}
+
 /// The site as one test sees it: its database, the emails it was asked to send, **Login
 /// codes** and those to the **Operator**, and the store its pictures are kept in.
 pub struct Site {
     pub pool: PgPool,
     pub emails: RecordingSender,
     pub images: MemoryStore,
+    /// The one cleaner of the site, so that requests sent at once share its line.
+    pub cleaner: JpegCleaner,
 }
 
 impl Site {
@@ -76,6 +88,7 @@ impl Site {
             pool: pool.clone(),
             emails: RecordingSender::default(),
             images: MemoryStore::default(),
+            cleaner: JpegCleaner::new(),
         }
     }
 
@@ -87,6 +100,7 @@ impl Site {
             email_sender: SenderAdapter::Recording(self.emails.clone()),
             block_list_key: block_list_key(),
             image_store: StoreAdapter::Memory(self.images.clone()),
+            image_cleaner: self.cleaner.clone(),
         }
     }
 
@@ -106,8 +120,23 @@ impl Site {
             status,
             headers,
             body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+            bytes: body,
         }
     }
+}
+
+/// The key of every object `site`'s store holds, in order.
+pub async fn stored_keys(site: &Site) -> Vec<String> {
+    let store = StoreAdapter::Memory(site.images.clone());
+    let mut keys: Vec<String> = store
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|object| object.key)
+        .collect();
+    keys.sort();
+    keys
 }
 
 /// A request as a browser on the site's own pages makes it, to be finished with a body.
@@ -129,6 +158,41 @@ pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>
     Site::new(pool)
         .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
         .await
+}
+
+/// Sends `body` from Node in pieces of 4 KiB, inside the request `request` builds around it,
+/// and answers the response and how many of the body's bytes the route read: an upload's
+/// route reads the whole body before it refuses anything, or Node answers its bare 500.
+pub async fn upload_in_pieces(
+    site: &Site,
+    body: Vec<u8>,
+    request: impl FnOnce(Body) -> Request<Body>,
+) -> (TestResponse, usize) {
+    let (mut sender, channel) = Channel::<Bytes, std::convert::Infallible>::new(1);
+    let pieces: Vec<Bytes> = body.chunks(4096).map(Bytes::copy_from_slice).collect();
+    tokio::spawn(async move {
+        for piece in pieces {
+            if sender.send_data(piece).await.is_err() {
+                break;
+            }
+        }
+    });
+    let read = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&read);
+    let body = channel.map_frame(move |frame| {
+        if let Some(data) = frame.data_ref() {
+            counted.fetch_add(data.len(), Ordering::SeqCst);
+        }
+        frame
+    });
+    let response = site.send_from(NODE_PEER, request(Body::new(body))).await;
+    (response, read.load(Ordering::SeqCst))
+}
+
+/// What `backend problem hide --number 1 --reason personal-data` runs.
+pub async fn hide_the_first(pool: &PgPool) {
+    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
+    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 /// A **Member** logged in on one device.
@@ -320,4 +384,58 @@ pub async fn restore_rows(pool: &PgPool, table: &str, rows: &str) {
         .execute(pool)
         .await
         .unwrap();
+}
+
+/// The boundary between the parts of the multipart bodies the tests send.
+pub const BOUNDARY: &str = "problem-repo-test-boundary";
+
+/// The `Content-Type` of a multipart body the tests send.
+pub fn multipart_type() -> String {
+    format!("multipart/form-data; boundary={BOUNDARY}")
+}
+
+/// The body a browser sends for the form that adds an **Image**: `description`, then `file`
+/// as a file called `file_name`, as the form orders them.
+pub fn image_form(description: &str, file_name: &str, file: &[u8]) -> Vec<u8> {
+    let mut body = image_form_up_to_the_file(description, file_name);
+    body.extend_from_slice(file);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+/// What comes before the file's bytes in [`image_form`]; with only part of a file after it, a
+/// body Next.js cut short above 10 MiB.
+pub fn image_form_up_to_the_file(description: &str, file_name: &str) -> Vec<u8> {
+    format!(
+        "--{BOUNDARY}\r\n\
+         Content-Disposition: form-data; name=\"description\"\r\n\r\n\
+         {description}\r\n\
+         --{BOUNDARY}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+         Content-Type: image/jpeg\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+/// The body a browser sends for the form on `/perfil` that sets the **Avatar**: `file` alone,
+/// as a file called `file_name`.
+pub fn avatar_form(file_name: &str, file: &[u8]) -> Vec<u8> {
+    let mut body = format!(
+        "--{BOUNDARY}\r\n\
+         Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+         Content-Type: image/jpeg\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(file);
+    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    body
+}
+
+/// The file `name` of `tests/pictures/`, described in its README.md.
+pub fn picture(name: &str) -> Vec<u8> {
+    std::fs::read(format!(
+        "{}/tests/pictures/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .unwrap()
 }

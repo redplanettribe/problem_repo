@@ -1,4 +1,4 @@
-use domain::members::{MemberId, Username};
+use domain::members::{AvatarKey, MemberId, Username};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
@@ -51,14 +51,23 @@ pub async fn member_with_username(
     pool: &PgPool,
     username: &Username,
 ) -> Result<Option<MemberId>, sqlx::Error> {
-    Ok(member_named(pool, username)
-        .await?
-        .map(|(member_id, _)| member_id))
+    Ok(member_named(pool, username).await?.map(|member| member.id))
+}
+
+/// A **Member** as their **Public page** shows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedMember {
+    /// Their internal identity, which their Problems are posted by.
+    pub id: MemberId,
+    /// Their **Username** as they typed it.
+    pub username: Username,
+    /// The key of their **Avatar**, or `None` when they have none.
+    pub avatar: Option<AvatarKey>,
 }
 
 /// The **Member** known by `username`, on its folded form as [`member_with_username`] finds
-/// them, with their **Username** as they typed it; `None` when it is no Member's, as once they
-/// left the site.
+/// them, with their **Username** as they typed it and their **Avatar**; `None` when it is no
+/// Member's, as once they left the site.
 ///
 /// # Errors
 ///
@@ -66,17 +75,51 @@ pub async fn member_with_username(
 pub async fn member_named(
     pool: &PgPool,
     username: &Username,
-) -> Result<Option<(MemberId, Username)>, sqlx::Error> {
+) -> Result<Option<NamedMember>, sqlx::Error> {
     let member = sqlx::query!(
-        "SELECT id, username FROM members WHERE username_folded = $1",
+        "SELECT id, username, avatar_key FROM members WHERE username_folded = $1",
         username.folded(),
     )
     .fetch_optional(pool)
     .await?;
-    Ok(member.map(|member| {
-        (
-            MemberId::new(member.id),
-            Username::from_storage(member.username),
-        )
+    Ok(member.map(|member| NamedMember {
+        id: MemberId::new(member.id),
+        username: Username::from_storage(member.username),
+        avatar: member.avatar_key.as_deref().and_then(AvatarKey::parse),
     }))
+}
+
+/// The key of the **Avatar** of the **Member** `member_id`, or `None` when they have none.
+///
+/// # Errors
+///
+/// The database's failure.
+pub async fn avatar_of(
+    pool: &PgPool,
+    member_id: MemberId,
+) -> Result<Option<AvatarKey>, sqlx::Error> {
+    let key = sqlx::query_scalar!(
+        "SELECT avatar_key FROM members WHERE id = $1",
+        member_id.as_uuid(),
+    )
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    Ok(key.as_deref().and_then(AvatarKey::parse))
+}
+
+/// Whether a **Member** holds the **Avatar** keyed `key`: an **Avatar** has no hidden state, so
+/// whoever asks sees it while its **Member** holds it, and nobody once they removed or changed
+/// it, or left the site.
+///
+/// # Errors
+///
+/// The database's failure.
+pub async fn avatar_is_held(pool: &PgPool, key: &AvatarKey) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT FROM members WHERE avatar_key = $1) AS "held!""#,
+        key.as_str(),
+    )
+    .fetch_one(pool)
+    .await
 }

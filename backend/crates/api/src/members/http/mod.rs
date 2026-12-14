@@ -4,6 +4,7 @@
 //! This layer calls the `domain` crate's use cases with `infrastructure`'s adapters; nothing
 //! flows the other way. `responses` stays private, so `infrastructure` cannot name a DTO.
 
+mod avatar_outcome;
 mod cookies;
 mod current_member;
 mod errors;
@@ -16,5 +17,5 @@ mod session_cookie;
 
 pub use current_member::CurrentMember;
 pub use login_cookie::{LOGIN_COOKIE, login_cookie};
-pub use routes::routes;
+pub use routes::{avatar_serving_routes, routes};
 pub use session_cookie::{SESSION_COOKIE, session_cookie};

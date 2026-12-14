@@ -3,6 +3,10 @@
 -- fixed key, fixed timestamps and, for a Problem, a fixed number, so running it again leaves the
 -- same rows. It never updates a row, so a database seeded by an older version of this file
 -- keeps the old rows; `just db-reset` loads these.
+--
+-- The sample Images and vecina's Avatar are not here: `just seed` puts them after this file with
+-- the `seed-pictures` binary (crates/api/src/images/seed.rs), which cleans the files of
+-- pictures/ as an upload is and writes their objects to the image store before their rows.
 
 -- One Member to log in as on the local stack: ask for a Login code for vecina@example.test at
 -- /entrar and read it in the backend's logs (`LOGIN_CODE_SENDER=log`). She consented to the

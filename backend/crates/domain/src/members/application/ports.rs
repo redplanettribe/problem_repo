@@ -1,10 +1,10 @@
 use time::OffsetDateTime;
 
 use crate::members::{
-    Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member, MemberId, Session,
-    SessionTokenHash,
+    AvatarKey, Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member,
+    MemberId, Session, SessionTokenHash,
 };
-use crate::problems::{Hiding, PostingCap};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap};
 use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
@@ -153,6 +153,13 @@ pub enum MemberCreation {
     NoPendingLogin,
 }
 
+/// A **Member** erased as they left the site: what of theirs is kept outside the database.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErasedMember {
+    /// The key of the **Avatar** they had, whose object nothing points at any more.
+    pub avatar: Option<AvatarKey>,
+}
+
 /// Where **Members** and their **Logins** are kept (ADR 0012), and the record of those who
 /// left (ADR 0017).
 #[expect(
@@ -210,11 +217,14 @@ pub trait MemberRepository {
     /// Each of their **Logins** that is **Blocked** at `departed_at` joins the block list with
     /// the block's reason and date, kept so that it names no address and no **Member**
     /// (ADR 0020): someone who comes back through it is Blocked again.
+    ///
+    /// Their **Avatar** goes with their row; the [`ErasedMember`] answered names its key, so
+    /// that its object is deleted once the erasure is stored.
     async fn erase(
         &self,
         member_id: MemberId,
         departed_at: OffsetDateTime,
-    ) -> Result<bool, RepositoryError>;
+    ) -> Result<Option<ErasedMember>, RepositoryError>;
 
     /// Erases again the **Member** `member_id`, who left the site at `departed_at` and whom a
     /// restored database backup brought back, and answers whether they were back (ADR 0017).
@@ -282,6 +292,57 @@ pub trait MemberRepository {
     ) -> Result<(), RepositoryError>;
 }
 
+/// An **Avatar** set on a **Member's** row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarReplaced {
+    /// The key of the **Avatar** it replaced, whose object nothing points at any more.
+    pub previous: Option<AvatarKey>,
+    /// The site-wide cap its upload filled, if it filled one.
+    pub fills_site_cap: Option<PostingCap>,
+}
+
+/// Why an **Avatar** was not set. Nothing changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotSet {
+    /// The **Member** is no longer there, as when they left the site a moment ago.
+    NoMember,
+    /// A cap of the whole site or of the **Member** on uploads is reached, with the wait until
+    /// one more fits.
+    CapReached(CapReached),
+}
+
+/// Where a **Member's** **Avatar** is kept: a key on their row, with the log of uploads the
+/// caps count (spec #281, "The tables"). Its object is the store's.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait AvatarRepository {
+    /// Sets `key` as the **Avatar** of the **Member** `member_id`, in place of the one they had,
+    /// and logs the upload at `set_at`, in one step that locks the Member, so two changes at
+    /// once cannot step over their cap. First `caps` judge one more upload at `set_at` against
+    /// the log, where the whole site counts every kind of upload, those of **Members** who
+    /// left included, and the Member counts their **Avatar** changes.
+    ///
+    /// Answers the key it replaced and the site-wide cap the upload fills, if it fills one,
+    /// as [`CapsInForce::judge`] names it.
+    async fn set_avatar(
+        &self,
+        member_id: MemberId,
+        key: &AvatarKey,
+        set_at: OffsetDateTime,
+        caps: &CapsInForce,
+    ) -> Result<Result<AvatarReplaced, NotSet>, RepositoryError>;
+
+    /// Clears the **Avatar** of the **Member** `member_id` and answers its key, or `None` when
+    /// they had none, or are no Member, and nothing changed. The upload log keeps its row, so
+    /// a removed **Avatar** still counts toward the caps.
+    async fn remove_avatar(
+        &self,
+        member_id: MemberId,
+    ) -> Result<Option<AvatarKey>, RepositoryError>;
+}
+
 /// An email, a **Login code** or one to the **Operator**, could not be handed over for
 /// delivery. The adapter has already logged why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -328,6 +389,10 @@ pub enum OperatorEmail {
         cap: PostingCap,
         problem_number: i64,
     },
+    /// An upload filled the site-wide upload `cap`, which **Images** and **Avatars** share
+    /// (spec #281, "Caps"): nobody can upload another picture until the window rolls over,
+    /// while posting stays open, so the Operator is told, once.
+    UploadCapFilled { cap: PostingCap },
 }
 
 /// What carries an email to the **Operator's** mailbox: the one route a **Report** and the

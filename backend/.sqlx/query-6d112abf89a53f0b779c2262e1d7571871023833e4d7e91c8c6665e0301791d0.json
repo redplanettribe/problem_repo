@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, username FROM members WHERE username_folded = $1",
+  "query": "SELECT id, username, avatar_key FROM members WHERE username_folded = $1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "username"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "avatar_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "members",
+            "name": "avatar_key"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "4917edc451067276dc7d28438805c0c34252dd636e1f626adcde0ff377462f9a"
+  "hash": "6d112abf89a53f0b779c2262e1d7571871023833e4d7e91c8c6665e0301791d0"
 }

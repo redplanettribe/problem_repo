@@ -431,6 +431,8 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
             "excerpt",
             "hidden",
             "id",
+            "imageAdding",
+            "images",
             "number",
             "place",
             "postedBy",

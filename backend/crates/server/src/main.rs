@@ -13,7 +13,11 @@
 //! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
 //! **Member** (spec #237), and `backend problem remove` erases any **Problem** (spec #249), and
 //! `backend problem removals` and `backend problem reapply-removals` are the two the Operator
-//! runs around the restore of a database backup so that it brings no erased Problem back.
+//! runs around the restore of a database backup so that it brings no erased Problem back, and
+//! `backend image remove` and `backend member remove-avatar` erase one **Image** or one
+//! **Avatar** for a maintainer answering a **Report** (spec #281), and `backend image reconcile`
+//! is the last the Operator runs after the restore, so that no row points at a picture the
+//! store no longer holds.
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -22,13 +26,14 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, BlockListKey, Config, LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR,
-    MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter, StoreAdapter, block_by_username,
-    check_schema, clean_up, hide_problem_by_number, init_logging, leave_by_username,
-    list_departures, list_removals, list_reports, problem_number_given, problem_removals_since,
-    reapply_leaves, reapply_removals, remove_problem_by_number, remove_votes_by_username,
-    report_list_since, router, send_operator_email_test, unblock_by_username,
-    unblock_login_by_email, unhide_problem_by_number,
+    AppState, BlockListKey, Config, ImageToRemove, JpegCleaner, LogFormat, LoginCodeSenderConfig,
+    LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide, ProblemToRemove, SenderAdapter,
+    StoreAdapter, block_by_username, check_schema, clean_up, hide_problem_by_number, init_logging,
+    leave_by_username, list_departures, list_removals, list_reports, problem_number_given,
+    problem_removals_since, reapply_leaves, reapply_removals, reconcile_images,
+    remove_avatar_by_username, remove_image_by_key, remove_problem_by_number,
+    remove_votes_by_username, report_list_since, router, send_operator_email_test,
+    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -38,11 +43,13 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |member departures|member reapply-leaves\
     |member block --username <name> --reason <category> [--until <date>] [--hide-posts]\
     |member unblock --username <name>|member remove-votes --username <name>\
+    |member remove-avatar --username <name>\
     |login unblock --email <address>\
     |operator email-test|report list --since <date>\
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>\
     |problem remove --number <n> --reason <category>\
-    |problem removals --since <date>|problem reapply-removals>";
+    |problem removals --since <date>|problem reapply-removals\
+    |image remove --key <key>|image reconcile>";
 
 /// The build's git SHA from the `GIT_SHA` build arg, or `dev` when it is unset.
 const VERSION: &str = match option_env!("GIT_SHA") {
@@ -74,6 +81,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         ] => member_block(username, reason, options).await,
         ["member", "unblock", "--username", username] => member_unblock(username).await,
         ["member", "remove-votes", "--username", username] => member_remove_votes(username).await,
+        ["member", "remove-avatar", "--username", username] => member_remove_avatar(username).await,
         ["member", ..] => Err(anyhow!("unknown `member` command; {USAGE}")),
         ["login", "unblock", "--email", email] => login_unblock(email).await,
         ["login", ..] => Err(anyhow!("unknown `login` command; {USAGE}")),
@@ -101,6 +109,9 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["problem", "removals", "--since", since] => problem_removals(since).await,
         ["problem", "reapply-removals"] => problem_reapply_removals().await,
         ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
+        ["image", "remove", "--key", key] => image_remove(key).await,
+        ["image", "reconcile"] => image_reconcile().await,
+        ["image", ..] => Err(anyhow!("unknown `image` command; {USAGE}")),
         [other, ..] => Err(anyhow!("unknown command `{other}`; {USAGE}")),
         [] => Err(anyhow!("missing command; {USAGE}")),
     };
@@ -137,11 +148,14 @@ async fn migrate() -> anyhow::Result<()> {
 /// Makes the **Member** known by `username` leave the site, then exits: the same erasure as
 /// the "Sí, dejar el sitio" button, for a Member who cannot log in and asked by email.
 ///
+/// Their **Avatar** goes with them, its object deleted from the store `IMAGE_STORE` names.
+///
 /// The log line carries the id the Member had and never the name: the id is what the
 /// Operator's log of the request keeps (ADR 0017).
 async fn member_leave(username: &str) -> anyhow::Result<()> {
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, block_list_key) = operator_pool().await?;
-    let left = leave_by_username(&pool, &block_list_key, username).await?;
+    let left = leave_by_username(&pool, &store, &block_list_key, username).await?;
     pool.close().await;
     let member_id = left.ok_or_else(|| anyhow!("no Member has that Username; nothing changed"))?;
     tracing::info!(%member_id, "the Member left the site");
@@ -238,6 +252,19 @@ async fn member_remove_votes(username: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Removes the **Avatar** of the **Member** known by `username`, then exits: what a maintainer
+/// runs on a **Report** of a bad one sent by email (spec #281). Its object is deleted from the
+/// store `IMAGE_STORE` names. The log line, written by `api::remove_avatar_by_username`, carries
+/// the id, never the name nor the key.
+async fn member_remove_avatar(username: &str) -> anyhow::Result<()> {
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
+    let (pool, block_list_key) = operator_pool().await?;
+    let removed = remove_avatar_by_username(&pool, &store, &block_list_key, username).await;
+    pool.close().await;
+    removed?;
+    Ok(())
+}
+
 /// Takes the **Login** of someone who left the site while **Blocked** off the block list, by
 /// its address, then exits: what a maintainer runs when such a block was a mistake. An address
 /// it cannot read is refused before it connects.
@@ -314,14 +341,55 @@ async fn problem_unhide(number: &str) -> anyhow::Result<()> {
 /// was given is read before it connects, so an unknown reason changes nothing. It asks for no
 /// confirmation, as no command does; a maintainer who is unsure hides first.
 ///
+/// Its **Images** go with it, their objects deleted from the store `IMAGE_STORE` names.
+///
 /// The log line, written by `api::remove_problem_by_number`, is its output: the number, the
-/// reason and how many **Votes** and **Reports** went, never the text.
+/// reason and how many **Votes**, **Reports** and **Images** went, never the text.
 async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let problem = ProblemToRemove::read(number, reason)?;
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, _) = operator_pool().await?;
-    let removed = remove_problem_by_number(&pool, &problem).await;
+    let removed = remove_problem_by_number(&pool, &store, &problem).await;
     pool.close().await;
     removed?;
+    Ok(())
+}
+
+/// Erases one **Image**, row then objects, then exits: what a maintainer runs on a **Report**
+/// about it that does not call for removing its **Problem** (spec #281). Whoever posted the
+/// Problem, **Hidden** or posted by nobody, and its edit mark is left as it was, since the
+/// poster did not edit. The key, which the **Image's** address shows, is read before it
+/// connects, so a malformed one changes nothing; its objects are deleted from the store
+/// `IMAGE_STORE` names.
+///
+/// The log line, written by `api::remove_image_by_key`, is its output: the **Problem's** number
+/// and the key, nothing the **Image** shows.
+async fn image_remove(key: &str) -> anyhow::Result<()> {
+    let image = ImageToRemove::read(key)?;
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
+    let (pool, _) = operator_pool().await?;
+    let removed = remove_image_by_key(&pool, &store, &image).await;
+    pool.close().await;
+    removed?;
+    Ok(())
+}
+
+/// Drops every row whose picture the store `IMAGE_STORE` names does not hold, then exits: what
+/// the Operator runs after restoring a database backup, last, once the leaves and the removals
+/// are applied again (spec #281). A picture deleted after the dump comes back as a row with no
+/// object; the row of an **Image** missing either object is deleted and an **Avatar** key whose
+/// object is missing is cleared. A store that fails drops nothing and fails the command, as
+/// "missing" is the store's answer, never its silence; so does a store that holds no object at
+/// all while rows point at pictures, which is what a misnamed or unmounted one answers.
+///
+/// The log line, written by `api::reconcile_images`, is its output: how many **Image** rows it
+/// dropped and how many **Avatar** keys it cleared, nothing of whose they were.
+async fn image_reconcile() -> anyhow::Result<()> {
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
+    let (pool, _) = operator_pool().await?;
+    let reconciled = reconcile_images(&pool, &store).await;
+    pool.close().await;
+    reconciled?;
     Ok(())
 }
 
@@ -404,6 +472,7 @@ async fn serve() -> anyhow::Result<()> {
     // Not awaited: it runs for as long as the API serves, and ends with the process.
     tokio::spawn(clean_up_every_hour(
         pool.clone(),
+        image_store.clone(),
         config.block_list_key.clone(),
     ));
 
@@ -416,6 +485,7 @@ async fn serve() -> anyhow::Result<()> {
             email_sender,
             block_list_key: config.block_list_key,
             image_store,
+            image_cleaner: JpegCleaner::new(),
         })
         // The TCP peer, which the client is resolved from (ADR 0015).
         .into_make_service_with_connect_info::<SocketAddr>(),
@@ -432,13 +502,17 @@ const CLEANUP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 ///
 /// A run that fails is logged and the next one tries again: nothing depends on it, because
 /// lookups ignore what it would have deleted.
-async fn clean_up_every_hour(pool: PgPool, block_list_key: BlockListKey) {
+async fn clean_up_every_hour(
+    pool: PgPool,
+    image_store: StoreAdapter,
+    block_list_key: BlockListKey,
+) {
     let mut interval = tokio::time::interval(CLEANUP_INTERVAL);
     // After a stall, run once and wait the full hour, rather than catching up in a burst.
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         interval.tick().await;
-        if let Err(error) = clean_up(&pool, &block_list_key).await {
+        if let Err(error) = clean_up(&pool, &image_store, &block_list_key).await {
             tracing::warn!(%error, "the hourly cleanup failed; it runs again in an hour");
         }
     }

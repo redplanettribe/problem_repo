@@ -19,7 +19,9 @@ For the same reason an edit overwrites: no earlier version of a post is kept.
   The hourly cleanup task of [ADR 0011](0011-sessions-live-in-a-postgres-table-we-own.md) clears who posted it after 24 hours, the longest window a posting cap looks back; leaving the site clears it at once, as for any post ([ADR 0017](0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)).
 - A removed Problem's **Votes** are deleted, and so is every statement that a Solution addresses it; the Solutions themselves stay, even one left addressing no Problem.
   A removed Solution takes with it every statement that it addresses a Problem, whoever made them, and the record does not hold its **Repository**, which anyone can post again as a new Solution.
-- Images are deleted from the object store, whose public cache may outlive the deletion; the images spec bounds that.
+- Images are deleted from the object store, after the removal's transaction, and stop answering on the next request.
+  Amended 2026-12-14: this line first said the store's "public cache may outlive the deletion; the images spec bounds that", but the bucket is private and nothing is cached ([ADR 0024](0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md), [spec #281](https://github.com/redplanettribe/problem_repo/issues/281)): an **Image** is served only by the API, through its row, with `private, no-cache`, so the row deleted in the removal's transaction makes its address a `404` at once.
+  An object whose delete fails is left to the hourly cleanup, which deletes it within the hour; the bucket has no backup for it to come back from.
 - Only the Member a post is posted by can remove it, whatever Votes or Solutions it has gathered, on a confirmation page that counts what goes with it and says it cannot be undone.
   A post that is posted by nobody can be removed only by a maintainer, so a Member is told to remove what they want gone before leaving the site.
 - A maintainer's removal, for a data request or plainly illegal content, leaves the same record plus the reason category, and counts toward the poster's caps the same way.

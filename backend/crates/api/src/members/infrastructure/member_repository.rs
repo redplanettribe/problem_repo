@@ -1,8 +1,11 @@
-use domain::members::application::{MemberCreation, MemberRepository, RepositoryError};
-use domain::members::{
-    Block, EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username,
+use domain::members::application::{
+    AvatarReplaced, AvatarRepository, ErasedMember, MemberCreation, MemberRepository, NotSet,
+    RepositoryError,
 };
-use domain::problems::Hiding;
+use domain::members::{
+    AvatarKey, Block, EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username,
+};
+use domain::problems::{CapsInForce, Hiding};
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 use time::OffsetDateTime;
@@ -12,6 +15,7 @@ use super::member_erasure::{erase_member, erase_member_again};
 use super::member_store::insert_member;
 use super::session_repository::insert_session;
 use super::{EMAIL_ISSUER, failed};
+use crate::images::{UploadKind, judge_upload, log_upload};
 
 /// The constraints that refuse a new **Member**: a **Username** whose folded form is a
 /// Member's (ADR 0013), and an address that already is a Member's **Login** (ADR 0012).
@@ -109,7 +113,7 @@ impl MemberRepository for PgMemberRepository<'_> {
         &self,
         member_id: MemberId,
         departed_at: OffsetDateTime,
-    ) -> Result<bool, RepositoryError> {
+    ) -> Result<Option<ErasedMember>, RepositoryError> {
         let erase = async {
             let mut transaction = self.pool.begin().await?;
             let erased = erase_member(
@@ -259,6 +263,71 @@ impl MemberRepository for PgMemberRepository<'_> {
         delete_lapsed_entries(self.pool, until_at_or_before)
             .await
             .map_err(failed("delete the lapsed entries of the block list"))
+    }
+}
+
+impl AvatarRepository for PgMemberRepository<'_> {
+    async fn set_avatar(
+        &self,
+        member_id: MemberId,
+        key: &AvatarKey,
+        set_at: OffsetDateTime,
+        caps: &CapsInForce,
+    ) -> Result<Result<AvatarReplaced, NotSet>, RepositoryError> {
+        let set = async {
+            let mut transaction = self.pool.begin().await?;
+            // Locking the Member's row serialises their uploads, Avatars and Images alike, so
+            // two changes at once cannot step over their cap nor both keep the old key to
+            // delete; a Member leaving waits too, and then finds the new key to delete.
+            let previous = sqlx::query_scalar!(
+                "SELECT avatar_key FROM members WHERE id = $1 FOR UPDATE",
+                member_id.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(previous) = previous else {
+                return Ok(Err(NotSet::NoMember));
+            };
+            let judged =
+                judge_upload(&mut transaction, UploadKind::Avatar, member_id, caps).await?;
+            let fills_site_cap = match judged {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(reached) => return Ok(Err(NotSet::CapReached(reached))),
+            };
+            sqlx::query!(
+                "UPDATE members SET avatar_key = $2 WHERE id = $1",
+                member_id.as_uuid(),
+                key.as_str(),
+            )
+            .execute(&mut *transaction)
+            .await?;
+            log_upload(&mut transaction, UploadKind::Avatar, member_id, set_at).await?;
+            transaction.commit().await?;
+            Ok(Ok(AvatarReplaced {
+                previous: previous.as_deref().and_then(AvatarKey::parse),
+                fills_site_cap,
+            }))
+        };
+        set.await.map_err(failed("set the Avatar"))
+    }
+
+    async fn remove_avatar(
+        &self,
+        member_id: MemberId,
+    ) -> Result<Option<AvatarKey>, RepositoryError> {
+        // RETURNING names the row as updated, so the key cleared is read from the row as it
+        // was, locked until the statement ends.
+        let removed = sqlx::query_scalar!(
+            r#"UPDATE members SET avatar_key = NULL
+               FROM (SELECT id, avatar_key FROM members WHERE id = $1 FOR UPDATE) AS before
+               WHERE members.id = before.id AND before.avatar_key IS NOT NULL
+               RETURNING before.avatar_key AS "avatar_key!""#,
+            member_id.as_uuid(),
+        )
+        .fetch_optional(self.pool)
+        .await
+        .map_err(failed("remove the Avatar"))?;
+        Ok(removed.as_deref().and_then(AvatarKey::parse))
     }
 }
 

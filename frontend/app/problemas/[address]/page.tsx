@@ -6,6 +6,12 @@ import { PostedBy } from "@/components/posted-by";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
 import {
+  IMAGES_PER_PROBLEM_MAX,
+  imageFormPath,
+  imageDeletionPath,
+  largeImagePath,
+} from "@/lib/api/images";
+import {
   editFormPath,
   logInToProblemPath,
   problemPath,
@@ -18,16 +24,22 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemDescription } from "./_components/problem-description";
+import { imageAlt, ProblemImages } from "./_components/problem-images";
 
 export async function generateMetadata({
   params,
 }: PageProps<"/problemas/[address]">): Promise<Metadata> {
   const { address } = await params;
-  const [problem, openGraph] = await Promise.all([
+  const [problem, openGraph, t] = await Promise.all([
     problemAt(address),
     siteOpenGraph(),
+    getTranslations("ProblemPage"),
   ]);
   const path = problemPath(problem);
+  // The link preview is the first Image, at 1600 px; with none, the site's own picture.
+  // `metadataBase` makes its path an absolute address under the canonical origin, as it does
+  // the site's picture.
+  const [first] = problem.images;
   return {
     title: problem.title,
     description: problem.excerpt,
@@ -38,6 +50,17 @@ export async function generateMetadata({
       url: path,
       title: problem.title,
       description: problem.excerpt,
+      ...(first && {
+        images: [
+          {
+            url: largeImagePath(first.key),
+            type: "image/jpeg",
+            width: first.width,
+            height: first.height,
+            alt: imageAlt(first, t("imageAlt", { title: problem.title })),
+          },
+        ],
+      }),
     },
     // Only its poster reads a Hidden Problem, and their view is not one to find.
     ...(problem.hidden && { robots: { index: false, follow: false } }),
@@ -45,13 +68,15 @@ export async function generateMetadata({
 }
 
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
-// and when it was last edited if it ever was, a description, the count again with a line
-// inviting the reader to vote, and the way to report it, with "Editar" and "Eliminar" beside it
-// for its poster, and above them the notice that it was just posted or its changes saved. A
-// Hidden one, which only its poster reads, says so instead of offering a Vote, the Report or an
-// edit: nobody else could see a Vote counted, and what a maintainer is reviewing must not change
-// under them. Its poster may still remove it, so "Eliminar" stays.
-// What later specs add (Images, Solutions) has no placeholder here.
+// and when it was last edited if it ever was, its Images if it has any, with "Eliminar esta foto"
+// under each for its poster, a description, the count again with a line inviting the reader to
+// vote, and the way to report it, with "Editar", "Agregar una foto" and "Eliminar" beside it for
+// its poster, and above them the notice that it was just posted, its changes saved or an Image
+// added or deleted. A Hidden one, which only its poster reads, says so instead of offering a
+// Vote, the Report or an edit: nobody else could see a Vote counted, and what a maintainer is
+// reviewing must not change under them. Its poster may still remove it, and delete its Images,
+// so "Eliminar" and "Eliminar esta foto" stay.
+// What later specs add (Solutions) has no placeholder here.
 //
 // The count is not in the metadata: the description and the Open Graph tags are the excerpt,
 // which a shared link keeps however the count moves.
@@ -80,11 +105,27 @@ export default async function ProblemPage({
   // `error=edicion-oculto` when the edit was refused because the Problem is Hidden, which only
   // its poster reads.
   const edited = query.aviso === "editado";
+  // And with `aviso=foto-agregada` once the form at /foto added an Image, so the poster knows
+  // the upload worked.
+  const imageAdded = query.aviso === "foto-agregada";
+  // And with `aviso=foto-eliminada` once its poster confirmed deleting one of its Images.
+  const imageDeleted = query.aviso === "foto-eliminada";
   const editHidden = problem.hidden && query.error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
   const editable = problem.postedByMe && !problem.hidden;
   // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
   const removable = problem.postedByMe;
+  // Deleting an Image is theirs on the same terms, Hidden or Blocked; the API refuses anyone
+  // else, and a Problem posted by nobody keeps its Images.
+  const imagesDeletable = problem.postedByMe;
+  // The way to add an Image, while it holds fewer than the most it may; the API reads it only
+  // for its poster, and never offers it on a Hidden one. A cap leaves the link, and the form
+  // says why.
+  const imageAddable =
+    editable &&
+    problem.imageAdding !== null &&
+    problem.imageAdding.refusal !== "three" &&
+    problem.imageAdding.refusal !== "hidden";
   const { editedAt } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
@@ -115,14 +156,32 @@ export default async function ProblemPage({
           {t("reported")}
         </p>
       )}
+      {/* Its poster is asked straight away whether to add Images, at the moment they would
+          want to. */}
       {posted && (
         <p className="form-status" role="status">
-          {t("posted")}
+          {imageAddable
+            ? t.rich("posted", {
+                images: (chunks: ReactNode) => (
+                  <Link href={imageFormPath(problem)}>{chunks}</Link>
+                ),
+              })
+            : t("postedNoImages")}
         </p>
       )}
       {edited && (
         <p className="form-status" role="status">
           {t("edited")}
+        </p>
+      )}
+      {imageAdded && (
+        <p className="form-status" role="status">
+          {t("imageAdded")}
+        </p>
+      )}
+      {imageDeleted && (
+        <p className="form-status" role="status">
+          {t("imageDeleted")}
         </p>
       )}
       {editHidden && (
@@ -172,6 +231,23 @@ export default async function ProblemPage({
           )}
         </p>
       </header>
+      <ProblemImages
+        images={problem.images}
+        alt={t("imageAlt", { title: problem.title })}
+        poster={
+          imagesDeletable
+            ? {
+                position: (position) =>
+                  t("imagePosition", {
+                    position,
+                    count: problem.images.length,
+                  }),
+                deleteLabel: t("deleteImage"),
+                deletionPath: (key) => imageDeletionPath(problem, key),
+              }
+            : null
+        }
+      />
       <ProblemDescription text={problem.description} />
       {!problem.hidden && (
         <div className="vote-line">
@@ -185,6 +261,14 @@ export default async function ProblemPage({
             <Link href={reportFormPath(problem)}>{t("report")}</Link>
           )}
           {editable && <Link href={editFormPath(problem)}>{t("edit")}</Link>}
+          {imageAddable && (
+            <Link href={imageFormPath(problem)}>
+              {t("addImage", {
+                count: problem.images.length,
+                max: IMAGES_PER_PROBLEM_MAX,
+              })}
+            </Link>
+          )}
           {removable && (
             <Link href={removalFormPath(problem)}>{t("remove")}</Link>
           )}

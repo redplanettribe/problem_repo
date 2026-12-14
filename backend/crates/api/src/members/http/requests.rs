@@ -48,3 +48,19 @@ pub struct ConsentForm {
     /// ticked, as a browser posts a checkbox.
     pub accepts_privacy_notice: Option<String>,
 }
+
+/// The form on `/perfil` that sets the **Avatar**: a multipart body with one part.
+// Named `AvatarForm` in the API contract. Only the contract reads it: the route reads the part
+// as it arrives, which no extractor of a whole form does.
+#[derive(ToSchema)]
+#[schema(as = AvatarForm)]
+#[expect(
+    dead_code,
+    reason = "it describes the multipart body in the contract; the route reads the part itself"
+)]
+pub struct AvatarForm {
+    /// The picture: a JPEG, a PNG or a WebP, told from its bytes, of at most 8 MB and 50
+    /// megapixels, kept as the 256 px square taken from its centre.
+    #[schema(value_type = String, content_media_type = "application/octet-stream")]
+    file: Vec<u8>,
+}

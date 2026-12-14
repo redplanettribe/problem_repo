@@ -84,7 +84,8 @@ mod tests {
         let left = restored_site();
         let restored = restored_site();
         let jose = member(1, "José");
-        block_on(leave_the_site(&left, jose.id(), LEFT_AT)).unwrap();
+        let store = crate::images::application::fakes::InMemoryStore::default();
+        block_on(leave_the_site(&left, &store, jose.id(), LEFT_AT)).unwrap();
 
         block_on(reapply_leave(&restored, jose.id(), LEFT_AT)).unwrap();
 

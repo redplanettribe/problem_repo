@@ -14,6 +14,9 @@ pub use vote_repository::PgVoteRepository;
 
 pub use queries::{
     ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, by_number, count,
-    count_posted_by_member, list, posted_by_member, removals_since, removed, search, sitemap,
+    count_posted_by_member, image_seen_by, images_of, list, posted_by_member, removals_since,
+    removed, search, sitemap,
 };
-pub use read_models::{ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel};
+pub use read_models::{
+    ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
+};

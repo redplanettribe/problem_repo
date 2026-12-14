@@ -48,7 +48,26 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
             body: posting_cap_warning(*cap, *problem_number),
             reply_to: None,
         },
+        OperatorEmail::UploadCapFilled { cap } => Written {
+            subject: "El sitio llegó a su límite de fotos".to_owned(),
+            body: upload_cap_warning(*cap),
+            reply_to: None,
+        },
     }
+}
+
+/// Tells the Operator that uploading pictures is closed for everyone until the window rolls
+/// over, that everything else stays open, and what they can do if it is abuse.
+fn upload_cap_warning(cap: PostingCap) -> String {
+    format!(
+        "AVISO: el sitio llegó a su límite de {limit} fotos subidas {window}, contando las \
+         fotos de los problemas y las fotos de perfil. Nadie puede subir otra foto hasta que \
+         pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+         \n\
+         Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n",
+        limit = cap.limit(),
+        window = within(cap.window()),
+    )
 }
 
 /// Tells the Operator that posting is closed for everyone until the window rolls over, and
@@ -154,6 +173,7 @@ fn received(at: OffsetDateTime) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use domain::images::IMAGE_UPLOAD_CAPS;
     use domain::problems::PostingCaps;
     use domain::reports::TypedReport;
     use time::macros::datetime;
@@ -335,6 +355,39 @@ mod tests {
              un Miembro con `backend member block`.\n"
         );
         assert_eq!(written.reply_to, None);
+    }
+
+    #[test]
+    fn the_upload_that_fills_the_sites_hourly_cap_warns_that_uploading_alone_is_closed() {
+        let [per_hour, _] = IMAGE_UPLOAD_CAPS.site_wide();
+
+        let written = write(&OperatorEmail::UploadCapFilled { cap: per_hour });
+
+        assert_eq!(written.subject, "El sitio llegó a su límite de fotos");
+        assert_eq!(
+            written.body,
+            "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
+             fotos de los problemas y las fotos de perfil. Nadie puede subir otra foto hasta que \
+             pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
+        );
+        assert_eq!(written.reply_to, None);
+    }
+
+    #[test]
+    fn the_upload_that_fills_the_sites_daily_cap_names_its_window_in_hours() {
+        let [_, per_day] = IMAGE_UPLOAD_CAPS.site_wide();
+
+        let written = write(&OperatorEmail::UploadCapFilled { cap: per_day });
+
+        assert!(
+            written
+                .body
+                .starts_with("AVISO: el sitio llegó a su límite de 300 fotos subidas en 24 horas,"),
+            "{}",
+            written.body
+        );
     }
 
     #[test]

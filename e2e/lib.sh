@@ -29,13 +29,16 @@ E2E_BODY=""
 # The path of the last page `open_page` or `follow` landed on, after any redirect.
 E2E_PAGE=""
 
-# The form `read_form` found: where it goes, `post` or `get` as its method says, and its fields
-# in order. A field's kind is
-# `checkbox` for a box, which is sent only when ticked, `hidden` for a value the page sets and a
-# person cannot change, and `value` for anything a person types into. <select>, radio buttons and
-# files are not read yet: the first form that has one teaches read_fields about it.
+# The form `read_form` found: where it goes, `post` or `get` as its method says, whether its
+# enctype is `multipart/form-data` (`multipart`) or the default (`urlencoded`), and its fields in
+# order. A field's kind is `checkbox` for a box, which is sent only when ticked, `hidden` for a
+# value the page sets and a person cannot change, `file` for a file control, whose value is the
+# path of the file `attach` chose and its type, and `value` for anything a person types into.
+# <select> and radio buttons are not read yet: the first form that has one teaches read_fields
+# about it.
 E2E_FORM_ACTION=""
 E2E_FORM_METHOD=""
+E2E_FORM_ENCODING=""
 E2E_FORM_NAMES=()
 E2E_FORM_VALUES=()
 E2E_FORM_KINDS=()
@@ -90,33 +93,65 @@ has_attribute() {
     [[ "${tag}" =~ ${pattern} ]]
 }
 
+# The browser's cookies as the `Cookie` header carries them, "name=value; name=value", since a
+# cookie's value holds no `;`; empty when it has none.
+cookie_header() {
+    local cookie="" name
+    for name in "${!E2E_COOKIES[@]}"; do
+        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
+    done
+    printf '%s' "${cookie}"
+}
+
 # One request, with the browser's cookies; sets E2E_STATUS, E2E_LOCATION and E2E_BODY and keeps
 # the cookies the response sets. Any further arguments go to curl.
 request() {
     local method="$1" path="$2"
     shift 2
-    local cookie="" name
-    for name in "${!E2E_COOKIES[@]}"; do
-        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
-    done
+    local cookie
+    cookie="$(cookie_header)"
     # A site that stops answering fails the check rather than the CI job's timeout.
     local args=(-sS --max-time 30 -X "${method}" -o "${E2E_TMP}/body" -D "${E2E_TMP}/headers" -w '%{http_code}')
     [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
     E2E_STATUS="$(curl "${args[@]}" "$@" "${E2E_URL}${path}")" ||
         fail "${method} ${path} did not answer"
     E2E_BODY="$(<"${E2E_TMP}/body")"
+    read_headers
+}
+
+# The headers of the response just received: sets E2E_HEADERS to them, one "name: value" per
+# line with the names lowercased, and E2E_LOCATION (empty when it has none), and keeps the
+# cookies the response sets.
+E2E_HEADERS=""
+read_headers() {
+    E2E_HEADERS=""
     E2E_LOCATION=""
-    local line header value
+    local line name value
     while IFS= read -r line; do
         line="${line%$'\r'}"
-        header="${line%%:*}"
+        [[ "${line}" == *:* ]] || continue
+        name="${line%%:*}"
+        name="${name,,}"
         value="${line#*:}"
         value="${value# }"
-        case "${header,,}" in
+        E2E_HEADERS+="${name}: ${value}"$'\n'
+        case "${name}" in
             location) E2E_LOCATION="${value}" ;;
             set-cookie) keep_cookie "${value}" ;;
         esac
     done <"${E2E_TMP}/headers"
+}
+
+# Fetches the picture at the path $1, an Image or an Avatar, as an <img> does: GET with the
+# browser's cookies, its bytes left out, since a shell variable cannot hold them. Sets
+# E2E_STATUS and, through read_headers, E2E_HEADERS.
+fetch_picture() {
+    local path="$1" cookie
+    cookie="$(cookie_header)"
+    local args=(-sS --max-time 30 -o /dev/null -D "${E2E_TMP}/headers" -w '%{http_code}')
+    [[ -n "${cookie}" ]] && args+=(-H "Cookie: ${cookie}")
+    E2E_STATUS="$(curl "${args[@]}" "${E2E_URL}${path}")" || fail "GET ${path} did not answer"
+    read_headers
 }
 
 # Keeps the cookie a `Set-Cookie` value sets, or forgets it when the value clears it.
@@ -175,6 +210,14 @@ read_form() {
             E2E_FORM_METHOD="$(attribute "${form%%>*}>" method)"
             [[ "${E2E_FORM_METHOD}" == post || "${E2E_FORM_METHOD}" == get ]] ||
                 fail "${which} on ${E2E_PAGE} names no method, post or get"
+            # React writes the attribute in its own case, `encType`, as it does `noValidate`.
+            case "$(attribute "${form%%>*}>" encType)" in
+                "" | application/x-www-form-urlencoded) E2E_FORM_ENCODING=urlencoded ;;
+                multipart/form-data) E2E_FORM_ENCODING=multipart ;;
+                *) fail "${which} on ${E2E_PAGE} has an enctype press cannot send" ;;
+            esac
+            [[ "${E2E_FORM_ENCODING}" == urlencoded || "${E2E_FORM_METHOD}" == post ]] ||
+                fail "${which} on ${E2E_PAGE} is a multipart form sent with GET"
             return
         fi
     done
@@ -207,7 +250,9 @@ read_fields() {
                     [[ -n "${value}" ]] || value=on
                     ;;
                 hidden) kind=hidden ;;
-                radio | file) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
+                # No file is chosen until `attach` chooses one.
+                file) kind="file" ;;
+                radio) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
             esac
         fi
         E2E_FORM_NAMES+=("${name}")
@@ -239,6 +284,15 @@ fill() {
     [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == value ]] ||
         fail "$1 is a ${E2E_FORM_KINDS[${E2E_FIELD}]} field, which a person cannot type into"
     E2E_FORM_VALUES[E2E_FIELD]="$2"
+}
+
+# Chooses the file at the path $2 in the file control $1 of the form read last, as a person
+# picks one, which the browser sends with the type $3 its name tells.
+attach() {
+    form_has "$1" || fail "the form posting to ${E2E_FORM_ACTION} has no file field named $1"
+    [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == file ]] || fail "$1 is not a file field"
+    [[ -f "$2" ]] || fail "there is no file $2 to attach"
+    E2E_FORM_VALUES[E2E_FIELD]="$2;type=$3"
 }
 
 tick() {
@@ -275,8 +329,9 @@ sent_fields() {
 
 # Presses the form read last, as the browser does. A GET form, such as the header's search box,
 # opens the page at its action with its fields in the query string, as open_page does. A POST
-# form posts exactly its action and fields with the site's Origin, and expects the 303 every
-# posting form of the site answers; it sets E2E_LOCATION.
+# form posts exactly its action and fields with the site's Origin, urlencoded or as a multipart
+# body in the order of its fields as its enctype says, and expects the 303 every posting form of
+# the site answers; it sets E2E_LOCATION.
 press() {
     if [[ "${E2E_FORM_METHOD}" == get ]]; then
         local query="" i
@@ -286,9 +341,20 @@ press() {
         open_page "${E2E_FORM_ACTION}?${query}"
         return
     fi
-    local args=(-H "Origin: ${E2E_URL}") i sent=0
+    local args=(-H "Origin: ${E2E_URL}") i sent=0 name value
     for i in $(sent_fields); do
-        args+=(--data-urlencode "${E2E_FORM_NAMES[${i}]}=${E2E_FORM_VALUES[${i}]}")
+        name="${E2E_FORM_NAMES[${i}]}"
+        value="${E2E_FORM_VALUES[${i}]}"
+        if [[ "${E2E_FORM_ENCODING}" == urlencoded ]]; then
+            args+=(--data-urlencode "${name}=${value}")
+        elif [[ "${E2E_FORM_KINDS[${i}]}" == file ]]; then
+            # The control is `required`, so a browser sends no form whose file is not chosen.
+            [[ -n "${value}" ]] || fail "no file is attached to ${name} of the form posting to ${E2E_FORM_ACTION}"
+            args+=(-F "${name}=@${value}")
+        else
+            # Taken as text, so a value that starts with `@` or `<` is not read as a file.
+            args+=(--form-string "${name}=${value}")
+        fi
         sent=$((sent + 1))
     done
     # A form with nothing to send still posts an empty form body.
@@ -321,11 +387,7 @@ declare -A E2E_KEPT=()
 # Keeps the browser's cookies under the name $1, so a later check can browse as that Member
 # again with `browse_as $1`, with no second Login code.
 keep_session() {
-    local cookie="" name
-    for name in "${!E2E_COOKIES[@]}"; do
-        cookie+="${cookie:+; }${name}=${E2E_COOKIES[${name}]}"
-    done
-    E2E_KEPT["$1"]="${cookie}"
+    E2E_KEPT["$1"]="$(cookie_header)"
 }
 
 # Replaces the browser's cookies with those `keep_session` kept under the name $1.

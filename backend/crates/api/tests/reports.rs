@@ -888,7 +888,7 @@ async fn the_cleanup_clears_the_client_of_a_report_after_24_hours_and_not_sooner
     report_received_ago(&pool, "192.0.2.3", "24 hours 1 minute").await;
     report_received_ago(&pool, "192.0.2.4", "200 days").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -911,7 +911,7 @@ async fn the_cleanup_deletes_a_report_after_a_year_and_not_sooner(pool: PgPool) 
     report_received_ago(&pool, "192.0.2.3", "1 year 1 minute").await;
     report_received_ago(&pool, "192.0.2.4", "3 years").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
 
@@ -926,7 +926,7 @@ async fn after_the_cleanup_a_report_within_24_hours_of_the_clients_last_is_still
     Post::form(SPAM).send(&pool).await;
     received_earlier(&pool, "23 hours").await;
 
-    api::clean_up(&pool, &common::block_list_key())
+    api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
     let response = Post::form(SPAM).send(&pool).await;

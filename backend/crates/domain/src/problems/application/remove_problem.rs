@@ -1,11 +1,12 @@
 use time::OffsetDateTime;
 
 use super::ports::{ProblemRepository, RemovedProblem, Removing};
+use crate::images::application::{ObjectStore, delete_objects};
 use crate::members::application::RepositoryError;
 use crate::problems::Remover;
 
 /// What became of a removal that was not refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProblemRemoved {
     /// The **Problem** was erased, and this went with it.
     Removed(RemovedProblem),
@@ -34,6 +35,10 @@ pub enum RemoveProblemError {
 /// with no content is left, as [`RemovalRecord::new`](crate::problems::RemovalRecord::new)
 /// builds it. Its address answers like a number never assigned from then on (ADR 0018).
 ///
+/// Its **Images** go with it (spec #281, "Storing"): their rows in the same step, then, once
+/// it is done, their objects, as [`delete_objects`] deletes them, so a store that fails fails
+/// nothing and leaves them to the hourly cleanup.
+///
 /// The **Member** it is **posted by** removes it whatever **Votes** it has, **Hidden** or not.
 /// Neither their consent to the **Privacy notice** in force nor `may_write` is asked: removing
 /// only takes content off the site, so a **Blocked** Member and one on an older consent both
@@ -43,14 +48,20 @@ pub enum RemoveProblemError {
 ///
 /// [`RemoveProblemError`]: no **Problem** this remover may remove has the number, the Member
 /// left the site meanwhile, or storage failed.
-pub async fn remove_problem<P: ProblemRepository>(
+pub async fn remove_problem<P: ProblemRepository, S: ObjectStore>(
     problems: &P,
+    store: &S,
     number: i64,
     remover: Remover,
     now: OffsetDateTime,
 ) -> Result<ProblemRemoved, RemoveProblemError> {
     match problems.remove(number, remover, now).await? {
-        Removing::Removed(removed) => Ok(ProblemRemoved::Removed(removed)),
+        Removing::Removed(removed) => {
+            for key in &removed.images {
+                delete_objects(store, key).await;
+            }
+            Ok(ProblemRemoved::Removed(removed))
+        }
         Removing::AlreadyRemoved => Ok(ProblemRemoved::AlreadyRemoved),
         Removing::NoProblem => Err(RemoveProblemError::NoProblem),
         Removing::NoMember => Err(RemoveProblemError::NoMember),
@@ -71,6 +82,8 @@ mod tests {
     use super::super::fakes::{InMemoryProblems, ana, beto, betos_problem, hide_the_first};
     use super::super::ports::ProblemState;
     use super::*;
+    use crate::images::ImageKey;
+    use crate::images::application::fakes::InMemoryStore;
     use crate::members::application::fakes::NOW;
     use crate::problems::{Hiding, RecordedHide, RemovalRecord, Remover};
     use crate::reports::ReportReason;
@@ -80,7 +93,42 @@ mod tests {
         number: i64,
         remover: Remover,
     ) -> Result<ProblemRemoved, RemoveProblemError> {
-        block_on(remove_problem(problems, number, remover, NOW))
+        remove_with(problems, &InMemoryStore::default(), number, remover)
+    }
+
+    fn remove_with(
+        problems: &InMemoryProblems,
+        store: &InMemoryStore,
+        number: i64,
+        remover: Remover,
+    ) -> Result<ProblemRemoved, RemoveProblemError> {
+        block_on(remove_problem(problems, store, number, remover, NOW))
+    }
+
+    /// The key of an **Image**, written from `bits`.
+    fn key(bits: u128) -> ImageKey {
+        ImageKey::from_bits(bits)
+    }
+
+    /// Beto's **Problem**, numbered 1, with the **Images** keyed 1 and 2, and another numbered
+    /// 2 with the one keyed 3; and a store holding the two objects of each.
+    fn problems_with_images() -> (InMemoryProblems, InMemoryStore) {
+        let problems = betos_problem()
+            .with_problem(2, ProblemState::Shown)
+            .with_image(1, key(1))
+            .with_image(1, key(2))
+            .with_image(2, key(3));
+        let store = InMemoryStore::default();
+        for bits in 1..=3 {
+            block_on(store.put(&key(bits).large_object(), b"large".to_vec())).unwrap();
+            block_on(store.put(&key(bits).small_object(), b"small".to_vec())).unwrap();
+        }
+        (problems, store)
+    }
+
+    /// The two objects of the **Image** keyed 3, in the store's order.
+    fn objects_of_the_other() -> Vec<String> {
+        vec![key(3).large_object(), key(3).small_object()]
     }
 
     fn by_beto() -> Remover {
@@ -88,7 +136,11 @@ mod tests {
     }
 
     fn removed(votes: u64, reports: u64) -> Result<ProblemRemoved, RemoveProblemError> {
-        Ok(ProblemRemoved::Removed(RemovedProblem { votes, reports }))
+        Ok(ProblemRemoved::Removed(RemovedProblem {
+            votes,
+            reports,
+            images: vec![],
+        }))
     }
 
     /// The record of the **Problem** numbered 1, posted by Beto at `NOW` and removed by
@@ -203,9 +255,22 @@ mod tests {
     fn a_second_press_once_the_record_forgot_the_poster_is_no_problem() {
         let problems = betos_problem();
         let a_day_later = NOW + Duration::days(2);
-        block_on(remove_problem(&problems, 1, by_beto(), a_day_later)).unwrap();
+        block_on(remove_problem(
+            &problems,
+            &InMemoryStore::default(),
+            1,
+            by_beto(),
+            a_day_later,
+        ))
+        .unwrap();
 
-        let again = block_on(remove_problem(&problems, 1, by_beto(), a_day_later));
+        let again = block_on(remove_problem(
+            &problems,
+            &InMemoryStore::default(),
+            1,
+            by_beto(),
+            a_day_later,
+        ));
 
         assert_eq!(again, Err(RemoveProblemError::NoProblem));
         assert_eq!(problems.records()[0].posted_by(), None);
@@ -285,5 +350,78 @@ mod tests {
             removal,
             Err(RemoveProblemError::Repository(RepositoryError))
         );
+    }
+
+    #[test]
+    fn the_poster_removes_a_problem_and_the_rows_and_objects_of_its_images_go_with_it() {
+        let (problems, store) = problems_with_images();
+
+        let removal = remove_with(&problems, &store, 1, by_beto());
+
+        assert_eq!(
+            removal,
+            Ok(ProblemRemoved::Removed(RemovedProblem {
+                votes: 0,
+                reports: 0,
+                images: vec![key(1), key(2)],
+            }))
+        );
+        assert_eq!(problems.images(), [(2, key(3))]);
+        assert_eq!(store.keys(), objects_of_the_other());
+    }
+
+    #[test]
+    fn a_maintainer_removes_a_problem_and_the_objects_of_its_images_go_with_it() {
+        let (problems, store) = problems_with_images();
+
+        let removal = remove_with(
+            &problems,
+            &store,
+            1,
+            Remover::Maintainer(ReportReason::Other),
+        );
+
+        assert!(removal.is_ok(), "{removal:?}");
+        assert_eq!(store.keys(), objects_of_the_other());
+    }
+
+    #[test]
+    fn a_store_that_fails_does_not_fail_the_removal() {
+        let (problems, store) = problems_with_images();
+        store.fail();
+
+        let removal = remove_with(&problems, &store, 1, by_beto());
+
+        assert!(
+            matches!(removal, Ok(ProblemRemoved::Removed(_))),
+            "{removal:?}"
+        );
+        assert_eq!(problems.states(), [(2, ProblemState::Shown)]);
+        assert_eq!(problems.images(), [(2, key(3))]);
+    }
+
+    #[test]
+    fn a_refused_removal_keeps_the_images_and_their_objects() {
+        let (problems, store) = problems_with_images();
+
+        let removal = remove_with(&problems, &store, 1, Remover::Poster(ana().id()));
+
+        assert_eq!(removal, Err(RemoveProblemError::NoProblem));
+        assert_eq!(problems.images().len(), 3);
+        assert_eq!(store.keys().len(), 6);
+    }
+
+    #[test]
+    fn a_removal_that_fails_keeps_the_objects() {
+        let (problems, store) = problems_with_images();
+        problems.fail();
+
+        let removal = remove_with(&problems, &store, 1, by_beto());
+
+        assert_eq!(
+            removal,
+            Err(RemoveProblemError::Repository(RepositoryError))
+        );
+        assert_eq!(store.keys().len(), 6);
     }
 }

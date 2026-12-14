@@ -2,7 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
-use domain::members::{MemberId, Username};
+use domain::members::{Member, MemberId, Username};
 use domain::problems::Remover;
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
@@ -27,6 +27,7 @@ use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::images::image_upload_cap_reached;
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
 use crate::problems::infrastructure::{
     self, ListOrder, PgProblemRepository, PgVoteRepository, ProblemSearchReadModel,
@@ -54,7 +55,8 @@ pub fn public_page_routes() -> OpenApiRouter<AppState> {
 }
 
 /// What a **Member's** **Public page** shows, by their **Username** in any capitals and
-/// accents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is
+/// accents (ADR 0013): the Username as typed and folded, the key of their Avatar if they have
+/// one, whether the logged-in Member asking is
 /// that Member, and one page of the Problems they posted, newest first, each as the list shows
 /// it with whether it is **Hidden**.
 ///
@@ -107,21 +109,27 @@ async fn public_page(
     // if a rule tightened or a list grew after they picked it, and a text that could not be a
     // Username folds to no Member's and answers the `404` of a name nobody has.
     let asked_for = Username::from_storage(typed);
-    let (owner, username) = member_named(&state.pool, &asked_for)
+    let owner = member_named(&state.pool, &asked_for)
         .await?
         .ok_or(AppError::NoMember)?;
     let reader = member.map(|CurrentMember(member)| member.id());
-    let problems =
-        infrastructure::posted_by_member(&state.pool, owner, page.limit(), page.offset(), reader)
-            .await?;
-    let count = infrastructure::count_posted_by_member(&state.pool, owner, reader).await?;
+    let problems = infrastructure::posted_by_member(
+        &state.pool,
+        owner.id,
+        page.limit(),
+        page.offset(),
+        reader,
+    )
+    .await?;
+    let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let items = problems
         .into_iter()
         .map(PublicPageProblemResponse::from)
         .collect();
-    let is_me = reader == Some(owner);
+    let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageResponse::new(
-        &username,
+        &owner.username,
+        owner.avatar.as_ref(),
         is_me,
         // visible_problems! already counts no Hidden Problem for anyone else; `is_me` guards
         // it a second time, as this field exists only to tell a Member about their own.
@@ -257,7 +265,11 @@ async fn search(
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
-/// **Votes** and whether the logged-in Member asking holds one.
+/// **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+/// and, for the Member it was posted by, whether they may add one more and if not why: it is
+/// Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
+/// theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
+/// fits.
 ///
 /// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
 /// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
@@ -295,11 +307,20 @@ async fn read(
         .ok()
         .and_then(|Path(number)| problem_number(&number))
         .ok_or(AppError::NoProblem)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let member = member.map(|CurrentMember(member)| member);
+    let reader = member.as_ref().map(Member::id);
     let problem = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    Ok(Json(ProblemResponse::from(problem)))
+    let images = infrastructure::images_of(&state.pool, problem.id).await?;
+    // Only the poster is told whether they may add one more, so only theirs reads the caps.
+    let cap = match member.filter(|_| problem.posted_by_me) {
+        Some(poster) => {
+            image_upload_cap_reached(&state.pool, &poster, OffsetDateTime::now_utc()).await?
+        }
+        None => None,
+    };
+    Ok(Json(ProblemResponse::new(problem, images, cap)))
 }
 
 /// Every visible Problem's address and last change, in order of number, for the site's sitemap.
@@ -941,8 +962,14 @@ async fn remove_problem(
     let member_id = member.id();
     let problems = PgProblemRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let removal =
-        application::remove_problem(&problems, number, Remover::Poster(member_id), now).await;
+    let removal = application::remove_problem(
+        &problems,
+        &state.image_store,
+        number,
+        Remover::Poster(member_id),
+        now,
+    )
+    .await;
     match removal {
         Ok(ProblemRemoved::Removed(removed)) => {
             // The number and the counts, never the title or any text: the log is not a copy of
@@ -952,6 +979,7 @@ async fn remove_problem(
                 number,
                 votes = removed.votes,
                 reports = removed.reports,
+                images = removed.images.len(),
                 "a Member removed a Problem"
             );
             Ok(removal_outcome::removed())

@@ -77,3 +77,22 @@ export async function loginAttempt(): Promise<LoginAttempt | null> {
   if (response.status === 404) return null;
   throw new Error(`Reading the login attempt answered ${response.status}`);
 }
+
+// Where the form on /perfil posts the file that sets the Member's Avatar, a multipart body the
+// browser itself sends, and where "Quitar la foto" posts, on the same terms.
+export const SET_AVATAR_PATH = "/api/v1/me/avatar" satisfies keyof paths;
+export const REMOVE_AVATAR_PATH =
+  "/api/v1/me/avatar/remove" satisfies keyof paths;
+
+// An Avatar's file. The browser itself fetches it, at a path of the site which Next forwards to
+// the API (ADR 0003), so a changed or removed Avatar stops showing at once.
+const AVATAR_PATH = "/api/v1/avatars/{file}" satisfies keyof paths;
+
+/** The address of the Avatar with the key `key`, the 256 px square the pages show small. */
+export function avatarPath(key: string): string {
+  return AVATAR_PATH.replace("{file}", `${key}.jpg`);
+}
+
+/** Why setting an Avatar would be refused now, as the logged-in Member's read says. */
+export type AvatarSettingRefusal =
+  components["schemas"]["AvatarSettingRefusal"];

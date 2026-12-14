@@ -26,6 +26,9 @@ pub struct AppState {
     pub block_list_key: members::BlockListKey,
     /// Where pictures are kept (ADR 0024).
     pub image_store: images::StoreAdapter,
+    /// What turns a file a **Member** sends into what is kept of it. Clones share the line
+    /// files wait in to be decoded, so the process holds one.
+    pub image_cleaner: images::JpegCleaner,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
@@ -78,11 +81,18 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             "/api/v1",
             members::routes().merge(problems::public_page_routes()),
         )
-        // A Report hangs from the Problem it is about, so its route sits under the Problem's.
+        // A Report hangs from the Problem it is about, and an Image from the Problem it shows,
+        // so their routes sit under the Problem's.
         .nest(
             "/api/v1/problems",
-            problems::routes().merge(reports::routes()),
+            problems::routes()
+                .merge(reports::routes())
+                .merge(images::routes()),
         )
+        // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
+        // by its key alone, whichever Member holds it.
+        .nest("/api/v1/images", images::serving_routes())
+        .nest("/api/v1/avatars", members::avatar_serving_routes())
 }
 
 pub fn router(state: AppState) -> Router {

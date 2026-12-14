@@ -1,7 +1,7 @@
 use domain::members::application::{
     BlockMemberError, OperatorEmail, OperatorEmailSender as _, SenderError, UnblockLoginError,
     UnblockMemberError, block_member, block_member_hiding_posts, leave_the_site, reapply_leave,
-    unblock_login, unblock_member,
+    remove_avatar, unblock_login, unblock_member,
 };
 use domain::members::{EmailAddress, MemberId, Username};
 use domain::problems::application::{RemoveVotesError, remove_votes};
@@ -15,6 +15,7 @@ use super::infrastructure::{
     BlockListKey, PgMemberRepository, SenderAdapter, departures_that_hold_a_member_id,
     member_with_username,
 };
+use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::PgVoteRepository;
 
@@ -43,13 +44,15 @@ pub async fn send_operator_email_test(sender: &SenderAdapter) -> Result<(), Send
 /// The name is read as the site reads one, on its folded form, so the Operator need not
 /// match its capitals or accents. Answers the id the Member had, which is what the
 /// Operator's log of the request keeps, or `None` when `username` is no Member's. A
-/// **Blocked** **Login** of theirs joins the block list, hashed under `block_list_key`.
+/// **Blocked** **Login** of theirs joins the block list, hashed under `block_list_key`, and
+/// the object of their **Avatar** is deleted from `store`.
 ///
 /// # Errors
 ///
 /// [`OperatorCommandError`] when the database refused.
 pub async fn leave_by_username(
     pool: &PgPool,
+    store: &StoreAdapter,
     block_list_key: &BlockListKey,
     username: &str,
 ) -> Result<Option<MemberId>, OperatorCommandError> {
@@ -57,7 +60,7 @@ pub async fn leave_by_username(
         return Ok(None);
     };
     let members = PgMemberRepository::new(pool, block_list_key);
-    let left = leave_the_site(&members, member_id, OffsetDateTime::now_utc())
+    let left = leave_the_site(&members, store, member_id, OffsetDateTime::now_utc())
         .await
         .map_err(|_| OperatorCommandError)?;
     Ok(left.then_some(member_id))
@@ -146,8 +149,8 @@ impl MemberToBlock {
     }
 }
 
-/// Why `backend member block`, `backend member unblock` or `backend member remove-votes`
-/// changed nothing.
+/// Why `backend member block`, `backend member unblock`, `backend member remove-votes` or
+/// `backend member remove-avatar` changed nothing.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MemberCommandError {
     /// No **Member** has the **Username**, in any capitals or accents.
@@ -159,6 +162,10 @@ pub enum MemberCommandError {
     /// The **Member** was not **Blocked**.
     #[error("that Member is not Blocked; nothing changed")]
     NotBlocked,
+    /// The **Member** has no **Avatar**: they never set one, removed it, or it was removed
+    /// already.
+    #[error("that Member has no Avatar; nothing changed")]
+    NoAvatar,
     /// The **Member** may write, so their **Votes** are not removed: they are not **Blocked**
     /// now, or their block has lapsed and the hourly cleanup has not lifted it yet.
     #[error(
@@ -311,6 +318,38 @@ pub async fn remove_votes_by_username(
         tracing::info!(%member_id, votes_removed = removed, "the Member's Votes are removed");
     }
     Ok(removed)
+}
+
+/// Removes the **Avatar** of the **Member** known by `username` now, for a maintainer
+/// answering a **Report** of a bad one sent by email (spec #281). It runs the use case the
+/// "Quitar la foto" button runs: the key is cleared from their row, then its object is deleted
+/// from `store`; a store that fails leaves it to the hourly cleanup.
+///
+/// It logs the Member's id, and never the name nor the key, as the other commands on a Member
+/// do; a refusal is logged by the binary with the error alone.
+///
+/// # Errors
+///
+/// [`MemberCommandError`] when no **Member** has the **Username**, they have no **Avatar**, or
+/// the database refused.
+pub async fn remove_avatar_by_username(
+    pool: &PgPool,
+    store: &StoreAdapter,
+    block_list_key: &BlockListKey,
+    username: &str,
+) -> Result<MemberId, MemberCommandError> {
+    let member_id = member_known_as(pool, username)
+        .await?
+        .ok_or(MemberCommandError::NoMember)?;
+    let members = PgMemberRepository::new(pool, block_list_key);
+    let removed = remove_avatar(&members, store, member_id)
+        .await
+        .map_err(|_| MemberCommandError::Failed)?;
+    if !removed {
+        return Err(MemberCommandError::NoAvatar);
+    }
+    tracing::info!(%member_id, "a maintainer removed a Member's Avatar");
+    Ok(member_id)
 }
 
 /// What `backend login unblock --email <address>` asks for: the email **Login** of someone

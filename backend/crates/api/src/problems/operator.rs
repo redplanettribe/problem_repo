@@ -10,6 +10,7 @@ use time::{Date, OffsetDateTime};
 
 use super::http::problem_number;
 use super::infrastructure::{PgProblemRepository, removals_since, removed};
+use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 
 /// What `backend problem hide`, `backend problem unhide` or `backend problem remove` was given
@@ -188,8 +189,9 @@ pub async fn unhide_problem_by_number(
 /// (spec #249): the same use case as "Sí, eliminar", as a maintainer, so it removes any
 /// **Problem**, **Hidden** or shown, posted by a **Member** or by nobody. The record keeps the
 /// reason, and the hide's date and reason when it was **Hidden**; it names the poster as a
-/// removal by them would, so the **Problem** still counts toward their caps. Answers how many
-/// **Votes** and **Reports** went with it.
+/// removal by them would, so the **Problem** still counts toward their caps. Its **Images** go
+/// with it, their objects deleted from `store` at once. Answers how many **Votes** and
+/// **Reports** went with it, and the keys of its Images.
 ///
 /// It logs the number, the reason and those counts, and never the **Problem's** text: the log
 /// is not a copy of what was erased. A refusal is logged by the binary with the error alone.
@@ -200,12 +202,14 @@ pub async fn unhide_problem_by_number(
 /// the database refused.
 pub async fn remove_problem_by_number(
     pool: &PgPool,
+    store: &StoreAdapter,
     problem: &ProblemToRemove,
 ) -> Result<RemovedProblem, ProblemCommandError> {
     let number = problem.number();
     let remover = Remover::Maintainer(problem.reason);
     let removal = remove_problem(
         &PgProblemRepository::new(pool),
+        store,
         number,
         remover,
         OffsetDateTime::now_utc(),
@@ -235,6 +239,7 @@ pub async fn remove_problem_by_number(
         reason = problem.reason(),
         votes = removed.votes,
         reports = removed.reports,
+        images = removed.images.len(),
         "a maintainer removed a Problem"
     );
     Ok(removed)

@@ -38,6 +38,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/avatars/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A Member's Avatar, the 256 pixel square their Public page shows, at
+         *     `/api/v1/avatars/<key>.jpg`.
+         * @description An Avatar has no hidden state: anyone may fetch it while a Member holds it, logged in or
+         *     not. A key no Member holds (it never was one, or its Member changed or removed it, or left
+         *     the site) answers the same `404` as an address the API does not have. It is answered as
+         *     `image/jpeg`, `nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a
+         *     copy and asks again on each use, so an Avatar changed or removed stops showing at once, and
+         *     a copy it still holds is answered `304` once the key is found held. A store that fails, or
+         *     lacks the object the row names, is the site's failure, `503`.
+         */
+        get: operations["getAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{key}/1600.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An Image of a Problem, at most 1600 pixels on its longest side: the version a Problem's page
+         *     shows.
+         * @description Anyone may fetch it whose eyes the Problem is for: an Image of a Hidden Problem answers only
+         *     to the Member who posted it, logged in. A key no Image has (it never had one, or the Image
+         *     was deleted, its Problem Removed) and an Image someone may not see answer the same `404`,
+         *     as an address the API does not have does. Every Image is answered as `image/jpeg`,
+         *     `nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks
+         *     again on each use, so an Image whose Problem is Hidden, or that is deleted, stops showing at once, and a copy it still
+         *     holds is answered `304` once the Problem is found visible. A store that fails, or lacks the
+         *     object its row names, is the site's failure, `503`.
+         */
+        get: operations["getLargeImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/images/{key}/400.jpg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An Image of a Problem, at most 400 pixels on its longest side.
+         * @description Answered as the 1600 pixel version is, to the same readers, with an `ETag` of its own.
+         */
+        get: operations["getSmallImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/login/attempt": {
         parameters: {
             query?: never;
@@ -144,10 +219,71 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The Member who is logged in. */
+        /** The Member who is logged in, with their Avatar and whether they may set one now. */
         get: operations["getCurrentMember"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member sets their Avatar, in place of the one they had, then the browser is
+         *     sent to `/perfil`.
+         * @description The form on `/perfil` posts here, as a plain HTML multipart form, so every answer but a
+         *     malformed or cross-site request is a `303`. The whole body is read before anything is
+         *     judged. The file is told from its bytes, never from its name or declared type: a JPEG, a PNG
+         *     or a WebP of at most 8 MB and 50 megapixels, kept only as the 256 pixel square taken from its
+         *     centre, re-drawn as a JPEG with no metadata, under a new key. The checks run in this order,
+         *     and the first that fails answers; nothing changes on any refusal. Nobody is logged in:
+         *     `Location` is `/entrar`. The Member's consent is to an older Privacy notice:
+         *     `/privacidad/aceptar`. The Member is Blocked: `/perfil?error=bloqueado`. The file weighs over
+         *     8 MB, claims over 50 megapixels, or its part never ended (a body cut short): `error=pesada`;
+         *     it is no picture the site reads: `error=ilegible`; too many files are being cleaned at once:
+         *     `error=ocupado`. The whole site took 100 uploads in the last hour or 300 in the last day:
+         *     `error=limite-sitio`. The Member changed their Avatar 3 times in the last day:
+         *     `error=limite-diario` with `minutos=<n>` or `horas=<n>`, the wait rounded up. A refused file
+         *     counts toward no cap. Set, the old Avatar's address answers `404` and its object is deleted,
+         *     and `Location` is `/perfil?aviso=foto-guardada`. The log line of an upload holds its
+         *     outcome, the sizes in and out and the time the decode took, never the file's name.
+         */
+        post: operations["setAvatar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/avatar/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member removes their Avatar, then the browser is sent to `/perfil`.
+         * @description The "Quitar la foto" button of `/perfil` posts here, as a plain HTML form, with no body and
+         *     no confirmation. Any Member may, a Blocked one too. The Avatar's address answers `404` at
+         *     once and its object is deleted from the store; the change it was still counts toward the
+         *     day's. `Location` is `/perfil`, whether there was an Avatar to remove or not, as when the
+         *     button is pressed twice. When nobody is logged in nothing changes and `Location` is
+         *     `/entrar`.
+         */
+        post: operations["removeAvatar"];
         delete?: never;
         options?: never;
         head?: never;
@@ -197,7 +333,8 @@ export interface paths {
          *     is asked for. In one transaction the Member, their Logins, their consent, every session
          *     on every device, and every login attempt, Pending login and record of a sent Login code
          *     for their address are deleted; their Username is retired, so nobody can take it again,
-         *     and the departure is recorded. `Location` is then `/?aviso=despedida`. When nobody is
+         *     and the departure is recorded. Their Avatar goes with them: its address answers `404` and
+         *     its object is deleted from the store. `Location` is then `/?aviso=despedida`. When nobody is
          *     logged in nothing changes and `Location` is `/entrar`.
          */
         post: operations["leaveTheSite"];
@@ -247,7 +384,8 @@ export interface paths {
         };
         /**
          * What a **Member's** **Public page** shows, by their **Username** in any capitals and
-         *     accents (ADR 0013): the Username as typed and folded, whether the logged-in Member asking is
+         *     accents (ADR 0013): the Username as typed and folded, the key of their Avatar if they have
+         *     one, whether the logged-in Member asking is
          *     that Member, and one page of the Problems they posted, newest first, each as the list shows
          *     it with whether it is **Hidden**.
          * @description Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
@@ -401,7 +539,11 @@ export interface paths {
         };
         /**
          * One Problem in full, by the public number its address carries (ADR 0018), with its count of
-         *     **Votes** and whether the logged-in Member asking holds one.
+         *     **Votes** and whether the logged-in Member asking holds one, its Images in upload order,
+         *     and, for the Member it was posted by, whether they may add one more and if not why: it is
+         *     Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
+         *     theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
+         *     fits.
          * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
          *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
          *     hidden is never sent.
@@ -447,6 +589,74 @@ export interface paths {
          *     stored, with `aviso=editado`.
          */
         post: operations["editProblem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Problem adds an Image to it, then the browser is sent to
+         *     its page.
+         * @description The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so
+         *     every answer but a malformed or cross-site request is a `303`. The whole body is read before
+         *     anything is judged. The file is told from its bytes, never from its name or declared type: a
+         *     JPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a
+         *     JPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks
+         *     run in this order, and the first that fails answers; nothing is stored on any refusal.
+         *     Nobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent
+         *     is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
+         *     `/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the
+         *     number: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.
+         *     It already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.
+         *     The description is over 200 characters: the form with `error=descripcion-larga`. The file
+         *     weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
+         *     `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
+         *     cleaned at once: `error=ocupado`. An Image added marks the Problem edited and is answered
+         *     with its page, `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload
+         *     holds its outcome, the sizes in and out and the time the decode took, never the file's name
+         *     nor the description.
+         */
+        post: operations["addImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/images/{key}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Problem deletes one of its Images, then the browser is
+         *     sent to its page.
+         * @description The confirmation page at `/problemas/<number>-<slug>/foto/<key>/eliminar` posts here, as a
+         *     plain HTML form, so every answer but a cross-site request or an address that names no
+         *     Problem or no Image is a `303`. The Member deletes whether they are Blocked or not, and
+         *     whether the Problem is Hidden or not; there is no undo. The Image is gone from the
+         *     Problem's read and both its addresses answer `404` at once, its two objects are deleted from
+         *     the store, and the Problem is marked edited; it still counts toward the Member's uploads of
+         *     the day. Answers `/problemas/<number>-<slug>?aviso=foto-eliminada`. Nobody is logged in:
+         *     `/entrar?destino=problema-<number>`, as for an edit. No Image of a Problem this Member
+         *     posted has the key, as when the button is pressed twice: `/problemas/<number>`, as the edit
+         *     route answers a Problem that is not theirs.
+         */
+        post: operations["deleteImage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -604,6 +814,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The form on `/perfil` that sets the **Avatar**: a multipart body with one part. */
+        AvatarForm: {
+            /**
+             * @description The picture: a JPEG, a PNG or a WebP, told from its bytes, of at most 8 MB and 50
+             *     megapixels, kept as the 256 px square taken from its centre.
+             */
+            file: string;
+        };
+        /** @description Whether the Member may set an **Avatar** now. Both fields are null when they may. */
+        AvatarSetting: {
+            refusal: components["schemas"]["AvatarSettingRefusal"] | null;
+            wait: components["schemas"]["Wait"] | null;
+        };
+        /**
+         * @description Why setting an **Avatar** would be refused now. A block comes before the caps, and the
+         *     whole site's cap before the Member's.
+         * @enum {string}
+         */
+        AvatarSettingRefusal: "blocked" | "siteWide" | "perDay";
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
             /**
@@ -614,6 +843,16 @@ export interface components {
         };
         /** @description The Member who is logged in, as only they may see themselves. */
         CurrentMember: {
+            /**
+             * @description The key of the Member's **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+             *     lowercase hexadecimal digits; null when they have none.
+             */
+            avatarKey: string | null;
+            /**
+             * @description Whether the Member may set an **Avatar** now, so `/perfil` hides the file control when
+             *     they may not. Removing one is always open.
+             */
+            avatarSetting: components["schemas"]["AvatarSetting"];
             /**
              * @description Whether that consent is to the Privacy notice in force today. When it is not, the
              *     Member is asked to accept the current one.
@@ -633,6 +872,36 @@ export interface components {
              *     lowercased, accents removed, ñ read as n (ADR 0013, ADR 0021).
              */
             usernameFolded: string;
+        };
+        /**
+         * @description Whether the **Member** a Problem was posted by may add one more **Image** to it now. The
+         *     refusal is null when they may.
+         */
+        ImageAdding: {
+            refusal: components["schemas"]["ImageAddingRefusal"] | null;
+            wait: components["schemas"]["Wait"] | null;
+        };
+        /**
+         * @description Why one more **Image** would be refused now. The Problem's own reasons come before the
+         *     caps, and the whole site's cap before the Member's.
+         * @enum {string}
+         */
+        ImageAddingRefusal: "hidden" | "three" | "siteWide" | "firstDay" | "perDay";
+        /**
+         * @description The form that adds an **Image** to a **Problem**: a multipart body whose parts come in this
+         *     order, so that a body Next.js cut short loses nothing but the end of the file.
+         */
+        ImageForm: {
+            /**
+             * @description What the picture shows, for whoever cannot see it: read as one line, at most 200
+             *     characters; empty or absent is none.
+             */
+            description?: string;
+            /**
+             * @description The picture: a JPEG, a PNG or a WebP, told from its bytes, of at most 8 MB and 50
+             *     megapixels.
+             */
+            file: string;
         };
         Live: {
             /** @description The build's git SHA, or `dev` for local builds. */
@@ -834,6 +1103,9 @@ export interface components {
              * @description A UUIDv7, so ids sort by creation time.
              */
             id: string;
+            imageAdding: components["schemas"]["ImageAdding"] | null;
+            /** @description Its **Images**, at most 3, in upload order: the time each was added, then its key. */
+            images: components["schemas"]["ProblemImage"][];
             /**
              * Format: int64
              * @description The public number its address carries, from 1; never changed and never given to
@@ -896,6 +1168,29 @@ export interface components {
             place?: string;
             /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
             title?: string;
+        };
+        /**
+         * @description An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels
+         *     on its longest side, and at most 400 for lists.
+         */
+        ProblemImage: {
+            /**
+             * @description What its poster said it shows, for whoever cannot see it: one line of at most 200
+             *     characters; null when they said nothing, and the page gives its own alt text.
+             */
+            description: string | null;
+            /**
+             * Format: int64
+             * @description Its height, in pixels.
+             */
+            height: number;
+            /** @description 32 lowercase hexadecimal digits, which its address carries; never changed. */
+            key: string;
+            /**
+             * Format: int64
+             * @description The width of the 1600 px version, in pixels, so the page keeps its place as it loads.
+             */
+            width: number;
         };
         /**
          * @description A Problem as the list shows it: the excerpt instead of the whole description, which only its
@@ -990,9 +1285,9 @@ export interface components {
             updatedAt: string;
         };
         /**
-         * @description What a **Member's** **Public page** shows: their **Username** and one page of the Problems
-         *     they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
-         *     block (ADR 0021).
+         * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
+         *     of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
+         *     date, no mark of a block (ADR 0021).
          */
         PublicPage: {
             /**
@@ -1000,6 +1295,12 @@ export interface components {
              *     false unless `isMe`, as only they are told of their **Hidden** Problems.
              */
             anyHidden: boolean;
+            /**
+             * @description The key of the Member's **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+             *     lowercase hexadecimal digits; null when they have none, and the page shows nothing in
+             *     its place.
+             */
+            avatarKey: string | null;
             /**
              * @description Whether the logged-in **Member** asking is the one the page is of, who alone is sent
              *     their **Hidden** Problems; false when nobody is logged in.
@@ -1133,6 +1434,234 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ready"];
+                };
+            };
+        };
+    };
+    getAvatar: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of a copy the browser holds */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                /** @description The Avatar's key, 32 lowercase hexadecimal digits, then `.jpg` */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Avatar, as a JPEG with no metadata */
+            200: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Avatar's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The copy the browser holds is the Avatar */
+            304: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Avatar's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Member holds an Avatar with the key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The store of pictures failed or lacks the Avatar */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getLargeImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of a copy the browser holds */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image, as a JPEG with no metadata */
+            200: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The copy the browser holds is the Image */
+            304: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Image this reader may see has the key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The store of pictures failed or lacks the Image */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    getSmallImage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The `ETag` of a copy the browser holds */
+                "If-None-Match"?: string | null;
+            };
+            path: {
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image, as a JPEG with no metadata */
+            200: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description The copy the browser holds is the Image */
+            304: {
+                headers: {
+                    /** @description `private, no-cache` */
+                    "Cache-Control"?: string;
+                    /** @description `default-src 'none'; sandbox` */
+                    "Content-Security-Policy"?: string;
+                    /** @description The Image's key and size, quoted */
+                    ETag?: string;
+                    /** @description `nosniff` */
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No Image this reader may see has the key */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The store of pictures failed or lacks the Image */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -1341,6 +1870,95 @@ export interface operations {
             };
             /** @description Nobody is logged in */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    setAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["AvatarForm"];
+            };
+        };
+        responses: {
+            /** @description The Avatar was set, and `Location` is `/perfil?aviso=foto-guardada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, or `/perfil` with an `error`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a multipart form, breaks before its file, or has no file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Member has no Avatar and `Location` is `/perfil`; or nobody is logged in, and `Location` is `/entrar`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1855,6 +2473,121 @@ export interface operations {
                 };
             };
             /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    addImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImageForm"];
+            };
+        };
+        responses: {
+            /** @description The Image was added, and `Location` is the Problem's page with `aviso=foto-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Problem's page with an `error`, the form with or without an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a multipart form, breaks before its file, or has no file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image was deleted, and `Location` is the Problem's page with `aviso=foto-eliminada`; or nothing changed and `Location` is the login page or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have, or the key not one an Image could have */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -6,14 +6,17 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use domain::members::Username;
+use domain::images::{NotAdded, judge_adding};
+use domain::members::{AvatarKey, Username};
+use domain::problems::CapReached;
 use domain::problems::application::PostingState;
-use domain::problems::{CapReached, Wait};
 use domain::text;
 
 use crate::http::pagination::{Page, PageRequest};
+use crate::http::wait::WaitResponse;
 use crate::problems::infrastructure::{
-    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel, SIMILAR_PROBLEMS_MAX,
+    ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
+    SIMILAR_PROBLEMS_MAX,
 };
 
 /// A concrete need someone in the community has, in full, as its own page shows it.
@@ -67,10 +70,25 @@ pub struct ProblemResponse {
     /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
+    /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
+    pub images: Vec<ProblemImageResponse>,
+    /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
+    /// for anyone but the Member it was posted by.
+    #[schema(required = true)]
+    pub image_adding: Option<ImageAddingResponse>,
 }
 
-impl From<ProblemReadModel> for ProblemResponse {
-    fn from(problem: ProblemReadModel) -> Self {
+impl ProblemResponse {
+    /// The Problem `problem`, holding `images` in upload order, as read by a Member the
+    /// upload `cap` refuses one more **Image** from, if one does.
+    pub fn new(
+        problem: ProblemReadModel,
+        images: Vec<ProblemImageReadModel>,
+        cap: Option<CapReached>,
+    ) -> Self {
+        let image_adding = problem
+            .posted_by_me
+            .then(|| ImageAddingResponse::new(problem.hidden, images.len(), cap));
         Self {
             id: problem.id,
             number: problem.number,
@@ -87,6 +105,114 @@ impl From<ProblemReadModel> for ProblemResponse {
             edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+            images: images.into_iter().map(ProblemImageResponse::from).collect(),
+            image_adding,
+        }
+    }
+}
+
+/// An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels
+/// on its longest side, and at most 400 for lists.
+// Named `ProblemImage` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemImage)]
+pub struct ProblemImageResponse {
+    /// 32 lowercase hexadecimal digits, which its address carries; never changed.
+    pub key: String,
+    /// What its poster said it shows, for whoever cannot see it: one line of at most 200
+    /// characters; null when they said nothing, and the page gives its own alt text.
+    #[schema(required = true)]
+    pub description: Option<String>,
+    /// The width of the 1600 px version, in pixels, so the page keeps its place as it loads.
+    #[schema(minimum = 1, maximum = 1600)]
+    pub width: i64,
+    /// Its height, in pixels.
+    #[schema(minimum = 1, maximum = 1600)]
+    pub height: i64,
+}
+
+impl From<ProblemImageReadModel> for ProblemImageResponse {
+    fn from(image: ProblemImageReadModel) -> Self {
+        Self {
+            key: image.key,
+            description: image.description,
+            width: image.width,
+            height: image.height,
+        }
+    }
+}
+
+/// Whether the **Member** a Problem was posted by may add one more **Image** to it now. The
+/// refusal is null when they may.
+// Named `ImageAdding` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ImageAdding)]
+pub struct ImageAddingResponse {
+    /// Why one more would be refused now, or null when it would not.
+    #[schema(required = true)]
+    pub refusal: Option<ImageAddingRefusalResponse>,
+    /// How long until one more fits, for the Member's own cap; null otherwise, the site's cap
+    /// included, which closes uploading for an unknown while.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
+}
+
+impl ImageAddingResponse {
+    /// For a Problem that is `hidden` or not and holds `held` **Images**, posted by a Member the
+    /// upload `cap` refuses one more from, if one does. The Problem's own reasons come first,
+    /// as the upload checks them before it reads the file and the caps after.
+    fn new(hidden: bool, held: usize, cap: Option<CapReached>) -> Self {
+        let judged = judge_adding(hidden, held)
+            .and_then(|()| cap.map_or(Ok(()), |reached| Err(NotAdded::CapReached(reached))));
+        let (refusal, wait) = match judged {
+            Ok(()) => (None, None),
+            Err(NotAdded::Hidden) => (Some(ImageAddingRefusalResponse::Hidden), None),
+            // The poster asks about their own Problem, so it is never someone else's.
+            Err(NotAdded::Full | NotAdded::NoProblem) => {
+                (Some(ImageAddingRefusalResponse::Three), None)
+            }
+            // The form says to try later, as the route's answer carries no wait either.
+            Err(NotAdded::CapReached(reached @ CapReached::SiteWide(_))) => {
+                (Some(ImageAddingRefusalResponse::from(reached)), None)
+            }
+            Err(NotAdded::CapReached(reached)) => (
+                Some(ImageAddingRefusalResponse::from(reached)),
+                Some(WaitResponse::from(reached.wait())),
+            ),
+        };
+        Self { refusal, wait }
+    }
+}
+
+/// Why one more **Image** would be refused now. The Problem's own reasons come before the
+/// caps, and the whole site's cap before the Member's.
+// Named `ImageAddingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ImageAddingRefusal)]
+pub enum ImageAddingRefusalResponse {
+    /// A maintainer hid the Problem, which takes no new Images.
+    Hidden,
+    /// The Problem already holds 3 Images; one must be deleted first.
+    Three,
+    /// The whole site took 100 uploads in the last hour or 300 in the last day, Images and
+    /// Avatars together: uploading is closed for everyone, while posting stays open.
+    SiteWide,
+    /// The Member, within 24 hours of consenting, added 3 Images in the last day.
+    FirstDay,
+    /// The Member added 10 Images in the last day.
+    PerDay,
+}
+
+impl From<CapReached> for ImageAddingRefusalResponse {
+    fn from(reached: CapReached) -> Self {
+        match reached {
+            CapReached::SiteWide(_) => Self::SiteWide,
+            CapReached::FirstDay(_) => Self::FirstDay,
+            // Images have no cap by the minute, so this is only ever the daily one.
+            CapReached::PerDay(_) | CapReached::PerMinute(_) => Self::PerDay,
         }
     }
 }
@@ -264,28 +390,6 @@ impl From<CapReached> for PostingRefusalResponse {
     }
 }
 
-/// A wait rounded up, as the site tells it: in minutes under an hour, from 1 to 59, and in
-/// hours otherwise.
-// Named `Wait` in the API contract.
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = Wait)]
-pub enum WaitResponse {
-    /// From 1 to 59 minutes.
-    Minutes(u32),
-    /// 1 hour or more.
-    Hours(u32),
-}
-
-impl From<Wait> for WaitResponse {
-    fn from(wait: Wait) -> Self {
-        match wait {
-            Wait::Minutes(minutes) => Self::Minutes(minutes),
-            Wait::Hours(hours) => Self::Hours(hours),
-        }
-    }
-}
-
 /// What a search found: one page of Problems as the list shows them, best match first, with the
 /// words searched.
 // Named `ProblemSearchResults` in the API contract.
@@ -336,9 +440,9 @@ impl From<(ProblemSearchReadModel, PageRequest, String)> for ProblemSearchResult
     }
 }
 
-/// What a **Member's** **Public page** shows: their **Username** and one page of the Problems
-/// they posted, and nothing else about them: no **Votes** they cast, no join date, no mark of a
-/// block (ADR 0021).
+/// What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
+/// of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
+/// date, no mark of a block (ADR 0021).
 // Named `PublicPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -349,6 +453,11 @@ pub struct PublicPageResponse {
     /// The **Username's** folded form, which is the page's address: lowercased, accents
     /// removed, ñ read as n.
     pub username_folded: String,
+    /// The key of the Member's **Avatar**, which `/api/v1/avatars/<key>.jpg` serves: 32
+    /// lowercase hexadecimal digits; null when they have none, and the page shows nothing in
+    /// its place.
+    #[schema(required = true)]
+    pub avatar_key: Option<String>,
     /// Whether the logged-in **Member** asking is the one the page is of, who alone is sent
     /// their **Hidden** Problems; false when nobody is logged in.
     pub is_me: bool,
@@ -363,6 +472,7 @@ pub struct PublicPageResponse {
 impl PublicPageResponse {
     pub fn new(
         username: &Username,
+        avatar: Option<&AvatarKey>,
         is_me: bool,
         any_hidden: bool,
         problems: Page<PublicPageProblemResponse>,
@@ -370,6 +480,7 @@ impl PublicPageResponse {
         Self {
             username: username.as_typed().to_owned(),
             username_folded: username.folded().to_owned(),
+            avatar_key: avatar.map(|key| key.as_str().to_owned()),
             is_me,
             any_hidden,
             problems,

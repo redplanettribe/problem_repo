@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { Avatar } from "@/components/avatar";
 import { PageLinks } from "@/components/page-links";
 import { publicPagePath } from "@/lib/api/problems";
 import { currentMember } from "@/lib/api/members";
@@ -25,8 +26,9 @@ export async function generateMetadata({
   };
 }
 
-// A Member's Public page, `/miembros/<folded Username>`: their Username as they typed it, how
-// many Problems they posted, and those Problems on the home list's cards, newest first, 20 to a
+// A Member's Public page, `/miembros/<folded Username>`: their Avatar as a small circle at the
+// left of their Username as they typed it, or nothing in its place without one, how many
+// Problems they posted, and those Problems on the home list's cards, newest first, 20 to a
 // page. Nothing else about them: no Votes they cast, no join date, no mark of a block, and no
 // actions on the rows, so removing always passes through a Problem's confirmation page.
 //
@@ -62,7 +64,13 @@ export default async function PublicPage({
           {anyHidden && <p>{t("ownHidden")}</p>}
         </div>
       )}
-      <header className="page-header">
+      <header className="page-header public-page-head">
+        {publicPage.avatarKey && (
+          <Avatar
+            avatarKey={publicPage.avatarKey}
+            username={publicPage.username}
+          />
+        )}
         <h1 className="public-page-username">{publicPage.username}</h1>
       </header>
       {/* One entry while the site has only Problems; "Soluciones (N)" joins it when they exist,

@@ -20,6 +20,16 @@
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
 # back to an older Privacy notice in the `prod-db` container for that removal.
 #
+# The Problem the run posts gets its Images from the form its page links to: a text file and a
+# file over 8 MB come back refused, then a JPEG of the repository is added, which its page then
+# shows, then two more, after which the form says the Problem holds three; its poster then
+# deletes the third from its confirmation page. Once it is Hidden, an Image's address answers
+# its poster alone, who may still delete it.
+#
+# The Member this run logs in sets an Avatar from /perfil, which their Public page then shows,
+# changes it, removes it and sets it again, the third of the day, so /perfil then says the
+# daily cap; once Blocked, they remove it.
+#
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
 # searched for by its poster once before it is Hidden and once after.
@@ -305,6 +315,12 @@ look_within "${LINE[@]}"
 expect_page "<p>${INVITE}</p>" "line \"${INVITE}\""
 pass
 
+check "a Problem with no Image shows none, and its link preview is the site's picture"
+open_page "${seeded_page}"
+[[ "${E2E_BODY}" != *'class="problem-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
+expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" "Open Graph image at ${E2E_URL}/og-image.png"
+pass
+
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
 # tests check; this run spends its first Login code on the way back from a pill.
 check "a new Member logs in through the pill on a Problem's page and lands back on it, having cast nothing"
@@ -330,6 +346,10 @@ follow
 [[ "${E2E_PAGE}" == "${problem}"* ]] || fail "the Problem's address redirected to ${E2E_PAGE}"
 expect_page "<h1>${title}</h1>" "<h1> with the posted title"
 expect_page 'Quito' 'place it was posted with'
+pass
+
+check "the notice after posting asks \"¿Quieres agregar fotos?\" as a link to the Problem's form that adds an Image"
+expect_page "role=\"status\">Tu Problema fue publicado. <a href=\"${problem}/foto\">¿Quieres agregar fotos?</a></p>" "notice linking \"¿Quieres agregar fotos?\" to ${problem}/foto"
 pass
 
 number="${problem#/problemas/}"
@@ -368,8 +388,12 @@ pass
 # "Lo que publicaste" on /perfil and the paragraph of the leave confirmation, each counting the
 # Problems still on the site of the Member logged in, Hidden ones included, as their own Public
 # page does.
-POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, sin tu nombre.</li>'
-POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio sin tu nombre y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, hazlo antes de dejar el sitio. '
+POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.</li>'
+POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
+# What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
+# the Member's Problems, whether or not they have either.
+LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.</p>'
+AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 
 # /perfil and the leave confirmation count the one Problem the Member logged in posted, with a
 # link to their Public page at $1.
@@ -378,7 +402,9 @@ expect_one_problem_counted() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page "<p><a href=\"$1\">1 problema</a>.</p>" "\"1 problema.\" linking to $1"
     expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
     open_page /perfil/dejar
+    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
     expect_page "${POSTS_TO_REMOVE}<a href=\"$1\">Publicaste 1 problema</a>.</li>" "paragraph with \"Publicaste 1 problema\" linking to $1"
     [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
 }
@@ -390,8 +416,10 @@ expect_nothing_counted() {
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page '<p>Todavía no has publicado nada.</p>' 'sentence "Todavía no has publicado nada."'
     expect_page "<a href=\"$1\">Ver mi página pública</a>" "\"Ver mi página pública\" linking to $1"
+    expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
     open_page /perfil/dejar
-    expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, sin tu nombre."'
+    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
+    expect_page "${POSTS_STAY}" 'consequence "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre."'
     [[ "${E2E_BODY}" != *"${POSTS_TO_REMOVE}"* ]] || fail "/perfil/dejar tells a Member who has nothing on the site to remove it"
 }
 
@@ -458,6 +486,368 @@ problem="${edited}"
 edit_page="${problem}/editar"
 pass
 
+# The file of the Image the run adds: one of the seed's sample files, drawn for the repository.
+IMAGE_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/tall-bus-stop.jpg"
+IMAGE_PATH='/api/v1/images/[0-9a-f]{32}/1600\.jpg'
+IMAGE_DESCRIPTION="Una parada de bus alta, de la prueba ${run}"
+
+# The picture fetched last, an Image or an Avatar, answered 200 as a JPEG the browser may not
+# sniff and must revalidate.
+expect_served_picture() {
+    [[ "${E2E_STATUS}" == 200 ]] || fail "$1 answered ${E2E_STATUS}, not 200"
+    grep -qxF 'content-type: image/jpeg' <<<"${E2E_HEADERS}" || fail "$1 is not served as image/jpeg"
+    grep -qxF 'x-content-type-options: nosniff' <<<"${E2E_HEADERS}" || fail "$1 is not served with nosniff"
+    grep -qE '^cache-control: .*no-cache' <<<"${E2E_HEADERS}" || fail "$1 is not served with no-cache"
+}
+
+# The Problem's page shows its poster the link named $1 to the form that adds an Image, between
+# "Editar" and "Eliminar" on the line under the description; sets image_form to where it leads.
+expect_image_link() {
+    image_form="${problem}/foto"
+    open_page "${problem}"
+    look_within "${ACTIONS[@]}"
+    expect_page "<a href=\"${problem}/editar\">Editar</a><a href=\"${image_form}\">$1</a><a href=\"${problem}/eliminar\">Eliminar</a>" \
+        "\"$1\" leading to ${image_form} between \"Editar\" and \"Eliminar\""
+}
+
+# The page fetched last shows no link to the form that adds an Image, to $1.
+expect_no_image_link() {
+    [[ "${E2E_BODY}" != *'>Agregar una foto'* ]] || fail "${E2E_PAGE} shows \"Agregar una foto\" to $1"
+}
+
+# The page fetched last, a Problem's page, shows no line under an Image, "Foto n de m" nor
+# "Eliminar esta foto", to $1.
+expect_no_image_line() {
+    [[ "${E2E_BODY}" != *'problem-image-line'* && "${E2E_BODY}" != *'>Eliminar esta foto</a>'* ]] ||
+        fail "${E2E_PAGE} shows \"Eliminar esta foto\" to $1"
+}
+
+# Opens the form that adds an Image and reads it, with its file attached as $1 of type $2.
+read_image_form() {
+    open_page "${image_form}"
+    [[ "${E2E_PAGE}" == "${image_form}" ]] || fail "${image_form} sent its poster to ${E2E_PAGE}"
+    read_form file
+    attach file "$1" "$2"
+}
+
+check "its poster follows \"Agregar una foto\" from the Problem's page to a form that posts a multipart body, the description first"
+expect_image_link "Agregar una foto"
+open_page "${image_form}"
+expect_page '<h1>Agregar una foto</h1>' 'heading "Agregar una foto"'
+expect_page "<p>A «${edited_title}». Tiene 0 de 3.</p>" "line \"A «${edited_title}». Tiene 0 de 3.\""
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page "<a href=\"${problem}\">← Volver al Problema</a>" "\"← Volver al Problema\" leading to ${problem}"
+expect_page "<a href=\"${problem}\">Cancelar</a>" "\"Cancelar\" leading to ${problem}"
+expect_page '<p class="image-guidance">No subas fotos donde se reconozca a personas, se lean placas o documentos, o aparezcan menores de edad.</p>' 'guidance on what not to upload'
+expect_page '>Subir la foto</button>' 'button "Subir la foto"'
+read_form file
+[[ "${E2E_FORM_ACTION}" == "/api/v1/problems/${number}/images" && "${E2E_FORM_METHOD}" == post && "${E2E_FORM_ENCODING}" == multipart ]] ||
+    fail "the form on ${image_form} sends ${E2E_FORM_METHOD} ${E2E_FORM_ENCODING} to ${E2E_FORM_ACTION}"
+[[ "${E2E_FORM_NAMES[*]}" == "description file" ]] || fail "the form on ${image_form} has the fields ${E2E_FORM_NAMES[*]}, not description then file"
+[[ "${E2E_BODY}" =~ \<input[^\>]*name=\"description\"[^\>]*\> && "$(attribute "${BASH_REMATCH[0]}" maxLength)" == 200 ]] ||
+    fail "the description on ${image_form} has no maxlength of 200"
+[[ "${E2E_BODY}" =~ \<input[^\>]*name=\"file\"[^\>]*\> && "$(attribute "${BASH_REMATCH[0]}" accept)" == "image/jpeg,image/png,image/webp" ]] ||
+    fail "the file field on ${image_form} does not accept JPEG, PNG and WebP"
+pass
+
+check "the sitemap lists no form that adds an Image"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/foto<'* ]] || fail "/sitemap.xml lists a form that adds an Image"
+pass
+
+# A file refused by its reason comes back to the form with the sentence above the file field.
+expect_refused() {
+    local code="$1" sentence="$2"
+    expect_location "^${image_form}\\?error=${code}\$"
+    follow
+    local before_file="${E2E_BODY%%name=\"file\"*}"
+    [[ "${before_file}" == *"<p id=\"image-file-error\" class=\"form-error\" role=\"alert\">${sentence}</p>"* &&
+        "${before_file}" == *'name="description"'* ]] ||
+        fail "${E2E_PAGE} shows no \"${sentence}\" above the file field"
+}
+
+check "a text file comes back to the form with the sentence that it is no image the site reads"
+printf 'Esto no es una foto.\n' >"${E2E_TMP}/not-a-picture.txt"
+read_image_form "${E2E_TMP}/not-a-picture.txt" text/plain
+fill description "${IMAGE_DESCRIPTION}"
+press
+expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
+pass
+
+check "a file over 8 MB comes back to the form with the sentence that it is too heavy"
+head -c $((9 * 1000 * 1000)) /dev/zero >"${E2E_TMP}/heavy.jpg"
+read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
+press
+expect_refused pesada "La foto pesa más de 8 MB."
+pass
+
+check "its poster attaches a JPEG with a description, presses \"Subir la foto\" and lands on the Problem, which shows the Image"
+read_image_form "${IMAGE_FILE}" image/jpeg
+fill description "${IMAGE_DESCRIPTION}"
+press
+expect_location "^${problem}\\?aviso=foto-agregada\$"
+follow
+expect_page 'role="status">La foto fue agregada.</p>' 'notice "La foto fue agregada."'
+images_on="${E2E_BODY#*<div class=\"problem-images\">}"
+[[ "${images_on}" != "${E2E_BODY}" ]] || fail "${problem} shows no Images"
+before_images="${E2E_BODY%%<div class=\"problem-images\">*}"
+[[ "${before_images}" == *'class="problem-meta"'* && "${before_images}" != *'<p>Una prueba automática'* &&
+    "${images_on}" == *'<p>Una prueba automática'* ]] ||
+    fail "${problem}'s Images are not between its meta line and its description"
+# Its poster reads the line under it, "Foto 1 de 1" and "Eliminar esta foto".
+[[ "${images_on}" =~ ^\<div\ class=\"problem-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"problem-image-line\"\>\<span\>Foto\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ foto\</a\>\</p\>\</div\>\</div\> ]] ||
+    fail "${problem}'s one Image is no <img> inside a link to its 1600 px file, with \"Foto 1 de 1\" and \"Eliminar esta foto\" under it"
+image="${BASH_REMATCH[1]}"
+image_tag="${BASH_REMATCH[3]}"
+[[ "${BASH_REMATCH[2]}" == "${image}" ]] || fail "${problem}'s <img> shows ${BASH_REMATCH[2]}, not ${image}"
+image_key="${image#/api/v1/images/}"
+image_key="${image_key%%/*}"
+image_deletion="${image_form}/${image_key}/eliminar"
+[[ "${BASH_REMATCH[4]}" == "${image_deletion}" ]] ||
+    fail "${problem}'s \"Eliminar esta foto\" leads to ${BASH_REMATCH[4]}, not ${image_deletion}"
+[[ "$(attribute "${image_tag}" alt)" == "${IMAGE_DESCRIPTION}" ]] ||
+    fail "${problem}'s <img> has the alt \"$(attribute "${image_tag}" alt)\", not its description"
+[[ "$(attribute "${image_tag}" width)" == 600 && "$(attribute "${image_tag}" height)" == 900 ]] ||
+    fail "${problem}'s <img> is not 600 by 900"
+expect_page "<meta property=\"og:image\" content=\"${E2E_URL}${image}\"/>" "Open Graph image at ${E2E_URL}${image}"
+fetch_picture "${image}"
+expect_served_picture "${image}"
+pass
+
+check "the list, a search and the Public page hold no Image of the Problem"
+for page in / "/buscar?q=${run}" "${public_page}"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" == *"${card}"* ]] || fail "${page} does not list Problem ${number}"
+    [[ "${E2E_BODY}" != *"${image}"* ]] || fail "${page} shows the Image ${image}"
+done
+pass
+
+check "with one Image, the link says \"Agregar una foto (1 de 3)\", and the form counts it"
+expect_image_link "Agregar una foto (1 de 3)"
+open_page "${image_form}"
+expect_page "<p>A «${edited_title}». Tiene 1 de 3.</p>" "line \"A «${edited_title}». Tiene 1 de 3.\""
+pass
+
+THREE='<p class="form-status" role="status">Este Problema ya tiene 3 fotos. Para agregar otra, elimina una primero.</p>'
+
+check "with three Images the Problem's page has no link to the form, which says so in place of the form"
+for _ in 2 3; do
+    read_image_form "${IMAGE_FILE}" image/jpeg
+    press
+    expect_location "^${problem}\\?aviso=foto-agregada\$"
+done
+follow
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 3 ]] || fail "${problem} shows ${count} Images, not 3"
+# With no description, the page gives the Image its own alt text, which names the Problem.
+expect_page "alt=\"Foto del Problema: ${edited_title}\"" "alt \"Foto del Problema: ${edited_title}\" of an Image with no description"
+look_within "${ACTIONS[@]}"
+expect_no_image_link "its poster at three Images"
+open_page "${image_form}"
+expect_page "<p>A «${edited_title}». Tiene 3 de 3.</p>" "line \"A «${edited_title}». Tiene 3 de 3.\""
+expect_page "${THREE}" "sentence that the Problem holds three Images"
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "${image_form} shows the form at three Images"
+pass
+
+check "its poster reads \"Foto n de 3\" and \"Eliminar esta foto\" under each of the three Images"
+open_page "${problem}"
+lines="$(grep -oE '<p class="problem-image-line"><span>Foto [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta foto</a></p>' <<<"${E2E_BODY}")" || true
+for n in 1 2 3; do
+    grep -qF "<span>Foto ${n} de 3</span>" <<<"${lines}" || fail "${problem} shows no \"Foto ${n} de 3\" with \"Eliminar esta foto\" under an Image"
+done
+[[ "$(wc -l <<<"${lines}")" -eq 3 ]] || fail "${problem} shows its poster $(wc -l <<<"${lines}") lines under its three Images, not 3"
+# The last Image is the one deleted; the first, ${image}, stays for the checks that follow.
+[[ "$(tail -n 1 <<<"${lines}")" =~ href=\"(${image_form}/([0-9a-f]{32})/eliminar)\" ]] ||
+    fail "the third Image's \"Eliminar esta foto\" on ${problem} leads to no confirmation page of an Image"
+deletion_page="${BASH_REMATCH[1]}"
+deleted_key="${BASH_REMATCH[2]}"
+deleted_image="/api/v1/images/${deleted_key}/1600.jpg"
+[[ "${deleted_image}" != "${image}" ]] || fail "the third Image on ${problem} is the first"
+pass
+
+check "following \"Eliminar esta foto\" opens a page that shows the Image small and asks once, out of the sitemap"
+open_page "${deletion_page}"
+[[ "${E2E_PAGE}" == "${deletion_page}" ]] || fail "${deletion_page} sent its poster to ${E2E_PAGE}"
+expect_page '<h1>Eliminar una foto</h1>' 'heading "Eliminar una foto"'
+expect_page "<p>¿Eliminar esta foto de «${edited_title}»? No se puede deshacer.</p>" "question \"¿Eliminar esta foto de «${edited_title}»? No se puede deshacer.\""
+expect_page "<img class=\"image-to-delete\" src=\"/api/v1/images/${deleted_key}/400.jpg\"" "<img> of the Image's 400 px file"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'robots meta "noindex, nofollow"'
+expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+expect_page "<a href=\"${problem}\">Cancelar</a>" "\"Cancelar\" leading back to ${problem}"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/foto/'* ]] || fail "/sitemap.xml lists a confirmation page of an Image"
+pass
+
+check "its poster presses \"Sí, eliminar\" and lands on the Problem, which no longer shows the Image, whose address answers 404"
+open_page "${deletion_page}"
+look_within "<form class=\"form\" action=\"/api/v1/problems/${number}/images/" '</form>' "confirmation form"
+read_form
+[[ "${E2E_FORM_ACTION}" == "/api/v1/problems/${number}/images/${deleted_key}/delete" && "${E2E_FORM_METHOD}" == post ]] ||
+    fail "the form on ${deletion_page} sends ${E2E_FORM_METHOD} to ${E2E_FORM_ACTION}"
+press
+expect_location "^${problem}\\?aviso=foto-eliminada\$"
+follow
+expect_page 'role="status">La foto fue eliminada.</p>' 'notice "La foto fue eliminada."'
+[[ "${E2E_BODY}" != *"${deleted_image}"* ]] || fail "${problem} still shows the deleted Image ${deleted_image}"
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 2 ]] || fail "${problem} shows ${count} Images, not 2"
+expect_page '<span>Foto 2 de 2</span>' '"Foto 2 de 2"'
+expect_page "<a href=\"${image}\"><img src=\"${image}\"" "<img> of ${image}, which stays"
+expect_image_link "Agregar una foto (2 de 3)"
+fetch_picture "${deleted_image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${deleted_image}, deleted, answered its poster ${E2E_STATUS}, not 404"
+pass
+
+check "the confirmation page with a key of no Image of the Problem is the 404 page"
+for page in "${deletion_page}" "${image_form}/0123456789abcdef0123456789abcdef/eliminar" "${image_form}/no-es-una-clave/eliminar"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered its poster ${E2E_STATUS}, not 404"
+done
+pass
+
+# The file of the Avatar the run sets: the seed's own, drawn for the repository.
+AVATAR_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/avatar-sun.jpg"
+AVATAR_LABEL='<dt id="avatar-label">Foto de perfil</dt>'
+AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
+AVATAR_BLOCKED='<p class="profile-hint">Mientras tu cuenta está bloqueada no puedes cambiar tu foto de perfil. Puedes quitarla.</p>'
+AVATAR_PER_DAY='<p class="profile-hint">Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.</p>'
+# The form "Quitar la foto" is in, as `look_within` takes it.
+AVATAR_REMOVAL=('<form action="/api/v1/me/avatar/remove" method="post">' '</form>' 'form "Quitar la foto"')
+
+# Opens /perfil and reads the form that sets the Avatar, with the file $1 of type $2 attached.
+read_avatar_form() {
+    open_page /perfil
+    read_form file
+    attach file "$1" "$2"
+}
+
+# Presses "Quitar la foto" on /perfil and lands back there; the Avatar at ${avatar} then answers
+# 404.
+remove_avatar() {
+    open_page /perfil
+    look_within "${AVATAR_REMOVAL[@]}"
+    read_form
+    press
+    expect_location '^/perfil$'
+    follow
+    # Leaves the page just followed in E2E_BODY: fetch_picture reads no body.
+    fetch_picture "${avatar}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
+}
+
+# The page fetched last shows no Avatar at all, to $1.
+expect_no_avatar() {
+    [[ "${E2E_BODY}" != *'<img class="avatar"'* && "${E2E_BODY}" != *'/api/v1/avatars/'* ]] ||
+        fail "${E2E_PAGE} shows $1 an Avatar"
+}
+
+# /perfil, fetched last, shows the row "Foto de perfil" of a Member with no Avatar: the file
+# control and "Subir la foto", and no "Quitar la foto".
+expect_no_avatar_row() {
+    expect_page "${AVATAR_LABEL}" 'row "Foto de perfil"'
+    expect_page "${AVATAR_HINT}" 'hint of the row "Foto de perfil"'
+    expect_page '>Subir la foto</button>' 'button "Subir la foto"'
+    [[ "${E2E_BODY}" != *'>Quitar la foto</button>'* ]] || fail "/perfil shows \"Quitar la foto\" with no Avatar"
+    expect_no_avatar "a Member with none"
+}
+
+check "/perfil shows the row \"Foto de perfil\" after the email with the file control and \"Subir la foto\", posting a multipart body"
+open_page /perfil
+expect_no_avatar_row
+after_email="${E2E_BODY#*<dt>Correo</dt>}"
+[[ "${after_email}" == *"${AVATAR_LABEL}"* ]] || fail "/perfil shows the row \"Foto de perfil\" before the email"
+read_form file
+[[ "${E2E_FORM_ACTION}" == /api/v1/me/avatar && "${E2E_FORM_METHOD}" == post && "${E2E_FORM_ENCODING}" == multipart ]] ||
+    fail "the Avatar's form on /perfil sends ${E2E_FORM_METHOD} ${E2E_FORM_ENCODING} to ${E2E_FORM_ACTION}"
+[[ "${E2E_FORM_NAMES[*]}" == file ]] || fail "the Avatar's form on /perfil has the fields ${E2E_FORM_NAMES[*]}, not file"
+[[ "${E2E_BODY}" =~ \<input[^\>]*name=\"file\"[^\>]*\> && "$(attribute "${BASH_REMATCH[0]}" accept)" == "image/jpeg,image/png,image/webp" ]] ||
+    fail "the Avatar's file control on /perfil does not accept JPEG, PNG and WebP"
+open_page "${public_page}"
+expect_no_avatar "anyone, for a Member with none"
+pass
+
+check "a text file comes back to /perfil with its sentence in the row \"Foto de perfil\", above the file control"
+printf 'Esto no es una foto.\n' >"${E2E_TMP}/not-an-avatar.txt"
+read_avatar_form "${E2E_TMP}/not-an-avatar.txt" text/plain
+press
+expect_location '^/perfil\?error=ilegible$'
+follow
+avatar_row="${E2E_BODY#*"${AVATAR_LABEL}"}"
+avatar_row="${avatar_row%%name=\"file\"*}"
+[[ "${avatar_row}" == *'<p id="avatar-error" class="form-error" role="alert">No pudimos leer esa imagen. Usa JPG, PNG o WebP.</p>'* ]] ||
+    fail "/perfil shows no \"No pudimos leer esa imagen.\" in the row \"Foto de perfil\" above the file control"
+pass
+
+# Attaches the Avatar's file on /perfil and presses "Subir la foto" or, with one already,
+# "Cambiar la foto", named $1; lands on /perfil, which says it was saved and shows the circle and
+# "Quitar la foto". Sets avatar to the Avatar's address.
+set_avatar() {
+    read_avatar_form "${AVATAR_FILE}" image/jpeg
+    expect_page ">$1</button>" "button \"$1\""
+    press
+    expect_location '^/perfil\?aviso=foto-guardada$'
+    follow
+    expect_page 'role="status">Tu foto de perfil fue guardada.</p>' 'notice "Tu foto de perfil fue guardada."'
+    [[ "${E2E_BODY}" =~ \<img\ class=\"avatar\"\ src=\"(/api/v1/avatars/[0-9a-f]{32}\.jpg)\"\ alt=\"([^\"]*)\" ]] ||
+        fail "/perfil shows no circle of the Avatar just set"
+    avatar="${BASH_REMATCH[1]}"
+    [[ "${BASH_REMATCH[2]}" == "${username}" ]] || fail "the Avatar on /perfil has the alt \"${BASH_REMATCH[2]}\", not ${username}"
+    expect_page '>Quitar la foto</button>' 'button "Quitar la foto"'
+    fetch_picture "${avatar}"
+    expect_served_picture "${avatar}"
+}
+
+check "a Member attaches a JPEG on /perfil, presses \"Subir la foto\" and comes back to /perfil with the notice, the circle and \"Cambiar la foto\""
+set_avatar "Subir la foto"
+expect_page '>Cambiar la foto</button>' 'button "Cambiar la foto"'
+pass
+
+check "the Public page shows the circle at the left of the Username, its alt the Username, to anyone; no Problem page, list or search does"
+open_page "${public_page}"
+expect_page "<header class=\"page-header public-page-head\"><img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" \
+    "circle of ${avatar} at the left of the Username, its alt ${username}"
+expect_page "alt=\"${username}\" width=\"256\" height=\"256\"/><h1 class=\"public-page-username\">${username}</h1></header>" \
+    "Username right after its circle"
+put_session_aside
+open_page "${public_page}"
+expect_page "<img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" "circle of ${avatar} to nobody"
+fetch_picture "${avatar}"
+expect_served_picture "${avatar} to nobody"
+take_session_back
+for page in / "/buscar?q=${run}" "${problem}"; do
+    open_page "${page}"
+    expect_no_avatar "anyone, as it is not ${username}'s Public page"
+done
+pass
+
+check "\"Cambiar la foto\" replaces the Avatar: the Public page shows the new one, and the old address answers 404"
+replaced="${avatar}"
+set_avatar "Cambiar la foto"
+[[ "${avatar}" != "${replaced}" ]] || fail "the Avatar changed keeps its address ${avatar}"
+fetch_picture "${replaced}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${replaced}, replaced, answered ${E2E_STATUS}, not 404"
+open_page "${public_page}"
+expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of the new Avatar ${avatar}"
+pass
+
+check "\"Quitar la foto\" removes the Avatar with no confirmation: /perfil and the Public page show no circle, and its address answers 404"
+remove_avatar
+expect_no_avatar_row
+open_page "${public_page}"
+expect_no_avatar "anyone, once its Member removed it"
+pass
+
+# The third Avatar of the day, a removed one counted, which leaves one for the Blocked Member's
+# /perfil below to remove.
+
+check "a third Avatar in a day is set, after which /perfil says the daily cap in place of the file control and keeps \"Quitar la foto\""
+set_avatar "Subir la foto"
+expect_page "${AVATAR_PER_DAY}" 'sentence that the Avatar was changed 3 times today'
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "/perfil shows the file control at the daily cap"
+pass
+
 check "a Problem's page shows its poster \"Eliminar\" beside \"Editar\""
 open_page "${problem}"
 look_within "${ACTIONS[@]}"
@@ -473,12 +863,14 @@ press_without_cookies
 expect_location "^/entrar\\?destino=problema-${number}\$"
 pass
 
-check "nobody logged in sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses lead to login"
+check "nobody logged in sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses lead to login"
 put_session_aside
 open_page "${problem}"
 expect_no_edit_link nobody
+expect_no_image_link nobody
 expect_no_removal_link nobody
-for page in "${edit_page}" "${removal_page}"; do
+expect_no_image_line nobody
+for page in "${edit_page}" "${image_form}" "${image_deletion}" "${removal_page}"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=problema-${number}" ]] ||
         fail "${page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}, not a redirect to /entrar?destino=problema-${number}"
@@ -493,13 +885,15 @@ look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
 
-check "another Member sees neither \"Editar\" nor \"Eliminar\" on the Problem, and both their addresses answer 404"
+check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
 log_in_new_member "${other_email}" "${other_username}"
 open_page "${problem}"
 expect_page "<a href=\"/perfil\">${other_username}</a>" "link to /perfil named ${other_username}"
 expect_no_edit_link "another Member"
+expect_no_image_link "another Member"
 expect_no_removal_link "another Member"
-for page in "${edit_page}" "${removal_page}"; do
+expect_no_image_line "another Member"
+for page in "${edit_page}" "${image_form}" "${image_deletion}" "${removal_page}"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
 done
@@ -646,6 +1040,17 @@ expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está 
 [[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
 pass
 
+check "a Blocked Member's /perfil shows the block in place of the file control, and \"Quitar la foto\" still removes the Avatar"
+open_page /perfil
+expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "/perfil shows a Blocked Member the file control"
+expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of ${avatar}"
+remove_avatar
+expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
+[[ "${E2E_BODY}" != *'>Quitar la foto</button>'* ]] || fail "/perfil shows \"Quitar la foto\" once the Avatar is removed"
+expect_no_avatar "a Blocked Member who removed theirs"
+pass
+
 check "another Member casts a Vote from the card on its poster's Public page and lands on the Problem's page"
 put_session_aside
 browse_as other
@@ -681,6 +1086,20 @@ count_pills
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
 pass
 
+check "a Hidden Problem's page shows its poster its Image, with \"Eliminar esta foto\", and the Image's address answers 404 with no session and 200 with theirs"
+expect_page "<a href=\"${image}\"><img src=\"${image}\"" "<img> of ${image}"
+expect_page "<span>Foto 1 de 2</span><a href=\"${image_deletion}\">Eliminar esta foto</a>" "\"Foto 1 de 2\" and \"Eliminar esta foto\" leading to ${image_deletion}"
+put_session_aside
+fetch_picture "${image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${image}, of a Hidden Problem, answered ${E2E_STATUS} with no session"
+take_session_back
+fetch_picture "${image}"
+expect_served_picture "${image}"
+open_page "${image_deletion}"
+[[ "${E2E_PAGE}" == "${image_deletion}" ]] || fail "${image_deletion}, Hidden, sent its poster to ${E2E_PAGE}"
+expect_page '<h1>Eliminar una foto</h1>' 'heading "Eliminar una foto"'
+pass
+
 check "a Hidden Problem is found by no search, its poster's included"
 open_page "/buscar?q=${run}"
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "${E2E_PAGE} shows its poster the Hidden Problem ${number}"
@@ -704,10 +1123,14 @@ expect_page '<p>Todavía no ha publicado nada.</p>' 'sentence "Todavía no ha pu
 take_session_back
 pass
 
-check "a Hidden Problem shows its poster no \"Editar\", and its edit address answers 404"
+check "a Hidden Problem shows its poster neither \"Editar\" nor \"Agregar una foto\", and both their addresses answer 404"
+open_page "${problem}"
 expect_no_edit_link "its poster once Hidden"
-request GET "${edit_page}"
-[[ "${E2E_STATUS}" == 404 ]] || fail "${edit_page}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+expect_no_image_link "its poster once Hidden"
+for page in "${edit_page}" "${image_form}"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+done
 pass
 
 check "a Hidden Problem shows its poster \"Eliminar\" alone on the line of links"

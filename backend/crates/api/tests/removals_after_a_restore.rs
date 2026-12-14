@@ -11,8 +11,8 @@
 mod common;
 
 use api::{
-    ProblemToHide, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied,
-    hide_problem_by_number, list_removals, problem_removals_since, reapply_removals,
+    MemoryStore, ProblemToHide, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied,
+    StoreAdapter, hide_problem_by_number, list_removals, problem_removals_since, reapply_removals,
     remove_problem_by_number,
 };
 use axum::body::Body;
@@ -74,7 +74,13 @@ async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
 /// What `backend problem remove --number <number> --reason <reason>` runs.
 async fn maintainer_removes(pool: &PgPool, number: i64, reason: &str) {
     let problem = ProblemToRemove::read(&number.to_string(), reason).unwrap();
-    remove_problem_by_number(pool, &problem).await.unwrap();
+    remove_problem_by_number(
+        pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await
+    .unwrap();
 }
 
 /// What `backend problem hide --number <number> --reason spam --note <a note>` runs.

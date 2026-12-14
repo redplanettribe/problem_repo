@@ -41,6 +41,7 @@ async fn the_api_serves_the_committed_document() {
         email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
+        image_cleaner: api::JpegCleaner::new(),
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")
@@ -74,11 +75,16 @@ fn the_document_describes_every_endpoint() {
         [
             "/api/health/live",
             "/api/health/ready",
+            "/api/v1/avatars/{file}",
+            "/api/v1/images/{key}/1600.jpg",
+            "/api/v1/images/{key}/400.jpg",
             "/api/v1/login/attempt",
             "/api/v1/login/attempt/cancel",
             "/api/v1/login/attempt/code",
             "/api/v1/login/codes",
             "/api/v1/me",
+            "/api/v1/me/avatar",
+            "/api/v1/me/avatar/remove",
             "/api/v1/me/consent",
             "/api/v1/me/leave",
             "/api/v1/members",
@@ -89,6 +95,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/sitemap",
             "/api/v1/problems/{number}",
             "/api/v1/problems/{number}/edit",
+            "/api/v1/problems/{number}/images",
+            "/api/v1/problems/{number}/images/{key}/delete",
             "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
             "/api/v1/problems/{number}/vote",
@@ -254,6 +262,135 @@ fn editing_a_problem_takes_the_posting_form_and_the_session_cookie_and_answers_w
 }
 
 #[test]
+fn adding_an_image_takes_a_multipart_form_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let add = &document["paths"]["/api/v1/problems/{number}/images"]["post"];
+
+    assert_eq!(
+        add["requestBody"]["content"]["multipart/form-data"]["schema"],
+        json!({ "$ref": "#/components/schemas/ImageForm" })
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(add["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(add["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn an_images_two_addresses_answer_a_jpeg_its_304_or_a_404_with_the_session_cookie_optional() {
+    let document = document();
+    for size in ["1600", "400"] {
+        let get = &document["paths"][format!("/api/v1/images/{{key}}/{size}.jpg")]["get"];
+
+        // Anyone may fetch an Image; the session only lets a poster see their Hidden Problem's.
+        assert_eq!(get["security"], json!([{}, { "sessionCookie": [] }]));
+        let parameters: Vec<(&str, &str)> = get["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter["name"].as_str().unwrap(),
+                    parameter["in"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(parameters, [("key", "path"), ("If-None-Match", "header")]);
+        let responses = &get["responses"];
+        assert!(
+            responses["200"]["content"]["image/jpeg"].is_object(),
+            "{size}"
+        );
+        for header in [
+            "ETag",
+            "Cache-Control",
+            "X-Content-Type-Options",
+            "Content-Security-Policy",
+        ] {
+            assert!(
+                responses["200"]["headers"][header].is_object(),
+                "{size} {header}"
+            );
+        }
+        assert!(responses["304"]["headers"]["ETag"].is_object(), "{size}");
+        for status in ["404", "500", "503"] {
+            assert_eq!(
+                responses[status]["content"]["application/problem+json"]["schema"],
+                json!({ "$ref": "#/components/schemas/ProblemDetails" }),
+                "{size} {status}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_image_form_is_an_optional_description_of_200_characters_then_a_required_file() {
+    let document = document();
+    let form = &document["components"]["schemas"]["ImageForm"];
+    let fields: Vec<&str> = form["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+
+    assert_eq!(fields, ["description", "file"]);
+    assert_eq!(form["required"], json!(["file"]));
+    assert_eq!(form["properties"]["description"]["type"], "string");
+    assert_eq!(form["properties"]["description"]["maxLength"], 200);
+    assert_eq!(form["properties"]["file"]["type"], "string");
+    assert_eq!(
+        form["properties"]["file"]["contentMediaType"],
+        "application/octet-stream"
+    );
+}
+
+#[test]
+fn the_read_of_one_problem_carries_its_images_and_whether_its_poster_may_add_one() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let problem = &schemas["Problem"];
+    let required = problem["required"].as_array().unwrap();
+
+    assert_eq!(
+        problem["properties"]["images"]["items"],
+        json!({ "$ref": "#/components/schemas/ProblemImage" })
+    );
+    assert!(required.contains(&json!("images")));
+    assert!(required.contains(&json!("imageAdding")));
+    let image = &schemas["ProblemImage"];
+    assert_eq!(
+        image["required"],
+        json!(["key", "description", "width", "height"])
+    );
+    assert_eq!(
+        image["properties"]["description"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(
+        schemas["ImageAdding"]["required"],
+        json!(["refusal", "wait"])
+    );
+    let refusals = schemas["ImageAddingRefusal"].to_string();
+    for refusal in ["hidden", "three", "siteWide", "firstDay", "perDay"] {
+        assert!(refusals.contains(&format!("\"{refusal}\"")), "{refusal}");
+    }
+}
+
+#[test]
+fn the_list_and_the_search_carry_no_images() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    for schema in ["ProblemListItem", "PublicPageProblem"] {
+        let properties = schemas[schema].to_string();
+        assert!(!properties.contains("images"), "{schema}");
+        assert!(!properties.contains("imageAdding"), "{schema}");
+    }
+}
+
+#[test]
 fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let remove = &document["paths"]["/api/v1/problems/{number}/remove"]["post"];
@@ -265,6 +402,32 @@ fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_
     assert!(remove["responses"]["303"].is_object());
     assert!(remove["responses"]["403"].is_object());
     assert!(remove["responses"]["404"].is_object());
+}
+
+#[test]
+fn deleting_an_image_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let delete = &document["paths"]["/api/v1/problems/{number}/images/{key}/delete"]["post"];
+
+    // "Sí, eliminar" posts a form with no fields, so no body is read, as for removing.
+    assert!(delete["requestBody"].is_null());
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(delete["security"], json!([{}, { "sessionCookie": [] }]));
+    let parameters: Vec<(&str, &str)> = delete["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(parameters, [("number", "path"), ("key", "path")]);
+    for status in ["303", "403", "404", "500"] {
+        assert!(delete["responses"][status].is_object(), "{status}");
+    }
 }
 
 #[test]
@@ -435,10 +598,15 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
         json!([
             "username",
             "usernameFolded",
+            "avatarKey",
             "isMe",
             "anyHidden",
             "problems"
         ])
+    );
+    assert_eq!(
+        page["properties"]["avatarKey"]["type"],
+        json!(["string", "null"])
     );
     assert_eq!(page["properties"]["isMe"]["type"], "boolean");
     assert_eq!(page["properties"]["anyHidden"]["type"], "boolean");
@@ -451,6 +619,102 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
     assert_eq!(item[0]["$ref"], "#/components/schemas/ProblemListItem");
     assert_eq!(item[1]["properties"]["hidden"]["type"], "boolean");
     assert_eq!(item[1]["required"], json!(["hidden"]));
+}
+
+#[test]
+fn the_current_member_carries_their_avatar_and_whether_they_may_set_one() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let member = &schemas["CurrentMember"];
+    let required = member["required"].as_array().unwrap();
+
+    assert!(required.contains(&json!("avatarKey")));
+    assert!(required.contains(&json!("avatarSetting")));
+    assert_eq!(
+        member["properties"]["avatarKey"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(
+        schemas["AvatarSetting"]["required"],
+        json!(["refusal", "wait"])
+    );
+    let refusals = schemas["AvatarSettingRefusal"].to_string();
+    for refusal in ["blocked", "siteWide", "perDay"] {
+        assert!(refusals.contains(&format!("\"{refusal}\"")), "{refusal}");
+    }
+}
+
+#[test]
+fn setting_an_avatar_takes_a_multipart_file_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let set = &document["paths"]["/api/v1/me/avatar"]["post"];
+
+    assert_eq!(
+        set["requestBody"]["content"]["multipart/form-data"]["schema"],
+        json!({ "$ref": "#/components/schemas/AvatarForm" })
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(set["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "500"] {
+        assert!(set["responses"][status].is_object(), "{status}");
+    }
+    let form = &document["components"]["schemas"]["AvatarForm"];
+    assert_eq!(form["required"], json!(["file"]));
+    assert_eq!(
+        form["properties"]["file"]["contentMediaType"],
+        "application/octet-stream"
+    );
+}
+
+#[test]
+fn removing_an_avatar_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let remove = &document["paths"]["/api/v1/me/avatar/remove"]["post"];
+
+    assert!(remove["requestBody"].is_null());
+    assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "403", "500"] {
+        assert!(remove["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn an_avatars_address_answers_a_jpeg_its_304_or_a_404_with_no_cookie() {
+    let document = document();
+    let get = &document["paths"]["/api/v1/avatars/{file}"]["get"];
+
+    // An Avatar has no hidden state, so the session decides nothing.
+    assert!(get["security"].is_null());
+    let parameters: Vec<(&str, &str)> = get["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(parameters, [("file", "path"), ("If-None-Match", "header")]);
+    let responses = &get["responses"];
+    assert!(responses["200"]["content"]["image/jpeg"].is_object());
+    for header in [
+        "ETag",
+        "Cache-Control",
+        "X-Content-Type-Options",
+        "Content-Security-Policy",
+    ] {
+        assert!(responses["200"]["headers"][header].is_object(), "{header}");
+        assert!(responses["304"]["headers"][header].is_object(), "{header}");
+    }
+    for status in ["404", "500", "503"] {
+        assert_eq!(
+            responses[status]["content"]["application/problem+json"]["schema"],
+            json!({ "$ref": "#/components/schemas/ProblemDetails" }),
+            "{status}"
+        );
+    }
 }
 
 #[test]

@@ -322,7 +322,9 @@ async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_befo
         .unwrap();
     }
 
-    api::clean_up(&pool, &block_list_key()).await.unwrap();
+    api::clean_up(&pool, &common::empty_store(), &block_list_key())
+        .await
+        .unwrap();
 
     let listed = listed(&pool).await;
     assert_eq!(listed.len(), 1);

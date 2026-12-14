@@ -9,7 +9,9 @@
 
 mod common;
 
-use api::{LogFormat, ProblemToRemove, remove_problem_by_number, subscriber};
+use api::{
+    LogFormat, MemoryStore, ProblemToRemove, StoreAdapter, remove_problem_by_number, subscriber,
+};
 use sqlx::PgPool;
 
 use common::{Buffer, logged_in_member};
@@ -56,7 +58,12 @@ async fn a_maintainers_removal_is_logged_with_the_number_the_reason_and_the_coun
         writer.clone()
     }));
 
-    let removed = remove_problem_by_number(&pool, &problem).await;
+    let removed = remove_problem_by_number(
+        &pool,
+        &StoreAdapter::Memory(MemoryStore::default()),
+        &problem,
+    )
+    .await;
     drop(guard);
 
     removed.unwrap();
@@ -80,4 +87,5 @@ async fn a_maintainers_removal_is_logged_with_the_number_the_reason_and_the_coun
     assert_eq!(removal["reason"], "personal-data");
     assert_eq!(removal["votes"], 1);
     assert_eq!(removal["reports"], 1);
+    assert_eq!(removal["images"], 0);
 }
