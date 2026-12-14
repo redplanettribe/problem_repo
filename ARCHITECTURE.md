@@ -14,7 +14,7 @@ The backend is sliced by feature, and each feature has up to four layers:
 |---|---|---|---|
 | `domain` | Entities, value objects and their invariants | nothing | `domain` |
 | `application` | Use cases and the port traits they need | `domain` | `domain` |
-| `infrastructure` | Implementations of ports (sqlx for storage, the sender of a **Login code**), read queries and their read models | the inner layers | `api` |
+| `infrastructure` | Implementations of ports (sqlx for storage, the sender of a **Login code**, the store pictures are kept in and their cleaner), read queries and their read models | the inner layers | `api` |
 | `http` | axum handlers, request and response DTOs, OpenAPI annotations | the inner layers, and the feature's `infrastructure` to call it | `api` |
 
 ```mermaid
@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
+The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**; Images the fourth, for a **Member** adding and deleting an **Image**, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore, while setting and removing an **Avatar** are the Members feature's.
 
 Two paths cross these layers:
 
@@ -42,6 +42,14 @@ Two paths cross these layers:
 
 Each adapter owns its representation.
 `infrastructure` fills a read model for a read, and rebuilds an entity with `from_storage` when a use case needs a stored one, so there is no row struct; `http` owns the DTOs and maps into them with `From`.
+
+Not every port is a table.
+The `images` feature has two that reach outside the database ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)), in `domain`'s `images/application/ports.rs`, which the Members feature's **Avatar** use cases take too:
+
+- **`ObjectStore`**, where the bytes of every picture are kept under a key.
+  It has three adapters in `api`'s `images/infrastructure/`, behind one enum, `StoreAdapter`, which `IMAGE_STORE` selects as `LOGIN_CODE_SENDER` selects the sender: `BucketStore`, production's private R2 bucket over S3 (`bucket`); `DirectoryStore`, files on a Compose volume for `just dev` and `just prod-local` (`directory`); and `MemoryStore`, which no configuration selects, for the tests.
+- **`Cleaner`**, which turns the file a **Member** sent into what is kept of it, or a refusal that names why.
+  Its adapter is `JpegCleaner`, the only code that decodes a picture, with the `image` crate, one file at a time behind `DecodeQueue`; the `domain` crate's tests use `FakeCleaner`.
 
 ## Folder map
 

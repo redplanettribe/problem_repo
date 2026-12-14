@@ -48,11 +48,11 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem hide --number <n> --reason <category> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
 | `backend problem remove --number <n> --reason <category>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
-| `backend image remove --key <key>` | Erases one **Image**, by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
-| `backend image reconcile` | After a database restore, drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
+| `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
+| `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
 | `backend member block --username <name> --reason <category> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
 | `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
-| `backend member remove-avatar --username <name>` | Removes a **Member's** **Avatar** and deletes its object |
+| `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
 
@@ -77,17 +77,64 @@ A request to remove one, from them or from a person whose data it holds, or a **
    The category is one of the four a hide takes.
    It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
-The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes** and its **Reports** with it, in one transaction.
+The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports** and its **Images** with it, in one transaction; the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
 What stays is a record with no content: the number, that it was a **Problem**, when it was posted, when it was removed, the reason category given, and, when it was **Hidden**, the date and reason category of the hide, never its note.
 The record also names the **Member** it was posted by, so the removal still counts toward their posting caps, until 24 hours after it was posted; the hourly cleanup then clears that, leaving the site clears it at once, and a **Problem** posted longer ago than that is recorded with no poster at all.
 The number is never given again, and its address answers the same `404` as a number never given ([ADR 0018](adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)).
 
-The command's log line is its output: the number, the reason and how many **Votes** and **Reports** went with it, never the text.
+The command's log line is its output: the number, the reason and how many **Votes**, **Reports** and **Images** went with it, never the text.
 It exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already **Removed**, and then changes nothing; a number or a category it cannot read is refused before it connects to the database.
 
 A database backup restored later brings back the **Problems** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
+
+### A Report about one Image
+
+A **Report** is about a **Problem**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
+When the **Problem** itself is fine, erase that **Image** and leave the rest:
+
+1. Hide the **Problem** at once, with `backend problem hide` and the reason the **Report** gives, as [hiding](#hiding-a-problem) says.
+   From the next request every one of its **Images** answers `404` to everyone but its poster, by its own address too, so this one step meets [the legal clock](#moderation).
+2. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the **Problem's** page opens.
+   Once the **Problem** is **Hidden**, its page answers `404` to a maintainer too, so note the keys before hiding, or read them in the production database's SQL studio in Sevalla, in upload order:
+
+   ```sql
+   SELECT key, description, added_at FROM problem_images
+   WHERE problem_id = (SELECT id FROM problems WHERE number = <n>)
+   ORDER BY added_at, key;
+   ```
+
+3. Once the **Report** holds, erase it, in the production container:
+
+   ```sh
+   backend image remove --key <key>
+   ```
+
+   Its row is deleted, then its two objects, and its address answers `404` to everyone from the next request.
+   It erases any **Image**, of a **Hidden** **Problem** or a shown one, posted by a **Member** or by nobody, and leaves the **Problem's** "Editado el" mark as it was, since its poster did not edit.
+   It cannot be taken back, and the command asks for no confirmation.
+   Its log line is its output: the **Problem's** number and the key, nothing the **Image** shows.
+   A key it cannot read is refused before it connects to anything; a key no **Image** has, never one or already erased, exits with a failure that says so and changes nothing.
+4. Show the **Problem** again with `backend problem unhide`, when nothing else in it breaks the **Posting rules**.
+
+The erased **Image** still counts toward its poster's daily cap, as one they deleted themselves does.
+When the whole **Problem** has to go, [remove it](#a-request-to-remove-a-problem) instead: its **Images** go with it, and the command's log line says how many.
+
+### A bad Avatar
+
+An **Avatar** shows on its **Member's** **Public page**, which has no report form ([ADR 0021](adr/0021-a-members-public-page-lives-at-their-folded-username-and-is-not-indexed.md)), so a bad one reaches the **Operator** by email.
+Remove it, in the production container:
+
+```sh
+backend member remove-avatar --username <name>
+```
+
+It clears the **Member's** **Avatar** at once, as their own "Quitar la foto" does, and then deletes its object; its address answers `404` from the next request.
+The name is matched as the site matches one, so its capitals and accents do not matter.
+It logs the id the **Member** has, never the **Username**; a **Member** with no **Avatar** or no **Member** with that **Username** exits with a failure that says so and changes nothing.
+The **Member** can set another, within their 3 changes a day: when the **Avatar** was abuse, [block them](#blocking-a-member) too, which stops them setting one and leaves them able to remove theirs.
+A block alone leaves the **Avatar** in place.
 
 ### Proving that the site's email reaches the Operator
 
@@ -122,6 +169,10 @@ The whole site takes 60 **Problems** an hour and 200 a day ([ADR 0019](adr/0019-
 The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post until the window rolls over, while reading and **Reports** stay open.
 The email is sent once per cap reached, and nothing is lost if it fails.
 If the flood is abuse, hide what should not be there and block who posted it, as below.
+
+Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
+The upload that reaches either is kept, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de fotos"; then nobody can add an **Image** or set an **Avatar** until the window rolls over, while posting, reading and removing an **Avatar** or deleting an **Image** stay open.
+If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide the Problems](#hiding-a-problem) they are on, and block who uploaded them.
 
 ### Hiding a Problem
 
@@ -248,7 +299,8 @@ Record the request in the Operator's log with the date received, the right asked
 A backup holds every **Member** who left the site after it was taken, as they were before they left, and every **Problem** removed after it was taken, as it was before it was removed.
 Restoring it must bring back neither ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md), [ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), so every leave and every removal is applied again afterwards.
 The restored database cannot say which those are: its own records of departures and removals are as old as the backup.
-Both lists are therefore saved from the database that is about to be replaced: save both, restore, apply the leaves again, then apply the removals again.
+Both lists are therefore saved from the database that is about to be replaced: save both, restore, apply the leaves again, then apply the removals again, then reconcile the pictures.
+The pictures are not in the backup: they live in the bucket, which a restore does not touch ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)), so the restored rows and the stored objects no longer agree until step 9.
 
 Every command below runs in the production container, like the one above.
 
@@ -304,7 +356,19 @@ Every command below runs in the production container, like the one above.
    A line it cannot read stops the command before it changes anything, and the error names the line.
 8. Run step 7 a second time and check that it reports no **Problem** removed again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
-9. Delete both saved lists: the departures list holds the ids of people who left.
+9. Reconcile the pictures with the store, last, once the leaves and the removals have dropped their rows again:
+
+   ```sh
+   backend image reconcile
+   ```
+
+   It deletes the row of every **Image** whose store lacks either of its two objects, and clears the key of every **Avatar** whose object is missing, so no page shows a broken picture; until it has run, such a picture answers `503`.
+   Those are the pictures deleted after the backup was taken: by their poster, by `backend image remove` or `backend member remove-avatar`, or replaced by a newer **Avatar**.
+   No "Editado el" mark is set, and the upload log keeps its rows.
+   Its log line says how many **Image** rows it dropped and how many **Avatar** keys it cleared, never whose.
+   It drops nothing and exits with a failure when the store cannot be listed, or when the store holds no object at all while rows point at pictures: that is also what a wrong `IMAGE_STORE` or bucket variable answers, so check them before anything else.
+   Running it twice changes nothing more.
+10. Delete both saved lists: the departures list holds the ids of people who left.
 
 What this cannot repair:
 
@@ -319,6 +383,56 @@ What this cannot repair:
 - A **Problem** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
   Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` then answers that no **Problem** has its number rather than that it is already **Removed**.
 - A **Problem** posted after the backup and never removed is lost with the restore, and its number can be given again.
+- A picture uploaded after the backup is lost: an **Image** added since, and an **Avatar** set since, whose **Member** is shown with the **Avatar** the backup holds when its object is still stored, and with none otherwise.
+  Its object has no row any more, and the hourly cleanup deletes it; nothing can bring it back, since the bucket has no backup.
+- A picture deleted after the backup does not come back either: its object is gone, and step 9 drops the row the backup brought back.
+
+## The pictures' store
+
+The pictures of **Images** and **Avatars** are kept in a private Sevalla object storage bucket, on Cloudflare R2, which only the API reads and writes ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)); the README says [how it is created](../README.md#production-setup).
+Only a cleaned JPEG of each picture is kept, never the file a **Member** sent.
+The row in the database is the truth: the API finds an object only through its row, so a picture whose row is gone answers `404` from the next request, whatever the bucket still holds.
+
+### Losing the bucket loses every picture
+
+The bucket has no backup, and Sevalla keeps no versions or trash of its objects: a deleted object is gone for good, and a deleted bucket takes every picture with it.
+`prevent_destroy` in `infra/production/` is the guard: no plan may destroy or replace the bucket, and no CI key may create, change or delete it ([ADR 0004](adr/0004-terraform-state-on-gcs-with-scoped-sevalla-keys.md)).
+Never remove that guard, or replace the bucket, unless losing every picture is the point.
+If the bucket is lost all the same, every picture answers `503` until `backend image reconcile` drops their rows; it refuses to run against a store that holds nothing while rows point at pictures, so it cannot be used for this, and the rows are cleared by hand in the SQL studio: `DELETE FROM problem_images` and `UPDATE members SET avatar_key = NULL`, once the bucket is known to be gone and not just misnamed.
+
+### The hourly cleanup
+
+`backend serve` runs the cleanup when it starts and every hour after.
+Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
+The hour spares an upload between writing its objects and its row.
+An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.
+It logs "the cleanup deleted the pictures no row points at" with how many, never whose.
+A failure is logged at error, "the cleanup could not delete the pictures no row points at", and the next run tries again: when it repeats, the bucket or its variables are wrong, and erased pictures whose delete failed are staying in it, against what the **Privacy notice** promises.
+
+### If the bucket's S3 keys leak
+
+**Unproven: nobody has done this yet.** Whoever does it first corrects this section with what actually happened.
+
+`IMAGE_STORE_ACCESS_KEY_ID` and `IMAGE_STORE_SECRET_ACCESS_KEY` read and write the whole bucket: whoever holds them can fetch every picture, those of **Hidden** **Problems** included, and put or delete any object.
+They reach nothing else: not the database, not the application.
+Sevalla returns them only when it creates a bucket, and the provider has no way to roll them, so the only new keys Terraform can follow are a new bucket's:
+
+1. In a pull request, declare a second bucket beside `sevalla_object_storage.images` in `infra/production/`, with its own guard, and scope the CI keys' `OBJECT_STORAGE:READ` in `infra/access/` to it too; apply both by hand, as the README's maintainer-local apply does.
+   The application still uses the old bucket.
+2. Copy every object from the old bucket to the new one, keys unchanged, with any S3 client given both buckets' keys from state.
+3. In a second pull request, set the application's `IMAGE_STORE_*` variables from the new bucket, apply it by hand and deploy, so the API restarts on it.
+4. Copy again what was uploaded between the two copies, then run `backend image reconcile` to drop the rows of anything still missing.
+5. Last, in a third maintainer-local apply, remove the old bucket's guard and the old bucket, which deletes it with every object in it and makes the leaked keys worthless.
+
+Until step 5 the leaked keys still work; if a picture is known to be at risk, erase it first.
+If Sevalla's dashboard turns out to regenerate a bucket's keys, that is quicker, but Terraform's state keeps the old ones and the next apply would set them back on the application.
+
+### No CDN or edge caching for the application
+
+A picture stops answering on the next request because every request reaches the API, which reads the row; responses say `Cache-Control: private, no-cache`.
+Turning on Sevalla's CDN or edge caching for the application would break that: a cached copy of a picture, or of a page, would go on answering after the **Problem** is **Hidden** or the picture erased.
+Leave both off.
+If a later need turns them on, the pictures' routes under `/api/v1/images/` and `/api/v1/avatars/` must bypass the cache, and the response headers at Sevalla's edge must be checked to still say nothing is cached.
 
 ## Adding a maintainer
 

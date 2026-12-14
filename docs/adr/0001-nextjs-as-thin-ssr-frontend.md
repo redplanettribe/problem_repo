@@ -17,3 +17,8 @@ This keeps one home for business logic, shrinks the attack surface of the RSC/Se
 - Pages render dynamically on every request, with no `"use cache"` or ISR, so new **Problems** and **Solutions** appear immediately; caching is added only when traffic justifies it.
 - `htmlLimitedBots: /.*/` puts metadata in `<head>` for every crawler instead of streaming it into `<body>`.
 - `images.unoptimized: true` until user images exist, to keep sharp's memory use off the 1 GB instance shared with the Rust binary.
+  Amended 2026-12-14: it stays now that **Members** upload **Images** and an **Avatar** ([spec #281](https://github.com/redplanettribe/problem_repo/issues/281), [ADR 0024](0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
+  The Rust API resizes each picture once, when it is uploaded, to the sizes the pages show (1600 and 400 px for an **Image**, a 256 px square for an **Avatar**), and serves them itself; the pages use plain `<img>` tags with the stored width and height, pointing at the API's routes.
+  The optimiser would decode and resize again in Node, within the same 1 GB, for every width a browser asks for; it would fetch the picture without the visitor's cookies, so the poster of a **Hidden** **Problem** would not see its **Images**; and it keeps copies of its own, which a hidden or erased picture must not have.
+  The browser fetches each picture from the API itself, through the `/api` rewrite, so hiding and erasing take effect on its next request.
+  An upload is a plain multipart form POST to the Rust API, with no client JavaScript, Route Handler or Server Function.

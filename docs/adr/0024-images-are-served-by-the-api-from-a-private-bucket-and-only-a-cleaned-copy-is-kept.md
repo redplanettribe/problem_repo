@@ -35,3 +35,17 @@ The design is resolved in [issue #161](https://github.com/redplanettribe/problem
 - Decoding runs one picture at a time: a 48 megapixel photograph is about 144 MB decoded, on a 1 GB instance shared with Node.
 - Nothing screens pictures automatically at opening.
   The site relies on login, a **Blocked** **Login**, caps on uploads, the **Report** form and a maintainer's command line.
+- Amended 2026-12-14, by [spec #281](https://github.com/redplanettribe/problem_repo/issues/281), for **Images** on a **Problem** and the **Avatar**:
+  - An **Image** is kept as two JPEGs, at most 1600 px and at most 400 px on its longest side, under `images/<key>/1600.jpg` and `images/<key>/400.jpg`; an **Avatar** as one 256 px square cut from the centre, under `avatars/<key>.jpg`.
+    A picture smaller than a version is never enlarged, a transparent one is flattened onto white, and every version is written at JPEG quality 82.
+    A key is 128 random bits from the operating system in lowercase hex; a key's bytes never change, and a new **Avatar** is a new key.
+  - The routes are `GET /api/v1/images/{key}/1600.jpg` and `/400.jpg` and `GET /api/v1/avatars/{key}.jpg`; the `ETag` is the key and the version's side, and a matching `If-None-Match` answers `304` after the row is read and before the store is asked.
+  - A store that fails, or lacks the object a row names, answers the site's failure as a `503`, logged with the key: the row is the truth, so the object is what is wrong, and `backend image reconcile` is the repair.
+  - The caps of [ADR 0019](0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) count an upload log, `picture_uploads`: one row per accepted upload, holding its kind (`image` or `avatar`), the **Member** and the time, and nothing of what was uploaded.
+    A **Member** adds 10 **Images** a day, 3 on their first day, and changes their **Avatar** 3 times a day; the whole site takes 100 uploads an hour and 300 a day, **Images** and **Avatars** together.
+    A deleted **Image** still counts and a refused file never does; a **Member** who leaves keeps counting toward the site-wide caps as nobody, and the hourly cleanup deletes the rows older than a day.
+  - The upload's route reads the whole body before it refuses anything, under a limit of its own of 12 MiB, above the 10 MiB Next.js forwards; a file part that never ends, as Next.js leaves a body it cut, is answered as too heavy.
+  - One picture is decoded at a time, with the decoder's allocation held to 200 MiB, and at most 8 uploads wait for it; the next is answered at once with "Hay muchas fotos subiendo en este momento. Intenta de nuevo en un minuto." and counts toward no cap, so the memory held by waiting bodies has a ceiling.
+  - The hourly cleanup deletes every object more than an hour old that no **Image** and no **Avatar** points at; the hour spares an upload between its objects and its row.
+  - After a restore the order is: apply the leaves again, apply the removals again, then `backend image reconcile`, which deletes the row of every **Image** missing either object and clears every **Avatar** key whose object is missing.
+    It drops nothing when the store fails, or holds no object at all while rows point at pictures, which a misnamed or unmounted store also answers.
