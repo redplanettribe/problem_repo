@@ -482,6 +482,8 @@ const PICTURES: i64 = 20261213140000;
 
 /// A key as the API makes them: 128 random bits in lowercase hex (spec #281, "Keys").
 const IMAGE_KEY: &str = "00112233445566778899aabbccddeeff";
+/// The key of a second **Image** on the same **Problem**.
+const OTHER_IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
 /// The key of the **Avatar** of the **Member** above.
 const AVATAR_KEY: &str = "ffeeddccbbaa99887766554433221100";
 
@@ -510,8 +512,8 @@ async fn add_image(pool: &PgPool, key: &str, description: Option<&str>) -> Resul
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_fully_migrated_database_has_the_picture_tables_and_the_avatar_column(pool: PgPool) {
     assert!(embedded_versions().contains(&PICTURES));
-    let columns: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT table_name::text, column_name::text, is_nullable::text
+    let columns: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text
          FROM information_schema.columns
          WHERE table_schema = 'public'
            AND (table_name IN ('problem_images', 'picture_uploads')
@@ -523,19 +525,36 @@ async fn a_fully_migrated_database_has_the_picture_tables_and_the_avatar_column(
     .unwrap();
 
     let expected = [
-        ("members", "avatar_key", "YES"),
-        ("picture_uploads", "id", "NO"),
-        ("picture_uploads", "kind", "NO"),
-        ("picture_uploads", "member_id", "YES"),
-        ("picture_uploads", "uploaded_at", "NO"),
-        ("problem_images", "key", "NO"),
-        ("problem_images", "problem_id", "NO"),
-        ("problem_images", "description", "YES"),
-        ("problem_images", "width", "NO"),
-        ("problem_images", "height", "NO"),
-        ("problem_images", "added_at", "NO"),
+        ("members", "avatar_key", "text", "YES"),
+        ("picture_uploads", "id", "uuid", "NO"),
+        ("picture_uploads", "kind", "text", "NO"),
+        ("picture_uploads", "member_id", "uuid", "YES"),
+        (
+            "picture_uploads",
+            "uploaded_at",
+            "timestamp with time zone",
+            "NO",
+        ),
+        ("problem_images", "key", "text", "NO"),
+        ("problem_images", "problem_id", "uuid", "NO"),
+        ("problem_images", "description", "text", "YES"),
+        ("problem_images", "width", "bigint", "NO"),
+        ("problem_images", "height", "bigint", "NO"),
+        (
+            "problem_images",
+            "added_at",
+            "timestamp with time zone",
+            "NO",
+        ),
     ]
-    .map(|(table, column, nullable)| (table.to_owned(), column.to_owned(), nullable.to_owned()));
+    .map(|(table, column, kind, nullable)| {
+        (
+            table.to_owned(),
+            column.to_owned(),
+            kind.to_owned(),
+            nullable.to_owned(),
+        )
+    });
     assert_eq!(columns, expected);
 }
 
@@ -572,7 +591,7 @@ async fn a_description_of_200_characters_is_kept_and_one_of_201_is_refused(pool:
         .await
         .unwrap();
 
-    let refusal = add_image(&pool, AVATAR_KEY, Some(&"ñ".repeat(201)))
+    let refusal = add_image(&pool, OTHER_IMAGE_KEY, Some(&"ñ".repeat(201)))
         .await
         .unwrap_err();
 
@@ -619,6 +638,9 @@ async fn a_key_that_is_not_128_bits_in_lowercase_hex_is_refused(pool: PgPool) {
     }
 }
 
+/// An upload as the log holds it: the kind, the **Member** and the time.
+type LoggedUpload = (String, Option<uuid::Uuid>, time::OffsetDateTime);
+
 /// Logs an accepted upload of `kind` by the **Member** above, `hours_ago` hours ago.
 async fn log_upload(pool: &PgPool, kind: &str, hours_ago: i32) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -656,7 +678,7 @@ async fn a_problem_removed_by_the_release_before_pictures_takes_its_images_with_
     add_image(&pool, IMAGE_KEY, Some("La esquina"))
         .await
         .unwrap();
-    add_image(&pool, AVATAR_KEY, None).await.unwrap();
+    add_image(&pool, OTHER_IMAGE_KEY, None).await.unwrap();
 
     let mut transaction = pool.begin().await.unwrap();
     for older_write in [
@@ -702,8 +724,7 @@ async fn a_member_erased_by_the_release_before_pictures_keeps_their_uploads_coun
     log_upload(&pool, "avatar", 2).await.unwrap();
     log_upload(&pool, "image", 1).await.unwrap();
     let logged = "SELECT kind, member_id, uploaded_at FROM picture_uploads ORDER BY uploaded_at";
-    let before: Vec<(String, Option<uuid::Uuid>, time::OffsetDateTime)> =
-        sqlx::query_as(logged).fetch_all(&pool).await.unwrap();
+    let before: Vec<LoggedUpload> = sqlx::query_as(logged).fetch_all(&pool).await.unwrap();
 
     let mut transaction = pool.begin().await.unwrap();
     for older_write in [
@@ -727,8 +748,7 @@ async fn a_member_erased_by_the_release_before_pictures_keeps_their_uploads_coun
         .await
         .unwrap();
     assert_eq!(avatars, 0);
-    let after: Vec<(String, Option<uuid::Uuid>, time::OffsetDateTime)> =
-        sqlx::query_as(logged).fetch_all(&pool).await.unwrap();
+    let after: Vec<LoggedUpload> = sqlx::query_as(logged).fetch_all(&pool).await.unwrap();
     let expected: Vec<_> = before
         .into_iter()
         .map(|(kind, _, uploaded_at)| (kind, None, uploaded_at))

@@ -49,7 +49,8 @@ ALTER TABLE members ADD COLUMN avatar_key text
 
 -- One row per accepted upload of a picture, which the caps count (spec #281, "Caps"): a deleted
 -- Image still counts and a refused file never does. Its own table because an Image's row is
--- gone when it is deleted (#161). It holds the kind, the Member and the time, and nothing else.
+-- gone when it is deleted (#161). Nothing more than the kind, the Member and the time, so it
+-- keeps nothing of what was uploaded.
 -- The hourly cleanup deletes rows older than a day, the longest window.
 -- `member_id` is cleared when the Member's row is deleted, by any release, so their uploads
 -- keep counting toward the site-wide caps and name nobody.
