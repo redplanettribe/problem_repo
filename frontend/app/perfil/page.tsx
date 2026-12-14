@@ -86,7 +86,7 @@ export default async function ProfilePage({
         </div>
         <AvatarRow
           member={member}
-          refusal={isKnownRefusal(query.error) ? query.error : undefined}
+          fileRefusal={isKnownRefusal(query.error) ? query.error : undefined}
         />
       </dl>
       <p>
@@ -150,15 +150,15 @@ export default async function ProfilePage({
 // API, which answers 303 back here, so they work with no JavaScript.
 async function AvatarRow({
   member,
-  refusal,
+  fileRefusal,
 }: {
   member: CurrentMember;
-  refusal: keyof typeof REFUSALS | undefined;
+  fileRefusal: keyof typeof REFUSALS | undefined;
 }) {
   const t = await getTranslations("ProfilePage");
   const { avatarKey } = member;
-  const closed = member.avatarSetting.refusal;
-  const fileError = refusal ? t(REFUSALS[refusal]) : undefined;
+  const closedBy = member.avatarSetting.refusal;
+  const fileError = fileRefusal ? t(REFUSALS[fileRefusal]) : undefined;
 
   return (
     <div>
@@ -168,9 +168,9 @@ async function AvatarRow({
           <Avatar avatarKey={avatarKey} username={member.username} />
         )}
         <div className="profile-avatar-forms">
-          {closed ? (
+          {closedBy ? (
             // A Blocked Member may not set one but may still remove theirs (spec #281).
-            <p className="profile-hint">{t(CLOSED[closed])}</p>
+            <p className="profile-hint">{t(CLOSED[closedBy])}</p>
           ) : (
             <>
               <p id="avatar-hint" className="profile-hint">

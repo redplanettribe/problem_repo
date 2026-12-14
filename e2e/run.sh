@@ -712,6 +712,7 @@ AVATAR_FILE="$(dirname "${BASH_SOURCE[0]}")/../backend/seeds/pictures/avatar-sun
 AVATAR_LABEL='<dt id="avatar-label">Foto de perfil</dt>'
 AVATAR_HINT='<p id="avatar-hint" class="profile-hint">Se muestra en tu página pública. JPG, PNG o WebP, hasta 8 MB; la recortamos en un cuadrado, desde el centro.</p>'
 AVATAR_BLOCKED='<p class="profile-hint">Mientras tu cuenta está bloqueada no puedes cambiar tu foto de perfil. Puedes quitarla.</p>'
+AVATAR_PER_DAY='<p class="profile-hint">Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.</p>'
 # The form "Quitar la foto" is in, as `look_within` takes it.
 AVATAR_REMOVAL=('<form action="/api/v1/me/avatar/remove" method="post">' '</form>' 'form "Quitar la foto"')
 
@@ -720,6 +721,20 @@ read_avatar_form() {
     open_page /perfil
     read_form file
     attach file "$1" "$2"
+}
+
+# Presses "Quitar la foto" on /perfil and lands back there; the Avatar at ${avatar} then answers
+# 404.
+remove_avatar() {
+    open_page /perfil
+    look_within "${AVATAR_REMOVAL[@]}"
+    read_form
+    press
+    expect_location '^/perfil$'
+    follow
+    # Leaves the page just followed in E2E_BODY: fetch_picture reads no body.
+    fetch_picture "${avatar}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
 }
 
 # The page fetched last shows no Avatar at all, to $1.
@@ -818,22 +833,14 @@ expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of the new Avatar 
 pass
 
 check "\"Quitar la foto\" removes the Avatar with no confirmation: /perfil and the Public page show no circle, and its address answers 404"
-open_page /perfil
-look_within "${AVATAR_REMOVAL[@]}"
-read_form
-press
-expect_location '^/perfil$'
-follow
+remove_avatar
 expect_no_avatar_row
 open_page "${public_page}"
 expect_no_avatar "anyone, once its Member removed it"
-fetch_picture "${avatar}"
-[[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
 pass
 
 # The third Avatar of the day, a removed one counted, which leaves one for the Blocked Member's
 # /perfil below to remove.
-AVATAR_PER_DAY='<p class="profile-hint">Hoy ya cambiaste tu foto de perfil 3 veces, que es el límite diario. Podrás cambiarla otra vez mañana.</p>'
 
 check "a third Avatar in a day is set, after which /perfil says the daily cap in place of the file control and keeps \"Quitar la foto\""
 set_avatar "Subir la foto"
@@ -1038,16 +1045,10 @@ open_page /perfil
 expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
 [[ "${E2E_BODY}" != *'name="file"'* ]] || fail "/perfil shows a Blocked Member the file control"
 expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of ${avatar}"
-look_within "${AVATAR_REMOVAL[@]}"
-read_form
-press
-expect_location '^/perfil$'
-follow
+remove_avatar
 expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
 [[ "${E2E_BODY}" != *'>Quitar la foto</button>'* ]] || fail "/perfil shows \"Quitar la foto\" once the Avatar is removed"
 expect_no_avatar "a Blocked Member who removed theirs"
-fetch_picture "${avatar}"
-[[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
 pass
 
 check "another Member casts a Vote from the card on its poster's Public page and lands on the Problem's page"

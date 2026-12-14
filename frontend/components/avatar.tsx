@@ -2,8 +2,8 @@
    API serves each Avatar already as a 256 px square, so a plain <img> points at its route. */
 import { avatarPath } from "@/lib/api/members";
 
-// The side of the square the API keeps (spec #281), given to the <img> so it holds its box
-// before it loads; the stylesheet draws it as a small circle.
+// The side of the square the API keeps, its `domain::images::AVATAR_SIDE`, given to the <img> so
+// it holds its box before it loads; the stylesheet draws it as a small circle.
 const AVATAR_SIDE_PX = 256;
 
 /**
