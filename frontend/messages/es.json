@@ -83,7 +83,7 @@
   },
   "PostingPage": {
     "title": "Publicar un Problema",
-    "lead": "Tres preguntas. Toma unos cinco minutos.",
+    "lead": "Cinco preguntas. Toma unos cinco minutos.",
     "questions": {
       "title": {
         "label": "¿Cuál es el Problema?",
@@ -102,6 +102,15 @@
       "place": {
         "label": "¿Dónde ocurre? <optional>(opcional)</optional>",
         "hint": "Un barrio, una parroquia o un lugar, con tus palabras."
+      },
+      "categories": {
+        "label": "¿De qué trata?",
+        "hint": "Elige de una a tres categorías. Si ninguna sirve, elige «Otro»."
+      },
+      "tags": {
+        "label": "Etiquetas <optional>(opcional)</optional>",
+        "hint": "Palabras que ayuden a encontrarlo, como un barrio o un tema. Hasta seis, separadas por comas.",
+        "popular": "Las más usadas: {tags}"
       }
     },
     "guidance": {
@@ -116,6 +125,8 @@
         "listed": "Aparece en la lista al instante, publicado por <strong>{username}</strong>.",
         "public": "Cualquiera puede leerlo."
       },
+      "categories": "Las categorías llevan tu Problema a quien busca por tema. Si ninguna le queda, elige «Otro»: así vemos qué categorías faltan.",
+      "tags": "Las etiquetas son públicas, como el resto del Problema: nombra lugares o temas, nunca a personas.",
       "publicNote": "Se publica con tu nombre de usuario, {username}, y cualquiera puede leerlo. No incluyas teléfonos, direcciones exactas ni otros datos personales, tuyos o de otras personas.",
       "rules": "Lee las <rules>Normas para publicar</rules>."
     },
@@ -129,6 +140,13 @@
       "blankDescription": "Cuenta el Problema con detalle.",
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "placeTooLong": "El lugar tiene más de 80 caracteres.",
+      "noCategory": "Elige al menos una categoría.",
+      "tooManyCategories": "Elige como máximo tres categorías.",
+      "otherAlone": "«Otro» va sola: quita las demás categorías o quita «Otro».",
+      "tooManyTags": "Puedes poner hasta seis etiquetas.",
+      "tagShape": "La etiqueta «{tag}» no es válida. Usa de 2 a 30 letras o números, con espacios o guiones, sin #.",
+      "tagUnavailable": "La etiqueta «{tag}» no está disponible. Elige otra.",
+      "tagCap": "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana.",
       "duplicate": "Ya publicaste este problema.",
       "seeDuplicate": "Ver el Problema que ya publicaste",
       "siteWidePassed": "Publicar estuvo cerrado por un momento, pero ya se abrió: ahora puedes publicarlo.",

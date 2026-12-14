@@ -295,10 +295,44 @@ attach() {
     E2E_FORM_VALUES[E2E_FIELD]="$2;type=$3"
 }
 
+# Finds a box of the form read last and sets E2E_FIELD to its index: the box named $1, or, of
+# the boxes that share that name, such as the posting form's Categories, the one whose value is
+# $2.
+find_box() {
+    local i
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        [[ "${E2E_FORM_NAMES[${i}]}" == "$1" ]] || continue
+        [[ $# -lt 2 || "${E2E_FORM_VALUES[${i}]}" == "$2" ]] || continue
+        [[ "${E2E_FORM_KINDS[${i}]}" == checkbox ]] || fail "$1 is not a box"
+        E2E_FIELD="${i}"
+        return
+    done
+    fail "the form posting to ${E2E_FORM_ACTION} has no box named $1${2:+ valued $2}"
+}
+
+# Ticks a box of the form read last, as a person does: the box named $1, or the one valued $2.
 tick() {
-    form_has "$1" || fail "the form posting to ${E2E_FORM_ACTION} has no box named $1"
-    [[ "${E2E_FORM_KINDS[${E2E_FIELD}]}" == checkbox ]] || fail "$1 is not a box"
+    find_box "$@"
     E2E_FORM_TICKED[E2E_FIELD]=yes
+}
+
+# Unticks a box of the form read last, as `tick` finds it.
+untick() {
+    find_box "$@"
+    E2E_FORM_TICKED[E2E_FIELD]=no
+}
+
+# The values of the boxes named $1 the form read last has ticked, in the form's order,
+# separated by spaces; empty when none is.
+ticked() {
+    local i values=()
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        if [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == checkbox &&
+            "${E2E_FORM_TICKED[${i}]}" == yes ]]; then
+            values+=("${E2E_FORM_VALUES[${i}]}")
+        fi
+    done
+    printf '%s' "${values[*]}"
 }
 
 # A text percent-encoded byte by byte, as a browser encodes a GET form's field: letters, digits

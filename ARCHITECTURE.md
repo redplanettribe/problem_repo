@@ -832,8 +832,9 @@ frontend/
     privacidad/aceptar/page.tsx  the re-consent page: it asks a Member whose consent is to an
                            older Privacy notice to accept the one in force, or to leave
     publicar/page.tsx      the form a Member posts a Problem with, a plain form posted to the API,
-                           noindex and wider than the other pages: three numbered questions
-                           and the guidance column (components/problem-form/), one summary of
+                           noindex and wider than the other pages: five numbered questions,
+                           the Categories as boxes from the API's list and the Tags with the
+                           popular ones as text, and the guidance column (components/problem-form/), one summary of
                            why a post was refused and that Back recovers the text, and in place
                            of the form
                            the block or the cap the API's posting state names, below that summary
@@ -873,7 +874,7 @@ frontend/
                            `spelled` it shows "Votar" or "Quitar mi voto" beside the count;
                            vote-blocked-notice.tsx, the notice that a Blocked Member's Vote
                            was not counted, on the list and on a Problem's page;
-                           problem-form/, the posting form's three questions, its guidance
+                           problem-form/, the posting form's five questions, its guidance
                            column and its one summary of a refusal, which /publicar posts a
                            Problem with and the edit page edits one with
   lib/

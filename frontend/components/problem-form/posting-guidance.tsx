@@ -3,7 +3,8 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
 // The column beside the form, which stays when a block or a cap replaces it: what a good
-// Problem is, what happens once it is posted, under which Username, and what not to write.
+// Problem is, what happens once it is posted, what the Categories and Tags are for, under which
+// Username, and what not to write.
 // The prototype's lines about voting and proposing a Solution wait for the specs that make
 // them true.
 export async function PostingGuidance({ username }: { username: string }) {
@@ -26,6 +27,8 @@ export async function PostingGuidance({ username }: { username: string }) {
         </li>
         <li>{t("afterwards.public")}</li>
       </ul>
+      <p>{t("categories")}</p>
+      <p>{t("tags")}</p>
       <p>{t("publicNote", { username })}</p>
       <p>
         {t.rich("rules", {

@@ -2,6 +2,8 @@ import type { components, paths } from "../api-types";
 import { api } from "./client";
 
 export type Problem = components["schemas"]["Problem"];
+/** A Category: the slug that names it in an address and the form, and its Spanish name. */
+export type Category = components["schemas"]["Category"];
 /** A Problem as every list shows it: its excerpt, not its whole description. */
 export type ProblemSummary = components["schemas"]["ProblemSummary"];
 /** A Problem as the list and the search results show it: a summary and its Categories. */
@@ -255,6 +257,39 @@ export async function readPostingState(): Promise<PostingState> {
   });
   if (!data) {
     throw new Error(`Reading the posting state answered ${response.status}`);
+  }
+  return data;
+}
+
+/**
+ * Every Category a Problem may be filed under, in the list's order, "Otro" last: the boxes of
+ * the posting form and the edit form.
+ *
+ * Any failure throws, so the error page renders rather than a form with no box to tick, which
+ * the API would refuse.
+ */
+export async function listCategories(): Promise<Category[]> {
+  const { data, response } = await api.GET("/api/v1/problems/categories", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Listing the Categories answered ${response.status}`);
+  }
+  return data;
+}
+
+/**
+ * The display forms of the Tags the most visible Problems carry, most used first, at most 20,
+ * which the forms hint under their Tags field; empty when no visible Problem carries one.
+ *
+ * Any failure throws, as every read of the forms' page does, so the error page renders.
+ */
+export async function listPopularTags(): Promise<string[]> {
+  const { data, response } = await api.GET("/api/v1/problems/tags/popular", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Listing the popular Tags answered ${response.status}`);
   }
   return data;
 }

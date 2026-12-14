@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-// The form a Member posts a Problem with: three numbered questions beside a column that says
+// The form a Member posts a Problem with: five numbered questions beside a column that says
 // what a good Problem is and what happens next, which sits above the form on a phone (variant
 // B of the prototype of #166). The page asks the API whether the Member may post before they
 // write, and a block or a cap replaces the form with why; the check of the post stays the
@@ -58,6 +58,7 @@ export default async function PostingPage({
               cancelHref="/"
               error={query.error}
               number={query.numero}
+              tag={query.etiqueta}
             />
           ) : (
             <>

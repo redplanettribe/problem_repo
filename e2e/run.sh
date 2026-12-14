@@ -369,14 +369,79 @@ expect_page "<a href=\"/perfil\">${username}</a>" "link to /perfil named ${usern
 expect_problem_pills Votar "${seeded_votes}" "${INVITE}"
 pass
 
-check "a Member posts a Problem from the form on /publicar and lands on its page"
-title="Prueba del sitio ${run}"
+# The slugs of the Categories, in the list's order, as the migration put them in.
+CATEGORIES="movilidad seguridad basura servicios-basicos espacio-publico salud educacion medio-ambiente tramites economia comunidad otro"
+
+# The values of the boxes named $1 of the form read last, in the form's order, separated by
+# spaces.
+box_values() {
+    local i values=()
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == checkbox ]] &&
+            values+=("${E2E_FORM_VALUES[${i}]}")
+    done
+    printf '%s' "${values[*]}"
+}
+
+# The read of the Problem numbered $1 behind its page, as the API answers it to the Member
+# logged in, in E2E_BODY.
+read_problem() {
+    request GET "/api/v1/problems/$1"
+    [[ "${E2E_STATUS}" == 200 ]] || fail "the read of Problem $1 answered ${E2E_STATUS}"
+}
+
+# The read fetched last, a Problem's, is filed under the Categories whose slugs $1 lists, in
+# that order and no other, and carries the Tags $2 lists, as JSON writes them.
+expect_filed_under() {
+    local categories
+    [[ "${E2E_BODY}" =~ \"categories\":\[([^]]*)\] ]] || fail "the read of the Problem holds no categories"
+    categories="$(grep -oE '"slug":"[^"]*"' <<<"${BASH_REMATCH[1]}" | sed -E 's/"slug":"([^"]*)"/\1/' | paste -sd ' ' -)"
+    [[ "${categories}" == "$1" ]] || fail "the Problem is filed under \"${categories}\", not \"$1\""
+    expect_page "\"tags\":[$2]" "Tags [$2] in the read of the Problem"
+}
+
+TAG="prueba ${run}"
+NO_CATEGORY='<a href="#posting-categories">Elige al menos una categoría.</a>'
+
+check "the posting form asks for the Categories in the list's order, none ticked, and the Tags with the popular ones"
 open_page /publicar
 [[ "${E2E_PAGE}" == /publicar ]] || fail "/publicar sent a logged-in Member to ${E2E_PAGE}"
+read_form title
+[[ "$(box_values category)" == "${CATEGORIES}" ]] ||
+    fail "the boxes of /publicar are \"$(box_values category)\", not \"${CATEGORIES}\""
+[[ -z "$(ticked category)" ]] || fail "/publicar opens with \"$(ticked category)\" ticked"
+expect_field tags ""
+expect_page '<p id="posting-categories-label" class="posting-question">¿De qué trata?</p>' 'question "¿De qué trata?"'
+expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».' 'hint of the Categories'
+# The seed's Tags carried by the most visible Problems lead the line.
+expect_page '>Las más usadas: sin respuesta, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
+pass
+
+check "a post with no Category ticked comes back to an empty form with \"Elige al menos una categoría.\""
+fill title "Prueba sin categoría ${run}"
+fill description "Una prueba automática del sitio: un problema sin categoría."
+fill tags "${TAG}"
+press
+expect_location '^/publicar\?error=categoria$'
+follow
+expect_page "${NO_CATEGORY}" 'summary "Elige al menos una categoría." linking to the question'
+read_form title
+expect_field title ""
+expect_field tags ""
+[[ -z "$(ticked category)" ]] || fail "the refused form comes back with \"$(ticked category)\" ticked"
+pass
+
+check "a Member posts a Problem from the form on /publicar under two Categories, with Tags, and lands on its page"
+title="Prueba del sitio ${run}"
+open_page /publicar
 read_form title
 fill title "${title}"
 fill description "Una prueba automática del sitio: publica un problema desde el formulario."
 fill place "Quito"
+tick category movilidad
+tick category espacio-publico
+# A Tag of the seed typed in capitals, which keeps the display form it has, and a new one.
+fill tags "Buses, ${TAG^}"
 press
 expect_location "^/problemas/[1-9][0-9]*-prueba-del-sitio-${run}\\?aviso=publicado$"
 problem="${E2E_LOCATION%%\?*}"
@@ -396,6 +461,11 @@ card="id=\"problema-${number}\""
 
 # The card of the Problem this run posted, on a list, as `look_within` takes it.
 CARD=("${card}" '</article>' "card of Problem ${number}")
+
+check "the read behind the Problem's page holds both Categories and the Tags"
+read_problem "${number}"
+expect_filed_under "movilidad espacio-publico" "\"buses\",\"${TAG}\""
+pass
 
 # The poster's Public page: the Username this run picked is already in its folded form.
 public_page="/miembros/${username}"
@@ -522,6 +592,22 @@ request GET "${problem}"
     fail "the old address ${problem} answered ${E2E_STATUS} to ${E2E_LOCATION}, not 308 to ${edited}"
 problem="${edited}"
 edit_page="${problem}/editar"
+pass
+
+check "the edit form opens with the Problem's Categories ticked and its Tags in the field, and saves a change of one"
+open_page "${edit_page}"
+read_form title
+[[ "$(ticked category)" == "movilidad espacio-publico" ]] ||
+    fail "${edit_page} opens with \"$(ticked category)\" ticked, not movilidad and espacio-publico"
+expect_field tags "buses, ${TAG}"
+untick category espacio-publico
+tick category seguridad
+press
+expect_location "^${problem}\\?aviso=editado$"
+follow
+expect_page 'role="status">Tus cambios fueron guardados.</p>' 'notice "Tus cambios fueron guardados."'
+read_problem "${number}"
+expect_filed_under "movilidad seguridad" "\"buses\",\"${TAG}\""
 pass
 
 # The file of the Image the run adds: one of the seed's sample files, drawn for the repository.

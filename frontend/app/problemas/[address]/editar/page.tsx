@@ -51,12 +51,12 @@ export async function generateMetadata({
 }
 
 // The edit page of a Problem, at its address followed by /editar, which answers 308 and 404 by
-// the same rules as the Problem's page: the posting form's three questions filled with the
+// the same rules as the Problem's page: the posting form's five questions filled with the
 // Problem as stored, beside the posting form's guidance column. As /publicar does, the page asks
 // the API whether the Member may write before they do, and a block replaces the form with why;
 // the check of the edit stays the backstop, and a refusal comes back here as an outcome code in
 // the query string, over the text as stored, since no draft is kept (ADR 0019). An edit fills no
-// cap, so a cap in the posting state leaves the form here.
+// posting cap, so a cap in the posting state leaves the form here.
 export default async function EditPage({
   params,
   searchParams,
@@ -109,9 +109,14 @@ export default async function EditPage({
                 title: problem.title,
                 description: problem.description,
                 place: problem.place ?? "",
+                // None ticked for a Problem posted before Categories existed: its edit asks for
+                // one rather than guess.
+                categories: problem.categories.map((category) => category.slug),
+                tags: problem.tags.join(", "),
               }}
               error={query.error}
               number={query.numero}
+              tag={query.etiqueta}
             />
           )}
         </div>
