@@ -90,7 +90,8 @@ impl DirectoryStore {
     }
 }
 
-/// Writes `bytes` beside the objects, then moves the file under `path` in one step.
+/// Puts `bytes` under `path` with a rename, which replaces the file in one step, so a read
+/// finds the whole object or none of it.
 fn write_object(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
     let writing = root.join(WRITING);
     fs::create_dir_all(&writing)?;

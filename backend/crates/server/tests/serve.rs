@@ -1,9 +1,8 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store
-//! among it, and what
-//! `operator email-test` does without SES, the `report` command a date it cannot read, the
-//! `problem` commands a number or a reason they cannot read and `problem remove` no reason,
-//! the `member block` command a reason or a date it cannot read, and the `login unblock`
-//! command an address it cannot read.
+//! among it, and what `operator email-test` does without SES, the `report` command a date it
+//! cannot read, the `problem` commands a number or a reason they cannot read and
+//! `problem remove` no reason, the `member block` command a reason or a date it cannot read,
+//! and the `login unblock` command an address it cannot read.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
