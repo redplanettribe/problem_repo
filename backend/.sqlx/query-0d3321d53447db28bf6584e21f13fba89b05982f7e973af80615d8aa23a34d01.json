@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE members SET avatar_key = $1 WHERE id = $2 AND avatar_key IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0d3321d53447db28bf6584e21f13fba89b05982f7e973af80615d8aa23a34d01"
+}

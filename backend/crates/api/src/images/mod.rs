@@ -11,12 +11,13 @@
 //! cleaner and the log of uploads from here. The hourly cleanup's step here deletes the objects
 //! no row points at and prunes the log of uploads; `backend image remove` erases one **Image**
 //! for a maintainer, and `backend image reconcile` drops the rows whose picture a restore left
-//! without its objects.
+//! without its objects. The local stack's sample pictures are seeded from here too.
 
 mod cleanup;
 mod http;
 mod infrastructure;
 mod operator;
+mod seed;
 
 pub use cleanup::clean_up;
 
@@ -30,3 +31,4 @@ pub use operator::{
     ImageCommandError, ImageToRemove, ReconcileCommandError, UnreadableImageCommand,
     reconcile_images, remove_image_by_key,
 };
+pub use seed::{SeedPicturesError, SeededPictures, seed_pictures};

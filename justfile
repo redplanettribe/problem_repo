@@ -68,7 +68,8 @@ dev: _env _mountpoints
     just seed
     @echo "Ready: http://localhost:$({{ compose }} port frontend 3000 | cut -d: -f2)"
     @echo "Log in as vecina@example.test: the Login code appears in the backend's logs ('just logs backend')."
-    @echo "Her Public page, /miembros/vecina, shows her Hidden and edited Problems; tendera has one, ciclista none."
+    @echo "Her Public page, /miembros/vecina, shows her Avatar and her Hidden and edited Problems; tendera has one, ciclista none."
+    @echo "Problem 1 has three Images, 4 has one with a description, and her Hidden 3 has one."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":
@@ -411,10 +412,15 @@ gen-frontend: _mountpoints
     {{ frontend }} pnpm install --frozen-lockfile
     {{ frontend }} pnpm gen:api
 
-# Load the idempotent dev seed, sample Problems, Members and Votes, into the migrated local database
+# The sample pictures are cleaned as an upload is and written to the image store's volume, so
+# they run in a backend container. It builds in the watcher's target dir, not `oneshot`, since
+# the watcher has built everything but this one binary by the time `just dev` seeds: same
+# package, profile and environment, so neither build invalidates the other.
+# Load the idempotent dev seed, sample Problems, Members, Votes, Images and an Avatar, into the migrated local database
 seed:
     {{ compose }} exec -T db psql -v ON_ERROR_STOP=1 --quiet -U postgres -d problem_repo < backend/seeds/dev.sql
-    @echo "Seeded the sample Problems, Members and Votes."
+    {{ compose }} run --rm --no-deps backend cargo run --locked --quiet --bin seed-pictures
+    @echo "Seeded the sample Problems, Members, Votes, Images and Avatar."
 
 # The whole volume and not only the database, so that the server is initialised again with
 # compose.yaml's current POSTGRES_INITDB_ARGS: a database created on an old server takes the old

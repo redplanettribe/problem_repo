@@ -25,11 +25,12 @@ pub use cleanup::{CleanUpError, clean_up};
 pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
 // what the memory store promises, and the cleaner for the tests that hand it real files until
-// the app holds it. `image remove` and `image reconcile` are for `server`.
+// the app holds it. `image remove` and `image reconcile` are for `server`, and the sample
+// pictures for its `seed-pictures`.
 pub use images::{
     DirectoryStore, ImageCommandError, ImageToRemove, InvalidBucketSettings, JpegCleaner,
-    MemoryStore, ReconcileCommandError, StoreAdapter, UnreadableImageCommand, reconcile_images,
-    remove_image_by_key,
+    MemoryStore, ReconcileCommandError, SeedPicturesError, SeededPictures, StoreAdapter,
+    UnreadableImageCommand, reconcile_images, remove_image_by_key, seed_pictures,
 };
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
 // needs to log a Member in or stand up a Pending login without walking through the login flow,
