@@ -722,13 +722,13 @@ async fn edit_problem(
             })
             .await
         }
-        // Logged nowhere, since a Tag can hold a name; only the form is told which Tag.
         Err(EditProblemError::Categories(error)) => {
             at_stored_title(&state, number, member_id, |number, title| {
                 edit_outcome::categories_refused(number, title, error)
             })
             .await
         }
+        // Logged nowhere, since a Tag can hold a name; only the form is told which Tag.
         Err(EditProblemError::Tags(error)) => {
             at_stored_title(&state, number, member_id, |number, title| {
                 edit_outcome::tags_refused(number, title, &error)

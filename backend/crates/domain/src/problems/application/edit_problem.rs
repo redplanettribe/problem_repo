@@ -119,15 +119,15 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
         return Err(EditProblemError::Blocked);
     }
     let known = problems.category_slugs().await?;
-    let judged = Judged::new(&request, &known);
-    let revision = judged.as_ref().ok().map(Judged::revision);
+    let judged = JudgedForm::new(&request, &known);
+    let revision = judged.as_ref().ok().map(JudgedForm::revision);
     let editing = problems
         .edit(request.number, member.id(), revision, now)
         .await?;
     // A repository answers a saved edit only for a form that was judged sound, and a refusal
     // only for one that was not, so `judged` agrees with it; if one did not, nothing that breaks
     // a rule would be reported as saved, and a sound form refused is a storage failure.
-    let edited = |judged: Judged| EditedProblem {
+    let edited = |judged: JudgedForm| EditedProblem {
         number: request.number,
         title: judged.text.title().to_owned(),
     };
@@ -143,13 +143,13 @@ pub async fn edit_problem<M: MemberRepository, P: ProblemRepository>(
 }
 
 /// The edit form, every part of it judged as posting judges it.
-struct Judged {
+struct JudgedForm {
     text: ProblemText,
     categories: CategoryChoice,
     tags: Tags,
 }
 
-impl Judged {
+impl JudgedForm {
     /// The parts of `request`, the text, then the **Categories** against `known`, then the
     /// **Tags**, or the first rule one breaks.
     fn new(request: &EditRequest<'_>, known: &[String]) -> Result<Self, EditProblemError> {

@@ -404,12 +404,20 @@ impl ProblemRepository for InMemoryProblems {
         let stored = &posts[index];
         let categories = revision.categories.slugs().to_vec();
         let tags = displays(revision.tags);
+        let typed_folded = sorted(
+            revision
+                .tags
+                .as_slice()
+                .iter()
+                .map(|tag| tag.folded().to_owned())
+                .collect(),
+        );
         if text.is_stored_as(
             stored.problem.title(),
             stored.problem.description(),
             stored.problem.place(),
         ) && sorted(categories.clone()) == sorted(stored.categories.clone())
-            && folded(&tags) == folded(&stored.tags)
+            && typed_folded == folded(&stored.tags)
         {
             return Ok(Editing::Unchanged);
         }

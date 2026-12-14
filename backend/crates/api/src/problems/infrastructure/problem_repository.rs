@@ -252,7 +252,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 &problem.description,
                 problem.place.as_deref(),
             );
-            if same_text && filed_as(&mut transaction, problem.id, &revision).await? {
+            if same_text && stored_as(&mut transaction, problem.id, &revision).await? {
                 return Ok(Editing::Unchanged);
             }
             let duplicate = earlier_post(
@@ -278,14 +278,9 @@ impl ProblemRepository for PgProblemRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
-            sqlx::query!(
-                "DELETE FROM problem_categories WHERE problem_id = $1",
-                problem.id
-            )
-            .execute(&mut *transaction)
-            .await?;
+            lock_tags(&mut transaction, problem.id, revision.tags).await?;
+            let carried = unfile_and_untag(&mut transaction, problem.id).await?;
             file_under(&mut transaction, problem.id, revision.categories).await?;
-            let carried = untag(&mut transaction, problem.id).await?;
             tag_with(&mut transaction, problem.id, revision.tags).await?;
             delete_unused_tags(&mut transaction, &carried).await?;
             transaction.commit().await?;
@@ -420,13 +415,7 @@ async fn erase(
             .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
     })
     .collect::<Result<Vec<_>, _>>()?;
-    sqlx::query!(
-        "DELETE FROM problem_categories WHERE problem_id = $1",
-        problem_id
-    )
-    .execute(&mut *connection)
-    .await?;
-    let carried = untag(connection, problem_id).await?;
+    let carried = unfile_and_untag(connection, problem_id).await?;
     delete_unused_tags(connection, &carried).await?;
     sqlx::query!("DELETE FROM problems WHERE id = $1", problem_id)
         .execute(&mut *connection)
@@ -640,9 +629,41 @@ async fn tag_with(
     Ok(())
 }
 
-/// Takes every **Tag** off the **Problem** `problem_id`, and answers the ids of the Tags it
-/// carried.
-async fn untag(connection: &mut PgConnection, problem_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+/// Locks, in one statement and in order of folded form, every **Tag** the **Problem**
+/// `problem_id` carries and every one of `tags` that exists: an edit then takes no other Tag
+/// lock out of that order, so two edits swapping Tags between two Problems never deadlock.
+async fn lock_tags(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+    tags: &Tags,
+) -> Result<(), sqlx::Error> {
+    let folded: Vec<&str> = tags.as_slice().iter().map(Tag::folded).collect();
+    sqlx::query!(
+        "SELECT id FROM tags
+         WHERE id IN (SELECT tag_id FROM problem_tags WHERE problem_id = $1)
+            OR folded = ANY($2::text[])
+         ORDER BY folded
+         FOR UPDATE",
+        problem_id,
+        &folded as &[&str],
+    )
+    .fetch_all(connection)
+    .await?;
+    Ok(())
+}
+
+/// Takes the **Problem** `problem_id` out of every **Category** and every **Tag** off it, and
+/// answers the ids of the Tags it carried, for [`delete_unused_tags`].
+async fn unfile_and_untag(
+    connection: &mut PgConnection,
+    problem_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM problem_categories WHERE problem_id = $1",
+        problem_id
+    )
+    .execute(&mut *connection)
+    .await?;
     sqlx::query_scalar!(
         "DELETE FROM problem_tags WHERE problem_id = $1 RETURNING tag_id",
         problem_id
@@ -683,7 +704,7 @@ async fn delete_unused_tags(
 /// Whether the **Problem** `problem_id` is filed under exactly the **Categories** of
 /// `revision` and carries exactly its **Tags**, each compared as a set, a Tag by its folded
 /// form.
-async fn filed_as(
+async fn stored_as(
     connection: &mut PgConnection,
     problem_id: Uuid,
     revision: &Revision<'_>,

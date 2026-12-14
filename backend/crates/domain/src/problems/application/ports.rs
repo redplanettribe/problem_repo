@@ -107,9 +107,10 @@ pub struct Revision<'a> {
 /// What became of an edit handed to [`ProblemRepository::edit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Editing {
-    /// The text was written over the stored one, and the **Problem** marked edited.
+    /// The revision was written over what was stored, and the **Problem** marked edited.
     Edited,
-    /// Nothing was written: the text is exactly what is stored.
+    /// Nothing was written: the text, the **Categories** and the **Tags** are exactly what is
+    /// stored.
     Unchanged,
     /// Nothing was written: what was typed breaks a rule, which the caller knows.
     Refused,

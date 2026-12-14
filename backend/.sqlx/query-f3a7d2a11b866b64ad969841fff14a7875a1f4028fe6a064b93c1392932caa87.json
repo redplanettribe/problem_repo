@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM tags\n         WHERE id IN (SELECT tag_id FROM problem_tags WHERE problem_id = $1)\n            OR folded = ANY($2::text[])\n         ORDER BY folded\n         FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tags",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f3a7d2a11b866b64ad969841fff14a7875a1f4028fe6a064b93c1392932caa87"
+}

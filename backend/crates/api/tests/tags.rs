@@ -282,3 +282,34 @@ async fn an_edit_and_a_post_at_once_over_the_same_tag_leave_its_row_for_the_post
     let read = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
     assert_eq!(read.body["tags"], json!(["buses"]));
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_edits_at_once_swapping_tags_between_two_problems_both_save(pool: PgPool) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let beto = logged_in_member(&pool, "Beto").await;
+    let betos = "title=Sin+buses&description=Nada.&category=movilidad";
+    post_problem_as(&pool, &ana, &tagged("alfa%2C+beta")).await;
+    post_problem_as(&pool, &beto, &format!("{betos}&tags=alfa%2C+beta")).await;
+
+    // Each round, one edit trades "beta" for "gamma" while the other trades "alfa" for
+    // "gamma", so each takes a Tag the other lets go of.
+    for (anas, betos_tags) in [
+        ("gamma%2C+alfa", "gamma%2C+beta"),
+        ("alfa%2C+beta", "alfa%2C+beta"),
+    ]
+    .into_iter()
+    .cycle()
+    .take(6)
+    {
+        let anas = tagged(anas);
+        let betos = format!("{betos}&tags={betos_tags}");
+        let (edited, other) = tokio::join!(
+            edit_problem_as(&pool, &ana, 1, &anas),
+            edit_problem_as(&pool, &beto, 2, &betos),
+        );
+
+        assert_eq!(edited.status, StatusCode::SEE_OTHER);
+        assert_eq!(other.status, StatusCode::SEE_OTHER);
+    }
+    assert_eq!(count(&pool, "tags").await, 2);
+}
