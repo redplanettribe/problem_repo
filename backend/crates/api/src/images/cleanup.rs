@@ -1,4 +1,4 @@
-use domain::images::application::clean_up_pictures;
+use domain::images::application::{CleanUpPicturesError, clean_up_pictures};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
@@ -29,8 +29,13 @@ pub async fn clean_up(pool: &PgPool, store: &StoreAdapter) -> Result<(), CleanUp
             Ok(())
         }
         Err(error) => {
+            let deleted = match error {
+                CleanUpPicturesError::Store { deleted } => deleted,
+                CleanUpPicturesError::Repository => 0,
+            };
             tracing::error!(
                 %error,
+                deleted,
                 "the cleanup could not delete the pictures no row points at"
             );
             Err(CleanUpError)

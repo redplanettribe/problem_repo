@@ -100,4 +100,5 @@ async fn the_cleanup_logs_how_many_objects_it_deleted_and_a_failing_store_at_err
     );
     assert_eq!(failed.len(), 1, "{}", buffer.text());
     assert_eq!(failed[0]["level"], "error");
+    assert_eq!(failed[0]["deleted"], 0);
 }

@@ -9,18 +9,16 @@ use crate::members::application::RepositoryError;
 /// Why the cleanup of pictures could not finish. What it left, the next run deletes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CleanUpPicturesError {
-    /// The store could not list its objects or delete one of them.
-    #[error("the store failed")]
-    Store,
+    /// The store could not list its objects, or could not delete one of them after
+    /// `deleted` others were deleted.
+    #[error("the store failed after {deleted} objects were deleted")]
+    Store {
+        /// How many objects were deleted all the same.
+        deleted: usize,
+    },
     /// The rows could not be read, or the log of uploads could not be pruned.
     #[error("the repository failed")]
     Repository,
-}
-
-impl From<StoreError> for CleanUpPicturesError {
-    fn from(StoreError: StoreError) -> Self {
-        Self::Store
-    }
 }
 
 impl From<RepositoryError> for CleanUpPicturesError {
@@ -61,7 +59,10 @@ async fn delete_unheld_objects<I: ImageRepository, S: ObjectStore>(
 ) -> Result<usize, CleanUpPicturesError> {
     // The store is listed before the rows are read, so an object written meanwhile is too
     // young to be judged, whatever the rows say by then.
-    let objects = store.list().await?;
+    let objects = store
+        .list()
+        .await
+        .map_err(|StoreError| CleanUpPicturesError::Store { deleted: 0 })?;
     let held = held_objects(images.held_pictures().await?);
     let unheld = objects.into_iter().filter(|object| {
         now - object.written_at > UNHELD_OBJECT_KEPT_FOR && !held.contains(&object.key)
@@ -76,7 +77,7 @@ async fn delete_unheld_objects<I: ImageRepository, S: ObjectStore>(
         }
     }
     if failed {
-        return Err(CleanUpPicturesError::Store);
+        return Err(CleanUpPicturesError::Store { deleted });
     }
     Ok(deleted)
 }
@@ -192,7 +193,7 @@ mod tests {
 
         let outcome = block_on(clean_up_pictures(&images, &store, NOW));
 
-        assert_eq!(outcome, Err(CleanUpPicturesError::Store));
+        assert_eq!(outcome, Err(CleanUpPicturesError::Store { deleted: 0 }));
         assert!(images.uploads().is_empty());
     }
 
@@ -204,7 +205,7 @@ mod tests {
 
         let outcome = block_on(clean_up_pictures(&InMemoryImages::default(), &store, NOW));
 
-        assert_eq!(outcome, Err(CleanUpPicturesError::Store));
+        assert_eq!(outcome, Err(CleanUpPicturesError::Store { deleted: 1 }));
         assert_eq!(store.keys(), ["avatars/a.jpg"]);
     }
 
