@@ -121,9 +121,10 @@ CREATE INDEX tag_creations_created_at_idx ON tag_creations (created_at);
 -- The words a Problem's Categories and Tags add to its search text: the Category names and
 -- the Tags' display forms, separated by spaces. A stored generated column cannot read another
 -- table, so the repository writes this one in the same transaction as the rows it mirrors; a
--- trigger was the other way, and is not taken (ADR 0010, spec #311 "Search"). Empty by default,
--- which is right for every Problem from before this migration and for every Problem the release
--- before this one posts. A constant default, so no row is rewritten.
+-- trigger, a write the code cannot see, was the other way and is not taken (spec #311
+-- "Search"). Empty by default, which is right for every Problem from before this migration and
+-- for every Problem the release before this one posts. A constant default, so no row is
+-- rewritten.
 ALTER TABLE problems ADD COLUMN classification text NOT NULL DEFAULT '';
 
 -- The search text of migration 20261213130000, with `classification` at the weight of the

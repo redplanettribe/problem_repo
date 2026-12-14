@@ -980,11 +980,19 @@ async fn the_release_before_categories_posts_edits_and_removes_a_problem_as_befo
     .execute(&pool)
     .await
     .unwrap();
-    let classification: String = sqlx::query_scalar("SELECT classification FROM problems")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(classification, "");
+    let filed: (String, i64, i64) = sqlx::query_as(
+        "SELECT classification, (SELECT count(*) FROM problem_categories),
+                (SELECT count(*) FROM problem_tags)
+         FROM problems",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        filed,
+        (String::new(), 2, 1),
+        "the edit leaves how it is filed alone"
+    );
 
     let mut transaction = pool.begin().await.unwrap();
     for older_write in [
@@ -1000,8 +1008,10 @@ async fn the_release_before_categories_posts_edits_and_removes_a_problem_as_befo
             .unwrap();
     }
     sqlx::query(
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-         VALUES ('problem', 1, now(), now(), $1::uuid)",
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
     )
     .bind(MEMBER)
     .execute(&mut *transaction)
