@@ -4,6 +4,8 @@ import { api } from "./client";
 export type Problem = components["schemas"]["Problem"];
 /** A Problem as the list shows it: its excerpt, not its whole description. */
 export type ProblemListItem = components["schemas"]["ProblemListItem"];
+/** One page of the list: its Problems, the page's number, how many a page holds and how many in all. */
+export type ProblemListPage = components["schemas"]["Page_ProblemListItem"];
 /** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
 export type PostedBy = components["schemas"]["PostedBy"];
 /** What a Member's Public page shows: their Username and one page of the Problems they posted. */
@@ -98,24 +100,25 @@ export type ListOrder = NonNullable<
 >;
 
 /**
- * The first page of Problems in `order`, each with its count of Votes and whether the Member
- * whose request is being rendered holds one, the API knowing who asks from the cookies the
- * client forwards.
+ * Page `page` of the Problems in `order`, 20 to a page, each with its count of Votes and whether
+ * the Member whose request is being rendered holds one, the API knowing who asks from the
+ * cookies the client forwards.
  *
  * A network failure rejects and an error status throws. Either way the error page renders,
  * because an empty list would claim there are no Problems.
  */
 export async function listProblems(
   order: ListOrder,
-): Promise<ProblemListItem[]> {
+  page: number,
+): Promise<ProblemListPage> {
   const { data, response } = await api.GET("/api/v1/problems", {
-    params: { query: { order } },
+    params: { query: { order, page } },
     cache: "no-store",
   });
   if (!data) {
     throw new Error(`Listing Problems answered ${response.status}`);
   }
-  return data.items;
+  return data;
 }
 
 /**

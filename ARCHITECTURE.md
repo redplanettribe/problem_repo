@@ -687,10 +687,12 @@ frontend/
   app/                     Next.js's own files only: layout.tsx, page.tsx, error.tsx, not-found.tsx,
                            sitemap.ts, globals.css, icon.svg, ...
     page.tsx               the list of Problems, the home page: newest first at /, by Votes at
-                           /?orden=votos (any other `orden` is newest first; `/` is the canonical
-                           address of both, and only `/` is in the sitemap), the order links
-                           above it when it has a Problem, and the notices above the heading,
-                           a Blocked Member's refused Vote among them
+                           /?orden=votos (any other `orden` is newest first), 20 to a page, a
+                           later page at ?pagina=N (`/` is the canonical address of every order
+                           and page, and only `/` is in the sitemap), the order links above it
+                           when it has a Problem and the page links under it, a `pagina` that
+                           names no page of it the 404 page (list-address.ts), and the notices
+                           above the heading, a Blocked Member's refused Vote among them
     _components/           components only the root route's files use: the home page's
                            (order-links.tsx, empty-state.tsx), the layout's and the error
                            boundaries' (request-id.tsx, server-error-page.tsx, site-header.tsx,
@@ -851,7 +853,9 @@ frontend/
                            the Public page an address segment and a `pagina` name, or its 308
                            or 404 (public-page-address.ts), the page a `pagina` names and a
                            list's last page (page-number.ts), a search's address and its page,
-                           or its 404 (search-address.ts),
+                           or its 404 (search-address.ts), the home list's address, which
+                           the order and page links build, and its page or its 404
+                           (list-address.ts),
                            the Member a page renders for once their consent is current
                            (consent.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
@@ -990,7 +994,7 @@ Two exceptions read `problems` directly: the Operator's list of **Reports** (`re
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
-On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the order, and the `ProblemListItem` type, and `app/page.tsx` calls it and hands the result to `components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`, and whose **Usernames** link to each poster's **Public page** through `publicPagePath()`, and whose pills, `components/vote-pill.tsx`, show each count of **Votes** and whether the **Member** reading holds one.
+On the frontend, `lib/api/problems.ts` exports `listProblems()`, which takes the order and the page, and the `ProblemListItem` type, and `app/page.tsx` calls it through `listAt()` of `lib/list-address.ts` and hands the result to `components/problem-list.tsx`, whose titles link to each **Problem's** page through `problemPath()`, and whose **Usernames** link to each poster's **Public page** through `publicPagePath()`, and whose pills, `components/vote-pill.tsx`, show each count of **Votes** and whether the **Member** reading holds one.
 A failed call throws, so the error page renders rather than an empty list.
 `readProblem()` answers null for the API's `404` only, so `problemAt()` of `lib/problem-address.ts`, which `app/problemas/[address]/page.tsx`, its Report form and its edit page call, renders the `404` page for that and the error page for any other failure.
 `app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards; whether the notice explains "Oculto" comes from the read's `anyHidden`, which is true only to the **Member** themselves while any of their **Problems** is **Hidden**, whatever page is read.

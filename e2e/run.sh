@@ -296,6 +296,44 @@ open_page "/?orden=otra"
 expect_page '<a aria-current="page" href="/">Más recientes</a>' '"Más recientes" marked current for an unknown order'
 pass
 
+check "the home list of more than 20 Problems shows page links, and its second page other cards"
+open_page /
+first_page="$(card_numbers)"
+[[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") cards, not 20"
+[[ "${E2E_BODY}" =~ \<span\ aria-current=\"page\"\>Página\ 1\ de\ ([2-9]|[1-9][0-9]+)\</span\> ]] ||
+    fail "${E2E_PAGE} shows no page links; seed the stack with 'just prod-local --seed'"
+home_last="${BASH_REMATCH[1]}"
+expect_page '<a class="page-links-next" href="/?pagina=2">' '"Siguiente" linking to /?pagina=2'
+open_page "/?pagina=2"
+second_page="$(card_numbers)"
+[[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no card"
+[[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
+    fail "${E2E_PAGE} repeats cards of the first page"
+expect_page '<a class="page-links-previous" href="/">' '"Anterior" linking to /'
+expect_page '<a aria-current="page" href="/">Más recientes</a>' '"Más recientes" linking to / with no pagina'
+expect_page '<a href="/?orden=votos">Más votados</a>' '"Más votados" linking to /?orden=votos with no pagina'
+[[ "$(canonical)" == "${home_canonical}" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the home list's, ${home_canonical}"
+pass
+
+check "the page links of the list by Votes keep orden=votos"
+open_page "/?orden=votos"
+expect_page '<a class="page-links-next" href="/?orden=votos&amp;pagina=2">' '"Siguiente" linking to /?orden=votos&pagina=2'
+open_page "/?orden=votos&pagina=2"
+expect_page '<a class="page-links-previous" href="/?orden=votos">' '"Anterior" linking to /?orden=votos'
+expect_page '<a href="/">Más recientes</a>' '"Más recientes" linking to / with no pagina'
+expect_page '<a aria-current="page" href="/?orden=votos">Más votados</a>' '"Más votados" linking to /?orden=votos with no pagina'
+[[ "$(canonical)" == "${home_canonical}" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\", not the home list's, ${home_canonical}"
+pass
+
+check "a pagina on the home list that is not a number from 1, or past the last page, answers 404"
+for page in "/?pagina=0" "/?pagina=abc" "/?pagina=$((home_last + 1))" "/?orden=votos&pagina=$((home_last + 1))"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+pass
+
 # The seed's most voted Problem, the first card of the list by Votes.
 open_page "/?orden=votos"
 [[ "${E2E_BODY}" =~ id=\"problema-([1-9][0-9]*)\" ]] ||
