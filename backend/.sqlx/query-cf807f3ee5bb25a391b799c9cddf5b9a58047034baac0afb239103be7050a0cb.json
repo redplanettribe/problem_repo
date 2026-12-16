@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT number, removed_at, removed_reason FROM removed_posts\n         WHERE kind = 'problem' AND removed_at >= $1\n         ORDER BY removed_at, number",
+  "query": "SELECT number, removed_at, removed_reason FROM removed_posts\n         WHERE kind = $1 AND removed_at >= $2\n         ORDER BY removed_at, number",
   "describe": {
     "columns": [
       {
@@ -39,6 +39,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Timestamptz"
       ]
     },
@@ -48,5 +49,5 @@
       true
     ]
   },
-  "hash": "9d9aa23cf06e3c9dfe4dfb8304482341e23636b3d6311f423ba2605b42bc9077"
+  "hash": "cf807f3ee5bb25a391b799c9cddf5b9a58047034baac0afb239103be7050a0cb"
 }

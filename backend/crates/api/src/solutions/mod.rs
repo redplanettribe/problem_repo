@@ -7,7 +7,8 @@
 //! and the list of those a **Member** posted sits under the **Member**, as their **Public page**
 //! does.
 //! Its poster edits its text, and never its **Repository**, and removes it, and a
-//! maintainer runs commands that hide one and show it again.
+//! maintainer runs commands that hide one, show it again and remove it, and that stop one from
+//! addressing a **Problem**; the **Operator** runs one that reapplies removals after a restore.
 //!
 //! The hosts are asked through the `domain` crate's `RepositoryHosts` port, one of whose
 //! adapters `REPOSITORY_HOSTS` selects. The hourly cleanup's step here deletes the old checks
@@ -32,6 +33,8 @@ pub use http::{
 };
 pub use infrastructure::{HostsAdapter, by_number, count_of_problem, count_posted_by_member};
 pub use operator::{
-    SolutionCommandError, SolutionToHide, UnreadableSolutionCommand, hide_solution_by_number,
-    solution_number_given, unhide_solution_by_number,
+    AddressingToStop, ReapplySolutionRemovalsError, SolutionCommandError, SolutionToHide,
+    SolutionToRemove, UnreadableSolutionCommand, hide_solution_by_number, list_solution_removals,
+    reapply_solution_removals, remove_solution_by_number, solution_number_given,
+    solution_removals_since, stop_addressing, unhide_solution_by_number,
 };

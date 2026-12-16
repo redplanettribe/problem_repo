@@ -18,8 +18,10 @@
 //! **Avatar** for a maintainer answering a **Report** (spec #281), and `backend image reconcile`
 //! is the last the Operator runs after the restore, so that no row points at a picture the
 //! store no longer holds, and `backend tag refuse`, `backend tag allow` and `backend tag merge`
-//! are a maintainer's only moderation of a **Tag** (spec #311), and `backend solution hide` and
-//! `backend solution unhide` take a **Solution** out of view and show it again (spec #333).
+//! are a maintainer's only moderation of a **Tag** (spec #311), and `backend solution hide`,
+//! `unhide`, `remove`, `removals` and `reapply-removals` do for a **Solution** what the `problem`
+//! ones do, and `backend solution stop-addressing` deletes the statement that one addresses a
+//! **Problem** (spec #333).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -28,15 +30,17 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use api::{
-    AppState, BlockListKey, Config, HostsAdapter, ImageToRemove, JpegCleaner, LogFormat,
-    LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide, ProblemToRemove,
-    SenderAdapter, SolutionToHide, StoreAdapter, TagToMerge, allow_tag_by_name, block_by_username,
-    check_schema, clean_up, hide_problem_by_number, hide_solution_by_number, init_logging,
-    leave_by_username, list_departures, list_removals, list_reports, merge_tag_by_name,
-    problem_number_given, problem_removals_since, reapply_leaves, reapply_removals,
+    AddressingToStop, AppState, BlockListKey, Config, HostsAdapter, ImageToRemove, JpegCleaner,
+    LogFormat, LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide,
+    ProblemToRemove, SenderAdapter, SolutionToHide, SolutionToRemove, StoreAdapter, TagToMerge,
+    allow_tag_by_name, block_by_username, check_schema, clean_up, hide_problem_by_number,
+    hide_solution_by_number, init_logging, leave_by_username, list_departures, list_removals,
+    list_reports, list_solution_removals, merge_tag_by_name, problem_number_given,
+    problem_removals_since, reapply_leaves, reapply_removals, reapply_solution_removals,
     reconcile_images, refuse_tag_by_name, remove_avatar_by_username, remove_image_by_key,
-    remove_problem_by_number, remove_votes_by_username, report_list_since, router,
-    send_operator_email_test, solution_number_given, tag_given, unblock_by_username,
+    remove_problem_by_number, remove_solution_by_number, remove_votes_by_username,
+    report_list_since, router, send_operator_email_test, solution_number_given,
+    solution_removals_since, stop_addressing, tag_given, unblock_by_username,
     unblock_login_by_email, unhide_problem_by_number, unhide_solution_by_number,
 };
 use sqlx::PgPool;
@@ -54,6 +58,9 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |problem remove --number <n> --reason <category>\
     |problem removals --since <date>|problem reapply-removals\
     |solution hide --number <n> --reason <category> [--note <text>]|solution unhide --number <n>\
+    |solution remove --number <n> --reason <category>\
+    |solution removals --since <date>|solution reapply-removals\
+    |solution stop-addressing --number <n> --problem <n>\
     |image remove --key <key>|image reconcile\
     |tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>>";
 
@@ -129,6 +136,19 @@ async fn main() -> anyhow::Result<ExitCode> {
             note,
         ] => solution_hide(number, reason, Some(note)).await,
         ["solution", "unhide", "--number", number] => solution_unhide(number).await,
+        ["solution", "remove", "--number", number, "--reason", reason] => {
+            solution_remove(number, reason).await
+        }
+        ["solution", "removals", "--since", since] => solution_removals(since).await,
+        ["solution", "reapply-removals"] => solution_reapply_removals().await,
+        [
+            "solution",
+            "stop-addressing",
+            "--number",
+            number,
+            "--problem",
+            problem,
+        ] => solution_stop_addressing(number, problem).await,
         ["solution", ..] => Err(anyhow!("unknown `solution` command; {USAGE}")),
         ["image", "remove", "--key", key] => image_remove(key).await,
         ["image", "reconcile"] => image_reconcile().await,
@@ -397,6 +417,65 @@ async fn solution_unhide(number: &str) -> anyhow::Result<()> {
     let shown = unhide_solution_by_number(&pool, number).await;
     pool.close().await;
     shown?;
+    Ok(())
+}
+
+/// Erases a **Solution**, **Hidden** or not, posted by a **Member** or by nobody, then exits:
+/// what a maintainer runs on a data request or plainly illegal content. What it was given is
+/// read before it connects, and it asks for no confirmation, as `problem remove` does not.
+///
+/// The log line, written by `api::remove_solution_by_number`, is its output: the number, the
+/// reason and how many statements and **Reports** went, never what the **Solution** was.
+async fn solution_remove(number: &str, reason: &str) -> anyhow::Result<()> {
+    let solution = SolutionToRemove::read(number, reason)?;
+    let (pool, _) = operator_pool().await?;
+    let removed = remove_solution_by_number(&pool, &solution).await;
+    pool.close().await;
+    removed?;
+    Ok(())
+}
+
+/// Writes the list of removals of **Solutions** since the start of the day `since`, in UTC, to
+/// standard output, then exits: what the Operator saves before restoring a database backup,
+/// beside the list of **Problems**, for `backend solution reapply-removals` to read afterwards.
+/// A date it cannot read is refused before it connects.
+///
+/// On success it logs nothing, so the output is the list and nothing else.
+async fn solution_removals(since: &str) -> anyhow::Result<()> {
+    let since = solution_removals_since(since)?;
+    let (pool, _) = operator_pool().await?;
+    let removals = list_solution_removals(&pool, since).await;
+    pool.close().await;
+    std::io::stdout()
+        .write_all(removals?.as_bytes())
+        .context("cannot write the list of removals")
+}
+
+/// Applies again every removal of the list of **Solutions** on standard input, then exits: what
+/// the Operator runs after restoring a database backup, and after re-applying the leaves. The
+/// list of **Problems** is refused, and `backend problem reapply-removals` refuses this one.
+///
+/// The log line, written by `api::reapply_solution_removals`, counts: how many removals were
+/// listed and how many Solutions were erased again.
+async fn solution_reapply_removals() -> anyhow::Result<()> {
+    let removals = std::io::read_to_string(std::io::stdin())
+        .context("cannot read the list of removals from standard input")?;
+    let (pool, _) = operator_pool().await?;
+    let reapplied = reapply_solution_removals(&pool, &removals).await;
+    pool.close().await;
+    reapplied?;
+    Ok(())
+}
+
+/// Deletes the statement that a **Solution** addresses a **Problem**, whoever made it, then
+/// exits: what a maintainer runs on a **Report** about a pairing. Both numbers are read before
+/// it connects. The log line, written by `api::stop_addressing`, carries the two numbers.
+async fn solution_stop_addressing(number: &str, problem: &str) -> anyhow::Result<()> {
+    let addressing = AddressingToStop::read(number, problem)?;
+    let (pool, _) = operator_pool().await?;
+    let stopped = stop_addressing(&pool, &addressing).await;
+    pool.close().await;
+    stopped?;
     Ok(())
 }
 

@@ -2,7 +2,7 @@
 //! both kinds: the Solutions feature takes these from the feature's surface.
 
 use domain::members::MemberId;
-use domain::problems::{Hiding, PostKind, RemovalRecord};
+use domain::problems::{Hiding, ListedRemoval, PostKind, RemovalRecord};
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -25,6 +25,62 @@ pub async fn removed_by(
     .fetch_optional(connection)
     .await?;
     Ok(recorded.is_some())
+}
+
+/// Whether a record says the post of `kind` numbered `number` was **Removed**, whoever removed
+/// it, so a maintainer's command can tell a number already removed from one never assigned, and a
+/// removal applied again after a restore skips one already recorded.
+pub async fn removed<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    kind: PostKind,
+    number: i64,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM removed_posts WHERE kind = $1 AND number = $2)
+               AS "removed!""#,
+        kind.name(),
+        number,
+    )
+    .fetch_one(executor)
+    .await
+}
+
+/// The removal of every **Removed** post of `kind` at or after `since`, from the earliest to the
+/// latest, as the kind's list of removals carries it. The records are never deleted, so it
+/// reaches as far back as `since` asks.
+pub async fn removals_since(
+    pool: &PgPool,
+    kind: PostKind,
+    since: OffsetDateTime,
+) -> Result<Vec<ListedRemoval>, sqlx::Error> {
+    let removals = sqlx::query!(
+        "SELECT number, removed_at, removed_reason FROM removed_posts
+         WHERE kind = $1 AND removed_at >= $2
+         ORDER BY removed_at, number",
+        kind.name(),
+        since,
+    )
+    .fetch_all(pool)
+    .await?;
+    removals
+        .into_iter()
+        .map(|removal| {
+            let reason = removal
+                .removed_reason
+                .map(|reason| {
+                    // The schema holds only the four reasons a hide takes.
+                    ReportReason::from_name(&reason).ok_or_else(|| {
+                        sqlx::Error::Decode("a removal has no reason the site knows".into())
+                    })
+                })
+                .transpose()?;
+            Ok(ListedRemoval {
+                number: removal.number,
+                removed_at: removal.removed_at,
+                reason,
+            })
+        })
+        .collect()
 }
 
 /// Stores `record`, which names the post's poster while a cap may count it, so it waits for

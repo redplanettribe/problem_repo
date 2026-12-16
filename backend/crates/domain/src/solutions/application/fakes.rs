@@ -17,7 +17,9 @@ use super::ports::{
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapsInForce, Hiding, PostKind, RemovalRecord, Remover, StoredPosts};
+use crate::problems::{
+    CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
+};
 use crate::reports::ReportReason;
 use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
@@ -295,6 +297,8 @@ pub struct InMemorySolutions {
     logged: RefCell<Vec<(MemberId, OffsetDateTime)>>,
     /// What each **Removed** one left.
     records: RefCell<Vec<RemovalRecord>>,
+    /// The highest number kept taken although no **Solution** here had it.
+    numbers_taken_through: Cell<i64>,
     /// How many **Reports** are about the first **Solution**.
     reports: Cell<u64>,
     /// When each **Solution** marked edited last was, by its number.
@@ -449,7 +453,10 @@ impl InMemorySolutions {
     /// included.
     fn next_number(&self) -> i64 {
         let given = self.solutions.borrow().len() + self.records.borrow().len();
-        i64::try_from(given).unwrap_or(i64::MAX).saturating_add(1)
+        let given = i64::try_from(given).unwrap_or(i64::MAX);
+        given
+            .max(self.numbers_taken_through.get())
+            .saturating_add(1)
     }
 
     /// Stores `solution` with its poster's statement about `problem`, and answers its number.
@@ -479,6 +486,21 @@ impl InMemorySolutions {
                 hidden: kept.hiding.is_some(),
                 statement: statement_of(&kept.statements, problem),
             })
+    }
+
+    /// Deletes the **Solution** at `index` with its statements and **Reports**, and keeps the
+    /// record `record` builds of it. Answers what went.
+    fn erase(
+        &self,
+        index: usize,
+        record: impl FnOnce(&KeptSolution) -> RemovalRecord,
+    ) -> RemovedSolution {
+        let kept = self.solutions.borrow_mut().remove(index);
+        self.records.borrow_mut().push(record(&kept));
+        RemovedSolution {
+            statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
+            reports: self.reports.take(),
+        }
     }
 
     /// Runs `write` on the statements of the **Solution** numbered `number`, if anyone can see
@@ -651,8 +673,7 @@ impl SolutionRepository for InMemorySolutions {
                 return Ok(SolutionRemoving::AlreadyRemoved);
             }
         }
-        let mut solutions = self.solutions.borrow_mut();
-        let theirs = solutions.iter().position(|kept| {
+        let theirs = self.solutions.borrow().iter().position(|kept| {
             kept.number == number
                 && remover
                     .poster()
@@ -661,21 +682,47 @@ impl SolutionRepository for InMemorySolutions {
         let Some(index) = theirs else {
             return Ok(SolutionRemoving::NoSolution);
         };
-        let kept = solutions.remove(index);
-        let posted_at = kept.solution.posted_at;
-        self.records.borrow_mut().push(RemovalRecord::new(
-            PostKind::Solution,
-            number,
-            posted_at,
-            Some(kept.solution.posted_by),
-            kept.hiding.as_ref(),
-            remover,
-            removed_at,
-        ));
-        Ok(SolutionRemoving::Removed(RemovedSolution {
-            statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
-            reports: self.reports.take(),
-        }))
+        let removed = self.erase(index, |kept| {
+            RemovalRecord::new(
+                PostKind::Solution,
+                number,
+                kept.solution.posted_at,
+                Some(kept.solution.posted_by),
+                kept.hiding.as_ref(),
+                remover,
+                removed_at,
+            )
+        });
+        Ok(SolutionRemoving::Removed(removed))
+    }
+
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let stored = self
+            .solutions
+            .borrow()
+            .iter()
+            .position(|kept| kept.number == removal.number);
+        let Some(index) = stored else {
+            return Ok(false);
+        };
+        self.erase(index, |kept| {
+            RemovalRecord::again(
+                PostKind::Solution,
+                kept.solution.posted_at,
+                Some(kept.solution.posted_by),
+                kept.hiding.as_ref(),
+                removal,
+            )
+        });
+        Ok(true)
+    }
+
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError> {
+        self.check()?;
+        let taken = self.numbers_taken_through.get().max(number);
+        self.numbers_taken_through.set(taken);
+        Ok(())
     }
 
     async fn forget_posters_before(
@@ -789,6 +836,17 @@ impl SolutionRepository for InMemorySolutions {
             Withdrawal::Withdrawn
         });
         Ok(withdrawal.unwrap_or(Withdrawal::NoSolution))
+    }
+
+    async fn delete_statement(&self, solution: i64, problem: i64) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let mut solutions = self.solutions.borrow_mut();
+        let Some(kept) = solutions.iter_mut().find(|kept| kept.number == solution) else {
+            return Ok(false);
+        };
+        let before = kept.statements.len();
+        kept.statements.retain(|(about, _)| *about != problem);
+        Ok(kept.statements.len() < before)
     }
 
     async fn delete_logged_statements(

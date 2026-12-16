@@ -2,14 +2,14 @@ use domain::problems::application::{
     self, HideProblemError, ProblemRemoved, RemoveProblemError, RemovedProblem, UnhideProblemError,
     hide_problem, remove_problem, unhide_problem,
 };
-use domain::problems::{Hiding, ListedRemoval, Remover};
+use domain::problems::{Hiding, PostKind, Remover};
 use domain::reports::ReportReason;
 use sqlx::PgPool;
-use time::format_description::well_known::Rfc3339;
 use time::{Date, OffsetDateTime};
 
 use super::http::problem_number;
 use super::infrastructure::{PgProblemRepository, removals_since, removed};
+use super::removal_list::{read_removals, write_removals};
 use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 
@@ -220,7 +220,7 @@ pub async fn remove_problem_by_number(
         // The use case tells only the Member a record names that they removed it already, so
         // to a maintainer a number already Removed is no Problem; the record tells which.
         Ok(ProblemRemoved::AlreadyRemoved) | Err(RemoveProblemError::NoProblem) => {
-            return Err(match removed(pool, number).await {
+            return Err(match removed(pool, PostKind::Problem, number).await {
                 Ok(true) => ProblemCommandError::AlreadyRemoved(number),
                 Ok(false) => ProblemCommandError::NoProblem(number),
                 Err(error) => {
@@ -255,7 +255,8 @@ pub fn problem_removals_since(since: &str) -> Result<Date, NotADate> {
     date_given(since)
 }
 
-/// `backend problem removals` could not read the records. Why is already in the log.
+/// `backend problem removals` or `backend solution removals` could not read the records. Why is
+/// already in the log.
 #[derive(Debug, thiserror::Error)]
 #[error("the removals could not be read")]
 pub struct ListRemovalsError;
@@ -274,34 +275,25 @@ pub struct ListRemovalsError;
 ///
 /// [`ListRemovalsError`] when the database refused.
 pub async fn list_removals(pool: &PgPool, since: Date) -> Result<String, ListRemovalsError> {
-    let removals = removals_since(pool, since.midnight().assume_utc())
+    let removals = removals_since(pool, PostKind::Problem, since.midnight().assume_utc())
         .await
         .map_err(|error| {
             tracing::error!(%error, "cannot read the removals");
             ListRemovalsError
         })?;
-    let mut list = String::new();
-    for removal in removals {
-        let removed_at = removal.removed_at.format(&Rfc3339).map_err(|error| {
-            tracing::error!(%error, "cannot write when a Problem was removed");
-            ListRemovalsError
-        })?;
-        list.push_str(&format!("{} {removed_at}", removal.number));
-        if let Some(reason) = removal.reason {
-            list.push_str(&format!(" {}", reason.name()));
-        }
-        list.push('\n');
-    }
-    Ok(list)
+    write_removals(PostKind::Problem, &removals).map_err(|error| {
+        tracing::error!(%error, "cannot write when a Problem was removed");
+        ListRemovalsError
+    })
 }
 
-/// What [`reapply_removals`] did.
+/// What applying a list of removals again did, of either kind of post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovalsReapplied {
     /// How many removals the list held.
     pub listed: usize,
-    /// How many of them named a **Problem** the restored backup had brought back, which is
-    /// erased again.
+    /// How many of them named a post the restored backup had brought back, which is erased
+    /// again.
     pub removed_again: usize,
 }
 
@@ -339,42 +331,13 @@ pub async fn reapply_removals(
     pool: &PgPool,
     removals: &str,
 ) -> Result<RemovalsReapplied, ReapplyRemovalsError> {
-    let removals = read_removals(removals)?;
+    let removals =
+        read_removals(PostKind::Problem, removals).map_err(ReapplyRemovalsError::UnreadableLine)?;
     let removed_again = application::reapply_removals(&PgProblemRepository::new(pool), &removals)
         .await
         .map_err(|_| ReapplyRemovalsError::Failed)?;
     Ok(RemovalsReapplied {
         listed: removals.len(),
         removed_again,
-    })
-}
-
-/// Every removal of the list, in its order.
-fn read_removals(list: &str) -> Result<Vec<ListedRemoval>, ReapplyRemovalsError> {
-    let lines = list.lines().enumerate();
-    lines
-        .filter(|(_, line)| !line.trim().is_empty())
-        .map(|(index, line)| {
-            read_removal(line).ok_or(ReapplyRemovalsError::UnreadableLine(index + 1))
-        })
-        .collect()
-}
-
-/// The removal a line of the list holds, or `None` when it is not one.
-fn read_removal(line: &str) -> Option<ListedRemoval> {
-    let mut fields = line.split_whitespace();
-    let number = problem_number(fields.next()?)?;
-    let removed_at = OffsetDateTime::parse(fields.next()?, &Rfc3339).ok()?;
-    let reason = match fields.next() {
-        Some(reason) => Some(ReportReason::from_name(reason)?),
-        None => None,
-    };
-    if fields.next().is_some() {
-        return None;
-    }
-    Some(ListedRemoval {
-        number,
-        removed_at,
-        reason,
     })
 }

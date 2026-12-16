@@ -17,9 +17,9 @@
 //! lock that keeps one visible while a **Solution** is posted for it, those a **Solution**
 //! addresses, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, and its address on the site; the
-//! code of a refusal by a posting cap and the record of a **Removed** post, which a **Solution**
-//! shares; and where **Votes** are kept, for the Members feature's command that removes a
-//! **Blocked** **Member's** Votes. The rest is for code outside the crate's routes to call: its
+//! code of a refusal by a posting cap and the record of a **Removed** post, with the list the
+//! **Operator** saves of them, which a **Solution** shares; and where **Votes** are kept, for the
+//! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code outside the crate's routes to call: its
 //! part of the hourly cleanup, and the commands of `operator` and `tag_operator`, which the
 //! binary's `backend problem` and `backend tag` subcommands call through the crate's root.
 
@@ -27,6 +27,7 @@ mod cleanup;
 mod http;
 mod infrastructure;
 mod operator;
+mod removal_list;
 mod tag_operator;
 
 pub use cleanup::clean_up;
@@ -36,7 +37,7 @@ pub use http::{
 pub use infrastructure::{
     AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
     by_number, count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
-    removed_by, store_removal, stored_hiding,
+    removals_since, removed, removed_by, store_removal, stored_hiding,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
@@ -44,6 +45,7 @@ pub use operator::{
     problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
     unhide_problem_by_number,
 };
+pub use removal_list::{read_removals, write_removals};
 pub use tag_operator::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,

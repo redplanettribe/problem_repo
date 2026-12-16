@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::{CountedPosts, REPEAT_WINDOW};
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap, Remover};
+use crate::problems::{CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Remover};
 use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A public **Repository**, as its host describes it.
@@ -411,6 +411,19 @@ pub trait SolutionRepository {
         removed_at: OffsetDateTime,
     ) -> Result<SolutionRemoving, RepositoryError>;
 
+    /// Erases again the **Solution** `removal` names, which a restored database backup holds
+    /// although it was removed after the backup was taken (ADR 0017): what
+    /// [`SolutionRepository::remove`] deletes is deleted and its record, as
+    /// [`RemovalRecord::again`](crate::problems::RemovalRecord::again) builds it, stored, in one
+    /// step. A number already recorded, and one no **Solution** has, are left alone. Answers
+    /// whether the Solution was erased again.
+    async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError>;
+
+    /// Keeps every number up to `number` taken, so the next **Solution** posted takes a later
+    /// one even when the database was restored from a backup that never held them (ADR 0018).
+    /// Numbers already handed out past it are left as they are, and so are those of **Problems**.
+    async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
+
     /// Clears the poster on the record of every **Removed** **Solution** posted before
     /// `posted_before`. The records themselves stay, and each keeps its number taken (ADR 0018).
     async fn forget_posters_before(
@@ -458,6 +471,11 @@ pub trait SolutionRepository {
         solution: i64,
         problem: i64,
     ) -> Result<Withdrawal, RepositoryError>;
+
+    /// Deletes the statement that the **Solution** numbered `solution` addresses the **Problem**
+    /// numbered `problem`, whoever made it, either of them **Hidden** or not, and even when it is
+    /// the Solution's last, and answers whether there was one. The log keeps that it was made.
+    async fn delete_statement(&self, solution: i64, problem: i64) -> Result<bool, RepositoryError>;
 
     /// Deletes from the log every statement made at or before `said_at_or_before`. The
     /// statements themselves stay.

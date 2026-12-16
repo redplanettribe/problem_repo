@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (SELECT 1 FROM removed_posts WHERE kind = 'problem' AND number = $1)\n               AS \"removed!\"",
+  "query": "SELECT EXISTS (SELECT 1 FROM removed_posts WHERE kind = $1 AND number = $2)\n               AS \"removed!\"",
   "describe": {
     "columns": [
       {
@@ -12,6 +12,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Int8"
       ]
     },
@@ -19,5 +20,5 @@
       null
     ]
   },
-  "hash": "9bcdfe041e07e4cb03ed2dafb9a74eec2b3cdd62ff8516754d0c606b463ad834"
+  "hash": "f4e374172e04edeaca09c7b041526ae6df58b3be8af01a76f286680e186daec3"
 }

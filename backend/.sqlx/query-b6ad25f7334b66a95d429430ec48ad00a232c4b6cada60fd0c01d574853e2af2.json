@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT setval('solutions_number_seq', $1)\n                 FROM solutions_number_seq\n                 WHERE $1 > CASE WHEN is_called THEN last_value ELSE last_value - 1 END",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "setval",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "b6ad25f7334b66a95d429430ec48ad00a232c4b6cada60fd0c01d574853e2af2"
+}

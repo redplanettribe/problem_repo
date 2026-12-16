@@ -44,7 +44,7 @@ impl Remover {
 /// A removal as the **Operator's** list of removals carries it, saved before a database
 /// backup is restored so that it can be applied again afterwards (spec #249, ADR 0017): the
 /// number, when it was removed, and the reason when a maintainer removed it. Each kind of post
-/// has a list of its own, so a line does not say its kind.
+/// has a list of its own, so this does not say its kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListedRemoval {
     /// The **Removed** post's number.

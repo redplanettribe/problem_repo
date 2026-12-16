@@ -67,6 +67,8 @@ pub use problems::{
 };
 pub use reports::{ListReportsError, list_reports, report_list_since};
 pub use solutions::{
-    HostsAdapter, SolutionCommandError, SolutionToHide, UnreadableSolutionCommand,
-    hide_solution_by_number, solution_number_given, unhide_solution_by_number,
+    AddressingToStop, HostsAdapter, ReapplySolutionRemovalsError, SolutionCommandError,
+    SolutionToHide, SolutionToRemove, UnreadableSolutionCommand, hide_solution_by_number,
+    list_solution_removals, reapply_solution_removals, remove_solution_by_number,
+    solution_number_given, solution_removals_since, stop_addressing, unhide_solution_by_number,
 };

@@ -15,8 +15,10 @@ mod hide_solution;
 mod ports;
 mod post_solution;
 mod proposing_state;
+mod reapply_removals;
 mod remove_solution;
 mod say_it_addresses;
+mod stop_addressing;
 mod unhide_solution;
 mod withdraw_statement;
 
@@ -41,10 +43,12 @@ pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
 };
 pub use proposing_state::{ProposingCap, ProposingState, proposing_state};
+pub use reapply_removals::reapply_removals;
 pub use remove_solution::{RemoveSolutionError, SolutionRemoved, remove_solution};
 pub use say_it_addresses::{
     SayItAddressesError, SayItAddressesRequest, StatementMade, StatementRefusal, say_it_addresses,
 };
+pub use stop_addressing::{StopAddressingError, stop_addressing};
 pub use unhide_solution::{UnhideSolutionError, unhide_solution};
 pub use withdraw_statement::{
     WithdrawStatementError, WithdrawStatementRequest, withdraw_statement,

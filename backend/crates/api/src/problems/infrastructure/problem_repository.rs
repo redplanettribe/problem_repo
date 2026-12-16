@@ -13,8 +13,7 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::queries::removed;
-use super::removal_records::{self, removed_by, store_removal, stored_hiding};
+use super::removal_records::{self, removed, removed_by, store_removal, stored_hiding};
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -459,7 +458,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
     async fn remove_again(&self, removal: &ListedRemoval) -> Result<bool, RepositoryError> {
         let remove = async {
             let mut transaction = self.pool.begin().await?;
-            if removed(&mut *transaction, removal.number).await? {
+            if removed(&mut *transaction, PostKind::Problem, removal.number).await? {
                 return Ok(false);
             }
             // Locking the Problem's row orders this with a removal, a Vote, a Report or a hide
