@@ -224,6 +224,10 @@ pub trait MemberRepository {
     /// Login. The folded form of their **Username** joins the retired ones, which nobody may
     /// take again, and the departure is recorded with the id and the time.
     ///
+    /// Each **Problem** and each **Solution** they posted stays, **posted by** nobody, and so
+    /// does each statement of theirs that a Solution **addresses** a Problem, said by nobody;
+    /// their **Votes**, their checks of **Repositories** and their log of statements go.
+    ///
     /// Each of their **Logins** that is **Blocked** at `departed_at` joins the block list with
     /// the block's reason and date, kept so that it names no address and no **Member**
     /// (ADR 0020): someone who comes back through it is Blocked again.

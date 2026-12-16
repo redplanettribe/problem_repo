@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE solution_addresses_problem SET said_by = NULL WHERE said_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d6d463f3bd7e79a53b1e6387fd30dab9c8795cf5226e98c320e6882f17618255"
+}

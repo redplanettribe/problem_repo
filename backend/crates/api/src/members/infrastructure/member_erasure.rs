@@ -9,10 +9,11 @@ use super::block_list::{BlockListKey, list_blocks_of};
 /// Erases the **Member** `member_id`, who leaves the site at `departed_at`, and answers what
 /// was erased if there was such a Member (ADR 0017).
 ///
-/// Every row that names the Member or the address of their email **Login** is deleted, each
-/// **Problem** they posted is kept as **posted by** nobody, their **Avatar's** key goes with
-/// their row, the folded form of their **Username** joins the retired ones and the departure
-/// is recorded.
+/// Every row that is about the Member or the address of their email **Login** is deleted, each
+/// **Problem** and each **Solution** they posted is kept as **posted by** nobody, what they said
+/// a Solution **addresses** is kept as said by nobody, their **Avatar's** key goes with their
+/// row, the folded form of their **Username** joins the retired ones and the departure is
+/// recorded.
 /// Each Login **Blocked** at `departed_at` joins the block list, hashed under `key`
 /// (ADR 0020).
 /// It takes a connection so that the caller makes all of it one transaction, as
@@ -74,11 +75,12 @@ pub async fn erase_member_again(
     Ok(erased)
 }
 
-/// Deletes every row that names the **Member** `member_id` or the address of their email
-/// **Login**, keeps each **Problem** they posted, and the record of each **Removed** one, as
-/// posted by nobody, lists each Login **Blocked** at `departed_at` and retires the folded form
-/// of their **Username**. Answers what was erased, with the key of their **Avatar**, if there
-/// was such a Member; when there was none, nothing changes.
+/// Deletes every row that is about the **Member** `member_id` or the address of their email
+/// **Login**, keeps each **Problem** and each **Solution** they posted, and the record of each
+/// **Removed** one, as posted by nobody, and what they said a Solution **addresses** as said by
+/// nobody, lists each Login **Blocked** at `departed_at` and retires the folded form of their
+/// **Username**. Answers what was erased, with the key of their **Avatar**, if there was such a
+/// Member; when there was none, nothing changes.
 async fn erase_what_is_kept_of(
     connection: &mut PgConnection,
     key: &BlockListKey,
@@ -121,6 +123,13 @@ async fn erase_what_is_kept_of(
     )
     .execute(&mut *connection)
     .await?;
+    // The Problems before the Solutions, as every write that locks both takes them.
+    sqlx::query!(
+        "UPDATE solutions SET posted_by = NULL WHERE posted_by = $1",
+        id
+    )
+    .execute(&mut *connection)
+    .await?;
     // The record of a Removed post forgets its poster too, so it no longer counts toward
     // anyone's caps and names nobody (ADR 0022). The reference's ON DELETE SET NULL is, again,
     // for an older release, which does not know `removed_posts`.
@@ -136,6 +145,8 @@ async fn erase_what_is_kept_of(
     sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
         .execute(&mut *connection)
         .await?;
+    // After the Votes, as the removal of a Problem takes the two, so neither ends the other.
+    forget_who_said_what_addresses_what(connection, member_id).await?;
     sqlx::query!("DELETE FROM members WHERE id = $1", id)
         .execute(&mut *connection)
         .await?;
@@ -148,6 +159,39 @@ async fn erase_what_is_kept_of(
     .execute(&mut *connection)
     .await?;
     Ok(Some(erased))
+}
+
+/// Keeps every statement the **Member** made that a **Solution** **addresses** a **Problem**, as
+/// said by nobody, so no Member may undo it, and deletes their rows of the log of statements and
+/// their checks of **Repositories**. The references do the same for an older release, which does
+/// not know these tables.
+async fn forget_who_said_what_addresses_what(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+) -> Result<(), sqlx::Error> {
+    let id = member_id.as_uuid();
+    // In the order of their key, as the removal of a Solution or of a Problem locks the
+    // statements it deletes, so that one under way is waited for and never deadlocks with this.
+    sqlx::query!(
+        "SELECT FROM solution_addresses_problem WHERE said_by = $1
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        id,
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "UPDATE solution_addresses_problem SET said_by = NULL WHERE said_by = $1",
+        id,
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!("DELETE FROM address_statements WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query!("DELETE FROM repository_checks WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
 }
 
 /// Deletes every login attempt, **Pending login** and record of a sent **Login code** for

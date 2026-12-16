@@ -538,6 +538,14 @@ async fn erase(
         .execute(&mut *connection)
         .await?
         .rows_affected();
+    // In the order of their key, as the erasure of a Member locks the ones they made.
+    sqlx::query!(
+        "SELECT FROM solution_addresses_problem WHERE problem_id = $1
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        problem_id
+    )
+    .execute(&mut *connection)
+    .await?;
     // Whoever made them; the Solutions they are about stay (ADR 0022).
     sqlx::query!(
         "DELETE FROM solution_addresses_problem WHERE problem_id = $1",

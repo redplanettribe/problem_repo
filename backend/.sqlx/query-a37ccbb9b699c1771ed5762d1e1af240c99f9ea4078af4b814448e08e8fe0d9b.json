@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT FROM solution_addresses_problem WHERE problem_id = $1\n         ORDER BY solution_id, problem_id FOR UPDATE",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a37ccbb9b699c1771ed5762d1e1af240c99f9ea4078af4b814448e08e8fe0d9b"
+}

@@ -446,6 +446,14 @@ async fn erase(
     // Before the statements: storing it waits for a poster who is removing a Problem, and who may
     // themselves be waiting for a statement deleted here.
     problems::store_removal(transaction, record).await?;
+    // In the order of their key, as the erasure of a Member locks the ones they made.
+    sqlx::query!(
+        "SELECT FROM solution_addresses_problem WHERE solution_id = $1
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        solution_id
+    )
+    .execute(&mut *transaction)
+    .await?;
     let statements = sqlx::query!(
         "DELETE FROM solution_addresses_problem WHERE solution_id = $1",
         solution_id
