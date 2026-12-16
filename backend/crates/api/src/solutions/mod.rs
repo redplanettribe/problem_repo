@@ -4,8 +4,8 @@
 //! **Solution** with it, or says that the one the **Repository** already is addresses the
 //! **Problem** too, which they may undo. Those routes, and the list of a **Problem's**
 //! **Solutions**, sit under the Problems' in `app.rs`, since a **Solution** is proposed for one.
-//! Its poster edits its text, and never its **Repository**, and removes it, and a maintainer runs commands
-//! that hide one and show it again.
+//! Its poster edits its text, and never its **Repository**, and removes it, and a
+//! maintainer runs commands that hide one and show it again.
 //!
 //! The hosts are asked through the `domain` crate's `RepositoryHosts` port, one of whose
 //! adapters `REPOSITORY_HOSTS` selects. The hourly cleanup's step here deletes the old checks

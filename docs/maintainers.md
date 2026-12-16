@@ -297,7 +297,7 @@ backend solution unhide --number <n>
 From then on its address answers the same `404` as a number never given, except to the **Member** it is **posted by**, who sees it marked as **Hidden** and may remove it but not edit it.
 It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included.
 Its **Repository** cannot be posted again meanwhile, nor can anyone say that it addresses another **Problem**: whoever tries, its poster included, is told that the **Solution** is not available and not why.
-Nothing said about it is deleted, so showing it again brings it back on every **Problem**.
+Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
 Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
 
 The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.

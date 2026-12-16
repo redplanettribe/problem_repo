@@ -117,8 +117,8 @@ pub async fn hide_solution_by_number(
 
 /// Shows the **Hidden** **Solution** numbered `number` again, so a mistaken **Report** costs
 /// nothing (spec #333): what was recorded when it was hidden is cleared, and it is back at its
-/// address and on every **Problem** it addresses. It logs the number and the reason it had been
-/// hidden for.
+/// address and on every shown **Problem** it addresses. It logs the number and the reason it
+/// had been hidden for.
 ///
 /// # Errors
 ///
