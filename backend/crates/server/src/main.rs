@@ -226,6 +226,10 @@ async fn member_reapply_leaves() -> anyhow::Result<()> {
 ///
 /// With `--hide-posts` it also hides every **Problem** and every **Solution** the Member
 /// posted, in the same transaction.
+///
+/// The log line, written by `api::block_by_username`, is its output: the Member's id, the reason,
+/// when the block lapses and, with `--hide-posts`, how many posts of each kind it hid, never the
+/// name.
 async fn member_block(username: &str, reason: &str, options: &[&str]) -> anyhow::Result<()> {
     let read = |until| MemberToBlock::read(username, reason, until);
     let member = match options {

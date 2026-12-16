@@ -21,8 +21,7 @@ pub struct BlockRecorded {
 /// #202 and #333). A post already **Hidden** keeps its own reason, note and time. Unblocking
 /// shows none of them again: a maintainer shows each one that deserves it.
 ///
-/// What they said that other people's Solutions address stays: a maintainer withdraws
-/// those one by one.
+/// What they said that other people's Solutions address stays.
 ///
 /// # Errors
 ///

@@ -17,6 +17,7 @@ use api::{
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::members::application::PostsHidden;
 use domain::members::{Block, MemberId};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
@@ -47,13 +48,11 @@ async fn block_hiding_posts(
     username: &str,
     reason: &str,
     until: Option<&str>,
-) -> Result<Option<(u64, u64)>, MemberCommandError> {
+) -> Result<Option<PostsHidden>, MemberCommandError> {
     let member = MemberToBlock::read(username, reason, until)
         .unwrap()
         .hiding_posts();
-    block_by_username(pool, &common::block_list_key(), &member)
-        .await
-        .map(|hidden| hidden.map(|hidden| (hidden.problems, hidden.solutions)))
+    block_by_username(pool, &common::block_list_key(), &member).await
 }
 
 /// What `backend member unblock --username <username>` runs.
@@ -555,7 +554,13 @@ async fn hiding_the_posts_hides_every_problem_the_member_posted_for_the_blocks_r
     let hidden = block_hiding_posts(&pool, "jose", "spam", Some("2030-03-01")).await;
 
     let after = OffsetDateTime::now_utc();
-    assert_eq!(hidden, Ok(Some((2, 0))));
+    assert_eq!(
+        hidden,
+        Ok(Some(PostsHidden {
+            problems: 2,
+            solutions: 0
+        }))
+    );
     let blocks = blocks(&pool).await;
     assert_eq!(blocks[0], ("ana@example.test".to_owned(), None, None));
     assert_eq!(
@@ -593,7 +598,13 @@ async fn a_problem_already_hidden_keeps_its_own_reason_note_and_time(pool: PgPoo
 
     let hidden = block_hiding_posts(&pool, "jose", "spam", None).await;
 
-    assert_eq!(hidden, Ok(Some((1, 0))));
+    assert_eq!(
+        hidden,
+        Ok(Some(PostsHidden {
+            problems: 1,
+            solutions: 0
+        }))
+    );
     let hides = hides(&pool).await;
     assert_eq!(hides[0], earlier);
     assert_eq!(hides[2].2.as_deref(), Some("spam"));
@@ -606,7 +617,13 @@ async fn a_member_who_posted_nothing_is_blocked_and_no_problem_is_hidden(pool: P
 
     let hidden = block_hiding_posts(&pool, "carla", "other", None).await;
 
-    assert_eq!(hidden, Ok(Some((0, 0))));
+    assert_eq!(
+        hidden,
+        Ok(Some(PostsHidden {
+            problems: 0,
+            solutions: 0
+        }))
+    );
     assert_eq!(blocks(&pool).await[1].2.as_deref(), Some("other"));
     assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
 }

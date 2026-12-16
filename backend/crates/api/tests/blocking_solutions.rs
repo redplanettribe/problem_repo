@@ -13,6 +13,7 @@ mod common;
 use api::{MemberCommandError, MemberToBlock, block_by_username, unblock_by_username};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::members::application::PostsHidden;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -98,13 +99,12 @@ async fn said(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
 async fn block_jose(
     pool: &PgPool,
     hide_posts: bool,
-) -> Result<Option<(u64, u64)>, MemberCommandError> {
+) -> Result<Option<PostsHidden>, MemberCommandError> {
     let mut member = MemberToBlock::read("jose", "spam", None).unwrap();
     if hide_posts {
         member = member.hiding_posts();
     }
-    let hidden = block_by_username(pool, &common::block_list_key(), &member).await?;
-    Ok(hidden.map(|hidden| (hidden.problems, hidden.solutions)))
+    block_by_username(pool, &common::block_list_key(), &member).await
 }
 
 /// `member` posts the form `body` to `path` under the API.
@@ -241,7 +241,13 @@ async fn hiding_the_posts_hides_every_post_of_either_kind_and_says_how_many_of_e
 
     let blocked = block_jose(&pool, true).await;
 
-    assert_eq!(blocked, Ok(Some((1, 2))));
+    assert_eq!(
+        blocked,
+        Ok(Some(PostsHidden {
+            problems: 1,
+            solutions: 2
+        }))
+    );
     let [problems, solutions] = hides(&pool).await;
     assert_eq!(hidden(&problems), [3]);
     assert_eq!(hidden(&solutions), [2, 3]);
@@ -283,7 +289,13 @@ async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: P
 
     let blocked = block_jose(&pool, true).await;
 
-    assert_eq!(blocked, Ok(Some((1, 1))));
+    assert_eq!(
+        blocked,
+        Ok(Some(PostsHidden {
+            problems: 1,
+            solutions: 1
+        }))
+    );
     let [_, after] = hides(&pool).await;
     assert_eq!(after[1], before[1]);
     assert_eq!(hidden(&after), [2, 3]);

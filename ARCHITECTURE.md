@@ -594,7 +594,8 @@ crates/api/src/
                            button, with the store the Avatar's object is deleted from; list_departures() and reapply_leaves(), which write and read
                            the departures list around the restore of a database backup;
                            MemberToBlock, block_by_username() and unblock_by_username(), what
-                           `backend member block` and `backend member unblock` read and run;
+                           `backend member block` and `backend member unblock` read and run,
+                           the first logging its own line, so a test can read it;
                            remove_votes_by_username(), what `backend member remove-votes`
                            runs, through remove_votes of the Problems feature, and which logs
                            its own line, so a test can read it;
