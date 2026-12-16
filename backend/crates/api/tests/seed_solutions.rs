@@ -187,6 +187,8 @@ async fn the_dev_seed_shows_every_state_of_a_solution(pool: PgPool) {
         Vec::<i64>::new()
     );
 
+    assert_eq!(solutions_of(&pool, 3, Some(&vecina)).await, [(1, false)]);
+
     // A Problem with three, and one with none.
     assert_eq!(
         solutions_of(&pool, 1, None).await,
@@ -388,6 +390,26 @@ async fn seeding_again_changes_no_solution_and_brings_back_no_statement(pool: Pg
         .await
         .unwrap();
     assert_eq!(next, 7, "a new Solution takes the next number");
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn seeding_again_does_not_bring_back_a_removed_solution(pool: PgPool) {
+    let vecina = seeded_vecina(&pool).await;
+    let remove = from_the_site(Method::POST, "/api/v1/solutions/2/remove")
+        .header(header::COOKIE, &vecina.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let removed = Site::new(&pool).send_from(NODE_PEER, remove).await;
+    assert_eq!(removed.status, StatusCode::SEE_OTHER);
+
+    sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
+
+    let read = send(&pool, Method::GET, "/api/v1/solutions/2", None).await;
+    assert_eq!(read.status, StatusCode::NOT_FOUND);
+    assert_eq!(solutions_of(&pool, 1, None).await, [(3, false), (4, false)]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

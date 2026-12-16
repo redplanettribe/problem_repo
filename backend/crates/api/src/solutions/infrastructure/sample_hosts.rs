@@ -19,9 +19,9 @@ struct SampleRepository {
     licence: Option<&'static str>,
 }
 
-/// The first five are no **Solution** of the dev seed, so each can be posted locally; the rest
-/// are the seed's. Codeberg's have no licence because Codeberg reports none.
+/// Codeberg's have no licence because Codeberg reports none.
 const PUBLIC: [SampleRepository; 11] = [
+    // No Solution of the dev seed, so each can be posted locally.
     SampleRepository {
         host: RepositoryHost::GitHub,
         host_repository_id: 900_000_001,
@@ -57,6 +57,7 @@ const PUBLIC: [SampleRepository; 11] = [
         old_path: None,
         licence: None,
     },
+    // The dev seed's Solutions.
     SampleRepository {
         host: RepositoryHost::GitHub,
         host_repository_id: 900_000_101,

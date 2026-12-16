@@ -1,8 +1,8 @@
 -- Sample Problems, Solutions, Members, Votes, Categories and Tags for local development only;
 -- production gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`.
 -- Idempotent: every row has a fixed key, fixed timestamps and, for a Problem or a Solution, a
--- fixed number, so running it again leaves the same rows. Besides the sample Problems' searched words, which it
--- rebuilds from their Categories and Tags at the end, it never updates a row, so a database
+-- fixed number, so running it again leaves the same rows. Besides the sample Problems' searched
+-- words, which it rebuilds from their Categories and Tags, it never updates a row, so a database
 -- seeded by an older version of this file keeps the old rows; `just db-reset` loads these.
 --
 -- The sample Images and vecina's Avatar are not here: `just seed` puts them after this file with
@@ -568,100 +568,112 @@ WHERE id BETWEEN '019af5a0-6c00-7000-8000-000000000001' AND '019af5a0-6c00-7000-
 -- - 5 has neither a licence nor Where to use it. It addresses 2 and 20.
 -- - 6 is Hidden: vecina alone sees its page, marked so on her Public page, and 4, the only
 --   Problem it addresses, shows no Solution.
--- And of the Problems: 1 has three Solutions, 2, 3 and 4; 2, 18 and 20 have one; 5 and the rest
--- have none.
+-- And of the Problems: 1 has three Solutions, 2, 3 and 4; 2, 18 and 20 have one, and so has the
+-- Hidden 3, which vecina alone sees; 5 and the rest show none.
 -- vecina posted 1, 2 and 6, and tendera 3 and 5; ciclista posted none.
 --
 -- The Repositories are invented, and each is one the sample adapter answers for with the same
 -- host, id, path and licence (sample_hosts.rs in the `api` crate); a test holds the two together.
 -- So pasting the address of any but the Hidden 6 on another Problem leads to the confirmation. That
 -- adapter knows others that are no Solution here, for posting one: CONTRIBUTING.md lists them all.
--- A row is skipped when its number or its Repository is taken locally, as a Problem's is.
+-- A row is skipped when its number or its Repository is taken locally, as a Problem's is, and when
+-- it was Removed locally: its number is never given again, and the record a removal leaves is one
+-- per number, so a sample that came back could not be removed a second time.
 INSERT INTO solutions (
     id, number, host, host_repository_id, path, licence, name, description, where_to_use,
     posted_by, created_at, updated_at, edited_at, hidden_at, hidden_reason
 )
-VALUES
-    (
-        '019af5a0-6c00-7000-8000-0000000000e1',
-        1,
-        'github.com', 900000101, 'minka-ec/cuaderno-de-feria', 'MIT',
-        'Cuaderno de la feria',
-        'Reemplaza el cuaderno de ventas por una hoja en el teléfono que funciona sin conexión.',
-        'https://feria.example.org',
-        '019af5a0-6c00-7000-8000-0000000000a1',
-        '2026-11-21 18:00:00-05',
-        '2026-11-21 18:00:00-05',
-        NULL,
-        NULL, NULL
-    ),
-    (
-        '019af5a0-6c00-7000-8000-0000000000e2',
-        2,
-        'github.com', 900000102, 'minka-ec/buses-en-vivo', 'AGPL-3.0',
-        'Buses en vivo',
-        'Muestra en un mapa por dónde va cada bus, con la posición que comparten los pasajeros desde su teléfono.
+SELECT seeded.*
+FROM (
+    VALUES
+        (
+            '019af5a0-6c00-7000-8000-0000000000e1'::uuid,
+            1,
+            'github.com', 900000101, 'minka-ec/cuaderno-de-feria', 'MIT',
+            'Cuaderno de la feria',
+            'Reemplaza el cuaderno de ventas por una hoja en el teléfono que funciona sin conexión.',
+            'https://feria.example.org',
+            '019af5a0-6c00-7000-8000-0000000000a1'::uuid,
+            '2026-11-21 18:00:00-05'::timestamptz,
+            '2026-11-21 18:00:00-05'::timestamptz,
+            NULL::timestamptz,
+            NULL::timestamptz, NULL
+        ),
+        (
+            '019af5a0-6c00-7000-8000-0000000000e2',
+            2,
+            'github.com', 900000102, 'minka-ec/buses-en-vivo', 'AGPL-3.0',
+            'Buses en vivo',
+            'Muestra en un mapa por dónde va cada bus, con la posición que comparten los pasajeros desde su teléfono.
 
 También avisa cuando el bus está a dos paradas, para salir de casa a tiempo.',
-        'https://buses.example.org/quito',
-        '019af5a0-6c00-7000-8000-0000000000a1',
-        '2026-12-12 08:00:00-05',
-        '2026-12-12 08:00:00-05',
-        NULL,
-        NULL, NULL
-    ),
-    (
-        '019af5a0-6c00-7000-8000-0000000000e3',
-        3,
-        'gitlab.com', 90000101, 'minka-ec/movilidad/paradas', 'GPL-3.0',
-        'Paradas de Quito',
-        'Reúne las paradas y los horarios de cada línea en datos abiertos que otras aplicaciones pueden usar.',
-        NULL,
-        '019af5a0-6c00-7000-8000-0000000000a2',
-        '2026-12-12 09:00:00-05',
-        '2026-12-13 10:30:00-05',
-        '2026-12-13 10:30:00-05',
-        NULL, NULL
-    ),
-    (
-        '019af5a0-6c00-7000-8000-0000000000e4',
-        4,
-        'codeberg.org', 9000101, 'minka-ec/rutas-a-pie', NULL,
-        'Rutas a pie',
-        'Calcula cuánto se tarda en llegar caminando y lo compara con esperar el próximo bus.',
-        'https://rutas.example.org',
-        NULL,
-        '2026-12-12 10:00:00-05',
-        '2026-12-12 10:00:00-05',
-        NULL,
-        NULL, NULL
-    ),
-    (
-        '019af5a0-6c00-7000-8000-0000000000e5',
-        5,
-        'github.com', 900000103, 'minka-ec/fila-virtual', NULL,
-        'Fila virtual',
-        'Reparte los cupos del día por mensaje de texto, para que nadie tenga que hacer fila.',
-        NULL,
-        '019af5a0-6c00-7000-8000-0000000000a2',
-        '2026-12-12 11:00:00-05',
-        '2026-12-12 11:00:00-05',
-        NULL,
-        NULL, NULL
-    ),
-    (
-        '019af5a0-6c00-7000-8000-0000000000e6',
-        6,
-        'github.com', 900000104, 'minka-ec/baches-a-la-vista', 'Apache-2.0',
-        'Baches a la vista',
-        'Recibe fotos de los baches y las pone en un mapa con la fecha en que se reportaron.',
-        NULL,
-        '019af5a0-6c00-7000-8000-0000000000a1',
-        '2026-12-12 12:00:00-05',
-        '2026-12-12 12:00:00-05',
-        NULL,
-        '2026-12-13 09:30:00-05', 'other'
-    )
+            'https://buses.example.org/quito',
+            '019af5a0-6c00-7000-8000-0000000000a1',
+            '2026-12-12 08:00:00-05',
+            '2026-12-12 08:00:00-05',
+            NULL,
+            NULL, NULL
+        ),
+        (
+            '019af5a0-6c00-7000-8000-0000000000e3',
+            3,
+            'gitlab.com', 90000101, 'minka-ec/movilidad/paradas', 'GPL-3.0',
+            'Paradas de Quito',
+            'Reúne las paradas y los horarios de cada línea en datos abiertos que otras aplicaciones pueden usar.',
+            NULL,
+            '019af5a0-6c00-7000-8000-0000000000a2',
+            '2026-12-12 09:00:00-05',
+            '2026-12-13 10:30:00-05',
+            '2026-12-13 10:30:00-05',
+            NULL, NULL
+        ),
+        (
+            '019af5a0-6c00-7000-8000-0000000000e4',
+            4,
+            'codeberg.org', 9000101, 'minka-ec/rutas-a-pie', NULL,
+            'Rutas a pie',
+            'Calcula cuánto se tarda en llegar caminando y lo compara con esperar el próximo bus.',
+            'https://rutas.example.org',
+            NULL,
+            '2026-12-12 10:00:00-05',
+            '2026-12-12 10:00:00-05',
+            NULL,
+            NULL, NULL
+        ),
+        (
+            '019af5a0-6c00-7000-8000-0000000000e5',
+            5,
+            'github.com', 900000103, 'minka-ec/fila-virtual', NULL,
+            'Fila virtual',
+            'Reparte los cupos del día por mensaje de texto, para que nadie tenga que hacer fila.',
+            NULL,
+            '019af5a0-6c00-7000-8000-0000000000a2',
+            '2026-12-12 11:00:00-05',
+            '2026-12-12 11:00:00-05',
+            NULL,
+            NULL, NULL
+        ),
+        (
+            '019af5a0-6c00-7000-8000-0000000000e6',
+            6,
+            'github.com', 900000104, 'minka-ec/baches-a-la-vista', 'Apache-2.0',
+            'Baches a la vista',
+            'Recibe fotos de los baches y las pone en un mapa con la fecha en que se reportaron.',
+            NULL,
+            '019af5a0-6c00-7000-8000-0000000000a1',
+            '2026-12-12 12:00:00-05',
+            '2026-12-12 12:00:00-05',
+            NULL,
+            '2026-12-13 09:30:00-05', 'other'
+        )
+) AS seeded (
+    id, number, host, host_repository_id, path, licence, name, description, where_to_use,
+    posted_by, created_at, updated_at, edited_at, hidden_at, hidden_reason
+)
+WHERE NOT EXISTS (
+    SELECT FROM removed_posts
+    WHERE removed_posts.kind = 'solution' AND removed_posts.number = seeded.number
+)
 ON CONFLICT DO NOTHING;
 
 -- Past the highest number, never back, as for the Problems.
@@ -676,7 +688,7 @@ SELECT setval(
 -- - vecina said that tendera's 5 addresses 20, so logged in as her 20's page shows it; 1's page
 --   does too, beside her own 2, since that one addresses another Problem.
 -- No statement is logged in `address_statements`, so nobody is nearer its cap.
--- Only a sample Solution this file added that addresses nothing yet, so a statement undone
+-- Only a sample Solution this file added that addresses nothing yet, so a statement a Member undid
 -- locally does not come back.
 INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
 SELECT solutions.id, problems.id, said.said_by, said.said_at
