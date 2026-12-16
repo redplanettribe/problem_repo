@@ -162,6 +162,9 @@ pub struct SolutionResponse {
     /// The **Problems** it addresses that anyone can see, in the order it was said of each;
     /// none once they are all gone. Who said it is never sent.
     pub problems: Vec<AddressedProblemResponse>,
+    /// How many `problems` there are, from 0, which the page that confirms its removal says.
+    #[schema(minimum = 0)]
+    pub problem_count: usize,
 }
 
 impl SolutionResponse {
@@ -172,6 +175,7 @@ impl SolutionResponse {
             posted_by_me: solution.posted_by_me,
             hidden: solution.hidden,
             edited_at: solution.edited_at,
+            problem_count: problems.len(),
             problems: problems
                 .into_iter()
                 .map(AddressedProblemResponse::from)

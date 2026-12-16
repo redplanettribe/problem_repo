@@ -73,6 +73,10 @@ pub struct ProblemResponse {
     /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
+    /// How many **Solutions** anyone can see address it, from 0, which the page that confirms its
+    /// removal says.
+    #[schema(minimum = 0)]
+    pub solution_count: i64,
     /// The **Categories** it is filed under, one to three, in the list's order; none for a
     /// Problem posted before Categories existed, until its poster edits it.
     pub categories: Vec<CategoryResponse>,
@@ -90,9 +94,11 @@ pub struct ProblemResponse {
 impl ProblemResponse {
     /// The Problem `problem`, filed under `categories` in the list's order, carrying `tags`
     /// in their order and holding `images` in upload order, as read by a Member the upload
-    /// `cap` refuses one more **Image** from, if one does.
+    /// `cap` refuses one more **Image** from, if one does. `solution_count` **Solutions** anyone
+    /// can see address it.
     pub fn new(
         problem: ProblemReadModel,
+        solution_count: i64,
         categories: Vec<CategoryReadModel>,
         tags: Vec<String>,
         images: Vec<ProblemImageReadModel>,
@@ -117,6 +123,7 @@ impl ProblemResponse {
             edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+            solution_count,
             categories: categories.into_iter().map(CategoryResponse::from).collect(),
             tags,
             images: images.into_iter().map(ProblemImageResponse::from).collect(),

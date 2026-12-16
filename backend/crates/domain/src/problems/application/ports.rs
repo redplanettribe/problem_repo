@@ -194,9 +194,10 @@ pub trait ProblemRepository {
     ) -> Result<CountedPosts, RepositoryError>;
 
     /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
-    /// (ADR 0022): its row, its **Votes**, its **Reports**, the rows of its **Images**, its
-    /// links to its **Categories** and **Tags**, and every Tag no other **Problem** carries, a
-    /// **Hidden** one counted, are deleted and its record, as
+    /// (ADR 0022): its row, its **Votes**, its **Reports**, every statement that a **Solution**
+    /// addresses it, the rows of its **Images**, its links to its **Categories** and **Tags**, and
+    /// every Tag no other **Problem** carries, a **Hidden** one counted, are deleted and its
+    /// record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
     /// step, so the number is never reused and nothing of its text is left. The objects of its
     /// Images are left to the caller, which answers their keys.

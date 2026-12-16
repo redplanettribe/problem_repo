@@ -17,6 +17,8 @@ mod storage;
 
 pub use check_repository::PgRepositoryCheckRepository;
 pub use hosts::HostsAdapter;
-pub use queries::{by_number, latest_public_check, of_problem, proposed_solution};
+pub use queries::{
+    by_number, count_of_problem, latest_public_check, of_problem, proposed_solution,
+};
 pub use read_models::{CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel};
 pub use solution_repository::PgSolutionRepository;

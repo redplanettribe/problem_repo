@@ -36,6 +36,7 @@ use crate::problems::infrastructure::{
     self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
     ProblemSearchReadModel,
 };
+use crate::solutions;
 
 /// How many **Tags** the forms hint (spec #311, "The API").
 const POPULAR_TAGS_MAX: i64 = 20;
@@ -348,13 +349,12 @@ async fn search(
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
-/// **Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed
-/// under in the list's order, its **Tags** alphabetical by folded form, its Images in upload
-/// order,
-/// and, for the Member it was posted by, whether they may add one more and if not why: it is
-/// Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
-/// theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
-/// fits.
+/// **Votes** and whether the logged-in Member asking holds one, how many **Solutions** anyone can
+/// see address it, the **Categories** it is filed under in the list's order, its **Tags**
+/// alphabetical by folded form, its Images in upload order, and, for the Member it was posted by,
+/// whether they may add one more and if not why: it is Hidden, it already holds three, or an upload
+/// cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together)
+/// or theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more fits.
 ///
 /// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
 /// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
@@ -410,8 +410,14 @@ async fn read(
         }
         None => None,
     };
+    let solution_count = solutions::count_of_problem(&state.pool, problem.id).await?;
     Ok(Json(ProblemResponse::new(
-        problem, categories, tags, images, cap,
+        problem,
+        solution_count,
+        categories,
+        tags,
+        images,
+        cap,
     )))
 }
 
@@ -1116,19 +1122,19 @@ async fn blocked(state: &AppState, from: VotedFrom, number: i64) -> Result<Respo
 /// The logged-in Member removes a Problem they posted, which is erased at once, then the
 /// browser is sent to the list.
 ///
-/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
-/// fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-/// The Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes
-/// it has and whether or not it is Hidden, and a record with none of its text is kept, so its
-/// number is never given again; its address answers the `404` of a number never assigned from
-/// then on. Neither consent to the Privacy notice in force nor the absence of a block is
-/// asked: a Blocked Member and one on an older consent remove too. The Problem was removed,
-/// or this Member removed it a moment before, as when the button is pressed twice: `Location`
-/// is `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.
-/// No Problem this Member posted has the number, as when someone else posted it or it was
-/// removed long enough ago that its record no longer names them: `/problemas/<number>`, which
-/// shows the Problem if anyone may see it and renders the `404` page otherwise. Nothing
-/// changes on any refusal.
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
+/// so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
+/// row, its Votes, every statement that a Solution addresses it and the Reports about it are
+/// deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
+/// even one left addressing no Problem. A record with none of the Problem's text is kept, so its
+/// number is never given again; its address answers the `404` of a number never assigned from then
+/// on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
+/// Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
+/// removed it a moment before, as when the button is pressed twice: `Location` is
+/// `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
+/// Problem this Member posted has the number, as when someone else posted it or it was removed long
+/// enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
+/// if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
 #[utoipa::path(
     post,
     path = "/{number}/remove",

@@ -9,10 +9,12 @@ mod edit_solution;
 #[cfg(test)]
 mod fakes;
 mod forget_old_checks;
+mod forget_old_posters;
 mod forget_old_statements;
 mod ports;
 mod post_solution;
 mod proposing_state;
+mod remove_solution;
 mod say_it_addresses;
 mod withdraw_statement;
 
@@ -23,17 +25,19 @@ pub use edit_solution::{
     EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,
 };
 pub use forget_old_checks::forget_old_checks;
+pub use forget_old_posters::forget_old_posters;
 pub use forget_old_statements::forget_old_statements;
 pub use ports::{
     AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
     NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
-    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
-    SolutionRepository, Withdrawal, WithdrawalRefusal,
+    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing,
+    SolutionPosting, SolutionRemoving, SolutionRepository, Withdrawal, WithdrawalRefusal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
 };
 pub use proposing_state::{ProposingCap, ProposingState, proposing_state};
+pub use remove_solution::{RemoveSolutionError, SolutionRemoved, remove_solution};
 pub use say_it_addresses::{
     SayItAddressesError, SayItAddressesRequest, StatementMade, StatementRefusal, say_it_addresses,
 };

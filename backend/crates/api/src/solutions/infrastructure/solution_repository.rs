@@ -1,10 +1,11 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::CountedPosts;
-use domain::problems::{CapsInForce, StoredPosts};
+use domain::problems::{CapsInForce, PostKind, RemovalRecord, Remover, StoredPosts};
 use domain::solutions::application::{
     AddressStatement, Addressing, ExistingSolution, NewAddressStatement, NewSolution,
-    PublicRepository, SolutionEditing, SolutionPosting, SolutionRepository, Withdrawal,
+    PublicRepository, RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving,
+    SolutionRepository, Withdrawal,
 };
 use domain::solutions::{SolutionText, WhereToUse};
 use sqlx::{PgConnection, PgPool};
@@ -17,8 +18,9 @@ use crate::problems;
 
 /// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
-/// **Repository**, and so does an edit, whose poster is told that theirs is **Hidden**; a statement
-/// is made and withdrawn only about one anyone can see.
+/// **Repository**, and so do an edit, whose poster is told that theirs is **Hidden**, and a
+/// removal, which takes a **Hidden** one too; a statement is made and withdrawn only about one
+/// anyone can see.
 pub struct PgSolutionRepository<'a> {
     pool: &'a PgPool,
 }
@@ -161,6 +163,71 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             Ok(SolutionEditing::Edited)
         };
         edit.await.map_err(failed("edit the Solution"))
+    }
+
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<SolutionRemoving, RepositoryError> {
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            let poster = remover.poster();
+            if let Some(member_id) = poster {
+                // Their presses run one after the other, so a second finds the record of the first.
+                if !lock_member(&mut transaction, member_id).await? {
+                    return Ok(SolutionRemoving::NoMember);
+                }
+                if problems::removed_by(&mut transaction, PostKind::Solution, number, member_id)
+                    .await?
+                {
+                    return Ok(SolutionRemoving::AlreadyRemoved);
+                }
+            }
+            // Locking the Solution makes a hide, an edit or a statement wait for the removal. With
+            // a poster, only theirs.
+            let solution = sqlx::query!(
+                "SELECT id, created_at, posted_by, hidden_at, hidden_reason, hidden_note
+                 FROM solutions
+                 WHERE number = $1 AND ($2::uuid IS NULL OR posted_by = $2)
+                 FOR UPDATE",
+                number,
+                poster.map(|poster| poster.as_uuid()),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(solution) = solution else {
+                return Ok(SolutionRemoving::NoSolution);
+            };
+            let hiding = problems::stored_hiding(
+                solution.hidden_at,
+                solution.hidden_reason,
+                solution.hidden_note,
+            )?;
+            let record = RemovalRecord::new(
+                PostKind::Solution,
+                number,
+                solution.created_at,
+                solution.posted_by.map(MemberId::new),
+                hiding.as_ref(),
+                remover,
+                removed_at,
+            );
+            let removed = erase(&mut transaction, solution.id, &record).await?;
+            transaction.commit().await?;
+            Ok(SolutionRemoving::Removed(removed))
+        };
+        remove.await.map_err(failed("remove the Solution"))
+    }
+
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        problems::forget_posters_before(self.pool, PostKind::Solution, posted_before)
+            .await
+            .map_err(failed("forget the posters of Removed Solutions"))
     }
 
     async fn counted_posts(
@@ -321,6 +388,37 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         .map_err(failed("delete the old log of statements"))?;
         Ok(())
     }
+}
+
+/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, every
+/// statement that it addresses a **Problem** and its **Reports** first, by themselves rather than
+/// through the references, as a **Problem's** removal does. Answers what went.
+async fn erase(
+    transaction: &mut PgConnection,
+    solution_id: Uuid,
+    record: &RemovalRecord,
+) -> Result<RemovedSolution, sqlx::Error> {
+    // Before the statements: storing it waits for a poster who is removing a Problem, and who may
+    // themselves be waiting for a statement deleted here.
+    problems::store_removal(transaction, record).await?;
+    let statements = sqlx::query!(
+        "DELETE FROM solution_addresses_problem WHERE solution_id = $1",
+        solution_id
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    let reports = sqlx::query!("DELETE FROM reports WHERE solution_id = $1", solution_id)
+        .execute(&mut *transaction)
+        .await?
+        .rows_affected();
+    sqlx::query!("DELETE FROM solutions WHERE id = $1", solution_id)
+        .execute(transaction)
+        .await?;
+    Ok(RemovedSolution {
+        statements,
+        reports,
+    })
 }
 
 /// The **Solution** whose **Repository** is `repository`, beside the **Problem** numbered

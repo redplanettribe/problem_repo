@@ -9,12 +9,12 @@ use domain::problems::{
     CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
     RemovalRecord, Remover, StoredPosts, Tag, TagCapReached, TagRulings, Tags,
 };
-use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::queries::removed;
+use super::removal_records::{self, removed_by, store_removal, stored_hiding};
 
 /// The **Problems** in Postgres, for the writes a use case makes. It reads `problems`
 /// directly, not through `visible_problems!`, since a **Hidden** **Problem** is one it must
@@ -176,7 +176,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 if !lock_member(&mut transaction, member_id).await? {
                     return Ok(Removing::NoMember);
                 }
-                if removed_by(&mut transaction, number, member_id).await? {
+                if removed_by(&mut transaction, PostKind::Problem, number, member_id).await? {
                     return Ok(Removing::AlreadyRemoved);
                 }
             }
@@ -310,15 +310,9 @@ impl ProblemRepository for PgProblemRepository<'_> {
         &self,
         posted_before: OffsetDateTime,
     ) -> Result<(), RepositoryError> {
-        sqlx::query!(
-            "UPDATE removed_posts SET posted_by = NULL
-             WHERE kind = 'problem' AND posted_by IS NOT NULL AND posted_at < $1",
-            posted_before,
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("forget the posters of Removed Problems"))?;
-        Ok(())
+        removal_records::forget_posters_before(self.pool, PostKind::Problem, posted_before)
+            .await
+            .map_err(failed("forget the posters of Removed Problems"))
     }
 
     async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError> {
@@ -525,26 +519,9 @@ impl ProblemRepository for PgProblemRepository<'_> {
     }
 }
 
-/// Whether the record of the **Problem** numbered `number` still names `member_id` as its
-/// poster: they removed it themselves, or a maintainer did, while a cap may still count it.
-async fn removed_by(
-    connection: &mut PgConnection,
-    number: i64,
-    member_id: MemberId,
-) -> Result<bool, sqlx::Error> {
-    let recorded = sqlx::query_scalar!(
-        r#"SELECT 1 AS "recorded!" FROM removed_posts
-           WHERE kind = 'problem' AND number = $1 AND posted_by = $2"#,
-        number,
-        member_id.as_uuid(),
-    )
-    .fetch_optional(connection)
-    .await?;
-    Ok(recorded.is_some())
-}
-
 /// Deletes the **Problem** `problem_id` with a real `DELETE`, its **Votes**, its **Reports**,
-/// the rows of its **Images** and its links to its **Categories** and **Tags** first, by
+/// every statement that a **Solution** addresses it, the rows of its **Images** and its links to
+/// its **Categories** and **Tags** first, by
 /// themselves rather than through the references, as the erase of a **Member** handles every
 /// reference itself, and every Tag no other Problem carries; then stores `record`. Answers what
 /// went, the keys of the Images included, whose objects the caller deletes once this commits.
@@ -561,6 +538,13 @@ async fn erase(
         .execute(&mut *connection)
         .await?
         .rows_affected();
+    // Whoever made them; the Solutions they are about stay (ADR 0022).
+    sqlx::query!(
+        "DELETE FROM solution_addresses_problem WHERE problem_id = $1",
+        problem_id
+    )
+    .execute(&mut *connection)
+    .await?;
     let images = sqlx::query_scalar!(
         "DELETE FROM problem_images WHERE problem_id = $1 RETURNING key",
         problem_id
@@ -579,48 +563,12 @@ async fn erase(
     sqlx::query!("DELETE FROM problems WHERE id = $1", problem_id)
         .execute(&mut *connection)
         .await?;
-    let hide = record.hide();
-    sqlx::query!(
-        "INSERT INTO removed_posts
-             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
-              hidden_reason)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        record.kind().name(),
-        record.number(),
-        record.posted_at(),
-        record.removed_at(),
-        record.posted_by().map(|poster| poster.as_uuid()),
-        record.removed_reason().map(ReportReason::name),
-        hide.map(|hide| hide.hidden_at),
-        hide.map(|hide| hide.reason.name()),
-    )
-    .execute(connection)
-    .await?;
+    store_removal(connection, record).await?;
     Ok(RemovedProblem {
         votes,
         reports,
         images,
     })
-}
-
-/// What was recorded when a **Problem** was hidden, from its columns, or `None` when it is
-/// not **Hidden**.
-fn stored_hiding(
-    hidden_at: Option<OffsetDateTime>,
-    reason: Option<String>,
-    note: Option<String>,
-) -> Result<Option<Hiding>, sqlx::Error> {
-    let Some(hidden_at) = hidden_at else {
-        return Ok(None);
-    };
-    // The schema holds a reason on every Hidden Problem, and only one of the four.
-    let reason = reason
-        .as_deref()
-        .and_then(ReportReason::from_name)
-        .ok_or_else(|| {
-            sqlx::Error::Decode("a Hidden Problem has no reason the site knows".into())
-        })?;
-    Ok(Some(Hiding::from_storage(reason, note, hidden_at)))
 }
 
 /// Locks the row of the **Member** `member_id` until the transaction ends, and answers whether

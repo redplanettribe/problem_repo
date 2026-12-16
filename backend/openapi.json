@@ -1576,7 +1576,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed\nunder in the list's order, its **Tags** alphabetical by folded form, its Images in upload\norder,\nand, for the Member it was posted by, whether they may add one more and if not why: it is\nHidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or\ntheirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more\nfits.",
+        "summary": "One Problem in full, by the public number its address carries (ADR 0018), with its count of\n**Votes** and whether the logged-in Member asking holds one, how many **Solutions** anyone can\nsee address it, the **Categories** it is filed under in the list's order, its **Tags**\nalphabetical by folded form, its Images in upload order, and, for the Member it was posted by,\nwhether they may add one more and if not why: it is Hidden, it already holds three, or an upload\ncap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together)\nor theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more fits.",
         "description": "A **Hidden** Problem is read only by the logged-in Member it was posted by, marked\n`hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was\nhidden is never sent.",
         "operationId": "readProblem",
         "parameters": [
@@ -1899,7 +1899,7 @@
           "problems"
         ],
         "summary": "The logged-in Member removes a Problem they posted, which is erased at once, then the\nbrowser is sent to the list.",
-        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes\nit has and whether or not it is Hidden, and a record with none of its text is kept, so its\nnumber is never given again; its address answers the `404` of a number never assigned from\nthen on. Neither consent to the Privacy notice in force nor the absence of a block is\nasked: a Blocked Member and one on an older consent remove too. The Problem was removed,\nor this Member removed it a moment before, as when the button is pressed twice: `Location`\nis `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.\nNo Problem this Member posted has the number, as when someone else posted it or it was\nremoved long enough ago that its record no longer names them: `/problemas/<number>`, which\nshows the Problem if anyone may see it and renders the `404` page otherwise. Nothing\nchanges on any refusal.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no fields,\nso every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's\nrow, its Votes, every statement that a Solution addresses it and the Reports about it are\ndeleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,\neven one left addressing no Problem. A record with none of the Problem's text is kept, so its\nnumber is never given again; its address answers the `404` of a number never assigned from then\non. Neither consent to the Privacy notice in force nor the absence of a block is asked: a\nBlocked Member and one on an older consent remove too. The Problem was removed, or this Member\nremoved it a moment before, as when the button is pressed twice: `Location` is\n`/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No\nProblem this Member posted has the number, as when someone else posted it or it was removed long\nenough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem\nif anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.",
         "operationId": "removeProblem",
         "parameters": [
           {
@@ -2781,7 +2781,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One Solution in full, with the Problems it addresses that anyone can see, each with its count\nof Votes, in the order it was said of each. Who said it is never sent.",
+        "summary": "One Solution in full, with the Problems it addresses that anyone can see, each with its count\nof Votes, in the order it was said of each, and how many they are. Who said it is never sent.",
         "description": "A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to\nanyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left\nout, for the Member who posted it too.",
         "operationId": "readSolution",
         "parameters": [
@@ -2885,6 +2885,77 @@
                 "schema": {
                   "$ref": "#/components/schemas/ProblemDetails"
                 }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/{number}/remove": {
+      "post": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "The logged-in Member removes a Solution they posted, which is erased at once, then the browser\nis sent to the home list.",
+        "description": "The \"Sí, eliminar\" of the confirmation page is a plain HTML form that posts here with no\nfields, so every answer but a cross-site request, or a number that is not one, is a `303`.\nThe Solution's row, every statement that it addresses a Problem, whoever made it, and the\nReports about it are deleted for good, whether or not it is Hidden. A record with none of its\ncontent is kept, so its number is never given again and it still counts toward the posting\ncaps; its address answers the `404` of a number never assigned from then on. The record does\nnot hold the Repository, which may be posted again at once, as a new Solution. Neither consent\nto the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on\nan older consent remove too.\n\nThe Solution was removed, or this Member removed it a moment before, as when the button is\npressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:\n`/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when\nsomeone else posted it or it was removed long enough ago that its record no longer names them:\n`/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page\notherwise. Nothing changes on any refusal.",
+        "operationId": "removeSolution",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "The Solution was removed, or already was by this Member, and `Location` is the list with `aviso=solucion-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
               }
             }
           },
@@ -3430,6 +3501,7 @@
           "editedAt",
           "votes",
           "votedByMe",
+          "solutionCount",
           "categories",
           "tags",
           "images",
@@ -3521,6 +3593,12 @@
           "slug": {
             "type": "string",
             "description": "The decorative part of its address, derived from the current title: lowercase `a` to\n`z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves\nnothing usable (ADR 0018)."
+          },
+          "solutionCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Solutions** anyone can see address it, from 0, which the page that confirms its\nremoval says.",
+            "minimum": 0
           },
           "tags": {
             "type": "array",
@@ -4160,7 +4238,8 @@
               "postedByMe",
               "hidden",
               "editedAt",
-              "problems"
+              "problems",
+              "problemCount"
             ],
             "properties": {
               "description": {
@@ -4182,6 +4261,11 @@
               "postedByMe": {
                 "type": "boolean",
                 "description": "Whether the logged-in **Member** asking posted it; false when nobody is logged in."
+              },
+              "problemCount": {
+                "type": "integer",
+                "description": "How many `problems` there are, from 0, which the page that confirms its removal says.",
+                "minimum": 0
               },
               "problems": {
                 "type": "array",

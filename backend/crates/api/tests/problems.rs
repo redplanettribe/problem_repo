@@ -612,6 +612,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "editedAt": null,
             "votes": 0,
             "votedByMe": false,
+            "solutionCount": 0,
             "categories": [],
             "tags": [],
             "images": [],

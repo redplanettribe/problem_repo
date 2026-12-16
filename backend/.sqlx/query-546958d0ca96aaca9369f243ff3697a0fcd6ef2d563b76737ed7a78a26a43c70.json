@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM solution_addresses_problem WHERE solution_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "546958d0ca96aaca9369f243ff3697a0fcd6ef2d563b76737ed7a78a26a43c70"
+}

@@ -3,12 +3,13 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId};
-use domain::problems::{CapReached, PostingCap};
+use domain::problems::{CapReached, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
-    EditSolutionRequest, PostSolutionError, PostSolutionRequest, SayItAddressesError,
-    SayItAddressesRequest, SolutionEdited, SolutionPosted, SolutionRefusal, StatementMade,
-    StatementRefusal, WithdrawStatementError, WithdrawStatementRequest,
+    EditSolutionRequest, PostSolutionError, PostSolutionRequest, RemoveSolutionError,
+    SayItAddressesError, SayItAddressesRequest, SolutionEdited, SolutionPosted, SolutionRefusal,
+    SolutionRemoved, StatementMade, StatementRefusal, WithdrawStatementError,
+    WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use time::OffsetDateTime;
@@ -18,7 +19,7 @@ use uuid::Uuid;
 
 use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
 use super::responses::{ProblemSolutionsResponse, ProposalResponse, SolutionResponse};
-use super::{edit_outcome, proposing_outcome};
+use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
@@ -41,6 +42,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read))
         .routes(routes!(edit_solution))
+        .routes(routes!(remove_solution))
 }
 
 /// The number a path names a post by, if it is one: both kinds write theirs alike (ADR 0018).
@@ -749,7 +751,7 @@ async fn of_problem(
 }
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count
-/// of Votes, in the order it was said of each. Who said it is never sent.
+/// of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
 ///
 /// A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
 /// anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
@@ -936,4 +938,91 @@ async fn at_stored_name(
         || edit_outcome::no_solution(number),
         |solution| page(number, &solution.name),
     ))
+}
+
+/// The logged-in Member removes a Solution they posted, which is erased at once, then the browser
+/// is sent to the home list.
+///
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
+/// fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
+/// The Solution's row, every statement that it addresses a Problem, whoever made it, and the
+/// Reports about it are deleted for good, whether or not it is Hidden. A record with none of its
+/// content is kept, so its number is never given again and it still counts toward the posting
+/// caps; its address answers the `404` of a number never assigned from then on. The record does
+/// not hold the Repository, which may be posted again at once, as a new Solution. Neither consent
+/// to the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on
+/// an older consent remove too.
+///
+/// The Solution was removed, or this Member removed it a moment before, as when the button is
+/// pressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:
+/// `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when
+/// someone else posted it or it was removed long enough ago that its record no longer names them:
+/// `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page
+/// otherwise. Nothing changes on any refusal.
+#[utoipa::path(
+    post,
+    path = "/{number}/remove",
+    tag = "solutions",
+    operation_id = "removeSolution",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Solution was removed, or already was by this Member, and \
+                           `Location` is the list with `aviso=solucion-eliminada`; or nothing \
+                           changed and `Location` is the login page or `/soluciones/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn remove_solution(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Response, AppError> {
+    let number = post_number(number).ok_or(AppError::NoSolution)?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(removal_outcome::log_in_first(number));
+    };
+    let member_id = member.id();
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let remover = Remover::Poster(member_id);
+    let now = OffsetDateTime::now_utc();
+    match application::remove_solution(&solutions, number, remover, now).await {
+        Ok(SolutionRemoved::Removed(removed)) => {
+            // The number and the counts, never the name, the text or the Repository: the log is
+            // not a copy of what was erased (ADR 0022).
+            tracing::info!(
+                %member_id,
+                number,
+                statements = removed.statements,
+                reports = removed.reports,
+                "a Member removed a Solution"
+            );
+            Ok(removal_outcome::removed())
+        }
+        Ok(SolutionRemoved::AlreadyRemoved) => Ok(removal_outcome::removed()),
+        Err(RemoveSolutionError::NoSolution) => Ok(removal_outcome::no_solution(number)),
+        Err(RemoveSolutionError::NoMember) => Ok(removal_outcome::log_in_first(number)),
+        Err(RemoveSolutionError::Repository(error)) => Err(error.into()),
+    }
 }

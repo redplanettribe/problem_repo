@@ -604,13 +604,12 @@ export interface paths {
         };
         /**
          * One Problem in full, by the public number its address carries (ADR 0018), with its count of
-         *     **Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed
-         *     under in the list's order, its **Tags** alphabetical by folded form, its Images in upload
-         *     order,
-         *     and, for the Member it was posted by, whether they may add one more and if not why: it is
-         *     Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
-         *     theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
-         *     fits.
+         *     **Votes** and whether the logged-in Member asking holds one, how many **Solutions** anyone can
+         *     see address it, the **Categories** it is filed under in the list's order, its **Tags**
+         *     alphabetical by folded form, its Images in upload order, and, for the Member it was posted by,
+         *     whether they may add one more and if not why: it is Hidden, it already holds three, or an upload
+         *     cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together)
+         *     or theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more fits.
          * @description A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
          *     `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
          *     hidden is never sent.
@@ -751,19 +750,19 @@ export interface paths {
         /**
          * The logged-in Member removes a Problem they posted, which is erased at once, then the
          *     browser is sent to the list.
-         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
-         *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-         *     The Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes
-         *     it has and whether or not it is Hidden, and a record with none of its text is kept, so its
-         *     number is never given again; its address answers the `404` of a number never assigned from
-         *     then on. Neither consent to the Privacy notice in force nor the absence of a block is
-         *     asked: a Blocked Member and one on an older consent remove too. The Problem was removed,
-         *     or this Member removed it a moment before, as when the button is pressed twice: `Location`
-         *     is `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.
-         *     No Problem this Member posted has the number, as when someone else posted it or it was
-         *     removed long enough ago that its record no longer names them: `/problemas/<number>`, which
-         *     shows the Problem if anyone may see it and renders the `404` page otherwise. Nothing
-         *     changes on any refusal.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
+         *     so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
+         *     row, its Votes, every statement that a Solution addresses it and the Reports about it are
+         *     deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
+         *     even one left addressing no Problem. A record with none of the Problem's text is kept, so its
+         *     number is never given again; its address answers the `404` of a number never assigned from then
+         *     on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
+         *     Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
+         *     removed it a moment before, as when the button is pressed twice: `Location` is
+         *     `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
+         *     Problem this Member posted has the number, as when someone else posted it or it was removed long
+         *     enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
+         *     if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
          */
         post: operations["removeProblem"];
         delete?: never;
@@ -1117,7 +1116,7 @@ export interface paths {
         };
         /**
          * One Solution in full, with the Problems it addresses that anyone can see, each with its count
-         *     of Votes, in the order it was said of each. Who said it is never sent.
+         *     of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
          * @description A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
          *     anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
          *     out, for the Member who posted it too.
@@ -1162,6 +1161,42 @@ export interface paths {
          *     no cap.
          */
         post: operations["editSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member removes a Solution they posted, which is erased at once, then the browser
+         *     is sent to the home list.
+         * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
+         *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
+         *     The Solution's row, every statement that it addresses a Problem, whoever made it, and the
+         *     Reports about it are deleted for good, whether or not it is Hidden. A record with none of its
+         *     content is kept, so its number is never given again and it still counts toward the posting
+         *     caps; its address answers the `404` of a number never assigned from then on. The record does
+         *     not hold the Repository, which may be posted again at once, as a new Solution. Neither consent
+         *     to the Privacy notice in force nor the absence of a block is asked: a Blocked Member and one on
+         *     an older consent remove too.
+         *
+         *     The Solution was removed, or this Member removed it a moment before, as when the button is
+         *     pressed twice: `Location` is `/?aviso=solucion-eliminada`. Nobody is logged in:
+         *     `/entrar?destino=solucion-<number>`. No Solution this Member posted has the number, as when
+         *     someone else posted it or it was removed long enough ago that its record no longer names them:
+         *     `/soluciones/<number>`, which shows the Solution if they may see it and renders the `404` page
+         *     otherwise. Nothing changes on any refusal.
+         */
+        post: operations["removeSolution"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1472,6 +1507,12 @@ export interface components {
              *     nothing usable (ADR 0018).
              */
             slug: string;
+            /**
+             * Format: int64
+             * @description How many **Solutions** anyone can see address it, from 0, which the page that confirms its
+             *     removal says.
+             */
+            solutionCount: number;
             /**
              * @description The display form of each **Tag** it carries, at most six, alphabetical by folded form:
              *     capitals and accents do not move a Tag.
@@ -1848,6 +1889,8 @@ export interface components {
             hidden: boolean;
             /** @description Whether the logged-in **Member** asking posted it; false when nobody is logged in. */
             postedByMe: boolean;
+            /** @description How many `problems` there are, from 0, which the page that confirms its removal says. */
+            problemCount: number;
             /**
              * @description The **Problems** it addresses that anyone can see, in the order it was said of each;
              *     none once they are all gone. Who said it is never sent.
@@ -3962,6 +4005,56 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    removeSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Solution was removed, or already was by this Member, and `Location` is the list with `aviso=solucion-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description The request did not come from the site itself */
             403: {

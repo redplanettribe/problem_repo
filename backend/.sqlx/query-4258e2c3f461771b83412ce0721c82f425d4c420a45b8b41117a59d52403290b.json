@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE removed_posts SET posted_by = NULL\n         WHERE kind = $1 AND posted_by IS NOT NULL AND posted_at < $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4258e2c3f461771b83412ce0721c82f425d4c420a45b8b41117a59d52403290b"
+}

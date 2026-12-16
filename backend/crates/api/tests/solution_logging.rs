@@ -1,6 +1,6 @@
 //! What posting a **Solution**, reading it, editing it, saying that it addresses another
-//! **Problem** and undoing that leave in the logs, through the router and the same subscriber the
-//! `backend` binary installs, writing to a buffer.
+//! **Problem**, undoing that and removing it leave in the logs, through the router and the same
+//! subscriber the `backend` binary installs, writing to a buffer.
 //!
 //! A binary of its own with one test: the subscriber is the test thread's default, and tracing
 //! caches per call site whether anything listens, so tests running beside it on other threads
@@ -104,12 +104,17 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     let say = "/api/v1/problems/3/solutions/1/address";
     press(&pool, &jose, say, String::new()).await;
     press(&pool, &jose, edit, edited.to_owned()).await;
+    // A Blocked Member still removes theirs; the second press finds it removed.
+    for _ in 0..2 {
+        let remove = "/api/v1/solutions/1/remove";
+        press(&pool, &jose, remove, String::new()).await;
+    }
     drop(guard);
 
     let logged = buffer.text();
     assert_eq!(
         logged.matches("request finished").count(),
-        17,
+        19,
         "every request is logged: {logged}"
     );
     for part in [
@@ -137,6 +142,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
             1,
         ),
         ("a Blocked Member's statement was refused", 1),
+        ("a Member removed a Solution", 1),
     ] {
         let lines: Vec<_> = logged
             .lines()
@@ -157,4 +163,12 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         assert_eq!(lines.len(), 1, "{message}: {logged}");
         assert!(!lines[0].contains(&jose_id), "{}", lines[0]);
     }
+    let removal = buffer
+        .lines()
+        .into_iter()
+        .find(|line| line["message"] == "a Member removed a Solution")
+        .unwrap();
+    assert_eq!(removal["number"], 1);
+    assert_eq!(removal["statements"], 1);
+    assert_eq!(removal["reports"], 0);
 }

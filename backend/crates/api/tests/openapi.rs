@@ -112,6 +112,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/session/logout",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/edit",
+            "/api/v1/solutions/{number}/remove",
         ]
     );
 }
@@ -610,17 +611,33 @@ fn the_list_and_the_search_carry_no_images() {
 }
 
 #[test]
-fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+fn removing_a_post_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
-    let remove = &document["paths"]["/api/v1/problems/{number}/remove"]["post"];
+    for kind in ["problems", "solutions"] {
+        let path = format!("/api/v1/{kind}/{{number}}/remove");
+        let remove = &document["paths"][&path]["post"];
 
-    // "Sí, eliminar" posts a form with no fields, so no body is read, as for leaving the site.
-    assert!(remove["requestBody"].is_null());
-    // A logged-out browser is sent to log in, so the cookie is not required.
-    assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
-    assert!(remove["responses"]["303"].is_object());
-    assert!(remove["responses"]["403"].is_object());
-    assert!(remove["responses"]["404"].is_object());
+        // "Sí, eliminar" posts a form with no fields, so no body is read, as for leaving the site.
+        assert!(remove["requestBody"].is_null(), "{kind}");
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
+        for status in ["303", "403", "404"] {
+            assert!(remove["responses"][status].is_object(), "{kind}: {status}");
+        }
+    }
+}
+
+#[test]
+fn the_read_of_one_post_counts_those_of_the_other_kind_and_no_list_does() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (schema, count) in [("Problem", "solutionCount"), ("Solution", "problemCount")] {
+        // The Solution's is an `allOf` of its summary and what its own page adds.
+        let one = schemas[schema].to_string();
+        assert!(one.contains(&format!("\"{count}\":{{")), "{schema}: {one}");
+        let summary = schemas[format!("{schema}Summary")].to_string();
+        assert!(!summary.contains(count), "{schema}: {summary}");
+    }
 }
 
 #[test]

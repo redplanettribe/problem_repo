@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT 1 AS \"recorded!\" FROM removed_posts\n           WHERE kind = 'problem' AND number = $1 AND posted_by = $2",
+  "query": "SELECT 1 AS \"recorded!\" FROM removed_posts\n           WHERE kind = $1 AND number = $2 AND posted_by = $3",
   "describe": {
     "columns": [
       {
@@ -12,6 +12,7 @@
     ],
     "parameters": {
       "Left": [
+        "Text",
         "Int8",
         "Uuid"
       ]
@@ -20,5 +21,5 @@
       null
     ]
   },
-  "hash": "050084b97d4a416818eea267564cb53abd69d4b166afeef0b1b1191605678a7f"
+  "hash": "e15f37b18b98d9ea9485c305be28f175e8394d6f3417d5c4c3a7ea08418a358b"
 }

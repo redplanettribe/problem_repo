@@ -11,13 +11,14 @@ use uuid::Uuid;
 use super::ports::{
     AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
     NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
-    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
-    SolutionRepository, Withdrawal,
+    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing,
+    SolutionPosting, SolutionRemoving, SolutionRepository, Withdrawal,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
-use crate::problems::{CapsInForce, StoredPosts};
+use crate::problems::{CapsInForce, Hiding, PostKind, RemovalRecord, Remover, StoredPosts};
+use crate::reports::ReportReason;
 use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A check as the fake keeps it.
@@ -267,9 +268,13 @@ impl RepositoryHosts for FakeHosts {
     }
 }
 
-/// A **Solution** as the fake keeps it, with each **Problem** it addresses, by its number, and
-/// the statement that it does.
-type KeptSolution = (NewSolution, Vec<(i64, AddressStatement)>);
+/// A **Solution** as the fake keeps it.
+struct KeptSolution {
+    number: i64,
+    solution: NewSolution,
+    /// Each **Problem** it addresses, by its number, and the statement that it does.
+    statements: Vec<(i64, AddressStatement)>,
+}
 
 /// The **Solutions** on the site, kept in memory, each with the statements of the **Problems** it
 /// addresses, and the log of statements. It can be told that the **Problem**, the **Member** or
@@ -279,8 +284,10 @@ pub struct InMemorySolutions {
     solutions: RefCell<Vec<KeptSolution>>,
     /// Who made each statement the cap counts, and when.
     logged: RefCell<Vec<(MemberId, OffsetDateTime)>>,
-    /// Who posted each **Removed** one, and when.
-    removed: Vec<(MemberId, OffsetDateTime)>,
+    /// What each **Removed** one left.
+    records: RefCell<Vec<RemovalRecord>>,
+    /// How many **Reports** are about the first **Solution**.
+    reports: Cell<u64>,
     /// When each **Solution** marked edited last was, by its number.
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
     /// The **Members** who left the site.
@@ -294,9 +301,7 @@ pub struct InMemorySolutions {
 impl InMemorySolutions {
     /// Keeps `solution`, whose poster said that it addresses the **Problem** numbered `problem`.
     pub fn with_solution(self, solution: NewSolution, problem: i64) -> Self {
-        let statement = said_by_its_poster(&solution);
-        let kept = (solution, vec![(problem, statement)]);
-        self.solutions.borrow_mut().push(kept);
+        self.store(solution, problem);
         self
     }
 
@@ -309,8 +314,8 @@ impl InMemorySolutions {
         said_at: OffsetDateTime,
     ) -> Self {
         let statement = AddressStatement { said_by, said_at };
-        if let Some((_, statements)) = self.solutions.borrow_mut().first_mut() {
-            statements.push((problem, statement));
+        if let Some(kept) = self.solutions.borrow_mut().first_mut() {
+            kept.statements.push((problem, statement));
         }
         self
     }
@@ -328,16 +333,32 @@ impl InMemorySolutions {
 
     /// Keeps the record of a **Removed** **Solution** `member_id` posted at each moment of `at`.
     pub fn with_removed_at(
-        mut self,
+        self,
         member_id: MemberId,
         at: impl IntoIterator<Item = OffsetDateTime>,
     ) -> Self {
-        self.removed
-            .extend(at.into_iter().map(|posted_at| (member_id, posted_at)));
+        for posted_at in at {
+            let record = RemovalRecord::new(
+                PostKind::Solution,
+                self.next_number(),
+                posted_at,
+                Some(member_id),
+                None,
+                Remover::Poster(member_id),
+                posted_at,
+            );
+            self.records.borrow_mut().push(record);
+        }
         self
     }
 
-    /// Takes the **Member** `member_id` off the site, for an edit.
+    /// Keeps `count` **Reports** about the first **Solution**.
+    pub fn with_reports(self, count: u64) -> Self {
+        self.reports.set(count);
+        self
+    }
+
+    /// Takes the **Member** `member_id` off the site, for an edit or a removal.
     pub fn without_member(mut self, member_id: MemberId) -> Self {
         self.departed.push(member_id);
         self
@@ -377,11 +398,16 @@ impl InMemorySolutions {
         self.solutions
             .borrow()
             .iter()
-            .map(|(solution, statements)| {
-                let problems = statements.iter().map(|(problem, _)| *problem).collect();
-                (solution.clone(), problems)
+            .map(|kept| {
+                let problems = kept.statements.iter().map(|(problem, _)| *problem);
+                (kept.solution.clone(), problems.collect())
             })
             .collect()
+    }
+
+    /// The record of each **Removed** **Solution**, in the order they were stored.
+    pub fn records(&self) -> Vec<RemovalRecord> {
+        self.records.borrow().clone()
     }
 
     /// The **Problems** the first **Solution** addresses and each statement of it, in the order
@@ -390,7 +416,7 @@ impl InMemorySolutions {
         self.solutions
             .borrow()
             .first()
-            .map(|(_, statements)| statements.clone())
+            .map(|kept| kept.statements.clone())
             .unwrap_or_default()
     }
 
@@ -399,18 +425,38 @@ impl InMemorySolutions {
         self.logged.borrow().clone()
     }
 
+    /// The number the next **Solution** takes: one never given before, a **Removed** one's
+    /// included.
+    fn next_number(&self) -> i64 {
+        let given = self.solutions.borrow().len() + self.records.borrow().len();
+        i64::try_from(given).unwrap_or(i64::MAX).saturating_add(1)
+    }
+
+    /// Stores `solution` with its poster's statement about `problem`, and answers its number.
+    fn store(&self, solution: NewSolution, problem: i64) -> i64 {
+        let number = self.next_number();
+        let statements = vec![(problem, said_by_its_poster(&solution))];
+        self.solutions.borrow_mut().push(KeptSolution {
+            number,
+            solution,
+            statements,
+        });
+        number
+    }
+
     fn existing(&self, repository: &PublicRepository, problem: i64) -> Option<ExistingSolution> {
-        (1..)
-            .zip(self.solutions.borrow().iter())
-            .find(|(_, (solution, _))| {
-                let stored = &solution.repository;
+        self.solutions
+            .borrow()
+            .iter()
+            .find(|kept| {
+                let stored = &kept.solution.repository;
                 (stored.host, stored.host_repository_id)
                     == (repository.host, repository.host_repository_id)
             })
-            .map(|(number, (_, statements))| ExistingSolution {
-                number,
+            .map(|kept| ExistingSolution {
+                number: kept.number,
                 hidden: self.hidden.get(),
-                statement: statement_of(statements, problem),
+                statement: statement_of(&kept.statements, problem),
             })
     }
 
@@ -422,9 +468,8 @@ impl InMemorySolutions {
         write: impl FnOnce(&mut Vec<(i64, AddressStatement)>) -> T,
     ) -> Option<T> {
         let mut solutions = self.solutions.borrow_mut();
-        let index = usize::try_from(number).ok()?.checked_sub(1)?;
-        let (_, statements) = solutions.get_mut(index)?;
-        (!self.hidden.get()).then(|| write(statements))
+        let kept = solutions.iter_mut().find(|kept| kept.number == number)?;
+        (!self.hidden.get()).then(|| write(&mut kept.statements))
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -497,11 +542,8 @@ impl SolutionRepository for InMemorySolutions {
             Ok(fills_site_cap) => fills_site_cap,
             Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
         };
-        let mut solutions = self.solutions.borrow_mut();
-        let statement = said_by_its_poster(solution);
-        solutions.push((solution.clone(), vec![(problem, statement)]));
         Ok(SolutionPosting::Posted {
-            number: i64::try_from(solutions.len()).unwrap_or(i64::MAX),
+            number: self.store(solution.clone(), problem),
             fills_site_cap,
         })
     }
@@ -518,10 +560,10 @@ impl SolutionRepository for InMemorySolutions {
             return Ok(SolutionEditing::NoMember);
         }
         let mut solutions = self.solutions.borrow_mut();
-        let theirs = (1..)
-            .zip(solutions.iter_mut())
-            .find(|(kept, (solution, _))| *kept == number && solution.posted_by == edited_by);
-        let Some((_, (solution, _))) = theirs else {
+        let theirs = solutions
+            .iter_mut()
+            .find(|kept| kept.number == number && kept.solution.posted_by == edited_by);
+        let Some(KeptSolution { solution, .. }) = theirs else {
             return Ok(SolutionEditing::NoSolution);
         };
         if self.hidden.get() {
@@ -538,6 +580,69 @@ impl SolutionRepository for InMemorySolutions {
         Ok(SolutionEditing::Edited)
     }
 
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<SolutionRemoving, RepositoryError> {
+        self.check()?;
+        if let Some(member_id) = remover.poster() {
+            if self.departed.contains(&member_id) {
+                return Ok(SolutionRemoving::NoMember);
+            }
+            let recorded =
+                self.records.borrow().iter().any(|record| {
+                    record.number() == number && record.posted_by() == Some(member_id)
+                });
+            if recorded {
+                return Ok(SolutionRemoving::AlreadyRemoved);
+            }
+        }
+        let mut solutions = self.solutions.borrow_mut();
+        let theirs = solutions.iter().position(|kept| {
+            kept.number == number
+                && remover
+                    .poster()
+                    .is_none_or(|poster| poster == kept.solution.posted_by)
+        });
+        let Some(index) = theirs else {
+            return Ok(SolutionRemoving::NoSolution);
+        };
+        let kept = solutions.remove(index);
+        let posted_at = kept.solution.posted_at;
+        let hiding = self
+            .hidden
+            .get()
+            .then(|| Hiding::new(ReportReason::Other, "", posted_at));
+        self.records.borrow_mut().push(RemovalRecord::new(
+            PostKind::Solution,
+            number,
+            posted_at,
+            Some(kept.solution.posted_by),
+            hiding.as_ref(),
+            remover,
+            removed_at,
+        ));
+        Ok(SolutionRemoving::Removed(RemovedSolution {
+            statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
+            reports: self.reports.take(),
+        }))
+    }
+
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.check()?;
+        for record in self.records.borrow_mut().iter_mut() {
+            if record.posted_at() < posted_before {
+                record.forget_poster();
+            }
+        }
+        Ok(())
+    }
+
     async fn counted_posts(
         &self,
         member_id: MemberId,
@@ -545,17 +650,22 @@ impl SolutionRepository for InMemorySolutions {
     ) -> Result<CountedPosts, RepositoryError> {
         self.check()?;
         let solutions = self.solutions.borrow();
+        let records = self.records.borrow();
         let posted: Vec<_> = solutions
             .iter()
-            .map(|(solution, _)| (solution.posted_by, solution.posted_at))
-            .chain(self.removed.iter().copied())
+            .map(|kept| (Some(kept.solution.posted_by), kept.solution.posted_at))
+            .chain(
+                records
+                    .iter()
+                    .map(|record| (record.posted_by(), record.posted_at())),
+            )
             .filter(|(_, posted_at)| *posted_at > after)
             .collect();
         Ok(CountedPosts {
             across_the_site: posted.iter().map(|(_, posted_at)| *posted_at).collect(),
             by_the_member: posted
                 .iter()
-                .filter(|(posted_by, _)| *posted_by == member_id)
+                .filter(|(posted_by, _)| *posted_by == Some(member_id))
                 .map(|(_, posted_at)| *posted_at)
                 .collect(),
         })

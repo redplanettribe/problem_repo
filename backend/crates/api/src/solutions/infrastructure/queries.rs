@@ -84,6 +84,18 @@ pub async fn of_problem(
     .await
 }
 
+/// How many Solutions [`of_problem`] answers for the **Problem** `problem_id`.
+pub async fn count_of_problem(pool: &PgPool, problem_id: Uuid) -> Result<i64, sqlx::Error> {
+    visible_solutions!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND EXISTS (SELECT 1 FROM solution_addresses_problem
+                WHERE solution_id = solutions.id AND problem_id = $1)",
+        problem_id,
+    ))
+    .fetch_one(pool)
+    .await
+}
+
 /// Locks the Solution numbered `number` while anyone can see it, until `transaction` ends, and
 /// answers its id. A hide or a removal under way is waited for, and so is anything else being
 /// said of it, so that its statements may be counted.

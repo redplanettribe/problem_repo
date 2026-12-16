@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::{CountedPosts, REPEAT_WINDOW};
-use crate::problems::{CapReached, CapsInForce, PostingCap};
+use crate::problems::{CapReached, CapsInForce, PostingCap, Remover};
 use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A public **Repository**, as its host describes it.
@@ -302,6 +302,30 @@ pub enum SolutionEditing {
     NoMember,
 }
 
+/// What went with a **Solution** that was removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedSolution {
+    /// How many statements said that it addresses a **Problem**, a **Hidden** one included,
+    /// deleted with it whoever made them.
+    pub statements: u64,
+    /// How many **Reports** were about it, deleted with it.
+    pub reports: u64,
+}
+
+/// What became of a removal handed to [`SolutionRepository::remove`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolutionRemoving {
+    /// The **Solution** was deleted with its statements and **Reports**, and its record stored.
+    Removed(RemovedSolution),
+    /// Nothing changed: the **Member** removing already removed it, and its record still names
+    /// them, as when "Sí, eliminar" is pressed twice.
+    AlreadyRemoved,
+    /// Nothing changed: no **Solution** this remover may remove has the number.
+    NoSolution,
+    /// Nothing changed: the **Member** left the site.
+    NoMember,
+}
+
 /// Where **Solutions** are kept, with the **Problems** each addresses.
 #[expect(
     async_fn_in_trait,
@@ -348,6 +372,30 @@ pub trait SolutionRepository {
         text: Option<&SolutionText>,
         edited_at: OffsetDateTime,
     ) -> Result<SolutionEditing, RepositoryError>;
+
+    /// Erases the **Solution** numbered `number`, if `remover` may remove it, at `removed_at` (ADR
+    /// 0022): its row, every statement that it addresses a **Problem**, whoever made it, and its
+    /// **Reports** are deleted and its record, as
+    /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one step,
+    /// so the number is never reused and nothing of its content is left. The record does not hold
+    /// its **Repository**, which may be posted again at once.
+    ///
+    /// A **Member** may remove only a **Solution** they posted, **Hidden** or not; a number whose
+    /// record still names them answers [`SolutionRemoving::AlreadyRemoved`]. A maintainer may
+    /// remove any **Solution**, posted by a Member or by nobody.
+    async fn remove(
+        &self,
+        number: i64,
+        remover: Remover,
+        removed_at: OffsetDateTime,
+    ) -> Result<SolutionRemoving, RepositoryError>;
+
+    /// Clears the poster on the record of every **Removed** **Solution** posted before
+    /// `posted_before`. The records themselves stay, and each keeps its number taken (ADR 0018).
+    async fn forget_posters_before(
+        &self,
+        posted_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 
     /// When each **Solution** posted after `after` was posted, across the site and by the
     /// **Member** `member_id`, **Hidden** ones and the records of **Removed** ones included:

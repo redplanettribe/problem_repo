@@ -31,8 +31,9 @@ pub enum RemoveProblemError {
 }
 
 /// `remover` erases the **Problem** numbered `number` at `now` (spec #249, ADR 0022): its
-/// title, description, **Place**, **Votes** and **Reports** are deleted at once, and a record
-/// with no content is left, as [`RemovalRecord::new`](crate::problems::RemovalRecord::new)
+/// title, description, **Place**, **Votes** and **Reports** are deleted at once, with every
+/// statement that a **Solution** addresses it, while each Solution stays, and a record with no
+/// content is left, as [`RemovalRecord::new`](crate::problems::RemovalRecord::new)
 /// builds it. Its address answers like a number never assigned from then on (ADR 0018).
 ///
 /// Its **Images** go with it (spec #281, "Storing"): their rows in the same step, then, once
