@@ -145,8 +145,15 @@ async fn erase_what_is_kept_of(
     sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
         .execute(&mut *connection)
         .await?;
-    // After the Votes, as the removal of a Problem takes the two, so neither ends the other.
-    forget_who_said_what_addresses_what(connection, member_id).await?;
+    // After the Votes, the order in which the removal of a Problem locks the two, so that a
+    // removal and a leave at once never deadlock over them.
+    clear_who_made_their_statements(connection, member_id).await?;
+    sqlx::query!("DELETE FROM address_statements WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query!("DELETE FROM repository_checks WHERE member_id = $1", id)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query!("DELETE FROM members WHERE id = $1", id)
         .execute(&mut *connection)
         .await?;
@@ -162,10 +169,8 @@ async fn erase_what_is_kept_of(
 }
 
 /// Keeps every statement the **Member** made that a **Solution** **addresses** a **Problem**, as
-/// said by nobody, so no Member may undo it, and deletes their rows of the log of statements and
-/// their checks of **Repositories**. The references do the same for an older release, which does
-/// not know these tables.
-async fn forget_who_said_what_addresses_what(
+/// said by nobody, so no Member may undo it.
+async fn clear_who_made_their_statements(
     connection: &mut PgConnection,
     member_id: MemberId,
 ) -> Result<(), sqlx::Error> {
@@ -185,12 +190,6 @@ async fn forget_who_said_what_addresses_what(
     )
     .execute(&mut *connection)
     .await?;
-    sqlx::query!("DELETE FROM address_statements WHERE member_id = $1", id)
-        .execute(&mut *connection)
-        .await?;
-    sqlx::query!("DELETE FROM repository_checks WHERE member_id = $1", id)
-        .execute(&mut *connection)
-        .await?;
     Ok(())
 }
 

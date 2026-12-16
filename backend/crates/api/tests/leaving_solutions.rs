@@ -3,8 +3,9 @@
 //! posted by nobody, and so does what they said a **Solution** addresses, which nobody may undo
 //! any more, not even them once they come back as a new **Member**.
 //!
-//! The tables are read only for what shows nowhere else: that no row names who left. The leave
-//! itself is in `leave.rs`, with how it is applied again after a restore.
+//! The tables are read only for what shows nowhere else: that no row names who left, and the order
+//! in which a leave and a removal lock the statements. The leave itself is in `leave.rs`, with how
+//! it is applied again after a restore.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -223,8 +224,8 @@ async fn one_who_comes_back_is_not_the_poster_and_neither_edits_nor_removes_it(p
     assert_eq!(read(&pool, "solutions/2", None).await, nobodys);
 }
 
-// Every write that takes several statements takes them in one order, so that a Member leaving and
-// a post being removed wait for each other and neither is ended by Postgres as a deadlock.
+// Every write that takes several statements takes them in one order, so that a leave and a removal
+// that meet over the same ones wait for each other and Postgres ends neither as a deadlock.
 
 /// Runs `write`, which takes the three statements stored, while another transaction holds the
 /// first of them in the order of their key, and asserts that it waits for that one before it

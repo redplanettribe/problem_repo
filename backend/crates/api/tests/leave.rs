@@ -888,24 +888,29 @@ async fn reapplying_a_leave_to_a_restored_backup_deletes_the_members_votes_again
 /// A **Solution** posted by the **Member** `member`, who said that it addresses `problem`, beside
 /// a check of a **Repository** and a row of the log of statements, both theirs.
 async fn a_solution_posted_by(pool: &PgPool, member: &LoggedIn, problem: Uuid) {
+    let id = member.member.id().as_uuid();
+    sqlx::query(
+        "WITH solution AS (
+             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
+                                    created_at, updated_at)
+             SELECT 'github.com', count(*) + 1, 'otra/mapa', 'Mapa', 'Muestra.', $1, now(), now()
+             FROM solutions
+             RETURNING id
+         )
+         INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+         SELECT id, $2, $1, now() FROM solution",
+    )
+    .bind(id)
+    .bind(problem)
+    .execute(pool)
+    .await
+    .unwrap();
     for insert in [
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', count(*) + 1, 'otra/mapa', 'Mapa', 'Muestra.', $1, now(), now()
-         FROM solutions WHERE $2::uuid IS NOT NULL",
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT id, $2, $1, now() FROM solutions WHERE posted_by = $1",
         "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-         SELECT $1, now(), 'github.com', 'otra/mapa' WHERE $2::uuid IS NOT NULL",
-        "INSERT INTO address_statements (member_id, said_at)
-         SELECT $1, now() WHERE $2::uuid IS NOT NULL",
+         VALUES ($1, now(), 'github.com', 'otra/mapa')",
+        "INSERT INTO address_statements (member_id, said_at) VALUES ($1, now())",
     ] {
-        sqlx::query(insert)
-            .bind(member.member.id().as_uuid())
-            .bind(problem)
-            .execute(pool)
-            .await
-            .unwrap();
+        sqlx::query(insert).bind(id).execute(pool).await.unwrap();
     }
 }
 
