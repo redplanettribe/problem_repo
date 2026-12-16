@@ -32,3 +32,5 @@ Art. 15 LOPDP accepts either deleting data or making it permanently unrecognisab
   The Operator's log of emailed requests keeps the date received, the right asked for, the date answered, the outcome and the Member's id, never the email address or the username.
 - A Member who cannot log in asks by email, and the Operator runs `backend member leave --username <name>`, which calls the same use case as the button.
 - Amended 2026-12-11: when the Member who leaves was **Blocked**, a keyed hash of each of their Logins also outlives them, so that the block does ([ADR 0020](0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
+- Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): the **Solutions** a Member posted stay, posted by nobody, as their **Problems** do.
+  What they said a **Solution** addresses stays too, said by nobody, so only a maintainer can take it back; their checks of **Repositories** and their rows of the log of statements are deleted in the same transaction.

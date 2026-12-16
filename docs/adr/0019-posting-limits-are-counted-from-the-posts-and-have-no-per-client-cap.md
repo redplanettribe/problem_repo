@@ -53,3 +53,10 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   A row of the log holds the Member and the time and never the Tag; it is written in the transaction that posts or edits, where the cap is judged, so a form that would pass the cap is refused whole and creates nothing.
   The hourly cleanup deletes the rows older than a day, and a Member who leaves takes their rows with them.
   Of two Members who type the same new Tag at once, one creates it and the other reuses it, and only the first is counted.
+- Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): a **Member** may say that a **Solution** already on the site addresses another **Problem** once a minute and 10 times a day, or 5 during their first day.
+  There is no site-wide cap, so nothing about it closes the site or emails the **Operator**.
+  The statement stored by posting a **Solution** is not counted, since the post itself is.
+  They are counted from a log, `address_statements`, as uploads and new **Tags** are, and not from the statements: the Member who made one can undo it, which deletes its row, so a loop of saying and undoing would never meet the cap.
+  A row of the log holds the Member and the time, and neither the **Solution** nor the **Problem**; it is written in the transaction that stores the statement, where the cap is judged, so a refused one is never counted and an undone one still is.
+  The hourly cleanup deletes the rows a day old, and a Member who leaves takes theirs with them.
+  The checks of **Repositories** have a cap of their own, 20 a day, decided in [ADR 0025](0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md).

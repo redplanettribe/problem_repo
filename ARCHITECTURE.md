@@ -14,7 +14,7 @@ The backend is sliced by feature, and each feature has up to four layers:
 |---|---|---|---|
 | `domain` | Entities, value objects and their invariants | nothing | `domain` |
 | `application` | Use cases and the port traits they need | `domain` | `domain` |
-| `infrastructure` | Implementations of ports (sqlx for storage, the sender of a **Login code**, the object store for pictures and their cleaner), read queries and their read models | the inner layers | `api` |
+| `infrastructure` | Implementations of ports (sqlx for storage, the sender of a **Login code**, the object store for pictures and their cleaner, what asks a **Repository's** host), read queries and their read models | the inner layers | `api` |
 | `http` | axum handlers, request and response DTOs, OpenAPI annotations | the inner layers, and the feature's `infrastructure` to call it | `api` |
 
 ```mermaid
@@ -59,6 +59,8 @@ The `solutions` feature has one too ([ADR 0025](docs/adr/0025-posting-a-solution
 
 - **`RepositoryHosts`**, which asks a **Repository's** host about it and answers that it is public, with what the host says of it, that no public one is there, or that the host could not answer.
   Its adapters are behind one enum, `HostsAdapter`, in `api`'s `solutions/infrastructure/`, which `REPOSITORY_HOSTS` selects: `Live`, the default and production's, which asks the hosts' own APIs over the HTTP client the SES sender uses; and `Sample`, invented **Repositories** that answer with no network, for `just dev`, `just prod-local` and the tests.
+  A request goes to a constant address of the host's API and carries only the path, which `RepositoryAddress` has read and held to its pattern: never an address a **Member** typed.
+  The `domain` crate's tests use `FakeHosts`.
 
 ## Folder map
 
@@ -1241,6 +1243,7 @@ frontend/
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
 | A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and a **Public page's** reads list a **Member's** **Hidden** **Problems** and **Solutions** only to them, and the list and the read of one **Problem** say whether they hold a **Vote** on it; never a cookie or a session |
+| A type or a rule every kind of post shares, such as a hide or a posting cap | `crates/domain/src/problems/`, taking a `PostKind` where the kinds differ, re-exported from its `mod.rs` |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | A piece of an adapter that several features' adapters use, such as signing a request to AWS | `crates/api/src/<piece>.rs`, as `sigv4.rs`, under the same rules as a feature's `infrastructure` |

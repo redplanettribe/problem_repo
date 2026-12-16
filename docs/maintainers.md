@@ -52,6 +52,8 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend solution unhide --number <n>` | Shows a **Hidden** **Solution** again |
 | `backend solution remove --number <n> --reason <reason>` | [Removes a **Solution**](#a-request-to-remove-a-solution), which erases it and cannot be taken back |
 | `backend solution stop-addressing --number <n> --problem <n>` | [Takes one **Solution** off one **Problem**](#a-report-about-a-solution-on-the-wrong-problem), whoever said that it addresses it |
+| `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day, one list for each kind |
+| `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
 | `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
@@ -117,6 +119,30 @@ To keep a **Repository** off the site, leave its **Solution** **Hidden** instead
 The log line holds the number, the reason and how many statements and **Reports** went with it, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
+
+### A Report about a Solution
+
+The email of a **Report** and `backend report list` say whether it is about a **Problem** or a **Solution**, and the two are numbered apart, so check the kind before using the number.
+Choose by what is wrong:
+
+- **The Solution itself breaks the Posting rules**, in its name, its description or where its links lead: [hide it](#hiding-a-solution), which meets [the legal clock](#moderation), and [remove it](#a-request-to-remove-a-solution) when the data in it has to be erased.
+- **The Solution is fine but does not address the Problem**: [take it off that Problem](#a-report-about-a-solution-on-the-wrong-problem) and leave both posts.
+- **Its Repository is not open source**: [see below](#a-repository-that-is-not-open-source).
+- **It is one of many by the same Member**: [block them](#blocking-a-member) with `--hide-posts`, which hides their **Solutions** too.
+
+### A Repository that is not open source
+
+The site checks only that a **Repository** is public, and only when its **Solution** is proposed ([ADR 0025](adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)).
+The licence it shows is the host's guess at that moment, and none shown means only that the host reported none, as Codeberg never does.
+So a **Report** that a **Solution** is not open source is checked by hand:
+
+1. Open the **Repository** and read its licence file and its README.
+   No licence at all means nobody may reuse the code, however public it is.
+2. When it is not open source, or the **Repository** is now private, gone or something else, hide the **Solution** with the reason `other` and a note that says what you found.
+   Hiding rather than removing keeps the **Repository** from being posted again, and can be undone.
+3. If its makers add a licence later, show it again with `backend solution unhide`.
+   The licence the site shows stays the one stored when it was posted: nothing updates it, and the **Repository** cannot be edited.
+   To correct it, the **Solution** has to be removed and posted again.
 
 ### A Report about a Solution on the wrong Problem
 
@@ -279,9 +305,12 @@ The **Reports** about a **Removed** **Problem** or **Solution** are deleted with
 ### When the site closes posting
 
 The whole site takes 60 **Problems** an hour and 200 a day ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
-The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post until the window rolls over, while reading and **Reports** stay open.
+The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post one until the window rolls over, while reading and **Reports** stay open.
+**Solutions** have the same two caps, counted apart, and their email is "El sitio llegó a su límite de soluciones": either kind can close while the other stays open, and saying that a **Solution** already on the site addresses a **Problem** stays open too.
 The email is sent once per cap reached, and nothing is lost if it fails.
 If the flood is abuse, hide what should not be there and block who posted it, as below.
+
+Two more limits are each **Member's** alone, so neither closes the site nor emails the **Operator**: saying that a **Solution** already on the site addresses another **Problem**, 10 times a day, 5 on their first day and once a minute, counted from the log `address_statements`, so one they undid still counts; and 20 checks of a **Repository** a day, counted from `repository_checks` whatever the host answered.
 
 A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
@@ -289,6 +318,41 @@ Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so not
 Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
 The upload that reaches either is kept, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de fotos"; then nobody can add an **Image** or set an **Avatar** until the window rolls over, while posting, reading and removing an **Avatar** or deleting an **Image** stay open.
 If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide the Problems](#hiding-a-problem) they are on, and block who uploaded them.
+
+### When the hosts of Repositories stop answering
+
+Proposing a **Solution** asks GitHub, GitLab.com or Codeberg about its **Repository**, with no account, so each host limits us by the address production calls from.
+When a host does not answer, the **Member** is told that the **Repository** could not be checked (`repositorio-sin-respuesta`) and nothing is posted; everything else on the site goes on, the other two hosts included.
+
+| Host | Requests without an account, as documented or answered on 2026-12-16 |
+|---|---|
+| GitHub | [60 an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+| GitLab.com | [60 an hour](https://docs.gitlab.com/user/gitlab_com/rate_limits/), and 500 a minute; its answers count the second |
+| Codeberg | 2,000 every 10 minutes, as its answers say |
+
+A check takes one request, or two when the **Repository** was renamed.
+The site-wide cap lets 60 **Solutions** an hour through and a check need not end in a post, so a busy hour can spend GitHub's or GitLab.com's allowance.
+
+Every check logs "the check of a Repository ended", in Sevalla's runtime logs, with the `host`, the `outcome`, `duration_ms` and `allowance_left`, the requests the host says are left; never the path.
+One whose `outcome` is "could not answer" is a warning, with the `reason`:
+
+- **"its limit is spent"**: the host is not asked again before the time it names, or for a minute when it names none, and the checks meanwhile are refused without a request.
+  Wait: it opens by itself.
+  Do not restart the application to hurry it, since a restart forgets the wait, and GitHub bans who goes on asking.
+- **"it did not answer in time"**, **"it cannot be reached"** or a status: the host is slow or down.
+  Look at its status page and wait.
+- **"its answer cannot be read"** or **a redirect**, again and again: the host changed its API, and the adapter needs a fix.
+
+To learn whether strangers share the address production calls from, compare `allowance_left` in two checks of GitHub within the same hour: when it fell by more than the requests we made in between, they do.
+GitLab.com's number cannot tell, since it counts the limit of a minute.
+
+When a limit runs out often, the way out is a token, which the host counts by its own account: GitHub and GitLab.com both document 5,000 requests an hour with one.
+The site cannot use one today, so it is a change to make and not a setting:
+
+1. Open an issue, since [ADR 0025](adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md) says the calls are anonymous and has to be amended.
+2. Create the token under an account of the org, not a person's, able to read public **Repositories** and nothing else.
+   One that can do more would do more harm if it leaked.
+3. Send it from `live_hosts.rs`, to its own host alone, read from a secret environment variable that Terraform sets before the code reads it ([ADR 0007](adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
 
 ### Hiding a Problem
 
@@ -567,7 +631,7 @@ What this cannot repair:
 - A **Problem** or a **Solution** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
   Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` or `backend solution remove` then answers that no post has its number rather than that it is already **Removed**.
 - A **Problem** or a **Solution** posted after the backup and never removed is lost with the restore, and its number can be given again.
-- A statement that a **Solution** addresses a **Problem**, undone since the backup, returns with it: delete it again with `backend solution stop-addressing`.
+- A statement that a **Solution** addresses a **Problem**, undone by its **Member** or deleted by a maintainer since the backup, returns with it, and no list names it: delete it again with `backend solution stop-addressing` when the Operator knows of it.
 - A picture uploaded after the backup is lost: an **Image** added since, and an **Avatar** set since, whose **Member** is shown with the **Avatar** the backup holds when its object is still stored, and with none otherwise.
   Its object has no row any more, and the hourly cleanup deletes it; nothing can bring it back, since the bucket has no backup.
 - A picture deleted after the backup does not come back either: its object is gone, and step 9 drops the row the backup brought back.
@@ -589,7 +653,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 
 `backend serve` runs the cleanup when it starts and every hour after.
 Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
-Its step for the checks of **Repositories** deletes those a day old or more, which no cap counts any more.
+Its step for **Solutions** deletes the checks of **Repositories** and the rows of the log of statements a day old or more, which no cap counts any more; the statements themselves stay.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

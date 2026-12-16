@@ -28,3 +28,5 @@ Every block carries a review date and lapses on it unless a maintainer renews it
   Unblocking is by Username while they are a Member, and by email address, hashed with the key, once they have left.
 - A block targets a Login, never a person: someone Blocked who logs in with a different email address is a different Login and is not Blocked.
   The login limits of [ADR 0015](0015-login-limits-are-counted-in-postgres-and-bound-to-the-browser.md) and the first-day posting cap are what slow that down.
+- Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): a Blocked Member is refused checking a **Repository**, posting or editing a **Solution** and saying that one addresses a **Problem**, and may still remove a **Solution** they posted and undo what they said one addresses, since both only take something off the site.
+  Hiding everything they posted covers their **Solutions**, and leaves what they said about other people's.
