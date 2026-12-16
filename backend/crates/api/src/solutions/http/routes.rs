@@ -18,11 +18,15 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
-use super::responses::{ProblemSolutionsResponse, ProposalResponse, SolutionResponse};
+use super::responses::{
+    ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
+    PublicPageSolutionsResponse, SolutionResponse,
+};
 use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
-use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
+use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_owner};
 use crate::problems::{self, problem_number};
 use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository, PgSolutionRepository};
 
@@ -43,6 +47,12 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
+}
+
+/// The routes of the Solutions a **Member** posted, relative to where `app` nests them: beside
+/// the Members feature's, as those of their **Problems** are (ADR 0021).
+pub fn public_page_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(public_page_solutions))
 }
 
 /// The number a path names a post by, if it is one: both kinds write theirs alike (ADR 0018).
@@ -748,6 +758,89 @@ async fn of_problem(
         _ => None,
     };
     Ok(Json(ProblemSolutionsResponse::new(listed, proposing)))
+}
+
+/// The second list of a Member's Public page, by their Username in any capitals and accents
+/// (ADR 0013): the Username as typed and folded, the key of their Avatar if they have one, whether
+/// the logged-in Member asking is that Member, one page of the Solutions they posted, newest
+/// first, each with its excerpt and whether it is Hidden, and how many Problems they posted, which
+/// the page's other read lists.
+///
+/// A Solution they only said addresses a Problem is not among them. Their Hidden posts are listed
+/// and counted only to the Member themselves. A Member who posted none has an empty page. Nothing
+/// else about the Member is sent. Paging is the list of Problems', by offset.
+#[utoipa::path(
+    get,
+    path = "/members/{username}/solutions",
+    tag = "solutions",
+    operation_id = "readPublicPageSolutions",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("username" = String, Path, description = "The Member's Username, in any capitals and accents"),
+        PageParams,
+    ),
+    responses(
+        (
+            status = OK,
+            description = "The Solutions the Member posted",
+            body = PublicPageSolutionsResponse,
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Member has this Username, as once they left the site, or it could \
+                           not be one",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn public_page_solutions(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    typed: Result<Path<String>, PathRejection>,
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> Result<Json<PublicPageSolutionsResponse>, AppError> {
+    let Path(typed) = typed.map_err(|_| AppError::NoMember)?;
+    let Query(params) = params?;
+    let page = PageRequest::try_from(params)?;
+    let owner = public_page_owner(&state.pool, typed).await?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let listed = infrastructure::posted_by_member(
+        &state.pool,
+        owner.id,
+        page.limit(),
+        page.offset(),
+        reader,
+    )
+    .await?;
+    let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
+    let problems = problems::count_posted_by_member(&state.pool, owner.id, reader).await?;
+    let items = listed
+        .into_iter()
+        .map(PublicPageSolutionResponse::from)
+        .collect();
+    let is_me = reader == Some(owner.id);
+    Ok(Json(PublicPageSolutionsResponse::new(
+        &owner.username,
+        owner.avatar.as_ref(),
+        is_me,
+        // Guarded twice, as the list of their Problems guards it.
+        is_me && count.any_hidden,
+        problems.total,
+        Page::new(page, items, count.total),
+    )))
 }
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count

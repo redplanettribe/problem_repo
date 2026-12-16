@@ -3,7 +3,9 @@
 //! **Repository's** host about it (ADR 0025) and keeps the answer, and the second step posts the
 //! **Solution** with it, or says that the one the **Repository** already is addresses the
 //! **Problem** too, which they may undo. Those routes, and the list of a **Problem's**
-//! **Solutions**, sit under the Problems' in `app.rs`, since a **Solution** is proposed for one.
+//! **Solutions**, sit under the Problems' in `app.rs`, since a **Solution** is proposed for one;
+//! and the list of those a **Member** posted sits under the **Member**, as their **Public page**
+//! does.
 //! Its poster edits its text, and never its **Repository**, and removes it, and a
 //! maintainer runs commands that hide one and show it again.
 //!
@@ -12,8 +14,8 @@
 //! and the old log of statements, and lets the records of **Removed** **Solutions** forget their
 //! posters.
 //! The Members feature takes from here where a login on the way to proposing a **Solution**
-//! lands, and one on the way to a **Solution's** own page, and the Problems feature how many
-//! **Solutions** a **Problem** has. The Reports feature takes the read that finds a **Solution**
+//! lands, and one on the way to a **Solution's** own page, and how many **Solutions** a **Member**
+//! posted, which the Problems feature takes too, with how many a **Problem** has. The Reports feature takes the read that finds a **Solution**
 //! among those anyone may see, and its address. The commands of `operator` are what the binary's
 //! `backend solution` subcommands call through the crate's root.
 
@@ -24,9 +26,10 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    proposing_block_path, routes, solution_number_path, solution_path, solution_routes,
+    proposing_block_path, public_page_routes, routes, solution_number_path, solution_path,
+    solution_routes,
 };
-pub use infrastructure::{HostsAdapter, by_number, count_of_problem};
+pub use infrastructure::{HostsAdapter, by_number, count_of_problem, count_posted_by_member};
 pub use operator::{
     SolutionCommandError, SolutionToHide, UnreadableSolutionCommand, hide_solution_by_number,
     solution_number_given, unhide_solution_by_number,

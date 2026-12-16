@@ -2,7 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
-use domain::members::{Member, MemberId, Username};
+use domain::members::{Member, MemberId};
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
@@ -31,7 +31,7 @@ use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::image_upload_cap_reached;
-use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_owner};
 use crate::problems::infrastructure::{
     self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
     ProblemSearchReadModel,
@@ -74,10 +74,11 @@ pub fn public_page_routes() -> OpenApiRouter<AppState> {
 /// What a **Member's** **Public page** shows, by their **Username** in any capitals and
 /// accents (ADR 0013): the Username as typed and folded, the key of their Avatar if they have
 /// one, whether the logged-in Member asking is
-/// that Member, and one page of the Problems they posted, newest first, each as the list shows
-/// it with whether it is **Hidden**.
+/// that Member, one page of the Problems they posted, newest first, each as the list shows
+/// it with whether it is **Hidden**, and how many **Solutions** they posted, which the page's
+/// other read lists.
 ///
-/// Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
+/// Their **Hidden** posts are listed and counted only to the Member themselves. A Member who
 /// posted nothing has an empty page. Nothing else about the Member is sent. Paging is the
 /// list's, by offset.
 #[utoipa::path(
@@ -122,13 +123,7 @@ async fn public_page(
     let Path(typed) = typed.map_err(|_| AppError::NoMember)?;
     let Query(params) = params?;
     let page = PageRequest::try_from(params)?;
-    // Folded by the `domain` crate, but not `Username::new`: a Member's name must still be found
-    // if a rule tightened or a list grew after they picked it, and a text that could not be a
-    // Username folds to no Member's and answers the `404` of a name nobody has.
-    let asked_for = Username::from_storage(typed);
-    let owner = member_named(&state.pool, &asked_for)
-        .await?
-        .ok_or(AppError::NoMember)?;
+    let owner = public_page_owner(&state.pool, typed).await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::posted_by_member(
         &state.pool,
@@ -139,6 +134,7 @@ async fn public_page(
     )
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
+    let solutions = solutions::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let items = problems
         .into_iter()
         .map(PublicPageProblemResponse::from)
@@ -151,6 +147,7 @@ async fn public_page(
         // visible_problems! already counts no Hidden Problem for anyone else; `is_me` guards
         // it a second time, as this field exists only to tell a Member about their own.
         is_me && count.any_hidden,
+        solutions.total,
         Page::new(page, items, count.total),
     )))
 }

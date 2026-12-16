@@ -4,8 +4,9 @@
 //!
 //! What it re-exports is its surface. Another feature asks a handler for [`CurrentMember`] and
 //! never reads a cookie or a session itself, and a feature that writes asks
-//! [`PgMemberRepository`] whether the Member may. The Problems feature finds the **Member** whose
-//! **Public page** it reads with [`member_named`].
+//! [`PgMemberRepository`] whether the Member may. The Problems and the Solutions features,
+//! each of which reads one list of a **Public page**, find the **Member** it is of with
+//! [`public_page_owner`].
 
 mod cleanup;
 mod consent;
@@ -16,13 +17,13 @@ mod operator;
 pub use cleanup::clean_up;
 pub use consent::CONSENT_VERSION;
 pub use http::{
-    CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, avatar_serving_routes, login_cookie, routes,
-    session_cookie,
+    CurrentMember, LOGIN_COOKIE, SESSION_COOKIE, avatar_serving_routes, login_cookie,
+    public_page_owner, routes, session_cookie,
 };
 pub use infrastructure::{
     BlockListKey, EmailToOperator, InvalidSesSettings, LoginToken, NoRandomness,
     PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository, RecordingSender,
-    SenderAdapter, SessionToken, insert_member, member_named,
+    SenderAdapter, SessionToken, insert_member,
 };
 pub use operator::{
     LeavesReapplied, LoginToUnblock, MemberCommandError, MemberToBlock, OperatorCommandError,

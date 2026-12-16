@@ -219,7 +219,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The Member who is logged in, with their Avatar and whether they may set one now. */
+        /**
+         * The Member who is logged in, with their Avatar, whether they may set one now and how many
+         *     Solutions they posted.
+         */
         get: operations["getCurrentMember"];
         put?: never;
         post?: never;
@@ -386,13 +389,40 @@ export interface paths {
          * What a **Member's** **Public page** shows, by their **Username** in any capitals and
          *     accents (ADR 0013): the Username as typed and folded, the key of their Avatar if they have
          *     one, whether the logged-in Member asking is
-         *     that Member, and one page of the Problems they posted, newest first, each as the list shows
-         *     it with whether it is **Hidden**.
-         * @description Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
+         *     that Member, one page of the Problems they posted, newest first, each as the list shows
+         *     it with whether it is **Hidden**, and how many **Solutions** they posted, which the page's
+         *     other read lists.
+         * @description Their **Hidden** posts are listed and counted only to the Member themselves. A Member who
          *     posted nothing has an empty page. Nothing else about the Member is sent. Paging is the
          *     list's, by offset.
          */
         get: operations["readPublicPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{username}/solutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The second list of a Member's Public page, by their Username in any capitals and accents
+         *     (ADR 0013): the Username as typed and folded, the key of their Avatar if they have one, whether
+         *     the logged-in Member asking is that Member, one page of the Solutions they posted, newest
+         *     first, each with its excerpt and whether it is Hidden, and how many Problems they posted, which
+         *     the page's other read lists.
+         * @description A Solution they only said addresses a Problem is not among them. Their Hidden posts are listed
+         *     and counted only to the Member themselves. A Member who posted none has an empty page. Nothing
+         *     else about the Member is sent. Paging is the list of Problems', by offset.
+         */
+        get: operations["readPublicPageSolutions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1311,6 +1341,12 @@ export interface components {
             consentedAt: string;
             /** @description The email address the Member logs in with. Private to the Member. */
             email: string;
+            /**
+             * Format: int64
+             * @description How many **Solutions** they posted are on the site, from 0, their **Hidden** ones
+             *     counted: what their own **Public page** counts to them.
+             */
+            solutionCount: number;
             /** @description The Username, exactly as the Member typed it. */
             username: string;
             /**
@@ -1433,6 +1469,27 @@ export interface components {
                 /**
                  * @description Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
                  *     Problem, so only they are ever sent `true`; why it was hidden is never sent.
+                 */
+                hidden: boolean;
+            })[];
+            /** Format: int32 */
+            page: number;
+            /**
+             * Format: int32
+             * @description The page size actually used, after the cap.
+             */
+            perPage: number;
+            /**
+             * Format: int64
+             * @description The number of items across every page.
+             */
+            total: number;
+        };
+        Page_PublicPageSolution: {
+            items: (components["schemas"]["SolutionSummary"] & {
+                /**
+                 * @description Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
+                 *     Solution, so only they are ever sent `true`; why it was hidden is never sent.
                  */
                 hidden: boolean;
             })[];
@@ -1816,8 +1873,8 @@ export interface components {
             wait: components["schemas"]["Wait"] | null;
         };
         /**
-         * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
-         *     of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
+         * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar**, one page
+         *     of the Problems they posted and the count of their **Solutions**, and nothing else about them: no **Votes** they cast, no join
          *     date, no mark of a block (ADR 0021).
          */
         PublicPage: {
@@ -1842,12 +1899,52 @@ export interface components {
              *     so the Member's own **Hidden** ones only to them.
              */
             problems: components["schemas"]["Page_PublicPageProblem"];
+            /**
+             * Format: int64
+             * @description How many **Solutions** they posted, from 0, as the `total` of
+             *     `/api/v1/members/{username}/solutions` counts them to the asker.
+             */
+            solutionCount: number;
             /** @description The **Username**, exactly as the Member typed it, which is how the page shows it. */
             username: string;
             /**
              * @description The **Username's** folded form, which is the page's address: lowercased, accents
              *     removed, ñ read as n.
              */
+            usernameFolded: string;
+        };
+        /**
+         * @description The second list of a **Member's** **Public page**: their **Username**, their **Avatar**, one
+         *     page of the **Solutions** they posted and the count of their **Problems**, and nothing else
+         *     about them, as `PublicPage` says nothing else (ADR 0021).
+         */
+        PublicPageSolutions: {
+            /**
+             * @description Whether any of the Solutions they posted is **Hidden**, on whatever page is asked: always
+             *     false unless `isMe`, as only they are told of their **Hidden** Solutions.
+             */
+            anyHidden: boolean;
+            /** @description The key of the Member's **Avatar**, as `PublicPage` carries it; null when they have none. */
+            avatarKey: string | null;
+            /**
+             * @description Whether the logged-in **Member** asking is the one the page is of, who alone is sent
+             *     their **Hidden** Solutions; false when nobody is logged in.
+             */
+            isMe: boolean;
+            /**
+             * Format: int64
+             * @description How many **Problems** they posted, from 0, as the `total` of
+             *     `/api/v1/members/{username}/problems` counts them to the asker.
+             */
+            problemCount: number;
+            /**
+             * @description One page of the Solutions they posted, newest first. `total` counts what the asker sees,
+             *     so the Member's own **Hidden** ones only to them.
+             */
+            solutions: components["schemas"]["Page_PublicPageSolution"];
+            /** @description The **Username**, exactly as the Member typed it. */
+            username: string;
+            /** @description The **Username's** folded form, which the page's address spells. */
             usernameFolded: string;
         };
         Ready: {
@@ -2809,6 +2906,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicPage"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Member has this Username, as once they left the site, or it could not be one */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readPublicPageSolutions: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The Member's Username, in any capitals and accents */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Solutions the Member posted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicPageSolutions"];
                 };
             };
             /** @description Invalid query parameters */

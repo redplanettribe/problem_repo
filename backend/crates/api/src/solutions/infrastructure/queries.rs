@@ -5,7 +5,8 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
+    CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProposedSolutionReadModel,
+    SolutionReadModel,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -91,6 +92,53 @@ pub async fn count_of_problem(pool: &PgPool, problem_id: Uuid) -> Result<i64, sq
         "AND EXISTS (SELECT 1 FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1)",
         problem_id,
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// At most `limit` of the Solutions `member` posted that `reader` sees, after skipping `offset`,
+/// newest first: the second list of their **Public page**. `member`'s own **Hidden** ones are
+/// among them only when `reader` is `member`. One they only said addresses a **Problem** is not.
+pub async fn posted_by_member(
+    pool: &PgPool,
+    member: MemberId,
+    limit: i64,
+    offset: i64,
+    reader: Option<MemberId>,
+) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_solutions!(to reader, query_as!(
+        SolutionReadModel,
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            COALESCE(posted_by = $1, false) AS "posted_by_me!",
+            hidden_at IS NOT NULL AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at"#,
+        "AND posted_by = $2 ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4",
+        member.as_uuid(),
+        limit,
+        offset,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// How many of the Solutions `member` posted `reader` sees, across every page of
+/// [`posted_by_member`], and whether any of those is **Hidden**: only when `reader` is `member`
+/// can it be, as nobody else sees a **Hidden** one.
+pub async fn count_posted_by_member(
+    pool: &PgPool,
+    member: MemberId,
+    reader: Option<MemberId>,
+) -> Result<PostedByMemberCountReadModel, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    visible_solutions!(to reader, query_as!(
+        PostedByMemberCountReadModel,
+        r#"SELECT count(*) AS "total!",
+            COALESCE(bool_or(hidden_at IS NOT NULL), false) AS "any_hidden!""#,
+        "AND posted_by = $2",
+        member.as_uuid(),
     ))
     .fetch_one(pool)
     .await

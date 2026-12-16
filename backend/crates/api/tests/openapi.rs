@@ -90,6 +90,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me/leave",
             "/api/v1/members",
             "/api/v1/members/{username}/problems",
+            "/api/v1/members/{username}/solutions",
             "/api/v1/problems",
             "/api/v1/problems/categories",
             "/api/v1/problems/posting",
@@ -803,32 +804,65 @@ fn the_read_of_one_problem_says_whether_the_reader_posted_it_and_when_it_was_edi
 }
 
 #[test]
-fn the_public_pages_read_takes_a_username_and_a_page_and_the_session_cookie_without_needing_one() {
+fn a_public_pages_reads_take_a_username_and_a_page_and_the_session_cookie_without_needing_one() {
     let document = document();
-    let read = &document["paths"]["/api/v1/members/{username}/problems"]["get"];
-    let parameters: Vec<(&str, &str)> = read["parameters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|parameter| {
-            (
-                parameter["name"].as_str().unwrap(),
-                parameter["in"].as_str().unwrap(),
-            )
-        })
-        .collect();
+    for (list, schema) in [
+        ("problems", "PublicPage"),
+        ("solutions", "PublicPageSolutions"),
+    ] {
+        let path = format!("/api/v1/members/{{username}}/{list}");
+        let read = &document["paths"][&path]["get"];
+        let parameters: Vec<(&str, &str)> = read["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter["name"].as_str().unwrap(),
+                    parameter["in"].as_str().unwrap(),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            parameters,
+            [
+                ("username", "path"),
+                ("page", "query"),
+                ("perPage", "query")
+            ],
+            "{list}"
+        );
+        assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+        assert!(read["responses"]["400"].is_object(), "{list}");
+        assert!(read["responses"]["404"].is_object(), "{list}");
+    }
+}
+
+#[test]
+fn a_public_pages_solutions_carry_whose_they_are_the_count_of_problems_and_a_page_of_cards() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
 
     assert_eq!(
-        parameters,
-        [
-            ("username", "path"),
-            ("page", "query"),
-            ("perPage", "query")
-        ]
+        schemas["PublicPageSolutions"]["required"],
+        json!([
+            "username",
+            "usernameFolded",
+            "avatarKey",
+            "isMe",
+            "anyHidden",
+            "problemCount",
+            "solutions"
+        ])
     );
-    assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
-    assert!(read["responses"]["400"].is_object());
-    assert!(read["responses"]["404"].is_object());
+    let item = &schemas["Page_PublicPageSolution"]["properties"]["items"]["items"]["allOf"];
+    assert_eq!(item[0]["$ref"], "#/components/schemas/SolutionSummary");
+    assert_eq!(item[1]["required"], json!(["hidden"]));
 }
 
 #[test]
@@ -845,6 +879,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
             "avatarKey",
             "isMe",
             "anyHidden",
+            "solutionCount",
             "problems"
         ])
     );
@@ -866,7 +901,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
 }
 
 #[test]
-fn the_current_member_carries_their_avatar_and_whether_they_may_set_one() {
+fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_solutions_count() {
     let document = document();
     let schemas = &document["components"]["schemas"];
     let member = &schemas["CurrentMember"];
@@ -874,6 +909,7 @@ fn the_current_member_carries_their_avatar_and_whether_they_may_set_one() {
 
     assert!(required.contains(&json!("avatarKey")));
     assert!(required.contains(&json!("avatarSetting")));
+    assert!(required.contains(&json!("solutionCount")));
     assert_eq!(
         member["properties"]["avatarKey"]["type"],
         json!(["string", "null"])

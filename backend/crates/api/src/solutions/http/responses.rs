@@ -1,3 +1,4 @@
+use domain::members::{AvatarKey, Username};
 use domain::problems::CapReached;
 use domain::solutions::application::{ProposingCap, ProposingState};
 use domain::text;
@@ -6,6 +7,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::http::pagination::Page;
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::problems::AddressedProblemReadModel;
@@ -259,6 +261,80 @@ impl From<SolutionReadModel> for ProblemSolutionResponse {
     fn from(solution: SolutionReadModel) -> Self {
         Self {
             may_withdraw: solution.may_withdraw,
+            summary: SolutionSummaryResponse::from(solution),
+        }
+    }
+}
+
+/// The second list of a **Member's** **Public page**: their **Username**, their **Avatar**, one
+/// page of the **Solutions** they posted and the count of their **Problems**, and nothing else
+/// about them, as `PublicPage` says nothing else (ADR 0021).
+// Named `PublicPageSolutions` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PublicPageSolutions)]
+pub struct PublicPageSolutionsResponse {
+    /// The **Username**, exactly as the Member typed it.
+    pub username: String,
+    /// The **Username's** folded form, which the page's address spells.
+    pub username_folded: String,
+    /// The key of the Member's **Avatar**, as `PublicPage` carries it; null when they have none.
+    #[schema(required = true)]
+    pub avatar_key: Option<String>,
+    /// Whether the logged-in **Member** asking is the one the page is of, who alone is sent
+    /// their **Hidden** Solutions; false when nobody is logged in.
+    pub is_me: bool,
+    /// Whether any of the Solutions they posted is **Hidden**, on whatever page is asked: always
+    /// false unless `isMe`, as only they are told of their **Hidden** Solutions.
+    pub any_hidden: bool,
+    /// How many **Problems** they posted, from 0, as the `total` of
+    /// `/api/v1/members/{username}/problems` counts them to the asker.
+    #[schema(minimum = 0)]
+    pub problem_count: i64,
+    /// One page of the Solutions they posted, newest first. `total` counts what the asker sees,
+    /// so the Member's own **Hidden** ones only to them.
+    pub solutions: Page<PublicPageSolutionResponse>,
+}
+
+impl PublicPageSolutionsResponse {
+    pub fn new(
+        username: &Username,
+        avatar: Option<&AvatarKey>,
+        is_me: bool,
+        any_hidden: bool,
+        problem_count: i64,
+        solutions: Page<PublicPageSolutionResponse>,
+    ) -> Self {
+        Self {
+            username: username.as_typed().to_owned(),
+            username_folded: username.folded().to_owned(),
+            avatar_key: avatar.map(|key| key.as_str().to_owned()),
+            is_me,
+            any_hidden,
+            problem_count,
+            solutions,
+        }
+    }
+}
+
+/// A **Solution** as a **Public page** lists it: as every list shows it, and whether a maintainer
+/// hid it.
+// Named `PublicPageSolution` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = PublicPageSolution)]
+pub struct PublicPageSolutionResponse {
+    #[serde(flatten)]
+    pub summary: SolutionSummaryResponse,
+    /// Whether a maintainer hid it. Only the Member it was posted by is sent a **Hidden**
+    /// Solution, so only they are ever sent `true`; why it was hidden is never sent.
+    pub hidden: bool,
+}
+
+impl From<SolutionReadModel> for PublicPageSolutionResponse {
+    fn from(solution: SolutionReadModel) -> Self {
+        Self {
+            hidden: solution.hidden,
             summary: SolutionSummaryResponse::from(solution),
         }
     }

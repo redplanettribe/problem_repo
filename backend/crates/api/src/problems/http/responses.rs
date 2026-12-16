@@ -529,8 +529,8 @@ pub struct ProblemListResponse {
     pub tag: Option<String>,
 }
 
-/// What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
-/// of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
+/// What a **Member's** **Public page** shows: their **Username**, their **Avatar**, one page
+/// of the Problems they posted and the count of their **Solutions**, and nothing else about them: no **Votes** they cast, no join
 /// date, no mark of a block (ADR 0021).
 // Named `PublicPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
@@ -553,6 +553,10 @@ pub struct PublicPageResponse {
     /// Whether any of the Problems they posted is **Hidden**, on whatever page is asked: always
     /// false unless `isMe`, as only they are told of their **Hidden** Problems.
     pub any_hidden: bool,
+    /// How many **Solutions** they posted, from 0, as the `total` of
+    /// `/api/v1/members/{username}/solutions` counts them to the asker.
+    #[schema(minimum = 0)]
+    pub solution_count: i64,
     /// One page of the Problems they posted, newest first. `total` counts what the asker sees,
     /// so the Member's own **Hidden** ones only to them.
     pub problems: Page<PublicPageProblemResponse>,
@@ -564,6 +568,7 @@ impl PublicPageResponse {
         avatar: Option<&AvatarKey>,
         is_me: bool,
         any_hidden: bool,
+        solution_count: i64,
         problems: Page<PublicPageProblemResponse>,
     ) -> Self {
         Self {
@@ -572,6 +577,7 @@ impl PublicPageResponse {
             avatar_key: avatar.map(|key| key.as_str().to_owned()),
             is_me,
             any_hidden,
+            solution_count,
             problems,
         }
     }

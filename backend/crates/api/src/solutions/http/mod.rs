@@ -15,4 +15,4 @@ mod routes;
 
 pub use address::{solution_number_path, solution_path};
 pub use proposing_outcome::proposing_block_path;
-pub use routes::{routes, solution_routes};
+pub use routes::{public_page_routes, routes, solution_routes};

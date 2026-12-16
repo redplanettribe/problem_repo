@@ -18,9 +18,9 @@ pub struct CheckedRepositoryReadModel {
 }
 
 /// A **Solution** as a read query returns it: the columns of its row, with no rule checked. The
-/// reads of one and of a **Problem's** share it; the latter is nobody's read, so its
-/// `posted_by_me` and `hidden` are false whoever asks, and it sends neither, while `may_withdraw`
-/// is the latter's alone.
+/// reads of one, of a **Problem's** and of a **Member's** share it; a **Problem's** is nobody's
+/// read, so its `posted_by_me` and `hidden` are false whoever asks, and it sends neither, while
+/// `may_withdraw` is that one's alone.
 #[derive(Debug)]
 pub struct SolutionReadModel {
     pub id: Uuid,
@@ -41,15 +41,24 @@ pub struct SolutionReadModel {
     pub posted_by: Option<String>,
     /// Whether the **Member** reading posted it; false for nobody.
     pub posted_by_me: bool,
-    /// Whether a maintainer hid it, which only its poster's read of it can show.
+    /// Whether a maintainer hid it, which only its poster's reads can show.
     pub hidden: bool,
     /// Whether the **Member** reading may withdraw that it addresses the **Problem** it is
-    /// listed on; false in the read of one.
+    /// listed on; false in every other read.
     pub may_withdraw: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     /// When its poster last edited it; `None` when they never did.
     pub edited_at: Option<OffsetDateTime>,
+}
+
+/// What a **Public page** counts of the **Solutions** a **Member** posted, across every page.
+#[derive(Debug)]
+pub struct PostedByMemberCountReadModel {
+    /// How many of them the reader sees.
+    pub total: i64,
+    /// Whether any of those is **Hidden**, which only the **Member** they were posted by sees.
+    pub any_hidden: bool,
 }
 
 /// The **Solution** a **Repository** being proposed already is, as the second step shows it.
