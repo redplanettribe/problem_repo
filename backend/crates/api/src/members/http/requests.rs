@@ -13,8 +13,9 @@ pub struct LoginCodeForm {
     /// Problems ordered by Votes; `problema-<number>`, the page of the Problem with that
     /// number, written in digits with no leading zero; `solucion-para-<number>`, the block on
     /// that page that proposes a Solution; or `solucion-<number>`, the page of the Solution with
-    /// that number. It is a code, never an address. Any other value is ignored, never refused. Without one on the list, the destination of the login attempt
-    /// this browser's code replaces is kept, else the home page.
+    /// that number. It is a code, never an address. Any other value is ignored, never refused.
+    /// Without one on the list, the destination of the login attempt this browser's code replaces
+    /// is kept, else the home page.
     pub destination: Option<String>,
 }
 

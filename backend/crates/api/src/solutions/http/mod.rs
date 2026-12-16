@@ -2,8 +2,8 @@
 //! editing **Solutions**, their request and response DTOs, a **Solution's** address on the site,
 //! and where the browser is sent after each form.
 //!
-//! This layer hands a check, a post and an edit to their use cases with `infrastructure`'s adapters and
-//! calls its read queries; nothing flows the other way.
+//! This layer hands a check, a post and an edit to their use cases with `infrastructure`'s
+//! adapters and calls its read queries; nothing flows the other way.
 
 mod address;
 mod edit_outcome;

@@ -334,6 +334,57 @@ async fn a_solution_hidden_while_it_is_edited_stays_as_it_was(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn of_two_edits_at_once_the_last_one_wins_whole(pool: PgPool) {
+    let jose = jose_and_his_solution(&pool).await;
+    let mut first = pool.begin().await.unwrap();
+    sqlx::query("UPDATE solutions SET name = 'Otro', where_to_use = NULL, edited_at = now()")
+        .execute(&mut *first)
+        .await
+        .unwrap();
+
+    // As it was before the first one: judged against what that one leaves, it is a change.
+    let (response, ()) = tokio::join!(edit(&pool, &jose, AS_STORED), async {
+        until_a_statement_waits(&pool).await;
+        first.commit().await.unwrap();
+    });
+
+    assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
+    let solution = read(&pool, &jose).await;
+    assert_eq!(solution["name"], "Mapa de la basura");
+    assert_eq!(solution["whereToUse"], "https://mapa.example.org");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_counts_toward_no_cap(pool: PgPool) {
+    let jose = jose_and_his_solution(&pool).await;
+    run(
+        &pool,
+        "INSERT INTO problems (title, description) VALUES ('No pasa el bus', 'Desde mayo.')",
+    )
+    .await;
+    edit(&pool, &jose, REWRITTEN).await;
+    edit(&pool, &jose, AS_STORED).await;
+
+    let repository = "repository=https%3A%2F%2Fcodeberg.org%2Fminka-ec%2Fcortes-de-agua";
+    let form = format!("{repository}&name=Cortes&description=Avisa.");
+    let mut posted = None;
+    for step in ["solutions/check", "solutions"] {
+        let request = from_the_site(Method::POST, &format!("/api/v1/problems/1/{step}"))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::COOKIE, &jose.cookie)
+            .body(Body::from(form.clone()))
+            .unwrap();
+        posted = Some(Site::new(&pool).send_from(NODE_PEER, request).await);
+    }
+
+    // One Solution in his first day, posted an hour ago: one more fits, and the minute is free.
+    assert_sent_to(
+        &posted.unwrap(),
+        "/problemas/1-no-pasa-el-bus?aviso=solucion-publicada",
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
     let before = stored(&pool).await;

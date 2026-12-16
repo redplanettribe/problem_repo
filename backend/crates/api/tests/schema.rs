@@ -1539,7 +1539,7 @@ async fn start_login(pool: &PgPool, destination: &str) -> Result<(), sqlx::Error
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_login_may_lead_to_proposing_a_solution_to_one_and_to_every_page_it_did_before(
+async fn a_login_may_lead_to_proposing_a_solution_to_a_solutions_page_and_to_every_page_it_did_before(
     pool: PgPool,
 ) {
     for destination in [

@@ -3,7 +3,8 @@
 ///
 /// A fixed list of pages, so that login cannot be used as an open redirect: a login attempt
 /// keeps the code of one of them, never an address, and a code that names none of them is
-/// ignored. Three destinations carry a value, a post's number, read as a number and nothing else, so the page each names is always one of the site's.
+/// ignored. Three destinations carry a value, a post's number, read as a number and nothing else,
+/// so the page each names is always one of the site's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoginDestination {
     /// The form a **Member** posts a **Problem** with: `publicar`.

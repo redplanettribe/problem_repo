@@ -208,9 +208,10 @@ pub fn other_browser() -> Response {
 }
 
 /// The page of the site `destination` names, or `otherwise` when there is none.
-/// A **Problem's** page, and a **Solution's**, is its bare number, which redirects to its current address, or
-/// renders the `404` page when it was **Hidden** meanwhile. A browser carries the
-/// fragment of the block that proposes a **Solution** along that redirect.
+/// A **Problem's** page, and a **Solution's**, is its bare number, which redirects to its
+/// current address, or renders the `404` page when the **Member** may not see it, as when one
+/// somebody else posted was **Hidden** meanwhile. A browser carries the fragment of the block that
+/// proposes a **Solution** along that redirect.
 fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
     destination.map_or_else(
         || otherwise.to_owned(),

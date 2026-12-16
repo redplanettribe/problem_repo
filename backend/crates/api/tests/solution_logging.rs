@@ -1,6 +1,6 @@
-//! What posting a **Solution**, reading it, editing it, saying that it addresses another **Problem** and undoing
-//! that leave in the logs, through the router and the same
-//! subscriber the `backend` binary installs, writing to a buffer.
+//! What posting a **Solution**, reading it, editing it, saying that it addresses another
+//! **Problem** and undoing that leave in the logs, through the router and the same subscriber the
+//! `backend` binary installs, writing to a buffer.
 //!
 //! A binary of its own with one test: the subscriber is the test thread's default, and tracing
 //! caches per call site whether anything listens, so tests running beside it on other threads
