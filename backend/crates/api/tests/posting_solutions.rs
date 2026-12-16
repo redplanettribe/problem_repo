@@ -913,7 +913,22 @@ async fn two_posts_at_once_do_not_both_take_a_members_last_place(pool: PgPool) {
     check(&pool, &jose, PUBLIC).await;
     check(&pool, &jose, UNLICENSED).await;
 
-    let (one, other) = tokio::join!(post(&pool, &jose, PUBLIC), post(&pool, &jose, UNLICENSED));
+    // Held as a post holds it, so both arrive before either is judged.
+    let mut held = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM members WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(jose.member.id().as_uuid())
+        .execute(&mut *held)
+        .await
+        .unwrap();
+
+    let (one, other, ()) = tokio::join!(
+        post(&pool, &jose, PUBLIC),
+        post(&pool, &jose, UNLICENSED),
+        async {
+            until_a_statement_waits(&pool).await;
+            held.commit().await.unwrap();
+        }
+    );
 
     let refused = [one, other]
         .iter()

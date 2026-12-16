@@ -33,6 +33,7 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
 - The form page checks the caps when it is requested and shows the message in place of the form, so nobody writes a Problem they cannot post; the check on the `POST` stays as the backstop and answers `303` like every other form ([ADR 0001](0001-nextjs-as-thin-ssr-frontend.md)).
   A cap can then only be met with a text in hand when it filled while the Member was writing, which is rare enough that the browser's Back is the way to recover the text, and no draft is stored.
   When a site-wide cap and a Member's cap are both reached, the site-wide one is answered, since waiting the other out would not help.
+  Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): for a **Solution** the caps are checked once its **Repository** is known, at the end of the first of its two steps, still before anything is written, and the block that asks for the address stays open while only a posting cap is reached, since the **Repository** may be a **Solution** already, which no posting cap refuses.
 - The site shows, in Spanish, with the wait rounded up, in minutes under an hour and in hours otherwise, and with "soluciones" in place of "problemas" for a Solution:
   - "Ya publicaste varios problemas hoy. Podrás publicar otro en N horas." for the daily cap;
   - "En tu primer día puedes publicar 2 problemas. Podrás publicar otro en N horas." for the first-day cap;
