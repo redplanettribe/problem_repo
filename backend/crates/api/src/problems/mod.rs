@@ -29,7 +29,9 @@ mod operator;
 mod tag_operator;
 
 pub use cleanup::clean_up;
-pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
+pub use http::{
+    posting_cap_code, problem_number, problem_number_path, problem_path, public_page_routes, routes,
+};
 pub use infrastructure::{
     AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
     by_number, image_seen_by, lock_visible_problem,

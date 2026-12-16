@@ -8,8 +8,8 @@ use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
 use crate::problems::{
-    CapReached, CategoryChoice, CategoryError, NewTagCap, PostingCap, PostingCaps, Problem,
-    ProblemError, TagCapReached, TagError,
+    CapReached, CategoryChoice, CategoryError, NewTagCap, PostKind, PostingCap, PostingCaps,
+    Problem, ProblemError, TagCapReached, TagError,
 };
 
 /// How long after a **Member** posts a **Problem** the same one posted again is taken for the
@@ -170,8 +170,9 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
             fills_site_cap: Some(cap),
         } => {
             let email = OperatorEmail::PostingCapFilled {
+                kind: PostKind::Problem,
+                number,
                 cap,
-                problem_number: number,
             };
             // A failed email fails nothing: the sender logged why, and the Problem stands.
             let _ = operator.tell_operator(&email).await;
@@ -914,8 +915,9 @@ mod tests {
         assert_eq!(
             operator.told(),
             [OperatorEmail::PostingCapFilled {
+                kind: PostKind::Problem,
+                number: posted.number,
                 cap,
-                problem_number: posted.number
             }]
         );
         assert_eq!(

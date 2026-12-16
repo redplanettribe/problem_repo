@@ -1,3 +1,4 @@
+use domain::solutions::application::ProposingState;
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -5,6 +6,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::http::posted_by::PostedByResponse;
+use crate::http::wait::WaitResponse;
 use crate::problems::AddressedProblemReadModel;
 use crate::solutions::infrastructure::{CheckedRepositoryReadModel, SolutionReadModel};
 
@@ -154,17 +156,66 @@ pub struct ProblemSolutionsResponse {
     /// Every Solution anyone can see that addresses the Problem, the one it was said of first
     /// leading.
     pub solutions: Vec<SolutionSummaryResponse>,
+    /// Whether the **Member** asking may propose another; null when nobody is logged in, and on a
+    /// **Hidden** Problem, which nobody may propose one for.
+    #[schema(required = true)]
+    pub proposing: Option<ProposingStateResponse>,
 }
 
-impl From<Vec<SolutionReadModel>> for ProblemSolutionsResponse {
-    fn from(solutions: Vec<SolutionReadModel>) -> Self {
+impl ProblemSolutionsResponse {
+    /// The Solutions `solutions`, in their order, read by a Member in the state `proposing`.
+    pub fn new(solutions: Vec<SolutionReadModel>, proposing: Option<ProposingState>) -> Self {
         Self {
+            proposing: proposing.map(ProposingStateResponse::from),
             solutions: solutions
                 .into_iter()
                 .map(SolutionSummaryResponse::from)
                 .collect(),
         }
     }
+}
+
+/// Whether the **Member** asking may propose a **Solution** now, so the block on the **Problem's**
+/// page tells them before they give an address. Both fields are null when they may.
+// Named `ProposingState` in the API contract, as the use case's answer is named in the domain.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProposingState)]
+pub struct ProposingStateResponse {
+    /// Why an address would be refused now, whatever it is, or null when it might not be.
+    // Sent as null rather than left out, so the contract marks both required.
+    #[schema(required = true)]
+    pub refusal: Option<ProposingRefusalResponse>,
+    /// How long until one more fits, for a limit; null otherwise.
+    #[schema(required = true)]
+    pub wait: Option<WaitResponse>,
+}
+
+impl From<ProposingState> for ProposingStateResponse {
+    fn from(state: ProposingState) -> Self {
+        let (refusal, wait) = match state {
+            ProposingState::Open => (None, None),
+            ProposingState::Blocked => (Some(ProposingRefusalResponse::Blocked), None),
+            ProposingState::ChecksUsedUp(wait) => (
+                Some(ProposingRefusalResponse::ChecksUsedUp),
+                Some(WaitResponse::from(wait)),
+            ),
+        };
+        Self { refusal, wait }
+    }
+}
+
+/// Why the **Member** asking may propose no **Solution** now. A block is answered first, as the
+/// first step checks it first.
+// Named `ProposingRefusal` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProposingRefusal)]
+pub enum ProposingRefusalResponse {
+    /// The Member is Blocked, and may write to the Operator if they think it a mistake.
+    Blocked,
+    /// The Member checked 20 Repositories in the last day.
+    ChecksUsedUp,
 }
 
 /// A **Solution** as a list shows it: the excerpt instead of the whole description, which only

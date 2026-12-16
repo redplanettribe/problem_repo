@@ -392,25 +392,33 @@ crates/domain/src/
                            RepositoryCheckRepository, which finds the Problem a Solution is
                            proposed for (ProposalProblem), counts and stores a check in one
                            step before its host is asked (NewRepositoryCheck, CheckBeginning),
-                           keeps the host's answer, finds the latest that found a Repository
-                           public (PublicCheck) and deletes the old ones; and
+                           keeps the host's answer, reads when the ones the cap counts were
+                           asked for, finds the latest that found a Repository public
+                           (PublicCheck) and deletes the old ones; and
                            SolutionRepository, where Solutions are kept: with_repository, the
                            one a Repository already is (ExistingSolution), Hidden or not, and
-                           post, which stores a NewSolution and the statement that it addresses
-                           the Problem in one step and answers SolutionPosting (Posted,
-                           AlreadyASolution, NoProblem or NoMember)
+                           post, which judges the posting caps and stores a NewSolution and the
+                           statement that it addresses the Problem in one step and answers
+                           SolutionPosting (Posted, with the site-wide cap it fills,
+                           AlreadyASolution, CapReached, NoProblem or NoMember); and
+                           counted_posts, when each Solution the caps count was posted
       check_repository.rs  check_repository: the first step of proposing a Solution, refused
                            unless the Member's consent is current, may_write lets them, anyone
                            can see the Problem, the address is on one of the three hosts, the
-                           Member's checks are not used up and the host answers that the
-                           Repository is public (CheckRepositoryError, CheckRefusal); and its
-                           unit tests
+                           Member's checks are not used up, the host answers that the
+                           Repository is public and, when it is no Solution yet, no posting cap
+                           is reached (CheckRepositoryError, CheckRefusal); and its unit tests
       post_solution.rs     post_solution: the second step, a Member posts the Solution, refused
                            unless their consent is current, may_write lets them, anyone can see
                            the Problem, their own check of the Repository is less than an hour
-                           old, the Repository is no Solution yet and the text keeps its rules
-                           (PostSolutionError, SolutionRefusal); the same Repository for the
-                           same Problem within REPEAT_WINDOW is a Repeat; and its unit tests
+                           old, the Repository is no Solution yet, the text keeps its rules and
+                           no posting cap is reached (PostSolutionError, SolutionRefusal); the
+                           same Repository for the same Problem within REPEAT_WINDOW is a
+                           Repeat, and the one that fills a site-wide cap emails the Operator;
+                           and its unit tests
+      proposing_state.rs   proposing_state: whether a Member may propose a Solution now, which
+                           the block on a Problem's page asks before they give an address: Open,
+                           Blocked or ChecksUsedUp, with the wait; and its unit tests
       forget_old_checks.rs forget_old_checks: the hourly cleanup's step that deletes the checks a
                            day old or more; and its unit tests
       fakes.rs             FakeHosts, which gives the one answer it was told to and remembers
@@ -770,7 +778,7 @@ crates/api/src/
                            first step of proposing, and proposal, GET .../solutions/proposal,
                            what the second step shows, which never asks a host; post_solution,
                            POST .../solutions, the second step; of_problem, GET .../solutions, a
-                           Problem's Solutions; and, from solution_routes(), served under
+                           Problem's Solutions and whether the Member asking may propose one; and, from solution_routes(), served under
                            /api/v1/solutions, read, one Solution by its number; and their
                            #[utoipa::path] annotations
       requests.rs          the request DTOs (RepositoryCheckForm, SolutionForm, ProposalParams);
@@ -780,12 +788,13 @@ crates/api/src/
                            RepositoryResponse; SolutionSummaryResponse, what a list shows of a
                            Solution, with the excerpt and no description; SolutionResponse for
                            one in full, a summary and the AddressedProblemResponses;
-                           ProblemSolutionsResponse for a Problem's); private to http
+                           ProblemSolutionsResponse for a Problem's, with the
+                           ProposingStateResponse of the Member asking); private to http
       proposing_outcome.rs where the browser is sent after each step: after the first, the
                            second; after the second, the Problem's page with
                            `aviso=solucion-publicada`; and on a refusal the login page, the
                            re-consent page, the block `#proponer` of the Problem's page with an
-                           `error` (the cap's code carries its wait, `ya-atiende` the Solution's
+                           `error` (a cap's code carries its wait, `ya-atiende` the Solution's
                            number), or the second step with the code of the text rule broken
     infrastructure/
       check_repository.rs  PgRepositoryCheckRepository, the sqlx implementation of
@@ -795,8 +804,9 @@ crates/api/src/
       solution_repository.rs  PgSolutionRepository, the sqlx implementation of
                            SolutionRepository, which reads solutions directly, since a Hidden
                            one still holds its Repository; a post is one transaction that locks
-                           the Member's row, then the Problem's while anyone can see it, and
-                           inserts the Solution, unless the unique host and numeric id refuse
+                           the Member's row, then the Problem's while anyone can see it, judges
+                           the posting caps against the Solutions and the records of Removed
+                           ones, and inserts the Solution, unless the unique host and numeric id refuse
                            it, and the statement
       storage.rs           what both adapters share: lock_member() and failed()
       queries.rs           latest_public_check, the Member's latest check that found the Repository
@@ -1313,8 +1323,9 @@ async fn log_out(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
 A use case need not be driven by a handler: `members::clean_up`, which the hourly cleanup of `backend serve` calls, drives `delete_ended_sessions` the same way, as `reports::clean_up` drives `forget_old_reports`, `problems::clean_up` drives `forget_old_posters` and `clean_up_tags`, `solutions::clean_up` drives `forget_old_checks`, and `images::clean_up` drives `clean_up_pictures`, and `members::leave_by_username`, the Operator's command, drives `leave_the_site`, the use case the "Sí, dejar el sitio" button calls, and `members::reapply_leaves`, which the Operator runs after restoring a database backup, drives `reapply_leave` once per departure of its list, as `problems::reapply_removals`, run after the leaves, drives `reapply_removals` once for its whole list, and `images::reconcile_images`, run last, drives `reconcile_pictures`.
 The moderation commands a maintainer runs do the same: `problems::hide_problem_by_number` and `problems::unhide_problem_by_number` drive `hide_problem` and `unhide_problem`, `problems::remove_problem_by_number` drives `remove_problem`, the use case the "Sí, eliminar" button calls, as a maintainer with a reason, and `members::block_by_username`, `members::unblock_by_username` and `members::unblock_login_by_email` drive `block_member` (or `block_member_hiding_posts` with `--hide-posts`), `unblock_member` and `unblock_login`.
 `members::remove_votes_by_username` drives `remove_votes` of the Problems feature, with `problems::PgVoteRepository` from its surface, since it reads the **Username** as the Members feature does.
-A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, and `check_repository` one beside its `RepositoryCheckRepository` and `RepositoryHosts`, and `post_solution` one beside its `RepositoryCheckRepository` and `SolutionRepository`, to ask `may_write`; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
+A use case may need the ports of two features: `post_problem` and `edit_problem` take a `MemberRepository` beside their `ProblemRepository`, and `cast_vote`, `withdraw_vote` and `remove_votes` take a `MemberRepository` beside their `VoteRepository`, and `check_repository` one beside its `RepositoryCheckRepository`, `SolutionRepository` and `RepositoryHosts`, and `post_solution` one beside its `RepositoryCheckRepository` and `SolutionRepository`, to ask `may_write`; the Problems feature's handlers build `members::PgMemberRepository` from the Members feature's surface.
 A read may go through a use case too, when what it answers is a rule: `posting_state`, which the form at `/publicar` reads through `GET /api/v1/problems/posting`, asks `may_write` and has `CapsInForce::judge` weigh the counted posts, as `post_problem` does, so the form and the post cannot disagree on who may post.
+`proposing_state`, which the read of a **Problem's** **Solutions** asks for the **Member** reading, does the same with the cap on checks, as `check_repository` does; a posting cap reached does not close the block, since the **Repository** may be a **Solution** already.
 
 **6. The errors** map to statuses in the feature's `http` (`errors.rs`), with a `From` into `AppError`:
 
@@ -1332,7 +1343,7 @@ A write that spans several tables is one method of one port, which the adapter r
 So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem** they posted in one transaction.
 `VoteRepository::cast` and `withdraw` need no transaction: each is one statement that finds the **Problem** among those anyone can see and inserts or deletes, so a **Hidden** one answers `Voting::NoProblem`; `remove_every_vote_of` is one `DELETE`.
 So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts the **Problem**, the **Categories** it is filed under and its **Tags**, creating each **Tag** nobody has used yet, unique on its folded form, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name; the counts read the records of **Removed** **Problems** with the rows.
-So is `SolutionRepository::post`: it locks the **Member's** row, then the **Problem's** while anyone can see it, so a hide or a removal waits, and inserts the **Solution** and the statement that it addresses the **Problem**; the unique host and numeric id settle two posts of one **Repository** at once, and the other answers `SolutionPosting::AlreadyASolution`.
+So is `SolutionRepository::post`: it locks the **Member's** row, then the **Problem's** while anyone can see it, so a hide or a removal waits, looks for the **Solution** the **Repository** already is, has the posting caps judged as a **Problem's** post does, from the **Solutions** and the records of **Removed** ones, and inserts the **Solution** and the statement that it addresses the **Problem**; the unique host and numeric id settle two posts of one **Repository** at once, and the other answers `SolutionPosting::AlreadyASolution`.
 So is `ProblemRepository::remove`: for a poster it locks the **Member's** row, then locks the **Problem's**, deletes its **Votes**, its **Reports** and the row, and inserts the record of the removal, all or nothing; `remove_again`, which applying a removal again runs, is the same transaction.
 So is `ProblemRepository::edit`: it locks the **Member's** row, so an edit and a post of theirs run one after the other for the duplicate check, then the **Problem's** row when it is theirs, and answers `Editing::Hidden`, `Refused`, `Unchanged` or `Duplicate` by name before it writes; a saved edit sets `edited_at` and `updated_at` to the same instant.
 
@@ -1362,15 +1373,15 @@ It settles two questions every such write meets:
 **May this Member write?** `may_write` (`crates/domain/src/members/application/may_write.rs`) is the one place that answers it: not while a block on one of the **Member's** **Logins** is in force ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
 Posting asks it from its use case, through the Members feature's `MemberRepository`, after the consent and before the entity's rules; editing a **Problem** asks it from `edit_problem`, after the consent and before the port; casting and withdrawing a **Vote** ask it from `cast_vote` and `withdraw_vote`, after the consent and before the port; and checking a **Repository** to propose a **Solution**, and posting it, ask it from `check_repository` and `post_solution`, after the consent and before the **Problem** is looked for.
 Removing does not ask it, nor for current consent: `remove_problem` takes only the `ProblemRepository` and the store, and `delete_image` only the `ImageRepository` and the store, since removing and deleting only take content off the site, so a **Blocked** **Member** still removes what they posted and deletes its **Images** ([ADR 0020](docs/adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
-The form's read, `posting_state`, asks it too, so `/publicar` shows the block in place of the form.
+The form's read, `posting_state`, asks it too, so `/publicar` shows the block in place of the form, and so does `proposing_state`, for the block that proposes a **Solution**.
 `remove_votes` asks it the other way round: the maintainer's command removes a **Member's** **Votes** only when `may_write` refuses them.
 Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **Privacy notice**, sends a **Report**, removes a **Problem** they posted and leaves the site, and `GET /api/v1/me` does not say they are **Blocked**.
 
 **The caps** live beside the entity, in `crates/domain/src/problems/posting_cap.rs` ([ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 `PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
 The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
-The shape is there for later features: a **Solution** will take `PostingCaps::POSTS`, counted apart from **Problems**, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
-`posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`.
+Other features take the shape: a **Solution** takes `PostingCaps::POSTS`, counted apart from **Problems**, which `check_repository` asks for a new **Repository** and `SolutionRepository::post` asks again, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
+`posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, which `proposing_outcome.rs` takes as `posting_cap_code`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`, which names the `PostKind` that closed.
 New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with their last **Problem**: the adapter locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
 
 **The read of one Problem knows who asks**: `read` passes the id of the `CurrentMember`, if there is one, to `by_number`, so the **Member** a **Hidden** **Problem** is **posted by** still reads it at its address, marked `hidden`, as [the read path](#the-read-path) says.

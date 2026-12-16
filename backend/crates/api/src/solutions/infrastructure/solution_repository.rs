@@ -1,11 +1,14 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
+use domain::problems::CapsInForce;
+use domain::problems::application::CountedPosts;
 use domain::solutions::WhereToUse;
 use domain::solutions::application::{
     AddressStatement, ExistingSolution, NewSolution, PublicRepository, SolutionPosting,
     SolutionRepository,
 };
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::storage::{failed, lock_member};
@@ -44,6 +47,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         &self,
         solution: &NewSolution,
         problem: i64,
+        caps: &CapsInForce,
     ) -> Result<SolutionPosting, RepositoryError> {
         let post = async {
             let mut transaction = self.pool.begin().await?;
@@ -55,6 +59,20 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                 problems::lock_visible_problem(&mut transaction, problem).await?
             else {
                 return Ok(SolutionPosting::NoProblem);
+            };
+            // Looked for before the caps are judged, since no cap refuses what is never counted.
+            // It sees what another post of this Member's stored, which the lock waited for.
+            let already = existing(&mut transaction, &solution.repository, problem).await?;
+            if let Some(existing) = already {
+                return Ok(SolutionPosting::AlreadyASolution(existing));
+            }
+            // Other Members' posts are not locked out, so the site-wide caps may overshoot by a
+            // few (ADR 0019).
+            let counted =
+                counted_posts(&mut transaction, solution.posted_by, caps.counted_after()).await?;
+            let fills_site_cap = match caps.judge(counted.stored()) {
+                Ok(fills_site_cap) => fills_site_cap,
+                Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
             };
             let number = loop {
                 if let Some(number) = insert_solution(&mut transaction, solution).await? {
@@ -69,9 +87,25 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             };
             say_it_addresses(&mut transaction, solution, problem_id).await?;
             transaction.commit().await?;
-            Ok(SolutionPosting::Posted(number))
+            Ok(SolutionPosting::Posted {
+                number,
+                fills_site_cap,
+            })
         };
         post.await.map_err(failed("post the Solution"))
+    }
+
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        let read = async {
+            let mut connection = self.pool.acquire().await?;
+            counted_posts(&mut connection, member_id, after).await
+        };
+        read.await
+            .map_err(failed("read when the Solutions the caps count were posted"))
     }
 }
 
@@ -104,6 +138,34 @@ async fn existing(
             said_at,
         }),
     }))
+}
+
+/// When each **Solution** posted after `after` was posted, across the site and by the **Member**
+/// `member_id`, a **Hidden** one and the record of a **Removed** one included (ADR 0019,
+/// ADR 0022).
+async fn counted_posts(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    after: OffsetDateTime,
+) -> Result<CountedPosts, sqlx::Error> {
+    let posts = sqlx::query!(
+        r#"SELECT created_at AS "posted_at!", posted_by FROM solutions WHERE created_at > $1
+           UNION ALL
+           SELECT posted_at, posted_by FROM removed_posts
+           WHERE kind = 'solution' AND posted_at > $1"#,
+        after,
+    )
+    .fetch_all(connection)
+    .await?;
+    let member_id = member_id.as_uuid();
+    Ok(CountedPosts {
+        by_the_member: posts
+            .iter()
+            .filter(|post| post.posted_by == Some(member_id))
+            .map(|post| post.posted_at)
+            .collect(),
+        across_the_site: posts.into_iter().map(|post| post.posted_at).collect(),
+    })
 }
 
 /// Stores `solution` and answers the number it took, or `None` when its **Repository** is a

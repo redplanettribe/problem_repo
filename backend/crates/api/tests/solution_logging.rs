@@ -67,6 +67,12 @@ async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
         let read = send(&pool, Method::GET, uri, None).await;
         assert_eq!(read.status, StatusCode::OK);
     }
+    // Another Repository within the minute is refused by the cap, at both steps.
+    let another = filled
+        .replace("github.com", "codeberg.org")
+        .replace("mapa-basura", "cortes-de-agua");
+    press(&pool, &jose, &format!("{POST}/check"), another.clone()).await;
+    press(&pool, &jose, POST, another).await;
     let block = MemberToBlock::read("jose", "spam", None).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
@@ -77,21 +83,29 @@ async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
     let logged = buffer.text();
     assert_eq!(
         logged.matches("request finished").count(),
-        7,
+        9,
         "every request is logged: {logged}"
     );
-    for part in ["minka-ec", "mapa-basura", "Mapita", "Camiones", "uso."] {
+    for part in [
+        "minka-ec",
+        "mapa-basura",
+        "cortes-de-agua",
+        "Mapita",
+        "Camiones",
+        "uso.",
+    ] {
         assert!(!logged.contains(part), "{part}: {logged}");
     }
-    for message in [
-        "a Member posted a Solution",
-        "a Blocked Member's Solution was refused",
+    for (message, times) in [
+        ("a Member posted a Solution", 1),
+        ("a Solution was refused by a posting cap", 2),
+        ("a Blocked Member's Solution was refused", 1),
     ] {
         let lines: Vec<_> = logged
             .lines()
             .filter(|line| line.contains(message))
             .collect();
-        assert_eq!(lines.len(), 1, "{message}: {logged}");
+        assert_eq!(lines.len(), times, "{message}: {logged}");
         assert!(lines[0].contains(&jose_id), "{}", lines[0]);
     }
 }

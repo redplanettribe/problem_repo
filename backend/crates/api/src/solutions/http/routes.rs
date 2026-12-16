@@ -2,10 +2,11 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
-use domain::members::Member;
+use domain::members::{Member, MemberId};
+use domain::problems::{CapReached, PostingCap};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, PostSolutionError,
-    PostSolutionRequest, SolutionPosted,
+    PostSolutionRequest, SolutionPosted, SolutionRefusal,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use time::OffsetDateTime;
@@ -59,7 +60,10 @@ fn post_number(number: Result<Path<String>, PathRejection>) -> Option<i64> {
 /// check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
 /// a refusal before it counts for nothing. There is no
 /// public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
-/// The host could not answer: `repositorio-sin-respuesta`.
+/// The host could not answer: `repositorio-sin-respuesta`. Last, for a Repository that is no
+/// Solution yet, the caps on posting one, counted from the Solutions as those on Problems are from
+/// the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
+/// `limite-diario`, each with its wait, so that the Member is told before writing the rest.
 ///
 /// A public Repository is kept for the Member for an hour, and `Location` is the second step,
 /// `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
@@ -131,10 +135,11 @@ async fn check_repository(
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let checks = PgRepositoryCheckRepository::new(&state.pool);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let hosts = &state.repository_hosts;
     let now = OffsetDateTime::now_utc();
     let checked =
-        application::check_repository(&members, &checks, &state.repository_hosts, request, now)
-            .await;
+        application::check_repository(&members, &checks, &solutions, hosts, request, now).await;
     answer(&state, number, &member, checked).await
 }
 
@@ -161,17 +166,24 @@ async fn answer(
         }
         Err(CheckRepositoryError::NoProblem) => Ok(proposing_outcome::no_problem(number)),
         Err(CheckRepositoryError::Refused { problem, refusal }) => {
-            if let CheckRefusal::CapReached(_) = refusal {
-                tracing::info!(
-                    member_id = %member.id(),
-                    "a check of a Repository was refused by its cap"
-                );
+            let member_id = member.id();
+            match refusal {
+                CheckRefusal::ChecksUsedUp(_) => {
+                    tracing::info!(%member_id, "a check of a Repository was refused by its cap");
+                }
+                CheckRefusal::PostingCapReached(reached) => log_posting_cap(member_id, reached),
+                _ => {}
             }
             Ok(proposing_outcome::refused(&problem, refusal))
         }
         Err(CheckRepositoryError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
         Err(CheckRepositoryError::Repository(error)) => Err(error.into()),
     }
+}
+
+/// Logs that a posting cap refused a **Solution**, at either step, as for a **Problem**.
+fn log_posting_cap(member_id: MemberId, reached: CapReached) {
+    tracing::info!(%member_id, ?reached, "a Solution was refused by a posting cap");
 }
 
 /// Back to the block a **Blocked** **Member** pressed. The refusal came before the **Problem**
@@ -280,6 +292,14 @@ async fn proposal(
 /// scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
 /// `uso-largo`.
 ///
+/// Last, the caps, counted from every Solution stored in a rolling window, a Hidden one and the
+/// record of a Removed one included, and never from the Problems: the whole site has taken 60
+/// Solutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the
+/// last minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
+/// `limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with
+/// that `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
+/// `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator.
+///
 /// A Solution posted is answered with the Problem's page,
 /// `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
 /// Repository for the same Problem again within 10 minutes, which stores nothing more.
@@ -353,7 +373,9 @@ async fn post_solution(
     let checks = PgRepositoryCheckRepository::new(&state.pool);
     let solutions = PgSolutionRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let posted = application::post_solution(&members, &checks, &solutions, request, now).await;
+    let operator = &state.email_sender;
+    let posted =
+        application::post_solution(&members, &checks, &solutions, operator, request, now).await;
     answer_post(&state, number, &member, posted).await
 }
 
@@ -367,8 +389,15 @@ async fn answer_post(
 ) -> Result<Response, AppError> {
     let member_id = member.id();
     match posted {
-        Ok(SolutionPosted::Stored { problem, number }) => {
+        Ok(SolutionPosted::Stored {
+            problem,
+            number,
+            fills_site_cap,
+        }) => {
             tracing::info!(%member_id, number, problem_number, "a Member posted a Solution");
+            if let Some(cap) = fills_site_cap {
+                log_site_cap_filled(member_id, number, cap);
+            }
             Ok(proposing_outcome::posted(&problem))
         }
         Ok(SolutionPosted::Repeat { problem }) => Ok(proposing_outcome::posted(&problem)),
@@ -381,6 +410,9 @@ async fn answer_post(
         }
         Err(PostSolutionError::NoProblem) => Ok(proposing_outcome::no_problem(problem_number)),
         Err(PostSolutionError::Refused { problem, refusal }) => {
+            if let SolutionRefusal::CapReached(reached) = refusal {
+                log_posting_cap(member_id, reached);
+            }
             Ok(proposing_outcome::not_posted(&problem, &refusal))
         }
         Err(PostSolutionError::NoMember) => Ok(proposing_outcome::log_in_first(problem_number)),
@@ -388,10 +420,29 @@ async fn answer_post(
     }
 }
 
-/// The Solutions that address a Problem, all of them, the one it was said of first leading.
+/// Logs that the **Solution** numbered `number` filled a cap of the whole site, as for a
+/// **Problem**.
+fn log_site_cap_filled(member_id: MemberId, number: i64, cap: PostingCap) {
+    tracing::warn!(
+        %member_id,
+        number,
+        limit = cap.limit(),
+        window_hours = cap.window().whole_hours(),
+        "a Solution filled the site-wide posting cap; posting Solutions is closed until the window rolls over"
+    );
+}
+
+/// The Solutions that address a Problem, all of them, the one it was said of first leading; and
+/// whether the Member asking may propose another.
 ///
 /// A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
 /// to anyone but the logged-in Member it was posted by, as the read of the Problem is.
+///
+/// `proposing` is what the block "Proponer una Solución" shows them, from the checks the first step
+/// makes before it has an address: a Blocked Member is refused first, then one who checked 20
+/// Repositories in the last 24 hours, with the wait until one more fits. A posting cap reached
+/// leaves it open, since the Repository may be a Solution already. It is null when nobody is logged
+/// in, and on a Hidden Problem, which nobody may propose a Solution for.
 #[utoipa::path(
     get,
     path = "/{number}/solutions",
@@ -422,12 +473,22 @@ async fn of_problem(
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<ProblemSolutionsResponse>, AppError> {
     let number = post_number(number).ok_or(AppError::NoProblem)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let member = member.map(|CurrentMember(member)| member);
+    let reader = member.as_ref().map(Member::id);
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
     let solutions = infrastructure::of_problem(&state.pool, problem.id).await?;
-    Ok(Json(ProblemSolutionsResponse::from(solutions)))
+    let proposing = match member {
+        Some(member) if !problem.hidden => {
+            let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+            let checks = PgRepositoryCheckRepository::new(&state.pool);
+            let now = OffsetDateTime::now_utc();
+            Some(application::proposing_state(&members, &checks, &member, now).await?)
+        }
+        _ => None,
+    };
+    Ok(Json(ProblemSolutionsResponse::new(solutions, proposing)))
 }
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count

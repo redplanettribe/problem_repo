@@ -4,7 +4,7 @@ use crate::members::{
     AvatarKey, Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member,
     MemberId, Session, SessionTokenHash,
 };
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostKind, PostingCap};
 use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
@@ -382,12 +382,13 @@ pub enum OperatorEmail {
         /// until the window rolls over, so this one warns the Operator, once.
         fills_site_cap: Option<ReportCap>,
     },
-    /// The **Problem** numbered `problem_number` filled the site-wide posting `cap`
-    /// (ADR 0019): nobody can post another until the window rolls over, so the Operator is
-    /// told, once.
+    /// The post of `kind` numbered `number` filled the site-wide posting `cap` (ADR 0019):
+    /// nobody can post another of the kind until the window rolls over, so the Operator is
+    /// told, once. The other kind is counted apart and stays open.
     PostingCapFilled {
+        kind: PostKind,
+        number: i64,
         cap: PostingCap,
-        problem_number: i64,
     },
     /// An upload filled the site-wide upload `cap`, which **Images** and **Avatars** share
     /// (spec #281, "Caps"): nobody can upload another picture until the window rolls over,

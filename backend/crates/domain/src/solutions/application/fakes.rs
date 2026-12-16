@@ -12,6 +12,7 @@ use super::ports::{
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::problems::application::CountedPosts;
 use crate::problems::{CapsInForce, StoredPosts};
 use crate::solutions::RepositoryAddress;
 
@@ -140,13 +141,9 @@ impl RepositoryCheckRepository for InMemoryChecks {
         if self.departed.contains(&check.member_id) {
             return Ok(CheckBeginning::NoMember);
         }
-        let by_the_member: Vec<_> = self
-            .checks
-            .borrow()
-            .iter()
-            .filter(|stored| stored.member_id == check.member_id)
-            .map(|stored| stored.checked_at)
-            .collect();
+        let by_the_member = self
+            .counted_checks(check.member_id, caps.counted_after())
+            .await?;
         let judged = caps.judge(StoredPosts {
             across_the_site: &[],
             by_the_member: &by_the_member,
@@ -161,6 +158,21 @@ impl RepositoryCheckRepository for InMemoryChecks {
             answer: None,
         });
         Ok(CheckBeginning::Begun)
+    }
+
+    async fn counted_checks(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<Vec<OffsetDateTime>, RepositoryError> {
+        self.check()?;
+        Ok(self
+            .checks
+            .borrow()
+            .iter()
+            .filter(|check| check.member_id == member_id && check.checked_at > after)
+            .map(|check| check.checked_at)
+            .collect())
     }
 
     async fn keep_answer(
@@ -257,6 +269,8 @@ impl RepositoryHosts for FakeHosts {
 #[derive(Default)]
 pub struct InMemorySolutions {
     solutions: RefCell<Vec<(NewSolution, Vec<i64>)>>,
+    /// Who posted each **Removed** one, and when.
+    removed: Vec<(MemberId, OffsetDateTime)>,
     hidden: Cell<bool>,
     meanwhile: RefCell<Option<SolutionPosting>>,
     failing: Cell<bool>,
@@ -266,6 +280,17 @@ impl InMemorySolutions {
     /// Keeps `solution`, which addresses the **Problem** numbered `problem`.
     pub fn with_solution(self, solution: NewSolution, problem: i64) -> Self {
         self.solutions.borrow_mut().push((solution, vec![problem]));
+        self
+    }
+
+    /// Keeps the record of a **Removed** **Solution** `member_id` posted at each moment of `at`.
+    pub fn with_removed_at(
+        mut self,
+        member_id: MemberId,
+        at: impl IntoIterator<Item = OffsetDateTime>,
+    ) -> Self {
+        self.removed
+            .extend(at.into_iter().map(|posted_at| (member_id, posted_at)));
         self
     }
 
@@ -333,6 +358,7 @@ impl SolutionRepository for InMemorySolutions {
         &self,
         solution: &NewSolution,
         problem: i64,
+        caps: &CapsInForce,
     ) -> Result<SolutionPosting, RepositoryError> {
         self.check()?;
         if let Some(outcome) = self.meanwhile.borrow_mut().take() {
@@ -341,10 +367,41 @@ impl SolutionRepository for InMemorySolutions {
         if let Some(existing) = self.existing(&solution.repository, problem) {
             return Ok(SolutionPosting::AlreadyASolution(existing));
         }
+        let counted = self
+            .counted_posts(solution.posted_by, caps.counted_after())
+            .await?;
+        let fills_site_cap = match caps.judge(counted.stored()) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
+        };
         let mut solutions = self.solutions.borrow_mut();
         solutions.push((solution.clone(), vec![problem]));
-        Ok(SolutionPosting::Posted(
-            i64::try_from(solutions.len()).unwrap_or(i64::MAX),
-        ))
+        Ok(SolutionPosting::Posted {
+            number: i64::try_from(solutions.len()).unwrap_or(i64::MAX),
+            fills_site_cap,
+        })
+    }
+
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError> {
+        self.check()?;
+        let solutions = self.solutions.borrow();
+        let posted: Vec<_> = solutions
+            .iter()
+            .map(|(solution, _)| (solution.posted_by, solution.posted_at))
+            .chain(self.removed.iter().copied())
+            .filter(|(_, posted_at)| *posted_at > after)
+            .collect();
+        Ok(CountedPosts {
+            across_the_site: posted.iter().map(|(_, posted_at)| *posted_at).collect(),
+            by_the_member: posted
+                .iter()
+                .filter(|(posted_by, _)| *posted_by == member_id)
+                .map(|(_, posted_at)| *posted_at)
+                .collect(),
+        })
     }
 }

@@ -9,6 +9,7 @@ mod fakes;
 mod forget_old_checks;
 mod ports;
 mod post_solution;
+mod proposing_state;
 
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
@@ -22,3 +23,4 @@ pub use ports::{
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
 };
+pub use proposing_state::{ProposingState, proposing_state};

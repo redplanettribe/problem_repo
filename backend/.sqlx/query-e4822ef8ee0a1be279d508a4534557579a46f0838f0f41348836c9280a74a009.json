@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT checked_at FROM repository_checks\n                 WHERE member_id = $1 AND checked_at > $2",
+  "query": "SELECT checked_at FROM repository_checks WHERE member_id = $1 AND checked_at > $2",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       false
     ]
   },
-  "hash": "d1eab96db5e358b63833fd8f579da34081609f943f828a8764567259ba560261"
+  "hash": "e4822ef8ee0a1be279d508a4534557579a46f0838f0f41348836c9280a74a009"
 }

@@ -15,7 +15,7 @@ use domain::solutions::{SolutionError, WhereToUseError};
 
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;
-use crate::problems::{problem_number_path, problem_path};
+use crate::problems::{posting_cap_code, problem_number_path, problem_path};
 
 /// The id of the block "Proponer una Solución" on a **Problem's** page, which the page gives
 /// it, as a fragment.
@@ -63,6 +63,7 @@ pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Respo
             to_the_block(&format!("ya-atiende&solucion={number}"))
         }
         SolutionRefusal::Hidden => to_the_block("solucion-no-disponible"),
+        SolutionRefusal::CapReached(reached) => to_the_block(&posting_cap_code(*reached)),
         SolutionRefusal::Text { repository, error } => {
             let form = second_step_path(problem, repository);
             see_other(format!("{form}&error={}", text_refusal_code(*error)))
@@ -108,15 +109,16 @@ pub fn blocked(number: i64, title: &str) -> Response {
 }
 
 /// Back to the block, naming why the **Repository** may not be proposed, with the wait when the
-/// **Member** used up their checks.
+/// **Member** used up their checks or a posting cap is reached.
 pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
     let error = match refusal {
         CheckRefusal::Address(_) => "repositorio-otro-sitio".to_owned(),
-        CheckRefusal::CapReached(wait) => {
+        CheckRefusal::ChecksUsedUp(wait) => {
             format!("limite-comprobaciones&{}", wait_in_query(wait))
         }
         CheckRefusal::NoPublicRepository => "repositorio-no-encontrado".to_owned(),
         CheckRefusal::HostCouldNotAnswer => "repositorio-sin-respuesta".to_owned(),
+        CheckRefusal::PostingCapReached(reached) => posting_cap_code(reached),
     };
     back_to_the_block(problem.number, &problem.title, &error)
 }

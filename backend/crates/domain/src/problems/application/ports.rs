@@ -48,12 +48,13 @@ pub struct EarlierProblem {
     pub posted_at: OffsetDateTime,
 }
 
-/// When each **Problem** the posting caps count was posted, as storage answers it.
+/// When each post of one kind the posting caps count was posted, as storage answers it: the
+/// **Problems**, or the **Solutions**, which are counted apart.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CountedPosts {
-    /// Every **Problem** posted on the site, a **Hidden** one and a **Removed** one included.
+    /// Every post of the kind on the site, a **Hidden** one and a **Removed** one included.
     pub across_the_site: Vec<OffsetDateTime>,
-    /// The **Problems** one **Member** posted, a **Hidden** one and a **Removed** one whose
+    /// Those one **Member** posted, a **Hidden** one and a **Removed** one whose
     /// record still names them included.
     pub by_the_member: Vec<OffsetDateTime>,
 }

@@ -112,14 +112,18 @@ pub fn duplicate(number: i64) -> Response {
 /// Back to the form, which says which cap refused the post and how long until one more fits,
 /// as `minutos=<n>` under an hour and `horas=<n>` otherwise, rounded up (ADR 0019).
 pub fn cap_reached(reached: CapReached) -> Response {
+    back_to_posting_page(&posting_cap_code(reached))
+}
+
+/// The code of a refusal by a posting cap, with its wait, which a post of a **Solution** shares.
+pub fn posting_cap_code(reached: CapReached) -> String {
     let outcome = match reached {
         CapReached::SiteWide(_) => "limite-sitio",
         CapReached::PerMinute(_) => "limite-minuto",
         CapReached::FirstDay(_) => "limite-primer-dia",
         CapReached::PerDay(_) => "limite-diario",
     };
-    let wait = wait_in_query(reached.wait());
-    see_other(format!("{POSTING_PAGE}?error={outcome}&{wait}"))
+    format!("{outcome}&{}", wait_in_query(reached.wait()))
 }
 
 /// Back to the form, which says the **Tags** it would create pass the cap on new Tags and how

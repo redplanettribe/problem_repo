@@ -359,6 +359,25 @@ fn the_reads_of_solutions_take_the_session_cookie_or_none_and_answer_404() {
 }
 
 #[test]
+fn a_problems_solutions_carry_whether_the_member_asking_may_propose_another() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(
+        schemas["ProblemSolutions"]["required"],
+        json!(["solutions", "proposing"])
+    );
+    assert_eq!(
+        schemas["ProposingState"]["required"],
+        json!(["refusal", "wait"])
+    );
+    assert_eq!(
+        schemas["ProposingRefusal"]["enum"],
+        json!(["blocked", "checksUsedUp"])
+    );
+}
+
+#[test]
 fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let edit = &document["paths"]["/api/v1/problems/{number}/edit"]["post"];

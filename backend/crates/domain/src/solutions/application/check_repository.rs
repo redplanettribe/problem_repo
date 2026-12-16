@@ -3,11 +3,11 @@ use uuid::Uuid;
 
 use super::ports::{
     CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
-    RepositoryCheckRepository, RepositoryHosts,
+    RepositoryCheckRepository, RepositoryHosts, SolutionRepository,
 };
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::Wait;
+use crate::problems::{CapReached, PostingCaps, Wait};
 use crate::solutions::{InvalidRepositoryAddress, REPOSITORY_CHECK_CAPS, RepositoryAddress};
 
 /// A **Member** giving the address of a **Repository** on the page of a **Problem**, the first
@@ -43,13 +43,17 @@ pub enum CheckRefusal {
     Address(#[from] InvalidRepositoryAddress),
     /// The **Member** used up their checks, and the wait until one more fits.
     #[error("the Member used up their checks of Repositories")]
-    CapReached(Wait),
+    ChecksUsedUp(Wait),
     /// There is no public **Repository** at the address.
     #[error("there is no public Repository at the address")]
     NoPublicRepository,
     /// The host could not answer.
     #[error("the host could not answer")]
     HostCouldNotAnswer,
+    /// The **Repository** would be a new **Solution**, and a cap on posting one, of the whole
+    /// site or of the **Member**, is reached (ADR 0019).
+    #[error("a posting cap is reached")]
+    PostingCapReached(CapReached),
 }
 
 /// Why a check ended with no **Repository** to propose.
@@ -89,18 +93,22 @@ pub enum CheckRepositoryError {
 /// The checks run in this order, and the first that fails answers: the Member's consent is to
 /// the Privacy notice in force; they may write, as [`may_write`] answers; a **Problem** anyone
 /// can see has the number; the address is on one of the three hosts; the Member's checks are
-/// not used up ([`REPOSITORY_CHECK_CAPS`]); and the host answers that the Repository is public.
+/// not used up ([`REPOSITORY_CHECK_CAPS`]); the host answers that the Repository is public; and,
+/// when it is no **Solution** yet, no cap on posting one is reached ([`PostingCaps::POSTS`],
+/// counted apart from **Problems**), so that the Member is told before they write the rest.
 ///
 /// The check is stored before its host is asked, so it counts whatever the host answers, and
-/// even when nobody waits for the answer. A refusal before that stores nothing.
+/// even when nobody waits for the answer. A refusal before that stores nothing, and one after it
+/// nothing more.
 ///
 /// # Errors
 ///
 /// [`CheckRepositoryError`], naming the first check that failed, or that the Member left the
 /// site meanwhile, or that storage failed.
-pub async fn check_repository<M, C, H>(
+pub async fn check_repository<M, C, S, H>(
     members: &M,
     checks: &C,
+    solutions: &S,
     hosts: &H,
     request: CheckRequest<'_>,
     now: OffsetDateTime,
@@ -108,6 +116,7 @@ pub async fn check_repository<M, C, H>(
 where
     M: MemberRepository,
     C: RepositoryCheckRepository,
+    S: SolutionRepository,
     H: RepositoryHosts,
 {
     let member = request.member;
@@ -136,7 +145,7 @@ where
     match checks.begin(&check, &caps).await? {
         CheckBeginning::Begun => {}
         CheckBeginning::CapReached(reached) => {
-            return refused(problem, CheckRefusal::CapReached(reached.wait()));
+            return refused(problem, CheckRefusal::ChecksUsedUp(reached.wait()));
         }
         CheckBeginning::NoMember => return Err(CheckRepositoryError::NoMember),
     }
@@ -150,10 +159,31 @@ where
     if !checks.keep_answer(check.id, &repository).await? {
         return Err(CheckRepositoryError::NoMember);
     }
+    // A post of a Repository that is a Solution already is never counted, so no cap refuses it.
+    let is_new = solutions
+        .with_repository(&repository, problem.number)
+        .await?
+        .is_none();
+    if is_new && let Err(reached) = one_more_post_fits(solutions, member, now).await? {
+        return refused(problem, CheckRefusal::PostingCapReached(reached));
+    }
     Ok(CheckedRepository {
         problem,
         repository,
     })
+}
+
+/// Whether the caps on posting a **Solution** let `member` post one more at `now`.
+async fn one_more_post_fits<S: SolutionRepository>(
+    solutions: &S,
+    member: &Member,
+    now: OffsetDateTime,
+) -> Result<Result<(), CapReached>, RepositoryError> {
+    let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
+    let counted = solutions
+        .counted_posts(member.id(), caps.counted_after())
+        .await?;
+    Ok(caps.judge(counted.stored()).map(|_| ()))
 }
 
 #[cfg(test)]
@@ -163,12 +193,13 @@ mod tests {
     use pollster::block_on;
     use time::Duration;
 
-    use super::super::fakes::{FakeHosts, InMemoryChecks, StoredCheck};
+    use super::super::fakes::{FakeHosts, InMemoryChecks, InMemorySolutions, StoredCheck};
+    use super::super::ports::NewSolution;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
     use crate::reports::ReportReason;
-    use crate::solutions::RepositoryHost;
+    use crate::solutions::{RepositoryHost, SolutionText};
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;
@@ -177,6 +208,10 @@ mod tests {
 
     fn ana() -> Member {
         member(1, "ana")
+    }
+
+    fn beto() -> Member {
+        member(2, "beto")
     }
 
     fn site() -> InMemoryMembers {
@@ -230,7 +265,21 @@ mod tests {
         hosts: &FakeHosts,
         request: CheckRequest<'_>,
     ) -> Result<CheckedRepository, CheckRepositoryError> {
-        block_on(check_repository(members, checks, hosts, request, NOW))
+        let solutions = InMemorySolutions::default();
+        check_beside(members, checks, &solutions, hosts, request)
+    }
+
+    /// The same, beside the **Solutions** already on the site.
+    fn check_beside(
+        members: &InMemoryMembers,
+        checks: &InMemoryChecks,
+        solutions: &InMemorySolutions,
+        hosts: &FakeHosts,
+        request: CheckRequest<'_>,
+    ) -> Result<CheckedRepository, CheckRepositoryError> {
+        block_on(check_repository(
+            members, checks, solutions, hosts, request, NOW,
+        ))
     }
 
     fn refused(refusal: CheckRefusal) -> Result<CheckedRepository, CheckRepositoryError> {
@@ -332,7 +381,7 @@ mod tests {
             (
                 site(),
                 with_an_address,
-                refused(CheckRefusal::CapReached(Wait::Hours(24))),
+                refused(CheckRefusal::ChecksUsedUp(Wait::Hours(24))),
             ),
         ] {
             let checks = used_up();
@@ -360,14 +409,74 @@ mod tests {
         let next = check(&site(), &checks, &hosts, request(&ana, 1, TYPED));
 
         assert!(twentieth.is_ok(), "{twentieth:?}");
-        assert_eq!(next, refused(CheckRefusal::CapReached(Wait::Hours(4))));
+        assert_eq!(next, refused(CheckRefusal::ChecksUsedUp(Wait::Hours(4))));
         assert_eq!(hosts.asked().len(), 1);
+    }
+
+    /// Ana, on her first day, posted two **Solutions** today.
+    fn no_more_posts_for_ana() -> InMemorySolutions {
+        InMemorySolutions::default().with_removed_at(
+            ana().id(),
+            [NOW - Duration::hours(1), NOW - Duration::hours(2)],
+        )
+    }
+
+    #[test]
+    fn a_new_repository_is_refused_at_a_posting_cap_with_its_wait_and_only_the_check_is_kept() {
+        let ana = ana();
+        let full = InMemorySolutions::default()
+            .with_removed_at(beto().id(), [NOW - Duration::minutes(30); 60]);
+        for (solutions, reached) in [
+            // The older leaves the day in 22 hours, before the first day ends in 24.
+            (
+                no_more_posts_for_ana(),
+                CapReached::FirstDay(Wait::Hours(22)),
+            ),
+            (full, CapReached::SiteWide(Wait::Minutes(30))),
+        ] {
+            let checks = with_the_problem();
+
+            let checked = check_beside(
+                &site(),
+                &checks,
+                &solutions,
+                &public(),
+                request(&ana, 1, TYPED),
+            );
+
+            assert_eq!(checked, refused(CheckRefusal::PostingCapReached(reached)));
+            assert_eq!(checks.checks().len(), 1);
+            assert_eq!(solutions.solutions(), []);
+        }
+    }
+
+    #[test]
+    fn a_repository_that_is_a_solution_already_meets_no_posting_cap() {
+        let ana = ana();
+        let existing = NewSolution {
+            id: Uuid::from_u128(9),
+            repository: public_repository(),
+            text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
+            posted_by: beto().id(),
+            posted_at: NOW - Duration::days(2),
+        };
+        let solutions = no_more_posts_for_ana().with_solution(existing, 2);
+
+        let checked = check_beside(
+            &site(),
+            &with_the_problem(),
+            &solutions,
+            &public(),
+            request(&ana, 1, TYPED),
+        );
+
+        assert!(checked.is_ok(), "{checked:?}");
     }
 
     #[test]
     fn another_members_checks_use_up_none_of_this_members() {
         let ana = ana();
-        let beto = member(2, "beto").id();
+        let beto = beto().id();
         let checks = with_the_problem().with_checks_at(beto, by_the_minute(20));
 
         let checked = check(&site(), &checks, &public(), request(&ana, 1, TYPED));

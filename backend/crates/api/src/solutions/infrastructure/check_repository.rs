@@ -6,7 +6,7 @@ use domain::solutions::application::{
     CheckBeginning, NewRepositoryCheck, ProposalProblem, PublicCheck, PublicRepository,
     RepositoryCheckRepository,
 };
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -56,14 +56,8 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
             if !lock_member(&mut transaction, check.member_id).await? {
                 return Ok(CheckBeginning::NoMember);
             }
-            let by_the_member = sqlx::query_scalar!(
-                "SELECT checked_at FROM repository_checks
-                 WHERE member_id = $1 AND checked_at > $2",
-                member_id,
-                caps.counted_after(),
-            )
-            .fetch_all(&mut *transaction)
-            .await?;
+            let by_the_member =
+                checked_after(&mut transaction, check.member_id, caps.counted_after()).await?;
             // No cap on checks reads what the whole site asked for.
             let judged = caps.judge(StoredPosts {
                 across_the_site: &[],
@@ -89,6 +83,19 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
         begin
             .await
             .map_err(failed("store the check of a Repository"))
+    }
+
+    async fn counted_checks(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<Vec<OffsetDateTime>, RepositoryError> {
+        let read = async {
+            let mut connection = self.pool.acquire().await?;
+            checked_after(&mut connection, member_id, after).await
+        };
+        read.await
+            .map_err(failed("read when a Member's checks were asked for"))
     }
 
     async fn keep_answer(
@@ -146,4 +153,19 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
         .map_err(failed("delete the old checks of Repositories"))?;
         Ok(())
     }
+}
+
+/// When each check `member_id` asked for after `after` was asked for: what their cap counts.
+async fn checked_after(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    after: OffsetDateTime,
+) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT checked_at FROM repository_checks WHERE member_id = $1 AND checked_at > $2",
+        member_id.as_uuid(),
+        after,
+    )
+    .fetch_all(connection)
+    .await
 }

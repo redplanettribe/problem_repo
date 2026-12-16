@@ -2,7 +2,7 @@
 //! plain text, as the **Login code** email is.
 
 use domain::members::application::OperatorEmail;
-use domain::problems::PostingCap;
+use domain::problems::{PostKind, PostingCap};
 use domain::reports::{Report, ReportCap, ReportReason};
 use time::{Duration, OffsetDateTime, UtcOffset};
 
@@ -40,12 +40,13 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
                 .reply_address()
                 .map(|address| address.as_str().to_owned()),
         },
-        OperatorEmail::PostingCapFilled {
-            cap,
-            problem_number,
-        } => Written {
-            subject: "El sitio llegó a su límite de problemas".to_owned(),
-            body: posting_cap_warning(*cap, *problem_number),
+        OperatorEmail::PostingCapFilled { kind, number, cap } => Written {
+            subject: match kind {
+                PostKind::Problem => "El sitio llegó a su límite de problemas",
+                PostKind::Solution => "El sitio llegó a su límite de soluciones",
+            }
+            .to_owned(),
+            body: posting_cap_warning(*kind, *number, *cap),
             reply_to: None,
         },
         OperatorEmail::UploadCapFilled { cap } => Written {
@@ -70,19 +71,29 @@ fn upload_cap_warning(cap: PostingCap) -> String {
     )
 }
 
-/// Tells the Operator that posting is closed for everyone until the window rolls over, and
-/// what they can do if it is abuse.
-fn posting_cap_warning(cap: PostingCap, problem_number: i64) -> String {
-    format!(
-        "AVISO: con el Problema {problem_number} el sitio llegó a su límite de {limit} \
-         problemas {window}. Nadie puede publicar otro problema hasta que pase ese plazo; \
-         leer y reportar siguen abiertos.\n\
-         \n\
-         Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a un \
-         Miembro con `backend member block`.\n",
-        limit = cap.limit(),
-        window = within(cap.window()),
-    )
+/// Tells the Operator that posting the kind of the post numbered `number` is closed for everyone
+/// until the window rolls over, and what they can do if it is abuse.
+fn posting_cap_warning(kind: PostKind, number: i64, cap: PostingCap) -> String {
+    let limit = cap.limit();
+    let window = within(cap.window());
+    match kind {
+        PostKind::Problem => format!(
+            "AVISO: con el Problema {number} el sitio llegó a su límite de {limit} problemas \
+             {window}. Nadie puede publicar otro problema hasta que pase ese plazo; leer y \
+             reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a \
+             un Miembro con `backend member block`.\n"
+        ),
+        PostKind::Solution => format!(
+            "AVISO: con la Solución {number} el sitio llegó a su límite de {limit} soluciones \
+             {window}. Nadie puede publicar otra solución hasta que pase ese plazo; publicar \
+             problemas, leer y reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar una solución con `backend solution hide` y bloquear \
+             a un Miembro con `backend member block`.\n"
+        ),
+    }
 }
 
 /// The subject names the **Problem** by its number, and puts the personal data reason first
@@ -340,8 +351,9 @@ mod tests {
         let [per_hour, _] = PostingCaps::POSTS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::PostingCapFilled {
+            kind: PostKind::Problem,
+            number: 57,
             cap: per_hour,
-            problem_number: 57,
         });
 
         assert_eq!(written.subject, "El sitio llegó a su límite de problemas");
@@ -395,8 +407,9 @@ mod tests {
         let [_, per_day] = PostingCaps::POSTS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::PostingCapFilled {
+            kind: PostKind::Problem,
+            number: 200,
             cap: per_day,
-            problem_number: 200,
         });
 
         assert!(
@@ -407,6 +420,30 @@ mod tests {
             "{}",
             written.body
         );
+    }
+
+    #[test]
+    fn the_solution_that_fills_the_sites_hourly_posting_cap_warns_that_posting_solutions_is_closed()
+    {
+        let [per_hour, _] = PostingCaps::POSTS.site_wide().unwrap();
+
+        let written = write(&OperatorEmail::PostingCapFilled {
+            kind: PostKind::Solution,
+            number: 57,
+            cap: per_hour,
+        });
+
+        assert_eq!(written.subject, "El sitio llegó a su límite de soluciones");
+        assert_eq!(
+            written.body,
+            "AVISO: con la Solución 57 el sitio llegó a su límite de 60 soluciones en una hora. \
+             Nadie puede publicar otra solución hasta que pase ese plazo; publicar problemas, \
+             leer y reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar una solución con `backend solution hide` y bloquear \
+             a un Miembro con `backend member block`.\n"
+        );
+        assert_eq!(written.reply_to, None);
     }
 
     #[test]

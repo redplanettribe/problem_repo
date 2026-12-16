@@ -3,7 +3,8 @@ use uuid::Uuid;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::{CapReached, CapsInForce};
+use crate::problems::application::CountedPosts;
+use crate::problems::{CapReached, CapsInForce, PostingCap};
 use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A public **Repository**, as its host describes it.
@@ -110,6 +111,14 @@ pub trait RepositoryCheckRepository {
         caps: &CapsInForce,
     ) -> Result<CheckBeginning, RepositoryError>;
 
+    /// When each check of `member_id` stored after `after` was asked for: what their cap
+    /// counts, read outside a check, so it locks nothing.
+    async fn counted_checks(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<Vec<OffsetDateTime>, RepositoryError>;
+
     /// Keeps what the host answered to the check `check_id`, that `repository` is public, and
     /// answers whether the check is still stored: it goes with its **Member**.
     async fn keep_answer(
@@ -175,10 +184,18 @@ pub struct AddressStatement {
 /// What became of posting a **Solution**.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionPosting {
-    /// It and the statement are stored, and this is the public number it took.
-    Posted(i64),
+    /// It and the statement are stored.
+    Posted {
+        /// The public number it took.
+        number: i64,
+        /// The site-wide cap it filled, if it filled one: posting **Solutions** is closed
+        /// after it until the window rolls over.
+        fills_site_cap: Option<PostingCap>,
+    },
     /// Its **Repository** is a **Solution** already. Nothing is stored.
     AlreadyASolution(ExistingSolution),
+    /// A cap in force refused it. Nothing is stored.
+    CapReached(CapReached),
     /// No **Problem** anyone can see has the number any more. Nothing is stored.
     NoProblem,
     /// The **Member** left the site. Nothing is stored.
@@ -203,9 +220,26 @@ pub trait SolutionRepository {
     /// both or neither, unless its **Repository** is a **Solution** already or nobody can see the
     /// **Problem**. Of two posts of one **Repository** at once, one is stored and the other
     /// answers with it.
+    ///
+    /// When it is a new one, `caps` judge the post against every **Solution** posted after
+    /// [`CapsInForce::counted_after`], across the site and by the **Member**, **Hidden** ones
+    /// and the records of **Removed** ones included, and no **Problem** (ADR 0019). The counts
+    /// and the insert are one step, serialised per **Member**, so a Member never exceeds their
+    /// own caps; the site-wide caps may overshoot by the few Solutions different Members land
+    /// in the same instant.
     async fn post(
         &self,
         solution: &NewSolution,
         problem: i64,
+        caps: &CapsInForce,
     ) -> Result<SolutionPosting, RepositoryError>;
+
+    /// When each **Solution** posted after `after` was posted, across the site and by the
+    /// **Member** `member_id`, **Hidden** ones and the records of **Removed** ones included:
+    /// what the posting caps count, read outside a post, so it locks nothing.
+    async fn counted_posts(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<CountedPosts, RepositoryError>;
 }

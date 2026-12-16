@@ -816,9 +816,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The Solutions that address a Problem, all of them, the one it was said of first leading.
+         * The Solutions that address a Problem, all of them, the one it was said of first leading; and
+         *     whether the Member asking may propose another.
          * @description A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
          *     to anyone but the logged-in Member it was posted by, as the read of the Problem is.
+         *
+         *     `proposing` is what the block "Proponer una Solución" shows them, from the checks the first step
+         *     makes before it has an address: a Blocked Member is refused first, then one who checked 20
+         *     Repositories in the last 24 hours, with the wait until one more fits. A posting cap reached
+         *     leaves it open, since the Repository may be a Solution already. It is null when nobody is logged
+         *     in, and on a Hidden Problem, which nobody may propose a Solution for.
          */
         get: operations["listProblemSolutions"];
         put?: never;
@@ -847,6 +854,14 @@ export interface paths {
          *     and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
          *     scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
          *     `uso-largo`.
+         *
+         *     Last, the caps, counted from every Solution stored in a rolling window, a Hidden one and the
+         *     record of a Removed one included, and never from the Problems: the whole site has taken 60
+         *     Solutions in the last hour or 200 in the last day, `limite-sitio`; the Member posted one in the
+         *     last minute, `limite-minuto`; within 24 hours of consenting, they posted 2 in the last day,
+         *     `limite-primer-dia`; after that, 5 in the last day, `limite-diario`. `Location` is the block with
+         *     that `error` and the wait until one more fits, rounded up, as `minutos=<n>` under an hour and
+         *     `horas=<n>` otherwise. The Solution that fills a cap of the whole site emails the Operator.
          *
          *     A Solution posted is answered with the Problem's page,
          *     `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
@@ -886,7 +901,10 @@ export interface paths {
          *     check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
          *     a refusal before it counts for nothing. There is no
          *     public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
-         *     The host could not answer: `repositorio-sin-respuesta`.
+         *     The host could not answer: `repositorio-sin-respuesta`. Last, for a Repository that is no
+         *     Solution yet, the caps on posting one, counted from the Solutions as those on Problems are from
+         *     the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
+         *     `limite-diario`, each with its wait, so that the Member is told before writing the rest.
          *
          *     A public Repository is kept for the Member for an hour, and `Location` is the second step,
          *     `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
@@ -1485,6 +1503,7 @@ export interface components {
         };
         /** @description The **Solutions** of a **Problem**, as its page lists them. */
         ProblemSolutions: {
+            proposing: components["schemas"]["ProposingState"] | null;
             /**
              * @description Every Solution anyone can see that addresses the Problem, the one it was said of first
              *     leading.
@@ -1557,6 +1576,20 @@ export interface components {
          * @enum {string}
          */
         ProposalRefusal: "repositorio-vencido";
+        /**
+         * @description Why the **Member** asking may propose no **Solution** now. A block is answered first, as the
+         *     first step checks it first.
+         * @enum {string}
+         */
+        ProposingRefusal: "blocked" | "checksUsedUp";
+        /**
+         * @description Whether the **Member** asking may propose a **Solution** now, so the block on the **Problem's**
+         *     page tells them before they give an address. Both fields are null when they may.
+         */
+        ProposingState: {
+            refusal: components["schemas"]["ProposingRefusal"] | null;
+            wait: components["schemas"]["Wait"] | null;
+        };
         /**
          * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
          *     of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
