@@ -4343,7 +4343,7 @@
       },
       "PublicPage": {
         "type": "object",
-        "description": "What a **Member's** **Public page** shows: their **Username**, their **Avatar**, one page\nof the Problems they posted and the count of their **Solutions**, and nothing else about them: no **Votes** they cast, no join\ndate, no mark of a block (ADR 0021).",
+        "description": "What a **Member's** **Public page** shows: their **Username**, their **Avatar**, one page\nof the Problems they posted and the count of their **Solutions**, and nothing else about\nthem: no **Votes** they cast, no join date, no mark of a block (ADR 0021).",
         "required": [
           "username",
           "usernameFolded",

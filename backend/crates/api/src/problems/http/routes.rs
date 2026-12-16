@@ -31,7 +31,7 @@ use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::image_upload_cap_reached;
-use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_owner};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
     self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
     ProblemSearchReadModel,
@@ -123,7 +123,7 @@ async fn public_page(
     let Path(typed) = typed.map_err(|_| AppError::NoMember)?;
     let Query(params) = params?;
     let page = PageRequest::try_from(params)?;
-    let owner = public_page_owner(&state.pool, typed).await?;
+    let owner = public_page_member(&state.pool, typed).await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::posted_by_member(
         &state.pool,

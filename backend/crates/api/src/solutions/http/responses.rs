@@ -297,6 +297,7 @@ pub struct PublicPageSolutionsResponse {
 }
 
 impl PublicPageSolutionsResponse {
+    /// The list of the Member called `username`, with what the asker sees of their posts.
     pub fn new(
         username: &Username,
         avatar: Option<&AvatarKey>,

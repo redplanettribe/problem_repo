@@ -26,7 +26,7 @@ use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
-use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_owner};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::{self, problem_number};
 use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository, PgSolutionRepository};
 
@@ -815,7 +815,7 @@ async fn public_page_solutions(
     let Path(typed) = typed.map_err(|_| AppError::NoMember)?;
     let Query(params) = params?;
     let page = PageRequest::try_from(params)?;
-    let owner = public_page_owner(&state.pool, typed).await?;
+    let owner = public_page_member(&state.pool, typed).await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let listed = infrastructure::posted_by_member(
         &state.pool,

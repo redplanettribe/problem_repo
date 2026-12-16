@@ -628,7 +628,7 @@ crates/api/src/
                            /perfil with `aviso=foto-guardada` or an `error`, the login page or
                            the re-consent page
       current_member.rs    the CurrentMember extractor, which answers 401 when nobody is logged in
-      public_page.rs       public_page_owner(), the Member whose Public page a path names, or the
+      public_page.rs       public_page_member(), the Member whose Public page a path names, or the
                            404 of a name nobody has, for the read of each of its two lists
       cookies.rs           what both cookies share: their attributes and how one is read
       session_cookie.rs    the `__Host-session` cookie: how it is set, cleared and read
@@ -684,7 +684,7 @@ crates/api/src/
       queries.rs           the read queries (login_email, member_with_username,
                            departures_that_hold_a_member_id, avatar_of, the Member's own
                            Avatar, avatar_is_held, which an Avatar's address answers by, and
-                           member_named, which public_page_owner finds the Member of a Public
+                           member_named, which public_page_member finds the Member of a Public
                            page and their Avatar with)
   problems/                the Problems feature, the shape a feature's reads copy
     mod.rs                 re-exports routes(), clean_up, the Operator's commands, and for a
@@ -838,9 +838,10 @@ crates/api/src/
       read_models.rs       the struct it fills (ReportReadModel)
   solutions/               the Solutions feature
     mod.rs                 re-exports routes(), public_page_routes() and solution_routes();
-                           HostsAdapter, for AppState, `server` and the tests; proposing_block_path, where a login on the way to proposing a
-                           Solution lands, and solution_number_path, where one on the way to a
-                           Solution's page does; solution_path and by_number, for a Report about
+                           HostsAdapter, for AppState, `server` and the tests;
+                           proposing_block_path, where a login on the way to proposing a Solution
+                           lands, and solution_number_path, where one on the way to a Solution's
+                           page does; solution_path and by_number, for a Report about
                            a Solution; count_of_problem, how many Solutions a Problem's own read
                            says it has, and count_posted_by_member, how many a Member posted,
                            for the read of their Problems and their own; clean_up(); and, for
@@ -1326,7 +1327,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
 Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
-Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, shows its poster a **Hidden** **Problem**, marked `hidden`, and never why.
+Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, and `posted_by_member` with its count, the list of a **Public page**, show its poster a **Hidden** **Problem**, marked `hidden`, and never why.
 The list, its count, the search, its count and its similar **Problems**, and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
 A **Report** about a **Solution** calls the Solutions feature's `by_number` the same way.
 A **Solution** is read the same way, through `visible_solutions!` of the Solutions feature, and each kind leaves the other's read while it is **Hidden**, for its poster too: the **Problems** a **Solution** addresses are read as nobody, and so are a **Problem's** **Solutions**.

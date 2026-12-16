@@ -13,7 +13,8 @@ export type ProblemListItem = components["schemas"]["ProblemListItem"];
 export type ProblemListPage = components["schemas"]["ProblemList"];
 /** The Member a Problem is posted by: the Username as typed, and folded for a Public page's address. */
 export type PostedBy = components["schemas"]["PostedBy"];
-/** What a Member's Public page shows: their Username and one page of the Problems they posted. */
+/** What a Member's Public page shows: their Username, their Avatar, one page of the Problems they
+ * posted and how many Solutions they did. */
 export type PublicPage = components["schemas"]["PublicPage"];
 /** What the sitemap lists from the Problems: each visible one, by its address's parts and when it
  * last changed, and the slug of each Category that holds one. */

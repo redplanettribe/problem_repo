@@ -530,8 +530,8 @@ pub struct ProblemListResponse {
 }
 
 /// What a **Member's** **Public page** shows: their **Username**, their **Avatar**, one page
-/// of the Problems they posted and the count of their **Solutions**, and nothing else about them: no **Votes** they cast, no join
-/// date, no mark of a block (ADR 0021).
+/// of the Problems they posted and the count of their **Solutions**, and nothing else about
+/// them: no **Votes** they cast, no join date, no mark of a block (ADR 0021).
 // Named `PublicPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -563,6 +563,7 @@ pub struct PublicPageResponse {
 }
 
 impl PublicPageResponse {
+    /// The page of the Member called `username`, with what the asker sees of their posts.
     pub fn new(
         username: &Username,
         avatar: Option<&AvatarKey>,

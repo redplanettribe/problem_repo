@@ -18,6 +18,6 @@ mod session_cookie;
 
 pub use current_member::CurrentMember;
 pub use login_cookie::{LOGIN_COOKIE, login_cookie};
-pub use public_page::public_page_owner;
+pub use public_page::public_page_member;
 pub use routes::{avatar_serving_routes, routes};
 pub use session_cookie::{SESSION_COOKIE, session_cookie};

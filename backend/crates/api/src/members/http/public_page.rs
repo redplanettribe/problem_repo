@@ -11,7 +11,7 @@ use crate::members::infrastructure::{NamedMember, member_named};
 ///
 /// [`AppError::NoMember`] when it is no Member's, as once they left the site, or could not be a
 /// Username; and the database's failure.
-pub async fn public_page_owner(pool: &PgPool, typed: String) -> Result<NamedMember, AppError> {
+pub async fn public_page_member(pool: &PgPool, typed: String) -> Result<NamedMember, AppError> {
     // Folded by the `domain` crate, but not `Username::new`: a Member's name must still be found
     // if a rule tightened or a list grew after they picked it, and a text that could not be a
     // Username folds to no Member's and answers the `404` of a name nobody has.

@@ -15,9 +15,10 @@
 //! posters.
 //! The Members feature takes from here where a login on the way to proposing a **Solution**
 //! lands, and one on the way to a **Solution's** own page, and how many **Solutions** a **Member**
-//! posted, which the Problems feature takes too, with how many a **Problem** has. The Reports feature takes the read that finds a **Solution**
-//! among those anyone may see, and its address. The commands of `operator` are what the binary's
-//! `backend solution` subcommands call through the crate's root.
+//! posted, which the Problems feature takes too, with how many a **Problem** has.
+//! The Reports feature takes the read that finds a **Solution** among those anyone may see, and
+//! its address. The commands of `operator` are what the binary's `backend solution` subcommands
+//! call through the crate's root.
 
 mod cleanup;
 mod http;

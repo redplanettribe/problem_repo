@@ -154,7 +154,7 @@ async fn a_solution_a_member_only_said_addresses_a_problem_is_not_theirs(pool: P
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_hidden_solution_is_listed_marked_and_counted_to_its_owner_alone(pool: PgPool) {
+async fn a_hidden_solution_is_listed_marked_and_counted_to_its_poster_alone(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Mapa").await;
@@ -181,7 +181,7 @@ async fn a_hidden_solution_is_listed_marked_and_counted_to_its_owner_alone(pool:
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_owner_is_told_one_is_hidden_on_every_page_and_nobody_else_is(pool: PgPool) {
+async fn the_poster_is_told_one_is_hidden_on_every_page_and_nobody_else_is(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     for name in ["Mapa", "Buses"] {
         posts(&pool, &ana, name).await;
