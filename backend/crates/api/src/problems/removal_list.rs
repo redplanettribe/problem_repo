@@ -14,6 +14,12 @@ use time::format_description::well_known::Rfc3339;
 
 use super::http::problem_number;
 
+/// A line of a list of removals is not one that its kind's list holds. It carries the line's
+/// number, counted from 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("line {0} of the list of removals cannot be read")]
+pub struct UnreadableRemoval(pub usize);
+
 /// The list of `removals`, all of posts of `kind`, in their order: for each, its number, when it
 /// was removed, in RFC 3339, and the reason when a maintainer removed it, a space between them.
 ///
@@ -43,13 +49,12 @@ pub fn write_removals(
 ///
 /// # Errors
 ///
-/// The number of the first line that is not one [`write_removals`] writes for `kind`, counted
-/// from 1.
-pub fn read_removals(kind: PostKind, list: &str) -> Result<Vec<ListedRemoval>, usize> {
+/// [`UnreadableRemoval`] for the first line that is not one [`write_removals`] writes for `kind`.
+pub fn read_removals(kind: PostKind, list: &str) -> Result<Vec<ListedRemoval>, UnreadableRemoval> {
     let lines = list.lines().enumerate();
     lines
         .filter(|(_, line)| !line.trim().is_empty())
-        .map(|(index, line)| read_removal(kind, line).ok_or(index + 1))
+        .map(|(index, line)| read_removal(kind, line).ok_or(UnreadableRemoval(index + 1)))
         .collect()
 }
 

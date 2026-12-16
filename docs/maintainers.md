@@ -120,7 +120,7 @@ A database backup restored later brings back the **Solutions** removed after it 
 
 ### A Report about a Solution on the wrong Problem
 
-Any **Member** may say that a **Solution** addresses a **Problem**, and only they may undo it, so a wrong or abusive pairing, or one said by somebody who has left the site, is taken apart by a maintainer:
+Any **Member** may say that a **Solution** addresses a **Problem**, and only they may undo it, so a maintainer takes back a wrong or abusive statement, or one made by somebody who has left the site:
 
 ```sh
 backend solution stop-addressing --number <n> --problem <n>
@@ -132,7 +132,7 @@ It may be the **Solution's** last one, which a **Member** cannot undo: its page 
 The log line holds the two numbers, and never who said it.
 The command exits with a failure that says so when no **Solution** has the number or it does not address that **Problem**, and then changes nothing; a number it cannot read is refused before it connects to the database.
 Nothing stops a **Member** from saying it again: [block](#blocking-a-member) whoever keeps doing it.
-A database backup restored later brings back the statements taken apart after it was taken: run the command again for each.
+A database backup restored later brings back the statements deleted after it was taken: run the command again for each.
 
 ### A Report about one Image
 
@@ -567,7 +567,7 @@ What this cannot repair:
 - A **Problem** or a **Solution** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
   Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` or `backend solution remove` then answers that no post has its number rather than that it is already **Removed**.
 - A **Problem** or a **Solution** posted after the backup and never removed is lost with the restore, and its number can be given again.
-- A statement that a **Solution** addresses a **Problem**, undone since the backup, returns with it: take it apart again with `backend solution stop-addressing`.
+- A statement that a **Solution** addresses a **Problem**, undone since the backup, returns with it: delete it again with `backend solution stop-addressing`.
 - A picture uploaded after the backup is lost: an **Image** added since, and an **Avatar** set since, whose **Member** is shown with the **Avatar** the backup holds when its object is still stored, and with none otherwise.
   Its object has no row any more, and the hourly cleanup deletes it; nothing can bring it back, since the bucket has no backup.
 - A picture deleted after the backup does not come back either: its object is gone, and step 9 drops the row the backup brought back.

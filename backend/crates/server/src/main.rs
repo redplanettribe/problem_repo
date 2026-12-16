@@ -468,7 +468,7 @@ async fn solution_reapply_removals() -> anyhow::Result<()> {
 }
 
 /// Deletes the statement that a **Solution** addresses a **Problem**, whoever made it, then
-/// exits: what a maintainer runs on a **Report** about a pairing. Both numbers are read before
+/// exits: what a maintainer runs on a **Report** that it does not. Both numbers are read before
 /// it connects. The log line, written by `api::stop_addressing`, carries the two numbers.
 async fn solution_stop_addressing(number: &str, problem: &str) -> anyhow::Result<()> {
     let addressing = AddressingToStop::read(number, problem)?;
@@ -517,7 +517,7 @@ async fn image_reconcile() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Writes the list of removals since the start of the day `since`, in UTC, to standard output,
+/// Writes the list of removals of **Problems** since the start of the day `since`, in UTC, to standard output,
 /// then exits: what the Operator saves before restoring a database backup, for
 /// `backend problem reapply-removals` to read afterwards. A date it cannot read is refused
 /// before it connects.
@@ -533,7 +533,7 @@ async fn problem_removals(since: &str) -> anyhow::Result<()> {
         .context("cannot write the list of removals")
 }
 
-/// Applies again every removal of the list on standard input, then exits: what the Operator
+/// Applies again every removal of the list of **Problems** on standard input, then exits: what the Operator
 /// runs after restoring a database backup, and after re-applying the leaves, so that it brings
 /// no erased **Problem** back and hands no **Removed** Problem's number to a new one.
 ///

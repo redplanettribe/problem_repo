@@ -10,8 +10,8 @@ use time::{Date, OffsetDateTime};
 use super::infrastructure::PgSolutionRepository;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::{
-    ListRemovalsError, RemovalsReapplied, problem_number, read_removals, removals_since, removed,
-    write_removals,
+    ListRemovalsError, RemovalsReapplied, UnreadableRemoval, problem_number, read_removals,
+    removals_since, removed, write_removals,
 };
 
 /// What `backend solution hide`, `unhide`, `remove` or `stop-addressing` was given cannot be
@@ -268,8 +268,8 @@ pub async fn remove_solution_by_number(
     Ok(())
 }
 
-/// Takes apart a wrong or abusive pairing, for a maintainer acting on a **Report** (spec #333):
-/// deletes the statement that a **Solution** addresses a **Problem**, whoever made it, a
+/// Stops a **Solution** from addressing a **Problem** it was wrongly or abusively said to
+/// address, for a maintainer acting on a **Report** (spec #333): deletes the statement that a **Solution** addresses a **Problem**, whoever made it, a
 /// **Member** who left the site included. It may be the Solution's last one, which then says that
 /// it addresses none. It logs the two numbers, and never who made it.
 ///
@@ -372,7 +372,7 @@ pub async fn reapply_solution_removals(
     removals: &str,
 ) -> Result<RemovalsReapplied, ReapplySolutionRemovalsError> {
     let removals = read_removals(PostKind::Solution, removals)
-        .map_err(ReapplySolutionRemovalsError::UnreadableLine)?;
+        .map_err(|UnreadableRemoval(line)| ReapplySolutionRemovalsError::UnreadableLine(line))?;
     let removed_again = application::reapply_removals(&PgSolutionRepository::new(pool), &removals)
         .await
         .map_err(|_| ReapplySolutionRemovalsError::Failed)?;

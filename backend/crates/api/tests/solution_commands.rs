@@ -334,7 +334,7 @@ async fn assert_takes_the_poster_first(
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_removal_and_its_posters_leave_at_once_never_wait_for_each_other(pool: PgPool) {
+async fn a_removal_takes_the_posters_row_before_the_solution_as_their_leave_does(pool: PgPool) {
     let people = three_of_each(&pool).await;
 
     assert_takes_the_poster_first(&pool, &people.jose, async {
@@ -346,7 +346,7 @@ async fn a_removal_and_its_posters_leave_at_once_never_wait_for_each_other(pool:
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_removal_applied_again_and_its_posters_leave_never_wait_for_each_other(pool: PgPool) {
+async fn a_removal_applied_again_takes_the_posters_row_first_too(pool: PgPool) {
     let people = three_of_each(&pool).await;
 
     assert_takes_the_poster_first(&pool, &people.jose, async {
@@ -559,7 +559,7 @@ async fn a_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
     assert_eq!(reapply(&pool, "\n").await, (0, 0));
 }
 
-// Taking a pairing apart.
+// Stopping one from addressing a Problem.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included(pool: PgPool) {
@@ -601,7 +601,7 @@ async fn it_reaches_a_hidden_solution_and_a_hidden_problem(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_pairing_that_does_not_exist_is_refused_and_nothing_changes(pool: PgPool) {
+async fn what_nobody_said_is_refused_and_nothing_changes(pool: PgPool) {
     three_of_each(&pool).await;
     let before = rows(&pool).await;
 

@@ -45,7 +45,7 @@ pub use operator::{
     problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
     unhide_problem_by_number,
 };
-pub use removal_list::{read_removals, write_removals};
+pub use removal_list::{UnreadableRemoval, read_removals, write_removals};
 pub use tag_operator::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,

@@ -16,7 +16,7 @@ pub enum StopAddressingError {
     Repository(#[from] RepositoryError),
 }
 
-/// A maintainer takes apart a wrong or abusive pairing (spec #333, "Who may say a Solution
+/// A maintainer takes back what was said wrongly or to abuse the site (spec #333, "Who may say a Solution
 /// addresses a Problem, and undo it"): the statement that the **Solution** numbered `number`
 /// addresses the **Problem** numbered `problem` is deleted, whoever made it, a **Member** who
 /// left the site included.

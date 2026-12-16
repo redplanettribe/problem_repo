@@ -9,7 +9,7 @@ use time::{Date, OffsetDateTime};
 
 use super::http::problem_number;
 use super::infrastructure::{PgProblemRepository, removals_since, removed};
-use super::removal_list::{read_removals, write_removals};
+use super::removal_list::{UnreadableRemoval, read_removals, write_removals};
 use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 
@@ -331,8 +331,8 @@ pub async fn reapply_removals(
     pool: &PgPool,
     removals: &str,
 ) -> Result<RemovalsReapplied, ReapplyRemovalsError> {
-    let removals =
-        read_removals(PostKind::Problem, removals).map_err(ReapplyRemovalsError::UnreadableLine)?;
+    let removals = read_removals(PostKind::Problem, removals)
+        .map_err(|UnreadableRemoval(line)| ReapplyRemovalsError::UnreadableLine(line))?;
     let removed_again = application::reapply_removals(&PgProblemRepository::new(pool), &removals)
         .await
         .map_err(|_| ReapplyRemovalsError::Failed)?;
