@@ -54,6 +54,11 @@ The `images` feature has two that reach outside the database ([ADR 0024](docs/ad
 - **`Cleaner`**, which turns the file a **Member** sent into what is kept of it, or a refusal that names why.
   Its adapter is `JpegCleaner`, the only code that decodes a picture, with the `image` crate, one file at a time behind `DecodeQueue`; the `domain` crate's tests use `FakeCleaner`.
 
+The `solutions` feature has one too ([ADR 0025](docs/adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)), in its own `application/ports.rs`:
+
+- **`RepositoryHosts`**, which asks a **Repository's** host about it and answers that it is public, with what the host says of it, that no public one is there, or that the host could not answer.
+  Its adapters are behind one enum, `HostsAdapter`, in `api`'s `solutions/infrastructure/`, which `REPOSITORY_HOSTS` selects: `Live`, the default and production's, which answers that the host could not answer until the request to the hosts is written; and `Sample`, invented **Repositories** that answer with no network, for `just dev`, `just prod-local` and the tests.
+
 ## Folder map
 
 ### `backend/crates/domain`: the inner layers
@@ -374,6 +379,11 @@ crates/domain/src/
     solution.rs            SolutionText, the cleaned name, description and Where to use it that
                            posting and editing both build under the same rules (SolutionError);
                            and its unit tests
+    application/
+      ports.rs             RepositoryHosts, which asks a Repository's host about it: HostAnswer
+                           is Public, with the PublicRepository (its host, the host's numeric
+                           id, its canonical path and its licence), NoPublicRepository, for a
+                           missing and a private one alike, or CouldNotAnswer
 ```
 
 ### `backend/crates/api`: the adapters
@@ -713,6 +723,15 @@ crates/api/src/
       queries.rs           the read query of the Operator's list (received_since), which reads
                            problems without visible_problems!, so a Hidden one's Reports are listed
       read_models.rs       the struct it fills (ReportReadModel)
+  solutions/               the Solutions feature, which no route asks anything of yet
+    mod.rs                 re-exports HostsAdapter, for AppState, `server` and the tests
+    infrastructure/
+      hosts.rs             HostsAdapter, the enum that implements RepositoryHosts and that
+                           REPOSITORY_HOSTS selects: Live and Sample; and its unit test
+      sample_hosts.rs      the invented Repositories Sample answers from, with no network, which
+                           CONTRIBUTING.md lists: one per host at least, with and without a
+                           licence, a renamed one and a path never answered; any other address
+                           has none; and its unit tests
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
@@ -761,7 +780,7 @@ The map leaves out `build.rs`, which rebuilds the crate when a migration changes
 ### `backend/crates/server`: the binaries
 
 `src/main.rs` is the `backend` binary (`migrate`, `serve`, `member leave --username <name>`, `member departures`, `member reapply-leaves`, `member block --username <name> --reason <category> [--until <date>] [--hide-posts]`, `member unblock --username <name>`, `member remove-votes --username <name>`, `member remove-avatar --username <name>`, `login unblock --email <address>`, `operator email-test`, `report list --since <date>`, `problem hide --number <n> --reason <category> [--note <text>]`, `problem unhide --number <n>`, `problem remove --number <n> --reason <category>`, `problem removals --since <date>`, `problem reapply-removals`, `image remove --key <key>` and `image reconcile`), `src/bin/openapi.rs` writes `backend/openapi.json`, `src/bin/seed-pictures.rs` runs `api::seed_pictures` for `just seed`, local only, and `src/bin/check-database-locale.rs` is the check `just check-backend` runs before the tests: the database server has production's locale ([ADR 0023](docs/adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, the store pictures are kept in, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::remove_avatar_by_username`, `api::ImageToRemove::read`, `api::remove_image_by_key`, `api::reconcile_images`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
+`server` holds no feature code: it reads the configuration, builds the pool, the sender of **Login codes** and of the emails to the **Operator**, the store pictures are kept in, what answers for the hosts of **Repositories**, which it logs at start, and `AppState`, serves `api::router`, calls `api::clean_up` every hour, and calls `api::leave_by_username`, `api::list_departures`, `api::reapply_leaves`, `api::send_operator_email_test`, `api::report_list_since`, `api::list_reports`, `api::ProblemToHide::read`, `api::problem_number_given`, `api::hide_problem_by_number`, `api::unhide_problem_by_number`, `api::ProblemToRemove::read`, `api::remove_problem_by_number`, `api::problem_removals_since`, `api::list_removals`, `api::reapply_removals`, `api::MemberToBlock::read`, `api::block_by_username`, `api::unblock_by_username`, `api::remove_votes_by_username`, `api::remove_avatar_by_username`, `api::ImageToRemove::read`, `api::remove_image_by_key`, `api::reconcile_images`, `api::LoginToUnblock::read` and `api::unblock_login_by_email` for the Operator.
 
 Beside the crates, `backend/migrations/` holds the schema, `backend/seeds/dev.sql` the sample **Problems**, **Members**, **Votes**, **Categories** and **Tags** of the local stack, the **Tags** refused and merged included, `backend/seeds/pictures/` the files its sample **Images** and **Avatar** are cleaned from, and `backend/openapi.json` the generated API contract.
 

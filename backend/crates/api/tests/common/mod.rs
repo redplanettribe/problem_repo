@@ -15,10 +15,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use api::{
-    AppState, BlockListKey, CONSENT_VERSION, JpegCleaner, LOGIN_COOKIE, LoginToken, MemoryStore,
-    PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender, SESSION_COOKIE,
-    SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number, insert_member, login_cookie,
-    router, session_cookie,
+    AppState, BlockListKey, CONSENT_VERSION, HostsAdapter, JpegCleaner, LOGIN_COOKIE, LoginToken,
+    MemoryStore, PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender,
+    SESSION_COOKIE, SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number,
+    insert_member, login_cookie, router, session_cookie,
 };
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
@@ -101,6 +101,7 @@ impl Site {
             block_list_key: block_list_key(),
             image_store: StoreAdapter::Memory(self.images.clone()),
             image_cleaner: self.cleaner.clone(),
+            repository_hosts: HostsAdapter::Sample,
         }
     }
 

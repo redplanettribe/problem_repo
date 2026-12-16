@@ -1,5 +1,6 @@
 //! **Solutions**: open-source projects that address one or more **Problems** (GLOSSARY.md).
 
+pub mod application;
 mod limits;
 mod repository_address;
 mod solution;

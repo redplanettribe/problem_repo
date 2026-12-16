@@ -153,6 +153,23 @@ In `compose.yaml` the backend's `IMAGE_STORE` is `directory`, and `IMAGE_STORE_D
 `just prod-local` keeps its pictures on a volume of its own, `prod-image-store`, which it empties on every run as it starts its database empty.
 The tests keep pictures in memory and need nothing but Postgres.
 
+### Repositories locally
+
+Production asks GitHub, GitLab.com or Codeberg about the **Repository** of a **Solution** ([ADR 0025](docs/adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)); the local stack asks nobody and needs no network.
+In `compose.yaml` the backend's `REPOSITORY_HOSTS` is `sample`, for `just dev` and `just prod-local` alike, and these invented **Repositories** answer in the hosts' place:
+
+| Address | What answers |
+|---|---|
+| `https://github.com/minka-ec/mapa-basura` | A public **Repository**, licence `AGPL-3.0` |
+| `https://github.com/minka-ec/farmacias-de-turno` | A public **Repository** with no licence |
+| `https://github.com/minka-ec/alertas-de-lluvia` | A public **Repository**, licence `MIT`; its old name, `minka-ec/lluvia-quito`, answers the same |
+| `https://gitlab.com/minka-ec/salud/turnos-medicos` | A public **Repository** in a subgroup, licence `Apache-2.0` |
+| `https://codeberg.org/minka-ec/cortes-de-agua` | A public **Repository** with no licence, as Codeberg reports none |
+| `https://github.com/minka-ec/sin-respuesta` | The host could not answer |
+| `https://github.com/minka-ec/no-existe`, and any other address | There is no public **Repository** there |
+
+The other value is `live`, which asks the real hosts; it is the default, so production does not set the variable, and any value but these two stops the backend at start.
+
 Before you open a pull request, run:
 
 ```sh

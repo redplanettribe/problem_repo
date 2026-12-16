@@ -28,6 +28,7 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
         image_cleaner: api::JpegCleaner::new(),
+        repository_hosts: api::HostsAdapter::Sample,
     })
     .oneshot(
         Request::builder()

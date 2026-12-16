@@ -42,6 +42,7 @@ async fn the_api_serves_the_committed_document() {
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
         image_cleaner: api::JpegCleaner::new(),
+        repository_hosts: api::HostsAdapter::Sample,
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")

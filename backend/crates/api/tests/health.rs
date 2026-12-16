@@ -22,6 +22,7 @@ async fn get(pool: PgPool, version: &'static str, uri: &str) -> (StatusCode, Val
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
         image_cleaner: api::JpegCleaner::new(),
+        repository_hosts: api::HostsAdapter::Sample,
     })
     .oneshot(Request::get(uri).body(Body::empty()).unwrap())
     .await

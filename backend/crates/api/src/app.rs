@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, images, members, problems, reports};
+use crate::{health, images, members, problems, reports, solutions};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -29,6 +29,8 @@ pub struct AppState {
     /// What turns a file a **Member** sends into what is kept of it. Clones share the line
     /// files wait in to be decoded, so the process holds one.
     pub image_cleaner: images::JpegCleaner,
+    /// What asks a **Repository's** host about it (ADR 0025).
+    pub repository_hosts: solutions::HostsAdapter,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
