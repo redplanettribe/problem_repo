@@ -10,15 +10,15 @@ const SCHEME: &str = "https";
 /// A rule of **Where to use it** that was broken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum WhereToUseError {
-    /// The address holds a space, or a character nobody can see.
+    /// The address holds a space or a control character.
     #[error("Where to use it must not hold spaces or control characters")]
-    Space,
+    SpaceOrControlCharacter,
     /// The address has a scheme other than `https`, `http` included.
     #[error("Where to use it must be an https address")]
     NotHttps,
     /// The address has a user name, with or without a password, before its host.
     #[error("Where to use it must not hold a user name or a password")]
-    UserName,
+    Credentials,
     /// The host is an IP address.
     #[error("Where to use it must name its host, not give an IP address")]
     IpAddress,
@@ -49,7 +49,7 @@ impl WhereToUse {
             return Ok(None);
         }
         if typed.contains(|character: char| character.is_whitespace() || character.is_control()) {
-            return Err(WhereToUseError::Space);
+            return Err(WhereToUseError::SpaceOrControlCharacter);
         }
         let address = without_https(typed)?;
         let host_ends = address.find(['/', '?', '#']).unwrap_or(address.len());
@@ -82,7 +82,7 @@ fn without_https(address: &str) -> Result<&str, WhereToUseError> {
 
 fn judge_host_and_port(typed: &str) -> Result<(), WhereToUseError> {
     if typed.contains('@') {
-        return Err(WhereToUseError::UserName);
+        return Err(WhereToUseError::Credentials);
     }
     if typed.starts_with('[') {
         return Err(WhereToUseError::IpAddress);
@@ -276,7 +276,7 @@ mod tests {
             "https://ana:secret@example.org/mapa",
             "https://example.com:443@example.org",
         ] {
-            assert_refused(typed, WhereToUseError::UserName);
+            assert_refused(typed, WhereToUseError::Credentials);
         }
     }
 
@@ -294,7 +294,7 @@ mod tests {
             "https://example.org/el\nmapa",
             "https://example.org/el\0mapa",
         ] {
-            assert_refused(typed, WhereToUseError::Space);
+            assert_refused(typed, WhereToUseError::SpaceOrControlCharacter);
         }
     }
 

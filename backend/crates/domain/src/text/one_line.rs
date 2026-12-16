@@ -1,4 +1,4 @@
-//! A text read as one line, as a title, a **Place** and an excerpt are.
+//! A text read as one line, as a title, a **Solution's** name, a **Place** and an excerpt are.
 
 /// `text` on one line: trimmed, and every inner run of whitespace, line breaks included, made
 /// one space.

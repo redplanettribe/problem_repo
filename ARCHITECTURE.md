@@ -69,8 +69,8 @@ crates/domain/src/
     folding.rs             the folding of ADR 0013 a Username, a slug and a search share
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
-    one_line.rs            a text read as one line, as a title, a Place and an excerpt are; and
-                           its unit tests
+    one_line.rs            a text read as one line, as a title, a Solution's name, a Place and
+                           an excerpt are; and its unit tests
     paragraphs.rs          a text read as paragraphs, as the description of a Problem or a
                            Solution is; and its unit tests
     searched_words.rs      the cleaning of the words a person searches: control characters and
