@@ -60,9 +60,9 @@ impl LoginDestination {
     }
 }
 
-/// The number of the **Problem** whose page a login returns to: positive and small enough for the column,
-/// as every **Problem's** number is (ADR 0018). Whether a visible **Problem** has it is for
-/// its page to answer.
+/// The number of the **Problem** whose page a login returns to: positive and small enough for
+/// the column, as every **Problem's** number is (ADR 0018). Whether a visible **Problem** has
+/// it is for its page to answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DestinationNumber(i64);
 

@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    AddressedProblem, CheckBeginning, HostAnswer, NewRepositoryCheck, PublicRepository,
+    CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
     RepositoryCheckRepository, RepositoryHosts,
 };
 use crate::members::MemberId;
@@ -28,17 +28,23 @@ pub struct StoredCheck {
 /// be told to fail.
 #[derive(Default)]
 pub struct InMemoryChecks {
-    problems: Vec<AddressedProblem>,
+    problems: Vec<ProposalProblem>,
     /// The **Members** who left the site.
     departed: Vec<MemberId>,
     checks: RefCell<Vec<StoredCheck>>,
     failing: Cell<bool>,
+    member_leaves_meanwhile: Cell<bool>,
 }
 
 impl InMemoryChecks {
+    /// Makes the **Member** leave the site, and their checks with them, while the host answers.
+    pub fn let_the_member_leave_meanwhile(&self) {
+        self.member_leaves_meanwhile.set(true);
+    }
+
     /// Keeps a **Problem** anyone can see.
     pub fn with_problem(mut self, number: i64, title: &str) -> Self {
-        self.problems.push(AddressedProblem {
+        self.problems.push(ProposalProblem {
             number,
             title: title.to_owned(),
         });
@@ -99,7 +105,7 @@ impl RepositoryCheckRepository for InMemoryChecks {
     async fn visible_problem(
         &self,
         number: i64,
-    ) -> Result<Option<AddressedProblem>, RepositoryError> {
+    ) -> Result<Option<ProposalProblem>, RepositoryError> {
         self.check()?;
         Ok(self
             .problems
@@ -147,6 +153,9 @@ impl RepositoryCheckRepository for InMemoryChecks {
     ) -> Result<bool, RepositoryError> {
         self.check()?;
         let mut checks = self.checks.borrow_mut();
+        if self.member_leaves_meanwhile.get() {
+            checks.clear();
+        }
         let Some(check) = checks.iter_mut().find(|check| check.id == check_id) else {
             return Ok(false);
         };

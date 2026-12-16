@@ -3,8 +3,8 @@
 //! **Repository** with its host, where it sends the browser and what it keeps; the read the
 //! second step shows; and the hourly cleanup of the checks.
 //!
-//! A row of `repository_checks` is one request to a host, so the tests count the rows to see
-//! that no host was asked. Time moves by rewriting rows; nothing sleeps. What a check leaves in
+//! A row of `repository_checks` is stored before a host is asked, so the tests count the rows to
+//! see that no host was asked. Time moves by rewriting rows; nothing sleeps. What a check leaves in
 //! the logs is in `proposing_logging.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -98,7 +98,7 @@ fn lapsed() -> Value {
     json!({ "refusal": "repositorio-vencido", "repository": null })
 }
 
-/// How many requests to a host the site keeps.
+/// How many checks the site keeps.
 async fn checks_kept(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM repository_checks")
         .fetch_one(pool)

@@ -43,8 +43,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// the `404` page. What was typed is no address of a Repository on GitHub, GitLab.com or
 /// Codeberg, an SSH address included: `repositorio-otro-sitio`. The Member checked 20
 /// Repositories in the last 24 hours: `limite-comprobaciones`, with the wait until one more
-/// fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>` otherwise. Then the host is
-/// asked, which counts as a check whatever it answers; nothing before it does. There is no
+/// fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>` otherwise. Then the
+/// check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
+/// a refusal before it counts for nothing. There is no
 /// public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
 /// The host could not answer: `repositorio-sin-respuesta`.
 ///

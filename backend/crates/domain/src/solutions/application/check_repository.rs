@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    AddressedProblem, CheckBeginning, HostAnswer, NewRepositoryCheck, PublicRepository,
+    CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
     RepositoryCheckRepository, RepositoryHosts,
 };
 use crate::members::Member;
@@ -30,7 +30,7 @@ pub struct CheckRequest<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckedRepository {
     /// The **Problem** it is proposed for.
-    pub problem: AddressedProblem,
+    pub problem: ProposalProblem,
     /// What its host answered, which is stored for the second step.
     pub repository: PublicRepository,
 }
@@ -69,7 +69,7 @@ pub enum CheckRepositoryError {
     #[error("the Repository may not be proposed")]
     Refused {
         /// The **Problem** it was proposed for.
-        problem: AddressedProblem,
+        problem: ProposalProblem,
         /// Why not.
         #[source]
         refusal: CheckRefusal,
@@ -189,8 +189,8 @@ mod tests {
     }
 
     /// The one **Problem** anyone can see, numbered 1.
-    fn the_problem() -> AddressedProblem {
-        AddressedProblem {
+    fn the_problem() -> ProposalProblem {
+        ProposalProblem {
             number: 1,
             title: "No pharmacy opens at night".to_owned(),
         }
@@ -384,6 +384,18 @@ mod tests {
 
         assert_eq!(checked, Err(CheckRepositoryError::NoMember));
         assert_eq!(hosts.asked(), [""; 0]);
+    }
+
+    #[test]
+    fn a_member_who_leaves_the_site_while_the_host_answers_has_nothing_kept() {
+        let ana = ana();
+        let checks = with_the_problem();
+        checks.let_the_member_leave_meanwhile();
+
+        let checked = check(&site(), &checks, &public(), request(&ana, 1, TYPED));
+
+        assert_eq!(checked, Err(CheckRepositoryError::NoMember));
+        assert_eq!(checks.checks(), []);
     }
 
     #[test]

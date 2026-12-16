@@ -1,7 +1,7 @@
 use domain::members::application::RepositoryError;
 use domain::problems::{CapsInForce, StoredPosts};
 use domain::solutions::application::{
-    AddressedProblem, CheckBeginning, NewRepositoryCheck, PublicRepository,
+    CheckBeginning, NewRepositoryCheck, ProposalProblem, PublicRepository,
     RepositoryCheckRepository,
 };
 use sqlx::PgPool;
@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use crate::problems;
 
-/// The checks of **Repositories** in Postgres, one row per request to a host.
+/// The checks of **Repositories** in Postgres, one row per check, however many
+/// requests its host took.
 pub struct PgRepositoryCheckRepository<'a> {
     pool: &'a PgPool,
 }
@@ -27,12 +28,12 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
     async fn visible_problem(
         &self,
         number: i64,
-    ) -> Result<Option<AddressedProblem>, RepositoryError> {
+    ) -> Result<Option<ProposalProblem>, RepositoryError> {
         // As nobody, so a Hidden Problem is no Problem here, even to the Member who posted it.
         let problem = problems::by_number(self.pool, number, None)
             .await
             .map_err(failed("read the Problem a Solution is proposed for"))?;
-        Ok(problem.map(|problem| AddressedProblem {
+        Ok(problem.map(|problem| ProposalProblem {
             number: problem.number,
             title: problem.title,
         }))

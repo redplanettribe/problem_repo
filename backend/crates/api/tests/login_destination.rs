@@ -2,8 +2,8 @@
 //! on a destination's code, the login attempt keeps it only when it is on the fixed list, and
 //! the person lands on it once logged in, through the **Login code**, the **Username** and
 //! consent steps. The posting form (spec #202), and the list ordered by **Votes** and one
-//! **Problem's** page, where a person logs in on the way to voting (spec #237); and the block on that page that
-//! proposes a **Solution** (spec #333).
+//! **Problem's** page, where a person logs in on the way to voting (spec #237); and the
+//! block on that page that proposes a **Solution** (spec #333).
 //!
 //! A test walks every step through the router and reads the code its app sent from the
 //! `Recording` sender, never from a log. Time moves by rewriting rows; nothing sleeps.

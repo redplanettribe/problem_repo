@@ -7,7 +7,7 @@
 //! Spanish copy. The address typed travels back in no URL.
 
 use axum::response::Response;
-use domain::solutions::application::{AddressedProblem, CheckRefusal, CheckedRepository};
+use domain::solutions::application::{CheckRefusal, CheckedRepository, ProposalProblem};
 
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;
@@ -62,7 +62,7 @@ pub fn blocked(number: i64, title: &str) -> Response {
 
 /// Back to the block, naming why the **Repository** may not be proposed, with the wait when the
 /// **Member** used up their checks.
-pub fn refused(problem: &AddressedProblem, refusal: CheckRefusal) -> Response {
+pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
     let error = match refusal {
         CheckRefusal::Address(_) => "repositorio-otro-sitio".to_owned(),
         CheckRefusal::CapReached(wait) => {

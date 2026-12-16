@@ -14,6 +14,6 @@ pub use check_repository::{
 };
 pub use forget_old_checks::forget_old_checks;
 pub use ports::{
-    AddressedProblem, CheckBeginning, HostAnswer, NewRepositoryCheck, PublicRepository,
+    CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
     RepositoryCheckRepository, RepositoryHosts,
 };

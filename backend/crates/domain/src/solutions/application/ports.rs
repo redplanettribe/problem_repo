@@ -47,7 +47,7 @@ pub trait RepositoryHosts {
 /// The **Problem** a **Member** proposes a **Solution** for, as far as its address on the site
 /// needs it (ADR 0018).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AddressedProblem {
+pub struct ProposalProblem {
     /// Its public number.
     pub number: i64,
     /// Its title, which the slug of its address is derived from.
@@ -61,7 +61,7 @@ pub struct NewRepositoryCheck {
     pub id: Uuid,
     /// The **Member** who asks for it, the only one its answer serves.
     pub member_id: MemberId,
-    /// Where the **Repository** is, as the **Member** typed it.
+    /// Where the **Repository** is, read from what the **Member** typed.
     pub address: RepositoryAddress,
     /// When it was asked for.
     pub checked_at: OffsetDateTime,
@@ -90,7 +90,7 @@ pub trait RepositoryCheckRepository {
     async fn visible_problem(
         &self,
         number: i64,
-    ) -> Result<Option<AddressedProblem>, RepositoryError>;
+    ) -> Result<Option<ProposalProblem>, RepositoryError>;
 
     /// Stores `check` with no answer yet, unless `caps` refuse one more beside the checks of
     /// the same **Member** stored after [`CapsInForce::counted_after`]. Counting and storing
