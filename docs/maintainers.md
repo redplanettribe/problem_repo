@@ -84,6 +84,7 @@ A request to remove one, from them or from a person whose data it holds, or a **
    It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
 The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
+So is every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
 The same transaction deletes the row of each of its **Tags** that no other **Problem** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
@@ -471,7 +472,7 @@ Every command below runs in the production container, like the one above.
 
    It is fed as step 5 is, Ctrl-D included.
    First it keeps every number up to the highest listed taken, so a new **Problem** cannot be given a **Removed** one's number.
-   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes** and **Reports**, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
+   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes**, its **Reports** and the statements that **Solutions** address it, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
    The log line says how many removals were listed and how many **Problems** were removed again.
    A line it cannot read stops the command before it changes anything, and the error names the line.
 8. Run step 7 a second time and check that it reports no **Problem** removed again.

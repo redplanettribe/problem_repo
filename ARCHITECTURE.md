@@ -780,8 +780,9 @@ crates/api/src/
                            (classify) from them; the form's read takes the
                            same counts without a lock; the caps count the records of Removed
                            Problems with the rows; a removal deletes the row, its Votes, its
-                           Reports, the statements that Solutions address it, its Images' rows, answering their keys, its links to its
-                           Categories and Tags and every Tag no other Problem carries, and
+                           Reports, the statements that Solutions address it, its Images'
+                           rows, answering their keys, its links to its Categories and Tags
+                           and every Tag no other Problem carries, and
                            inserts the record in one transaction; an edit locks the row it
                            overwrites, replaces its Categories and Tags, writes its searched
                            words again and deletes a Tag it took off the last Problem that
@@ -791,7 +792,8 @@ crates/api/src/
                            are folded in Rust, since SQL never folds a Tag
       removal_records.rs   the records of Removed posts of either kind, which the Solutions feature
                            writes through too: removed_by(), store_removal(),
-                           forget_posters_before() and stored_hiding(), the hide a record keeps
+                           forget_posters_before(); and stored_hiding(), which reads the hide of
+                           a post of either kind from its columns
       vote_repository.rs   PgVoteRepository, the sqlx implementation of VoteRepository: a cast
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem

@@ -27,7 +27,8 @@ pub async fn removed_by(
     Ok(recorded.is_some())
 }
 
-/// Stores `record`.
+/// Stores `record`, which names the post's poster while a cap may count it, so it waits for
+/// whatever locks their row `FOR UPDATE`.
 pub async fn store_removal(
     connection: &mut PgConnection,
     record: &RemovalRecord,

@@ -15,8 +15,9 @@ pub struct CleanUpError;
 /// Runs the cleanup of each feature, as of now: Member login's, the departures' and the
 /// blocks' (`members`, whose block list is keyed under `block_list_key`), the records of
 /// **Removed** **Problems**' (`problems`), the **Reports**' (`reports`), the checks of
-/// **Repositories**' (`solutions`), then the pictures' (`images`), which deletes the objects of
-/// `store` no row points at.
+/// **Repositories**', the log of statements' and the records of **Removed** **Solutions**'
+/// (`solutions`), then the pictures' (`images`), which deletes the objects of `store` no row points
+/// at.
 ///
 /// `backend serve` runs it every hour (ADR 0011). One feature's cleanup that fails does not
 /// stop the next.
