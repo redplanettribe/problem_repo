@@ -71,8 +71,8 @@ fn post_number(number: Result<Path<String>, PathRejection>) -> Option<i64> {
 /// the same. It is a Solution that already addresses this Problem: `ya-atiende&solucion=<n>`, its
 /// number. It is one that does not: the cap on saying that a Solution addresses a Problem,
 /// `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, with its wait.
-/// It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems are from
-/// the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
+/// It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems
+/// are from the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
 /// `limite-diario`, each with its wait, so that the Member is told before writing the rest.
 ///
 /// A public Repository is kept for the Member for an hour, and `Location` is the second step,
@@ -221,8 +221,10 @@ async fn blocked(state: &AppState, number: i64) -> Result<Response, AppError> {
 /// When the Repository is a Solution already, by its host and the host's numeric id, `solution` is
 /// that one, with its name and excerpt, and the step offers to say that it addresses this Problem in
 /// place of the form. If it already does, `refusal` is `ya-atiende`, and if it is Hidden,
-/// `solucion-no-disponible`, with no `solution`. A Hidden Problem is a `404`, to the Member who posted it too, since
-/// nobody may propose a Solution for it.
+/// `solucion-no-disponible`, with no `solution`.
+///
+/// A Hidden Problem is a `404`, to the Member who posted it too, since nobody may propose a
+/// Solution for it.
 #[utoipa::path(
     get,
     path = "/{number}/solutions/proposal",
@@ -678,8 +680,8 @@ async fn withdraw_statement(
 /// The Solutions that address a Problem, all of them, the one it was said of first leading, each
 /// with whether the Member asking may undo that it does; and whether they may propose another.
 ///
-/// `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution is
-/// said to address, Hidden ones counted. On a Hidden Problem it is always false.
+/// `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution
+/// is said to address, Hidden ones counted. On a Hidden Problem it is always false.
 ///
 /// A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
 /// to anyone but the logged-in Member it was posted by, as the read of the Problem is.
@@ -726,17 +728,18 @@ async fn of_problem(
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    let may_withdraw = reader.filter(|_| !problem.hidden);
-    let listed = infrastructure::of_problem(&state.pool, problem.id, may_withdraw).await?;
+    // Nothing is withdrawn on a Hidden Problem, so nobody is told they may.
+    let withdrawer = reader.filter(|_| !problem.hidden);
+    let listed = infrastructure::of_problem(&state.pool, problem.id, withdrawer).await?;
     let proposing = match member {
         Some(member) if !problem.hidden => {
             let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
             let checks = PgRepositoryCheckRepository::new(&state.pool);
             let now = OffsetDateTime::now_utc();
             let solutions = PgSolutionRepository::new(&state.pool);
-            let state =
+            let proposing =
                 application::proposing_state(&members, &checks, &solutions, &member, now).await?;
-            Some(state)
+            Some(proposing)
         }
         _ => None,
     };

@@ -818,8 +818,8 @@ export interface paths {
         /**
          * The Solutions that address a Problem, all of them, the one it was said of first leading, each
          *     with whether the Member asking may undo that it does; and whether they may propose another.
-         * @description `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution is
-         *     said to address, Hidden ones counted. On a Hidden Problem it is always false.
+         * @description `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution
+         *     is said to address, Hidden ones counted. On a Hidden Problem it is always false.
          *
          *     A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
          *     to anyone but the logged-in Member it was posted by, as the read of the Problem is.
@@ -913,8 +913,8 @@ export interface paths {
          *     the same. It is a Solution that already addresses this Problem: `ya-atiende&solucion=<n>`, its
          *     number. It is one that does not: the cap on saying that a Solution addresses a Problem,
          *     `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, with its wait.
-         *     It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems are from
-         *     the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
+         *     It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems
+         *     are from the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
          *     `limite-diario`, each with its wait, so that the Member is told before writing the rest.
          *
          *     A public Repository is kept for the Member for an hour, and `Location` is the second step,
@@ -946,8 +946,10 @@ export interface paths {
          *     When the Repository is a Solution already, by its host and the host's numeric id, `solution` is
          *     that one, with its name and excerpt, and the step offers to say that it addresses this Problem in
          *     place of the form. If it already does, `refusal` is `ya-atiende`, and if it is Hidden,
-         *     `solucion-no-disponible`, with no `solution`. A Hidden Problem is a `404`, to the Member who posted it too, since
-         *     nobody may propose a Solution for it.
+         *     `solucion-no-disponible`, with no `solution`.
+         *
+         *     A Hidden Problem is a `404`, to the Member who posted it too, since nobody may propose a
+         *     Solution for it.
          */
         get: operations["readProposal"];
         put?: never;

@@ -15,9 +15,9 @@ use super::queries::lock_visible_solution;
 use super::storage::{failed, lock_member};
 use crate::problems;
 
-/// The **Solutions** in Postgres, for the writes a use case makes. It reads `solutions`
+/// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
-/// **Repository**.
+/// **Repository**; a statement is made and withdrawn only about one anyone can see.
 pub struct PgSolutionRepository<'a> {
     pool: &'a PgPool,
 }
@@ -160,11 +160,11 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             if let Err(reached) = judged {
                 return Ok(Addressing::CapReached(reached));
             }
-            let said = AddressStatement {
+            let new = AddressStatement {
                 said_by: Some(statement.said_by),
                 said_at: statement.said_at,
             };
-            insert_statement(&mut transaction, solution_id, problem_id, said).await?;
+            insert_statement(&mut transaction, solution_id, problem_id, new).await?;
             sqlx::query!(
                 "INSERT INTO address_statements (member_id, said_at) VALUES ($1, $2)",
                 statement.said_by.as_uuid(),

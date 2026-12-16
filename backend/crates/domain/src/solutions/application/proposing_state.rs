@@ -39,7 +39,8 @@ pub enum ProposingCap {
 /// [`may_write`] answers, is [`ProposingState::Blocked`]; then [`REPOSITORY_CHECK_CAPS`] judge
 /// one more check; then the caps on posting a **Solution** and on saying that one addresses a
 /// **Problem**. Only both reached close the block, until the first of them opens: which of the
-/// two the **Repository** needs, the site cannot know before it has the address. The consent check is left to the page, as for the form that posts a **Problem**.
+/// two the **Repository** needs, the site cannot know before it has the address. The consent
+/// check is left to the page, as for the form that posts a **Problem**.
 ///
 /// # Errors
 ///
