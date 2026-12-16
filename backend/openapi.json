@@ -1970,7 +1970,7 @@
           "reports"
         ],
         "summary": "Tells the Operator that a Problem should not be on the site, by storing a Report and\nemailing it to them, then sends the browser back to the Problem's page.",
-        "description": "A plain HTML form posts here, logged in or not, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. Nothing stored identifies who\nsent it: only what was typed, the client it came from and when it arrived. A stored Report\nis emailed to the Operator, answered at the reply address when one was given; an email that\nfails is logged and changes nothing in the answer. Once the whole site has stored 30\nReports in an hour or 100 in a day, the next ones are stored and not emailed until the\nwindow rolls over; the one that filled the cap warned the Operator. A Report the site\nreceived is answered `303` to the Problem's page with `aviso=reporte`, and so is one\nthat fills the honeypot, which is discarded, and a second one of the same Problem from the\nsame client within 24 hours, which is not stored twice. A refusal is answered `303` to the\nform, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`\n(no reason picked), `error=largo` (the text is over 1,000 characters), `error=correo`\n(the reply address is not an email address), or `error=limite` (the client already sent 3\nReports in the last hour or 10 in the last day, and nothing was stored). A number no\nvisible Problem has is answered `303` to `/problemas/<number>`, which renders the `404`\npage.",
+        "description": "A plain HTML form posts here, logged in or not, so every answer but a malformed or\ncross-site request, or a number that is not one, is a `303`. Nothing stored identifies who\nsent it: only what was typed, the client it came from and when it arrived. A stored Report\nis emailed to the Operator, answered at the reply address when one was given; an email that\nfails is logged and changes nothing in the answer. Once the whole site has stored 30\nReports in an hour or 100 in a day, the next ones are stored and not emailed until the\nwindow rolls over; the one that filled the cap warned the Operator. A Report the site\nreceived is answered `303` to the Problem's page with `aviso=reporte`, and so is one\nthat fills the honeypot, which is discarded, and a second one of the same Problem from the\nsame client within 24 hours, which is not stored twice. Reports about Solutions count toward\nthe same caps. A refusal is answered `303` to the\nform, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`\n(no reason picked), `error=largo` (the text is over 1,000 characters), `error=correo`\n(the reply address is not an email address), or `error=limite` (the client already sent 3\nReports in the last hour or 10 in the last day, and nothing was stored). A number no\nvisible Problem has is answered `303` to `/problemas/<number>`, which renders the `404`\npage.",
         "operationId": "sendReport",
         "parameters": [
           {
@@ -2996,6 +2996,91 @@
             "sessionCookie": []
           }
         ]
+      }
+    },
+    "/api/v1/solutions/{number}/reports": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Tells the Operator that a Solution should not be on the site, by storing a Report and\nemailing it to them, then sends the browser back to the Solution's page.",
+        "description": "The form, its rules, its caps and its answers are those of a Report about a Problem, and the\nReports about both kinds are counted together: 3 in an hour and 10 in a day from one client,\nand the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not\nemailed. Every answer but a malformed or cross-site request, or a number that is not one, is a\n`303`, logged in or not, and nothing stored identifies who sent it. A Report the site received\nis answered to the Solution's page with `aviso=reporte`, and so is one that fills the\nhoneypot, which is discarded, and a second one of the same Solution from the same client\nwithin 24 hours, which is not stored twice. A refusal is answered to the form,\n`/soluciones/<number>-<slug>/reportar`, with why in the query string: `error=motivo`,\n`error=largo`, `error=correo` or `error=limite`. A number no visible Solution has is answered\nto `/soluciones/<number>`, which renders the `404` page.",
+        "operationId": "sendSolutionReport",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Report was received and `Location` is the Solution's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Solution has the number and `Location` is `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a form",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -4170,7 +4255,7 @@
       },
       "ReportForm": {
         "type": "object",
-        "description": "What the **Report** form at `/problemas/<number>-<slug>/reportar` posts.",
+        "description": "What the **Report** form at `/problemas/<number>-<slug>/reportar` or\n`/soluciones/<number>-<slug>/reportar` posts.",
         "properties": {
           "reason": {
             "type": "string",

@@ -352,6 +352,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
+    use domain::problems::PostId;
     use domain::reports::{Report, TypedReport};
     use uuid::Uuid;
 
@@ -523,11 +524,17 @@ mod tests {
             reply_address: "Ana@Correo.com",
         };
         let now = datetime!(2026-12-12 14:03 UTC);
-        let report = Report::new(Uuid::nil(), typed, "203.0.113.7".to_owned(), now).unwrap();
+        let report = Report::new(
+            PostId::problem(Uuid::nil()),
+            typed,
+            "203.0.113.7".to_owned(),
+            now,
+        )
+        .unwrap();
         let email = OperatorEmail::Report {
             report,
-            problem_number: 12,
-            problem_address: "https://problemas.example.test/problemas/12".to_owned(),
+            post_number: 12,
+            post_address: "https://problemas.example.test/problemas/12".to_owned(),
             fills_site_cap: None,
         };
 

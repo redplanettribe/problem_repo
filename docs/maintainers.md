@@ -64,7 +64,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 A hide, a removal and a block each take a reason, one of the four a **Report** gives: `personal-data`, `spam`, `offensive-or-illegal` and `other`.
 It is never a **Problem's** **Category**, which only its poster chooses and no command changes.
 
-A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
+A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** or the **Solution** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
 A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves and the removals are applied again as [the restore](#restoring-a-database-backup) describes.
@@ -236,10 +236,10 @@ To read the ones received since a date, run this in the production container:
 backend report list --since <YYYY-MM-DD>
 ```
 
-It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, the **Problem's** number, the reason, the reply address and the text.
+It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, whether it is about a **Problem** or a **Solution** and that post's number, the address of its page on the site, the reason, the reply address and the text.
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
-The **Reports** about a **Removed** **Problem** are deleted with it.
+The **Reports** about a **Removed** **Problem** or **Solution** are deleted with it.
 
 ### When the site closes posting
 
@@ -293,10 +293,11 @@ backend solution hide --number <n> --reason <reason> [--note <text>]
 backend solution unhide --number <n>
 ```
 
-**Solutions** are numbered apart from **Problems**, so check which command the number belongs to.
+**Solutions** are numbered apart from **Problems**, so check which command the number belongs to: the email of a **Report** and `backend report list` both say which kind it is about.
 From then on its address answers the same `404` as a number never given, except to the **Member** it is **posted by**, who sees it marked as **Hidden** and may remove it but not edit it.
 It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included.
 Its **Repository** cannot be posted again meanwhile, nor can anyone say that it addresses another **Problem**: whoever tries, its poster included, is told that the **Solution** is not available and not why.
+A **Report** sent from a form left open is not stored, and the **Reports** it already has stay in `backend report list` until it is removed.
 Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
 Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
 

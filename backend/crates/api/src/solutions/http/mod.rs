@@ -13,6 +13,6 @@ mod requests;
 mod responses;
 mod routes;
 
-pub use address::solution_number_path;
+pub use address::{solution_number_path, solution_path};
 pub use proposing_outcome::proposing_block_path;
 pub use routes::{routes, solution_routes};

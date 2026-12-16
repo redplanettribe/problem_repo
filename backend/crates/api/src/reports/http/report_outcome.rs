@@ -1,51 +1,48 @@
-//! Where the browser is sent after it sent a **Report** (spec #202).
+//! Where the browser is sent after it sent a **Report** (spec #202), about a **Problem** or a
+//! **Solution** (spec #333).
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site, and a
 //! refusal names why with a short code in the query string. The page picks the Spanish copy for
 //! the code. Nothing the person typed travels in a URL, so the form comes back empty.
+//!
+//! `page` is the path of the page of the post the **Report** is about.
 
 use axum::response::Response;
+use domain::problems::PostKind;
 use domain::reports::ReportError;
 
 use crate::http::redirect::see_other;
-use crate::problems::{problem_number_path, problem_path};
+use crate::problems::problem_number_path;
+use crate::solutions::solution_number_path;
 
-/// The **Problem** a **Report** is about: what its address is built from.
-pub struct ReportedProblem<'a> {
-    /// Its public number (ADR 0018).
-    pub number: i64,
-    /// Its title, which the slug of its address is derived from.
-    pub title: &'a str,
-}
-
-/// To the **Problem's** page, which thanks the person: the site received the **Report**,
-/// whether it was stored or not.
-pub fn received(problem: &ReportedProblem<'_>) -> Response {
-    let page = problem_path(problem.number, problem.title);
+/// To the post's page, which thanks the person: the site received the **Report**, whether it
+/// was stored or not.
+pub fn received(page: &str) -> Response {
     see_other(format!("{page}?aviso=reporte"))
 }
 
 /// Back to the **Report** form, naming the rule what was typed breaks.
-pub fn refused(problem: &ReportedProblem<'_>, error: ReportError) -> Response {
+pub fn refused(page: &str, error: ReportError) -> Response {
     let outcome = match error {
         ReportError::NoReason => "motivo",
         ReportError::TextTooLong => "largo",
         ReportError::InvalidReplyAddress => "correo",
     };
-    let page = problem_path(problem.number, problem.title);
     see_other(format!("{page}/reportar?error={outcome}"))
 }
 
 /// Back to the **Report** form: the client already sent as many **Reports** as its cap
 /// allows, so nothing was stored.
-pub fn too_many(problem: &ReportedProblem<'_>) -> Response {
-    let page = problem_path(problem.number, problem.title);
+pub fn too_many(page: &str) -> Response {
     see_other(format!("{page}/reportar?error=limite"))
 }
 
 /// To the page of the number the **Report** named, which renders the `404` page: no visible
-/// **Problem** has it, so one hidden while the form was open looks like one that never
+/// post of the `kind` has it, so one hidden while the form was open looks like one that never
 /// existed.
-pub fn no_problem(number: i64) -> Response {
-    see_other(problem_number_path(number))
+pub fn no_post(kind: PostKind, number: i64) -> Response {
+    see_other(match kind {
+        PostKind::Problem => problem_number_path(number),
+        PostKind::Solution => solution_number_path(number),
+    })
 }

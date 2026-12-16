@@ -792,7 +792,8 @@ export interface paths {
          *     window rolls over; the one that filled the cap warned the Operator. A Report the site
          *     received is answered `303` to the Problem's page with `aviso=reporte`, and so is one
          *     that fills the honeypot, which is discarded, and a second one of the same Problem from the
-         *     same client within 24 hours, which is not stored twice. A refusal is answered `303` to the
+         *     same client within 24 hours, which is not stored twice. Reports about Solutions count toward
+         *     the same caps. A refusal is answered `303` to the
          *     form, `/problemas/<number>-<slug>/reportar`, with why in the query string: `error=motivo`
          *     (no reason picked), `error=largo` (the text is over 1,000 characters), `error=correo`
          *     (the reply address is not an email address), or `error=limite` (the client already sent 3
@@ -1197,6 +1198,37 @@ export interface paths {
          *     otherwise. Nothing changes on any refusal.
          */
         post: operations["removeSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tells the Operator that a Solution should not be on the site, by storing a Report and
+         *     emailing it to them, then sends the browser back to the Solution's page.
+         * @description The form, its rules, its caps and its answers are those of a Report about a Problem, and the
+         *     Reports about both kinds are counted together: 3 in an hour and 10 in a day from one client,
+         *     and the whole site's 30 in an hour and 100 in a day, past which a Report is stored and not
+         *     emailed. Every answer but a malformed or cross-site request, or a number that is not one, is a
+         *     `303`, logged in or not, and nothing stored identifies who sent it. A Report the site received
+         *     is answered to the Solution's page with `aviso=reporte`, and so is one that fills the
+         *     honeypot, which is discarded, and a second one of the same Solution from the same client
+         *     within 24 hours, which is not stored twice. A refusal is answered to the form,
+         *     `/soluciones/<number>-<slug>/reportar`, with why in the query string: `error=motivo`,
+         *     `error=largo`, `error=correo` or `error=limite`. A number no visible Solution has is answered
+         *     to `/soluciones/<number>`, which renders the `404` page.
+         */
+        post: operations["sendSolutionReport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1828,7 +1860,10 @@ export interface components {
          * @enum {string}
          */
         ReadyStatus: "ready" | "unavailable";
-        /** @description What the **Report** form at `/problemas/<number>-<slug>/reportar` posts. */
+        /**
+         * @description What the **Report** form at `/problemas/<number>-<slug>/reportar` or
+         *     `/soluciones/<number>-<slug>/reportar` posts.
+         */
         ReportForm: {
             /**
              * @description The reason picked: `personal-data`, `spam`, `offensive-or-illegal` or `other`. A form
@@ -4055,6 +4090,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sendSolutionReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ReportForm"];
+            };
+        };
+        responses: {
+            /** @description The Report was received and `Location` is the Solution's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Solution has the number and `Location` is `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
             };
             /** @description The request did not come from the site itself */
             403: {

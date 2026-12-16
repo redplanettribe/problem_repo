@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT reports.received_at, problems.number AS problem_number, reports.reason,\n                  reports.text, reports.reply_address\n           FROM reports JOIN problems ON problems.id = reports.problem_id\n           WHERE reports.received_at >= $1\n           ORDER BY reports.received_at, reports.id",
+  "query": "SELECT reports.received_at, reports.solution_id IS NOT NULL AS \"about_a_solution!\",\n                  COALESCE(problems.number, solutions.number) AS \"number!\",\n                  COALESCE(problems.title, solutions.name) AS \"title!\",\n                  reports.reason, reports.text, reports.reply_address\n           FROM reports\n           LEFT JOIN problems ON problems.id = reports.problem_id\n           LEFT JOIN solutions ON solutions.id = reports.solution_id\n           WHERE reports.received_at >= $1\n           ORDER BY reports.received_at, reports.id",
   "describe": {
     "columns": [
       {
@@ -16,17 +16,24 @@
       },
       {
         "ordinal": 1,
-        "name": "problem_number",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "problems",
-            "name": "number"
-          }
-        }
+        "name": "about_a_solution!",
+        "type_info": "Bool",
+        "origin": "Expression"
       },
       {
         "ordinal": 2,
+        "name": "number!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
         "name": "reason",
         "type_info": "Text",
         "origin": {
@@ -37,7 +44,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 5,
         "name": "text",
         "type_info": "Text",
         "origin": {
@@ -48,7 +55,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 6,
         "name": "reply_address",
         "type_info": "Text",
         "origin": {
@@ -66,11 +73,13 @@
     },
     "nullable": [
       false,
-      false,
+      null,
+      null,
+      null,
       false,
       false,
       true
     ]
   },
-  "hash": "053599efde87be4f6dbec6b32952861f47a7c1a1a2d7bb13ead49c2f0ce6ae09"
+  "hash": "da6c7302a2f246b9f5fa1d8090033616d55b496a9dd591848496f42d53b806ec"
 }

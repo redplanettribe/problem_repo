@@ -1,7 +1,7 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md).
 //!
 //! What every kind of post shares lives here too, and other features take it from this surface:
-//! [`PostKind`], the posting caps, [`Hiding`], [`Remover`] and [`RemovalRecord`].
+//! [`PostKind`], [`PostId`], the posting caps, [`Hiding`], [`Remover`] and [`RemovalRecord`].
 
 pub mod application;
 mod category_choice;
@@ -17,7 +17,7 @@ mod tag_rulings;
 pub use category_choice::{CategoryChoice, CategoryError, MAX_CATEGORIES, OTHER_CATEGORY};
 pub use hiding::Hiding;
 pub use new_tag_cap::{NEW_TAGS_PER_DAY, NewTagCap, TAG_CREATIONS_KEPT_FOR, TagCapReached};
-pub use post_kind::PostKind;
+pub use post_kind::{PostId, PostKind};
 pub use posting_cap::{
     CapReached, CapsInForce, FIRST_DAY, PostingCap, PostingCaps, StoredPosts, Wait,
 };

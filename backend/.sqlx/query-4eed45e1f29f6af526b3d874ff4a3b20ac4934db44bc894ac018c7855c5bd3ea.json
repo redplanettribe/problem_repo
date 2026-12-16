@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (\n                   SELECT FROM reports\n                   WHERE problem_id = $1 AND client = $2 AND received_at > $3\n               ) AS \"reported!\"",
+  "query": "SELECT EXISTS (\n                           SELECT FROM reports\n                           WHERE problem_id = $1 AND client = $2 AND received_at > $3\n                       ) AS \"reported!\"",
   "describe": {
     "columns": [
       {
@@ -21,5 +21,5 @@
       null
     ]
   },
-  "hash": "00bafe9ac144c7233c3375d63fab1909c95f12d5f08dd6c003cc09e2d662686f"
+  "hash": "4eed45e1f29f6af526b3d874ff4a3b20ac4934db44bc894ac018c7855c5bd3ea"
 }

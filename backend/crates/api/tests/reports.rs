@@ -1,5 +1,6 @@
 //! Sending a **Report** about a **Problem**, on a freshly migrated Postgres per test: the form
-//! route, logged in or not, where it sends the browser, and what the `reports` table keeps.
+//! route, logged in or not, where it sends the browser, and what the `reports` table keeps. What
+//! a **Solution's** shares with it and where the two meet is in `reporting_solutions.rs`.
 //!
 //! Time moves by rewriting when a stored **Report** was received; nothing sleeps. The email to
 //! the **Operator** is read from the recording sender.
@@ -819,11 +820,13 @@ async fn report_list_prints_every_report_since_the_date_oldest_first_and_leaves_
     assert_eq!(
         list,
         "Received 2026-12-01 00:00:00 UTC about Problem 2\n\
+         Address: /problemas/2-falta-alumbrado-en-el-parque\n\
          Reason: personal-data\n\
          Reply address: ana@correo.com\n\
          Text:\n  Sale mi nombre.\n  Y mi teléfono.\n\
          \n\
          Received 2026-12-03 10:15:42 UTC about Problem 2\n\
+         Address: /problemas/2-falta-alumbrado-en-el-parque\n\
          Reason: other\n\
          Reply address: none\n\
          Text: none\n"

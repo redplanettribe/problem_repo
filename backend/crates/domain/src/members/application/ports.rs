@@ -370,14 +370,14 @@ pub enum OperatorEmail {
     /// The fixed message `backend operator email-test` sends, which proves the route to the
     /// Operator's mailbox before anything else uses it.
     Test,
-    /// A **Report** was stored about the **Problem** numbered `problem_number`, whose page is
-    /// at `problem_address`. The Operator's answer goes to the reporter's address, when they
+    /// A **Report** was stored about the post numbered `post_number` among those of its kind,
+    /// which the Report names, whose page is at `post_address`. The Operator's answer goes to the reporter's address, when they
     /// gave one.
     Report {
         report: Report,
-        problem_number: i64,
+        post_number: i64,
         /// The page's absolute address, so the Operator opens it from their mail program.
-        problem_address: String,
+        post_address: String,
         /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
         /// until the window rolls over, so this one warns the Operator, once.
         fills_site_cap: Option<ReportCap>,

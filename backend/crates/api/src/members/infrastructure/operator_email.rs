@@ -26,15 +26,15 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
         },
         OperatorEmail::Report {
             report,
-            problem_number,
-            problem_address,
+            post_number,
+            post_address,
             fills_site_cap,
         } => Written {
-            subject: report_subject(report, *problem_number),
+            subject: report_subject(report, *post_number),
             body: format!(
                 "{}{}",
                 fills_site_cap.map(site_cap_warning).unwrap_or_default(),
-                report_body(report, *problem_number, problem_address)
+                report_body(report, *post_number, post_address)
             ),
             reply_to: report
                 .reply_address()
@@ -96,17 +96,21 @@ fn posting_cap_warning(kind: PostKind, number: i64, cap: PostingCap) -> String {
     }
 }
 
-/// The subject names the **Problem** by its number, and puts the personal data reason first
+/// The subject names the post by its kind and number, and puts the personal data reason first
 /// so it stands out in the inbox: it is the one with a legal clock.
-fn report_subject(report: &Report, problem_number: i64) -> String {
+fn report_subject(report: &Report, post_number: i64) -> String {
     let prefix = match report.reason() {
         ReportReason::PersonalData => "[Datos personales] ",
         _ => "",
     };
-    format!("{prefix}Reporte del Problema {problem_number}")
+    let post = match report.post().kind {
+        PostKind::Problem => "del Problema",
+        PostKind::Solution => "de la Solución",
+    };
+    format!("{prefix}Reporte {post} {post_number}")
 }
 
-fn report_body(report: &Report, problem_number: i64, problem_address: &str) -> String {
+fn report_body(report: &Report, post_number: i64, post_address: &str) -> String {
     let reason = reason_as_the_form_asks_it(report.reason());
     let received = received(report.received_at());
     let reply = match report.reply_address() {
@@ -121,12 +125,16 @@ fn report_body(report: &Report, problem_number: i64, problem_address: &str) -> S
     } else {
         report.text()
     };
+    let (post, label) = match report.post().kind {
+        PostKind::Problem => ("el Problema", "Problema"),
+        PostKind::Solution => ("la Solución", "Solución"),
+    };
     format!(
-        "Alguien reportó el Problema {problem_number} de Problem Repository.\n\
+        "Alguien reportó {post} {post_number} de Problem Repository.\n\
          \n\
          Motivo: {reason}\n\
          Recibido: {received}\n\
-         Problema: {problem_address}\n\
+         {label}: {post_address}\n\
          Correo de quien reporta: {reply}\n\
          \n\
          Lo que escribió:\n\
@@ -185,7 +193,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use domain::images::IMAGE_UPLOAD_CAPS;
-    use domain::problems::PostingCaps;
+    use domain::problems::{PostId, PostingCaps};
     use domain::reports::TypedReport;
     use time::macros::datetime;
     use uuid::Uuid;
@@ -195,17 +203,27 @@ mod tests {
     const ADDRESS: &str = "https://problemas.example.test/problemas/12-falta-alumbrado";
 
     fn report_email(reason: &str, text: &str, reply_address: &str) -> OperatorEmail {
+        let problem = PostId::problem(Uuid::nil());
+        report_email_about(problem, ADDRESS, (reason, text, reply_address))
+    }
+
+    /// The email of a **Report** about `post`, numbered 12, whose page is at `address`.
+    fn report_email_about(
+        post: PostId,
+        address: &str,
+        (reason, text, reply_address): (&str, &str, &str),
+    ) -> OperatorEmail {
         let typed = TypedReport {
             reason,
             text,
             reply_address,
         };
         let received_at = datetime!(2026-12-12 14:03:59 -3);
-        let report = Report::new(Uuid::nil(), typed, "203.0.113.7".to_owned(), received_at);
+        let report = Report::new(post, typed, "203.0.113.7".to_owned(), received_at);
         OperatorEmail::Report {
             report: report.unwrap(),
-            problem_number: 12,
-            problem_address: ADDRESS.to_owned(),
+            post_number: 12,
+            post_address: address.to_owned(),
             fills_site_cap: None,
         }
     }
@@ -215,6 +233,35 @@ mod tests {
         let written = write(&report_email("spam", "", ""));
 
         assert_eq!(written.subject, "Reporte del Problema 12");
+    }
+
+    #[test]
+    fn a_report_about_a_solution_names_its_kind_and_its_address() {
+        let solution = PostId::solution(Uuid::nil());
+        let address = "https://problemas.example.test/soluciones/12-mapa-de-la-basura";
+
+        let written = write(&report_email_about(
+            solution,
+            address,
+            ("personal-data", "Sale mi nombre.", ""),
+        ));
+
+        assert_eq!(
+            written.subject,
+            "[Datos personales] Reporte de la Solución 12"
+        );
+        assert_eq!(
+            written.body,
+            "Alguien reportó la Solución 12 de Problem Repository.\n\
+             \n\
+             Motivo: Contiene datos personales míos o de otra persona\n\
+             Recibido: 2026-12-12 17:03 UTC\n\
+             Solución: https://problemas.example.test/soluciones/12-mapa-de-la-basura\n\
+             Correo de quien reporta: no dejó correo, así que no se le puede responder.\n\
+             \n\
+             Lo que escribió:\n\
+             Sale mi nombre.\n"
+        );
     }
 
     #[test]
@@ -293,8 +340,8 @@ mod tests {
     fn filling(cap: ReportCap) -> OperatorEmail {
         let OperatorEmail::Report {
             report,
-            problem_number,
-            problem_address,
+            post_number,
+            post_address,
             ..
         } = report_email("spam", "", "")
         else {
@@ -302,8 +349,8 @@ mod tests {
         };
         OperatorEmail::Report {
             report,
-            problem_number,
-            problem_address,
+            post_number,
+            post_address,
             fills_site_cap: Some(cap),
         }
     }

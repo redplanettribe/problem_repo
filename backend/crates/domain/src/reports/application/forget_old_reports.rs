@@ -29,11 +29,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::super::fakes::InMemoryReports;
-    use super::super::{
-        REPEAT_WINDOW, ReportReceived, ReportedProblem, SendReportError, send_report,
-    };
+    use super::super::{REPEAT_WINDOW, ReportReceived, ReportedPost, SendReportError, send_report};
     use super::*;
     use crate::members::application::fakes::InMemoryOperator;
+    use crate::problems::PostId;
     use crate::reports::{ReportCap, TypedReport};
 
     const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -44,10 +43,15 @@ mod tests {
         reply_address: "",
     };
 
+    /// The **Problem** with the id `id`.
+    fn about(id: u128) -> PostId {
+        PostId::problem(Uuid::from_u128(id))
+    }
+
     /// A **Report** from [`CLIENT`] about the **Problem** with the id `problem`, received
     /// `ago` before [`NOW`].
     fn received(problem: u128, ago: Duration) -> Report {
-        Report::new(Uuid::from_u128(problem), SPAM, CLIENT.to_owned(), NOW - ago).unwrap()
+        Report::new(about(problem), SPAM, CLIENT.to_owned(), NOW - ago).unwrap()
     }
 
     #[test]
@@ -104,9 +108,9 @@ mod tests {
         }
     }
 
-    fn reported(id: u128) -> ReportedProblem {
-        ReportedProblem {
-            id: Uuid::from_u128(id),
+    fn reported(id: u128) -> ReportedPost {
+        ReportedPost {
+            id: about(id),
             number: i64::try_from(id).unwrap(),
             address: format!("https://problemas.example.test/problemas/{id}"),
         }
