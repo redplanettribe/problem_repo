@@ -39,7 +39,7 @@ Editing, removing, searching and **Images** were built before **Solutions**, aga
 
 - **A Member posts a Solution** ([spec #333](https://github.com/redplanettribe/problem_repo/issues/333)).
   A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
-  Editing and removing a **Solution** and the **Public page's** list of **Solutions** arrive with it; searching **Solutions** by keyword, and a **Solution's** **Images**, decided in [spec #281](https://github.com/redplanettribe/problem_repo/issues/281), follow in a second step.
+  Editing and removing a **Solution** and the **Public page's** list of **Solutions** arrive with it; searching **Solutions** by keyword, and a **Solution's** **Images**, decided in [spec #281](https://github.com/redplanettribe/problem_repo/issues/281), follow in a later release.
 
 ## Next
 

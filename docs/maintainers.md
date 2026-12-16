@@ -133,12 +133,12 @@ Choose by what is wrong:
 ### A Repository that is not open source
 
 The site checks only that a **Repository** is public, and only when its **Solution** is proposed ([ADR 0025](adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)).
-The licence it shows is the host's guess at that moment, and none shown means only that the host reported none, as Codeberg never does.
+The licence it shows is the host's guess at that moment, and none shown means only that the site learnt of none: Codeberg never reports one, and a licence GitHub or GitLab.com cannot name counts as none.
 So a **Report** that a **Solution** is not open source is checked by hand:
 
 1. Open the **Repository** and read its licence file and its README.
    No licence at all means nobody may reuse the code, however public it is.
-2. When it is not open source, or the **Repository** is now private, gone or something else, hide the **Solution** with the reason `other` and a note that says what you found.
+2. When it is not open source, or the **Repository** is now private, gone or another project at the same address, hide the **Solution** with the reason `other` and a note that says what you found.
    Hiding rather than removing keeps the **Repository** from being posted again, and can be undone.
 3. If its makers add a licence later, show it again with `backend solution unhide`.
    The licence the site shows stays the one stored when it was posted: nothing updates it, and the **Repository** cannot be edited.
@@ -310,7 +310,11 @@ The **Problem** that reaches either cap is posted, logged as a warning and email
 The email is sent once per cap reached, and nothing is lost if it fails.
 If the flood is abuse, hide what should not be there and block who posted it, as below.
 
-Two more limits are each **Member's** alone, so neither closes the site nor emails the **Operator**: saying that a **Solution** already on the site addresses another **Problem**, 10 times a day, 5 on their first day and once a minute, counted from the log `address_statements`, so one they undid still counts; and 20 checks of a **Repository** a day, counted from `repository_checks` whatever the host answered.
+Two more limits are each **Member's** alone, so neither closes the site nor emails the **Operator**:
+
+- Saying that a **Solution** already on the site addresses another **Problem**: once a minute and 10 times a day, or 5 on their first day.
+  It is counted from the log `address_statements`, so one they undid still counts.
+- Checking a **Repository**: 20 a day, counted from `repository_checks` whatever the host answered.
 
 A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
@@ -327,7 +331,7 @@ When a host does not answer, the **Member** is told that the **Repository** coul
 | Host | Requests without an account, as documented or answered on 2026-12-16 |
 |---|---|
 | GitHub | [60 an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
-| GitLab.com | [60 an hour](https://docs.gitlab.com/user/gitlab_com/rate_limits/), and 500 a minute; its answers count the second |
+| GitLab.com | [60 an hour](https://docs.gitlab.com/user/gitlab_com/rate_limits/), and 500 a minute; its headers report only the limit of a minute |
 | Codeberg | 2,000 every 10 minutes, as its answers say |
 
 A check takes one request, or two when the **Repository** was renamed.
@@ -341,9 +345,9 @@ One whose `outcome` is "could not answer" is a warning, with the `reason`:
   Do not restart the application to hurry it, since a restart forgets the wait, and GitHub bans who goes on asking.
 - **"it did not answer in time"**, **"it cannot be reached"** or a status: the host is slow or down.
   Look at its status page and wait.
-- **"its answer cannot be read"** or **a redirect**, again and again: the host changed its API, and the adapter needs a fix.
+- **"its answer cannot be read"**, **"its answer is too long"**, **"its answer was cut short"**, **"it redirected twice"** or **"it redirected to another host, or to nowhere"**: one alone is that **Repository** or a broken connection; again and again, the host changed its API and the adapter needs a fix.
 
-To learn whether strangers share the address production calls from, compare `allowance_left` in two checks of GitHub within the same hour: when it fell by more than the requests we made in between, they do.
+To learn whether strangers share the address production calls from, compare `allowance_left` in two checks of GitHub within the same hour: when it fell by more than two for each check logged since, they do.
 GitLab.com's number cannot tell, since it counts the limit of a minute.
 
 When a limit runs out often, the way out is a token, which the host counts by its own account: GitHub and GitLab.com both document 5,000 requests an hour with one.

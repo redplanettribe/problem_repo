@@ -14,7 +14,7 @@ The backend is sliced by feature, and each feature has up to four layers:
 |---|---|---|---|
 | `domain` | Entities, value objects and their invariants | nothing | `domain` |
 | `application` | Use cases and the port traits they need | `domain` | `domain` |
-| `infrastructure` | Implementations of ports (sqlx for storage, the sender of a **Login code**, the object store for pictures and their cleaner, what asks a **Repository's** host), read queries and their read models | the inner layers | `api` |
+| `infrastructure` | Implementations of ports (sqlx for storage, the sender of a **Login code**, the object store for pictures and their cleaner, the client of a **Repository's** host), read queries and their read models | the inner layers | `api` |
 | `http` | axum handlers, request and response DTOs, OpenAPI annotations | the inner layers, and the feature's `infrastructure` to call it | `api` |
 
 ```mermaid
@@ -59,7 +59,8 @@ The `solutions` feature has one too ([ADR 0025](docs/adr/0025-posting-a-solution
 
 - **`RepositoryHosts`**, which asks a **Repository's** host about it and answers that it is public, with what the host says of it, that no public one is there, or that the host could not answer.
   Its adapters are behind one enum, `HostsAdapter`, in `api`'s `solutions/infrastructure/`, which `REPOSITORY_HOSTS` selects: `Live`, the default and production's, which asks the hosts' own APIs over the HTTP client the SES sender uses; and `Sample`, invented **Repositories** that answer with no network, for `just dev`, `just prod-local` and the tests.
-  A request goes to a constant address of the host's API and carries only the path, which `RepositoryAddress` has read and held to its pattern: never an address a **Member** typed.
+  A request goes to the constant address of the host's API, never to an address a **Member** typed: of that it carries only the path, which `RepositoryAddress` has held to its pattern.
+  The one redirect it follows must stay at that same address.
   The `domain` crate's tests use `FakeHosts`.
 
 ## Folder map
