@@ -10,7 +10,7 @@ mod common;
 
 use api::{MIGRATOR, SchemaError, check_schema};
 use axum::http::{Method, StatusCode};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 
 use common::send;
 
@@ -1299,6 +1299,19 @@ async fn two_hosts_may_give_their_repositories_the_same_id(pool: PgPool) {
         .unwrap();
 }
 
+/// Stores a check the **Member** above made on `host`, which found nothing.
+async fn check_on(pool: &PgPool, host: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
+         VALUES ($1::uuid, now(), $2, 'ana/mapa-basura')",
+    )
+    .bind(MEMBER)
+    .bind(host)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn only_the_hosts_the_domain_crate_accepts_are_stored(pool: PgPool) {
     use domain::solutions::RepositoryHost::{Codeberg, GitHub, GitLab};
@@ -1311,6 +1324,7 @@ async fn only_the_hosts_the_domain_crate_accepts_are_stored(pool: PgPool) {
         add_solution(&pool, id, host.domain_name(), 1)
             .await
             .unwrap();
+        check_on(&pool, host.domain_name()).await.unwrap();
     }
 
     let refused = add_solution(
@@ -1320,10 +1334,15 @@ async fn only_the_hosts_the_domain_crate_accepts_are_stored(pool: PgPool) {
         1,
     )
     .await;
+    let refused_check = check_on(&pool, "gitlab.example.org").await;
 
     assert_eq!(
         broken_rule(refused).as_deref(),
         Some("solutions_host_is_known")
+    );
+    assert_eq!(
+        broken_rule(refused_check).as_deref(),
+        Some("repository_checks_host_is_known")
     );
 }
 
@@ -1562,7 +1581,7 @@ async fn solution_is_found_by(pool: &PgPool, words: &str) -> bool {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solution_is_found_by_its_name_its_description_and_any_part_of_its_path(pool: PgPool) {
+async fn a_solution_is_found_by_its_name_its_description_and_the_names_in_its_path(pool: PgPool) {
     insert_member(&pool).await;
     add_solution(&pool, SOLUTION, "github.com", 1)
         .await
@@ -1670,8 +1689,8 @@ async fn the_tables_of_solutions_are_keyed_and_indexed_for_their_lists_and_caps(
 }
 
 // The release before Solutions on their schema, after a rollback and while the migration runs
-// (ADR 0007, spec #333 "Rollback"). Each statement is that release's own, so none of them
-// changes when the code does.
+// (ADR 0007, spec #333 "Rollback"). The statements are those of that release that write or read
+// what the migration touches, copied here, so none of them changes when the code does.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_release_before_solutions_posts_a_problem_as_before(pool: PgPool) {
@@ -1835,27 +1854,20 @@ async fn a_member_erased_by_the_release_before_solutions_is_named_by_nothing_the
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_release_before_solutions_reads_a_login_on_the_way_to_proposing_one(pool: PgPool) {
-    // It reads a code it does not know as no destination, so the login lands on the home page.
+    // The row must still be read: that release then takes a code it does not know for no
+    // destination, as the LoginDestination tests of the `domain` crate show.
     start_login(&pool, "solucion-para-12").await.unwrap();
 
-    let read: (String, i64, Option<String>) = sqlx::query_as(
-        "SELECT address, tries_left, destination
-         FROM (SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at,
-                      destination
-               FROM login_attempts WHERE token_hash = sha256('solucion-para-12')) AS attempt",
+    let row = sqlx::query(
+        "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
+         FROM login_attempts WHERE token_hash = sha256('solucion-para-12')",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
 
-    assert_eq!(
-        read,
-        (
-            "vecina@example.test".to_owned(),
-            5,
-            Some("solucion-para-12".to_owned())
-        )
-    );
+    assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
+    assert_eq!(row.get::<String, _>("destination"), "solucion-para-12");
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search").

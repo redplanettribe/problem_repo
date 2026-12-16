@@ -5,7 +5,8 @@
 -- one about a Solution; and it reads the new login destination as none.
 --
 -- The limits of a Solution's text and the shape of its Repository's address are judged in the
--- `domain` crate; the schema does not repeat them.
+-- `domain` crate; the schema repeats only that a name is not blank, as it does for a Problem's
+-- title.
 --
 -- Altering `reports` and `login_attempts`, and creating the references to `problems` and
 -- `members`, lock those tables, so the wait is bounded rather than assumed free.
@@ -48,8 +49,8 @@ CREATE TABLE solutions (
     hidden_reason text CONSTRAINT solutions_hidden_reason_is_known
         CHECK (hidden_reason IN ('personal-data', 'spam', 'offensive-or-illegal', 'other')),
     hidden_note text,
-    -- The words for search, which the next pull request is the first to read: created now, since
-    -- on an empty table it costs nothing and later it would rewrite the rows. The name at
+    -- The words for search, which the second pull request of spec #333 is the first to read:
+    -- created now, since on an empty table it costs nothing and later it would rewrite the rows. The name at
     -- weight A, the path at B, the description at C, the name and the description as written and
     -- folded, as a Problem's words are (ADR 0023).
     -- The path is ASCII, so it needs no folding, but Postgres reads `owner/name` and `node.js`
@@ -176,7 +177,8 @@ CREATE INDEX address_statements_said_at_idx ON address_statements (said_at);
 -- the post (ADR 0022). The release before this one always names a Problem, which the check
 -- accepts.
 ALTER TABLE reports
-    -- The release before this one reads `problem_id` only to join `problems`, never as a value.
+    -- The release before this one joins and filters on `problem_id` and never reads it back, so
+    -- it skips a row where it is null.
     -- squawk-ignore ban-drop-not-null
     ALTER COLUMN problem_id DROP NOT NULL,
     ADD COLUMN solution_id uuid
