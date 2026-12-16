@@ -31,6 +31,8 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, the posting caps (`PostingCaps` and what judges with it), `Hiding`, `Remover`, and `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`.
+The Solutions feature takes those from `problems::` and nothing behind it, as Images and Members already take the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
 Images is the fourth: a **Member** adding and deleting an **Image**, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
 
@@ -151,16 +153,20 @@ crates/domain/src/
                            refusal it was told to, and the in-memory fakes of ImageRepository
                            and ObjectStore, compiled for tests only
   problems/                the Problems feature
-    mod.rs                 re-exports Problem, ProblemText, ProblemError, Hiding and what
-                           removal.rs, tag.rs, tag_rulings.rs, category_choice.rs and
-                           new_tag_cap.rs hold
+    mod.rs                 re-exports Problem, ProblemText, ProblemError, and what every kind of
+                           post shares, PostKind, Hiding and what posting_cap.rs and removal.rs
+                           hold, which other features take from here; and what tag.rs,
+                           tag_rulings.rs, category_choice.rs and new_tag_cap.rs hold
     problem.rs             the Problem entity, ProblemText, the cleaned title, description and
                            Place that posting and editing both build under the same rules
                            (ProblemError), and their unit tests
-    removal.rs             RemovalRecord, the record with no content a Removed Problem leaves
-                           (ADR 0022): its number, when it was posted and removed, its poster
-                           only while it was posted within POSTER_KEPT_FOR (24 hours), a
-                           maintainer's reason and the hide as RecordedHide, never its note;
+    post_kind.rs           PostKind, a Problem or a Solution, and the name it is stored by; and
+                           its unit test
+    removal.rs             RemovalRecord, the record with no content a Removed post of either
+                           kind leaves (ADR 0022): its PostKind and number, when it was posted
+                           and removed, its poster only while it was posted within
+                           POSTER_KEPT_FOR (24 hours), a maintainer's reason and the hide
+                           as RecordedHide, never its note;
                            Remover, the poster or a maintainer with a reason; ListedRemoval, a
                            line of the list of removals the Operator saves before a restore;
                            and their unit tests
@@ -174,10 +180,12 @@ crates/domain/src/
                            six are counted; and its unit tests
     category_choice.rs     CategoryChoice, one to MAX_CATEGORIES slugs of the list or "Otro"
                            (OTHER_CATEGORY) alone (CategoryError), and its unit tests
-    hiding.rs              Hiding: what a maintainer records when making a Problem Hidden, when,
-                           one of the four reasons of a Report and a note for maintainers
+    hiding.rs              Hiding: what a maintainer records when making a post of either kind
+                           Hidden, when, one of the four reasons of a Report and a note
+                           for maintainers
     posting_cap.rs         PostingCaps: the caps on posting (ADR 0019), per Member, tighter on
                            their FIRST_DAY, and across the site, as constants Solutions reuse;
+                           PostingCaps::per_member, for a kind with no cap across the site;
                            CapsInForce, which judges one more post against the StoredPosts and
                            answers the site-wide cap it fills or the CapReached and its Wait,
                            rounded up as the copy says it; and their unit tests
@@ -353,6 +361,10 @@ crates/domain/src/
       fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
   solutions/               the Solutions feature
     mod.rs                 re-exports what the files below hold
+    limits.rs              ADDRESS_STATEMENT_CAPS, the caps on saying that a Solution addresses
+                           a Problem, in the shape of problems/posting_cap.rs
+                           (PostingCaps::per_member: 1 a minute, 10 a day, 5 on the first day);
+                           and its unit tests
     repository_address.rs  RepositoryAddress, the RepositoryHost (GitHub, GitLab.com or Codeberg,
                            compared whole) and the path read from the address a Member pasted,
                            with one refusal for anything else (InvalidRepositoryAddress,
@@ -1245,7 +1257,7 @@ Nothing else asks: a **Blocked** **Member** still logs in, accepts a changed **P
 **The caps** live beside the entity, in `crates/domain/src/problems/posting_cap.rs` ([ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 `PostingCaps::POSTS` holds the numbers, `in_force` picks the **Member's** daily cap from when they consented, and `CapsInForce::judge` is pure: handed when each stored post was posted after `counted_after()`, across the site and by the **Member**, it answers the site-wide cap one more post fills, or the `CapReached` and its `Wait`.
 The adapter reads those times inside the post's transaction and asks `judge`; `posting_state` has the same `judge` weigh `counted_posts` without a lock, so the form and the post cannot disagree.
-The shape is there for later features: a **Solution** will take `PostingCaps::POSTS`, counted apart from **Problems**; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
+The shape is there for later features: a **Solution** will take `PostingCaps::POSTS`, counted apart from **Problems**, and the statements that a **Solution** addresses a **Problem** take `ADDRESS_STATEMENT_CAPS`, built with `PostingCaps::per_member`, which has no cap across the site, so `judge` never answers one filled or reached; a **Vote** takes no cap, as [ADR 0019](docs/adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md) was amended to say.
 `posting_outcome.rs` writes a `CapReached` as an outcome code and a `Wait` as `minutos=<n>` or `horas=<n>`, and the post that fills a site-wide cap tells the **Operator** through `OperatorEmail::PostingCapFilled`.
 New **Tags** take a cap of their own beside it, `new_tag_cap.rs`'s `NewTagCap`, counted from the log `tag_creations` rather than the **Tags**, whose rows go with their last **Problem**: the adapter locks the form's **Tags** that exist, counts the rest as new, asks `judge` after the posting caps, and logs each **Tag** its insert created, on a post and on an edit alike.
 

@@ -457,7 +457,7 @@ mod tests {
             later(),
         );
 
-        let hourly = AVATAR_CHANGE_CAPS.site_wide()[0];
+        let hourly = AVATAR_CHANGE_CAPS.site_wide().unwrap()[0];
         assert_eq!(filling.unwrap().fills_site_cap, Some(hourly));
         assert!(matches!(
             next,

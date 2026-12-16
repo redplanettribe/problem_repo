@@ -80,6 +80,7 @@ mod tests {
         let site: Vec<_> = IMAGE_UPLOAD_CAPS
             .site_wide()
             .iter()
+            .flatten()
             .map(|cap| (cap.limit(), cap.window()))
             .collect();
 

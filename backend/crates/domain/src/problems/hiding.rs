@@ -2,7 +2,8 @@ use time::OffsetDateTime;
 
 use crate::reports::ReportReason;
 
-/// What a maintainer recorded when they made a **Problem** **Hidden** (spec #202): when, the
+/// What a maintainer recorded when they made a post of either kind, a **Problem** or a
+/// **Solution**, **Hidden** (spec #202, spec #333): when, the
 /// reason, one of the four a **Report** gives, and a note for maintainers, which the poster
 /// never sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,7 +14,7 @@ pub struct Hiding {
 }
 
 impl Hiding {
-    /// A **Problem** is made **Hidden** at `hidden_at` for `reason`, with `note`.
+    /// A post is made **Hidden** at `hidden_at` for `reason`, with `note`.
     ///
     /// The note is kept trimmed, and a blank one is no note.
     #[must_use]
@@ -40,7 +41,7 @@ impl Hiding {
         }
     }
 
-    /// Why the **Problem** was hidden.
+    /// Why the post was hidden.
     #[must_use]
     pub const fn reason(&self) -> ReportReason {
         self.reason
@@ -52,7 +53,7 @@ impl Hiding {
         self.note.as_deref()
     }
 
-    /// When the **Problem** was hidden.
+    /// When the post was hidden.
     #[must_use]
     pub const fn hidden_at(&self) -> OffsetDateTime {
         self.hidden_at

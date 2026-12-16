@@ -85,7 +85,7 @@ mod tests {
     use crate::images::ImageKey;
     use crate::images::application::fakes::InMemoryStore;
     use crate::members::application::fakes::NOW;
-    use crate::problems::{Hiding, RecordedHide, RemovalRecord, Remover};
+    use crate::problems::{Hiding, PostKind, RecordedHide, RemovalRecord, Remover};
     use crate::reports::ReportReason;
 
     fn remove(
@@ -146,7 +146,15 @@ mod tests {
     /// The record of the **Problem** numbered 1, posted by Beto at `NOW` and removed by
     /// `remover` at `NOW`, not **Hidden**.
     fn record_of_the_first(remover: Remover) -> RemovalRecord {
-        RemovalRecord::new(1, NOW, Some(beto().id()), None, remover, NOW)
+        RemovalRecord::new(
+            PostKind::Problem,
+            1,
+            NOW,
+            Some(beto().id()),
+            None,
+            remover,
+            NOW,
+        )
     }
 
     #[test]

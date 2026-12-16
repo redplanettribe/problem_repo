@@ -6,8 +6,8 @@ use domain::problems::application::{
     RemovedProblem, Removing, Revision,
 };
 use domain::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, Problem, RemovalRecord, Remover,
-    StoredPosts, Tag, TagCapReached, TagRulings, Tags,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
+    RemovalRecord, Remover, StoredPosts, Tag, TagCapReached, TagRulings, Tags,
 };
 use domain::reports::ReportReason;
 use sqlx::{PgConnection, PgPool};
@@ -203,6 +203,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
             )?;
             let posted_by = problem.posted_by.map(MemberId::new);
             let record = RemovalRecord::new(
+                PostKind::Problem,
                 number,
                 problem.created_at,
                 posted_by,
@@ -487,6 +488,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 problem.hidden_note,
             )?;
             let record = RemovalRecord::again(
+                PostKind::Problem,
                 problem.created_at,
                 problem.posted_by.map(MemberId::new),
                 hiding.as_ref(),
@@ -582,7 +584,8 @@ async fn erase(
         "INSERT INTO removed_posts
              (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
               hidden_reason)
-         VALUES ('problem', $1, $2, $3, $4, $5, $6, $7)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        record.kind().name(),
         record.number(),
         record.posted_at(),
         record.removed_at(),

@@ -1,23 +1,23 @@
 use time::{Duration, OffsetDateTime};
 
 use crate::members::MemberId;
-use crate::problems::Hiding;
+use crate::problems::{Hiding, PostKind};
 use crate::reports::ReportReason;
 
-/// How long after a **Problem** was posted the record of its removal names its poster: the
-/// longest window a posting cap looks back, so a **Removed** Problem counts toward its poster's
-/// caps exactly as long as a cap can read it (spec #249, ADR 0022). A Problem posted longer
-/// ago than this when it is removed is recorded with no poster at all.
+/// How long after a post was posted the record of its removal names its poster: the longest
+/// window a posting cap looks back, so a **Removed** post counts toward its poster's caps
+/// exactly as long as a cap can read it (spec #249, ADR 0022). A post posted longer ago than
+/// this when it is removed is recorded with no poster at all.
 pub const POSTER_KEPT_FOR: Duration = Duration::days(1);
 
-/// Who removes a **Problem**.
+/// Who removes a post of either kind, a **Problem** or a **Solution**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Remover {
-    /// The **Member** it is **posted by**, logged in. Nobody else's **Problem**, and none
-    /// posted by nobody, is one they can remove.
+    /// The **Member** it is **posted by**, logged in. Nobody else's post, and none posted by
+    /// nobody, is one they can remove.
     Poster(MemberId),
     /// A maintainer, from the command line, for one of the reasons a hide takes. Any
-    /// **Problem** is one they can remove.
+    /// post is one they can remove.
     Maintainer(ReportReason),
 }
 
@@ -43,10 +43,11 @@ impl Remover {
 
 /// A removal as the **Operator's** list of removals carries it, saved before a database
 /// backup is restored so that it can be applied again afterwards (spec #249, ADR 0017): the
-/// number, when it was removed, and the reason when a maintainer removed it.
+/// number, when it was removed, and the reason when a maintainer removed it. Each kind of post
+/// has a list of its own, so a line does not say its kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListedRemoval {
-    /// The **Removed** **Problem's** number.
+    /// The **Removed** post's number.
     pub number: i64,
     /// When it was removed.
     pub removed_at: OffsetDateTime,
@@ -54,22 +55,24 @@ pub struct ListedRemoval {
     pub reason: Option<ReportReason>,
 }
 
-/// The hide of a **Problem** that was **Hidden** when it was removed, as the record keeps it:
+/// The hide of a post that was **Hidden** when it was removed, as the record keeps it:
 /// when and why, never the maintainer's note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordedHide {
-    /// When the **Problem** was hidden.
+    /// When the post was hidden.
     pub hidden_at: OffsetDateTime,
     /// Why it was hidden.
     pub reason: ReportReason,
 }
 
-/// What a **Removed** **Problem** leaves behind (ADR 0022): no title, no description, no
-/// **Place** and no count of **Votes**. It keeps the number taken (ADR 0018), lets the
-/// Problem count toward its poster's caps while one can read it (ADR 0019), and is what the
-/// **Operator** shows of a removal.
+/// What a **Removed** post leaves behind (ADR 0022): its kind and number, and none of its
+/// content, such as a **Problem's** title or a **Solution's** **Repository**. It keeps the
+/// number taken among the posts of its kind (ADR 0018), lets the post count toward its poster's
+/// caps on that kind while one can read it (ADR 0019), and is what the **Operator** shows of a
+/// removal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovalRecord {
+    kind: PostKind,
     number: i64,
     posted_at: OffsetDateTime,
     removed_at: OffsetDateTime,
@@ -79,15 +82,16 @@ pub struct RemovalRecord {
 }
 
 impl RemovalRecord {
-    /// The record of the **Problem** numbered `number`, posted at `posted_at` by `posted_by`
+    /// The record of the post of `kind` numbered `number`, posted at `posted_at` by `posted_by`
     /// (`None` when posted by nobody), **Hidden** as `hiding` says, removed by `remover` at
     /// `removed_at`.
     ///
-    /// The poster is kept only when the Problem was posted within [`POSTER_KEPT_FOR`] of its
+    /// The poster is kept only when the post was posted within [`POSTER_KEPT_FOR`] of its
     /// removal. A maintainer's removal keeps its reason; the poster's keeps none. A hide keeps
     /// its date and reason, and its note is dropped.
     #[must_use]
     pub fn new(
+        kind: PostKind,
         number: i64,
         posted_at: OffsetDateTime,
         posted_by: Option<MemberId>,
@@ -96,6 +100,7 @@ impl RemovalRecord {
         removed_at: OffsetDateTime,
     ) -> Self {
         Self::of(
+            kind,
             number,
             posted_at,
             posted_by,
@@ -106,17 +111,19 @@ impl RemovalRecord {
     }
 
     /// The record `removal` left before a database backup was restored, written again for the
-    /// **Problem** the restored database holds: posted at `posted_at` by `posted_by`, **Hidden**
+    /// post of `kind` the restored database holds: posted at `posted_at` by `posted_by`, **Hidden**
     /// as `hiding` says. It holds the listed date and reason, and keeps the poster, the hide
     /// and nothing more by the rules of [`RemovalRecord::new`].
     #[must_use]
     pub fn again(
+        kind: PostKind,
         posted_at: OffsetDateTime,
         posted_by: Option<MemberId>,
         hiding: Option<&Hiding>,
         removal: &ListedRemoval,
     ) -> Self {
         Self::of(
+            kind,
             removal.number,
             posted_at,
             posted_by,
@@ -127,6 +134,7 @@ impl RemovalRecord {
     }
 
     fn of(
+        kind: PostKind,
         number: i64,
         posted_at: OffsetDateTime,
         posted_by: Option<MemberId>,
@@ -136,6 +144,7 @@ impl RemovalRecord {
     ) -> Self {
         let recent = removed_at - posted_at <= POSTER_KEPT_FOR;
         Self {
+            kind,
             number,
             posted_at,
             removed_at,
@@ -148,13 +157,19 @@ impl RemovalRecord {
         }
     }
 
-    /// The **Removed** **Problem's** public number, which no other Problem ever takes.
+    /// Whether a **Problem** or a **Solution** was removed.
+    #[must_use]
+    pub const fn kind(&self) -> PostKind {
+        self.kind
+    }
+
+    /// The **Removed** post's public number, which no other post of its kind ever takes.
     #[must_use]
     pub const fn number(&self) -> i64 {
         self.number
     }
 
-    /// When the **Problem** was posted, which the posting caps count by.
+    /// When the post was posted, which the posting caps count by.
     #[must_use]
     pub const fn posted_at(&self) -> OffsetDateTime {
         self.posted_at
@@ -206,6 +221,7 @@ mod tests {
 
     fn removed_by_ana_after(age: Duration) -> RemovalRecord {
         RemovalRecord::new(
+            PostKind::Problem,
             7,
             POSTED,
             Some(ana()),
@@ -225,6 +241,57 @@ mod tests {
         assert_eq!(record.posted_by(), Some(ana()));
         assert_eq!(record.removed_reason(), None);
         assert_eq!(record.hide(), None);
+    }
+
+    #[test]
+    fn a_removed_solution_is_told_apart_from_the_problem_with_its_number() {
+        let removed = |kind| {
+            let remover = Remover::Poster(ana());
+            RemovalRecord::new(kind, 7, POSTED, Some(ana()), None, remover, POSTED)
+        };
+
+        assert_eq!(removed(PostKind::Solution).kind(), PostKind::Solution);
+        assert_eq!(removed(PostKind::Problem).kind(), PostKind::Problem);
+        assert_ne!(removed(PostKind::Solution), removed(PostKind::Problem));
+    }
+
+    #[test]
+    fn a_maintainer_removes_a_hidden_solution_and_its_removal_applied_again_is_the_same() {
+        let hiding = Hiding::new(ReportReason::SpamOrAdvertising, "Sells something", POSTED);
+        let removal = ListedRemoval {
+            number: 7,
+            removed_at: POSTED + Duration::hours(2),
+            reason: Some(ReportReason::Other),
+        };
+
+        let record = RemovalRecord::new(
+            PostKind::Solution,
+            removal.number,
+            POSTED,
+            Some(ana()),
+            Some(&hiding),
+            Remover::Maintainer(ReportReason::Other),
+            removal.removed_at,
+        );
+
+        assert_eq!(record.removed_reason(), Some(ReportReason::Other));
+        assert_eq!(
+            record.hide(),
+            Some(RecordedHide {
+                hidden_at: POSTED,
+                reason: ReportReason::SpamOrAdvertising,
+            })
+        );
+        assert_eq!(
+            RemovalRecord::again(
+                PostKind::Solution,
+                POSTED,
+                Some(ana()),
+                Some(&hiding),
+                &removal
+            ),
+            record
+        );
     }
 
     #[test]
@@ -253,6 +320,7 @@ mod tests {
         let hiding = Hiding::new(ReportReason::PersonalData, "Names a neighbour", hidden_at);
 
         let record = RemovalRecord::new(
+            PostKind::Problem,
             7,
             POSTED,
             None,
@@ -289,11 +357,18 @@ mod tests {
             reason: Some(ReportReason::SpamOrAdvertising),
         };
 
-        let record = RemovalRecord::again(POSTED, Some(ana()), Some(&hiding), &removal);
+        let record = RemovalRecord::again(
+            PostKind::Problem,
+            POSTED,
+            Some(ana()),
+            Some(&hiding),
+            &removal,
+        );
 
         assert_eq!(
             record,
             RemovalRecord::new(
+                PostKind::Problem,
                 7,
                 POSTED,
                 Some(ana()),
@@ -311,7 +386,15 @@ mod tests {
             removed_at,
             reason: None,
         };
-        let again = |age| RemovalRecord::again(POSTED, Some(ana()), None, &listed(POSTED + age));
+        let again = |age| {
+            RemovalRecord::again(
+                PostKind::Problem,
+                POSTED,
+                Some(ana()),
+                None,
+                &listed(POSTED + age),
+            )
+        };
 
         assert_eq!(
             again(POSTER_KEPT_FOR),

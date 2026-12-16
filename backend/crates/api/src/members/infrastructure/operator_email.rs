@@ -337,7 +337,7 @@ mod tests {
 
     #[test]
     fn the_problem_that_fills_the_sites_hourly_posting_cap_warns_that_posting_is_closed() {
-        let [per_hour, _] = PostingCaps::POSTS.site_wide();
+        let [per_hour, _] = PostingCaps::POSTS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::PostingCapFilled {
             cap: per_hour,
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn the_upload_that_fills_the_sites_hourly_cap_warns_that_uploading_alone_is_closed() {
-        let [per_hour, _] = IMAGE_UPLOAD_CAPS.site_wide();
+        let [per_hour, _] = IMAGE_UPLOAD_CAPS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::UploadCapFilled { cap: per_hour });
 
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn the_upload_that_fills_the_sites_daily_cap_names_its_window_in_hours() {
-        let [_, per_day] = IMAGE_UPLOAD_CAPS.site_wide();
+        let [_, per_day] = IMAGE_UPLOAD_CAPS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::UploadCapFilled { cap: per_day });
 
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn the_problem_that_fills_the_sites_daily_posting_cap_names_its_window_in_hours() {
-        let [_, per_day] = PostingCaps::POSTS.site_wide();
+        let [_, per_day] = PostingCaps::POSTS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::PostingCapFilled {
             cap: per_day,
