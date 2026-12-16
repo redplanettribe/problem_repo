@@ -12,7 +12,7 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use time::OffsetDateTime;
 
-use super::allowance::Allowance;
+use super::allowance::{Allowance, UNNAMED_WAIT};
 use super::host_api::{self, Description};
 
 /// How long a host is given for the whole check, a redirect included (ADR 0025). The person is
@@ -64,7 +64,7 @@ impl HostState {
     }
 
     /// Keeps the latest time named, as answers to two checks at once come in any order.
-    fn spent_until(&self, until: OffsetDateTime) {
+    fn leave_alone_until(&self, until: OffsetDateTime) {
         let mut spent_until = self
             .spent_until
             .lock()
@@ -164,13 +164,13 @@ impl Check<'_> {
             .header(header::USER_AGENT, USER_AGENT)
             .header(header::ACCEPT, "application/json")
             .body(Empty::new())
-            .map_err(|_| Failure::Unreadable)?;
+            .map_err(|_| Failure::Unbuildable)?;
         let response = self
             .client
             .request(request)
             .await
             .map_err(Failure::Unreachable)?;
-        let is_spent = self.note_allowance(response.status(), response.headers());
+        let allowance = self.note_allowance(response.status(), response.headers());
         match response.status() {
             StatusCode::OK => {
                 let body = body_of(response).await?;
@@ -182,19 +182,24 @@ impl Check<'_> {
             status if status.is_redirection() => {
                 path_on(&self.state.origin, response.headers()).map(Answer::Moved)
             }
-            _ if is_spent => Err(Failure::LimitSpent),
+            _ if allowance.spent_until.is_some() => Err(Failure::LimitSpent),
+            StatusCode::FORBIDDEN if names_a_limit(&body_of(response).await?) => {
+                self.state.leave_alone_until(self.now() + UNNAMED_WAIT);
+                Err(Failure::LimitSpent)
+            }
             status => Err(Failure::Refused(status)),
         }
     }
 
-    /// Keeps what an answer says of the host's limit, and tells whether it is spent.
-    fn note_allowance(&mut self, status: StatusCode, headers: &HeaderMap) -> bool {
+    /// Reads what an answer says of the host's limit, and keeps it for the log and the checks
+    /// to come.
+    fn note_allowance(&mut self, status: StatusCode, headers: &HeaderMap) -> Allowance {
         let allowance = Allowance::read(status, headers, self.now());
         self.allowance_left = allowance.left.or(self.allowance_left);
         if let Some(until) = allowance.spent_until {
-            self.state.spent_until(until);
+            self.state.leave_alone_until(until);
         }
-        allowance.spent_until.is_some()
+        allowance
     }
 
     fn now(&self) -> OffsetDateTime {
@@ -218,7 +223,7 @@ impl Check<'_> {
                     reason = %failure,
                     duration_ms,
                     allowance_left,
-                    "a Repository's host was asked"
+                    "the check of a Repository ended"
                 );
                 return;
             }
@@ -228,7 +233,7 @@ impl Check<'_> {
             outcome,
             duration_ms,
             allowance_left,
-            "a Repository's host was asked"
+            "the check of a Repository ended"
         );
     }
 }
@@ -236,13 +241,16 @@ impl Check<'_> {
 /// What a host answers one request with.
 enum Answer {
     Described(Description),
-    /// The **Repository** was renamed: what to ask the same host for instead.
+    /// It redirects, as it does when a **Repository** was renamed: what to ask the same host
+    /// for instead.
     Moved(String),
 }
 
 /// Why a host could not answer, as far as the log may know it.
 #[derive(Debug, thiserror::Error)]
 enum Failure {
+    #[error("the request to it cannot be built")]
+    Unbuildable,
     #[error("its limit is spent")]
     LimitSpent,
     #[error("it did not answer in time")]
@@ -279,6 +287,15 @@ where
                 Failure::CutShort
             }
         })
+}
+
+/// Whether the `body` of a refusal says it is for the host's limit. GitHub may say so of its
+/// second limit, on requests in a burst, there alone; its other refusals, such as that of a
+/// blocked **Repository**, say nothing of when to ask again.
+fn names_a_limit(body: &[u8]) -> bool {
+    String::from_utf8_lossy(body)
+        .to_ascii_lowercase()
+        .contains("rate limit")
 }
 
 /// The path and query a redirect names, if they are on `origin`: Codeberg names them alone, the
@@ -344,15 +361,25 @@ mod tests {
     #[derive(Clone)]
     struct StandIn {
         origin: String,
+        /// How long it takes over each answer.
+        delay: Duration,
         answers: Arc<Mutex<VecDeque<Response<Body>>>>,
         asked: Arc<Mutex<Vec<(String, HeaderMap)>>>,
     }
 
     impl StandIn {
         async fn answering(answers: impl IntoIterator<Item = Response<Body>>) -> Self {
+            Self::answering_after(Duration::ZERO, answers).await
+        }
+
+        async fn answering_after(
+            delay: Duration,
+            answers: impl IntoIterator<Item = Response<Body>>,
+        ) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let stand_in = Self {
                 origin: format!("http://{}", listener.local_addr().unwrap()),
+                delay,
                 answers: Arc::new(Mutex::new(answers.into_iter().collect())),
                 asked: Arc::default(),
             };
@@ -360,6 +387,7 @@ mod tests {
             let app = Router::new().fallback(move |request: Request<Body>| async move {
                 let asked = (request.uri().to_string(), request.headers().clone());
                 host.asked.lock().unwrap().push(asked);
+                tokio::time::sleep(host.delay).await;
                 let answer = host.answers.lock().unwrap().pop_front();
                 answer.unwrap_or_else(|| refusal(500, &[]))
             });
@@ -517,14 +545,21 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_and_a_private_repository_are_the_same_outcome() {
+        // What each host answered on 2026-12-16 for a path nobody has.
+        let missing = [
+            r#"{"message":"Not Found","documentation_url":"https://docs.github.com/rest/repos/repos#get-a-repository","status":"404"}"#,
+            r#"{"message":"404 Project Not Found"}"#,
+            r#"{"message":"GetUserByName","url":"https://codeberg.org/api/swagger","errors":["user redirect does not exist [name: minka-ec]"]}"#,
+        ];
         let not_public = [
             with(GITHUB, "private", Some(json!(true))),
             with(GITLAB, "visibility", Some(json!("private"))),
             with(CODEBERG, "private", Some(json!(true))),
         ];
 
-        for ((typed, _), private) in ONE_PER_HOST.into_iter().zip(not_public) {
-            for answer in [refusal(404, &[]), ok(private)] {
+        let answers = missing.into_iter().zip(not_public);
+        for ((typed, _), (missing, private)) in ONE_PER_HOST.into_iter().zip(answers) {
+            for answer in [answer(404, &[], missing), ok(private)] {
                 assert_eq!(
                     made_of(typed, answer).await,
                     HostAnswer::NoPublicRepository,
@@ -727,6 +762,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_time_is_for_the_whole_check_and_not_for_each_request() {
+        let (delay, timeout) = (Duration::from_millis(300), Duration::from_millis(500));
+        let redirected = [redirect("/repositories/724712"), ok(GITHUB)];
+        let one = StandIn::answering_after(delay, [ok(GITHUB)]).await;
+        let two = StandIn::answering_after(delay, redirected).await;
+        let address = address("github.com/rust-lang/rust");
+
+        let in_time = one.hosts_within(timeout).ask(&address).await;
+        let too_late = two.hosts_within(timeout).ask(&address).await;
+
+        assert!(matches!(in_time, HostAnswer::Public(_)), "{in_time:?}");
+        assert_eq!(too_late, HostAnswer::CouldNotAnswer);
+        assert_eq!(two.asked().len(), 2);
+    }
+
+    #[tokio::test]
     async fn a_host_that_cannot_be_reached_could_not_answer() {
         let mut hosts = StandIn::answering([]).await.hosts();
         // The discard port, which nothing listens on.
@@ -834,6 +885,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refusal_that_names_the_limit_in_its_body_alone_is_a_spent_limit_for_a_minute() {
+        let burst = r#"{"message":"You have exceeded a secondary rate limit."}"#;
+        let stand_in = StandIn::answering([answer(403, &[], burst), ok(GITHUB)]).await;
+        let hosts = stand_in.hosts();
+        let address = address("github.com/rust-lang/rust");
+
+        for now in [NOW, datetime!(2026-12-16 12:00:50 UTC)] {
+            assert_eq!(
+                hosts.ask_at(&address, now).await,
+                HostAnswer::CouldNotAnswer
+            );
+        }
+        assert_eq!(stand_in.asked().len(), 1);
+
+        let later = hosts
+            .ask_at(&address, datetime!(2026-12-16 12:01:10 UTC))
+            .await;
+        assert!(matches!(later, HostAnswer::Public(_)), "{later:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refusal_of_one_repository_leaves_its_host_to_be_asked() {
+        let blocked = r#"{"message":"Repository access blocked"}"#;
+        let stand_in = StandIn::answering([answer(403, &[], blocked), ok(GITHUB)]).await;
+        let hosts = stand_in.hosts();
+
+        let refused = hosts.ask(&address("github.com/minka-ec/bloqueado")).await;
+        let next = hosts.ask(&address("github.com/rust-lang/rust")).await;
+
+        assert_eq!(refused, HostAnswer::CouldNotAnswer);
+        assert!(matches!(next, HostAnswer::Public(_)), "{next:?}");
+    }
+
+    #[tokio::test]
     async fn the_last_answer_a_limit_allows_is_used_and_is_the_last_request() {
         let spent = [("ratelimit", r#""baseline";r=0;t=3600"#)];
         let stand_in = StandIn::answering([answer(200, &spent, CODEBERG), ok(CODEBERG)]).await;
@@ -913,7 +998,7 @@ mod tests {
         let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
         let lines = log
             .lines()
-            .filter(|line| line.contains("a Repository's host was asked"))
+            .filter(|line| line.contains("the check of a Repository ended"))
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
         (log, lines)

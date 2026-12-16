@@ -8,7 +8,7 @@ use time::{Duration, OffsetDateTime};
 
 /// How long a host that says its limit is spent and names no time to come is left alone: what
 /// GitHub documents.
-const UNNAMED_WAIT: Duration = Duration::minutes(1);
+pub const UNNAMED_WAIT: Duration = Duration::minutes(1);
 
 /// The anonymous requests a host still allows, as one answer of it says.
 #[derive(Debug, PartialEq, Eq)]

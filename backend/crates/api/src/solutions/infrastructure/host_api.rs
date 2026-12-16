@@ -3,7 +3,7 @@
 
 use domain::solutions::application::PublicRepository;
 use domain::solutions::{RepositoryAddress, RepositoryHost};
-use serde::Deserialize;
+use serde_json::Value;
 
 /// What GitHub says in place of an SPDX id for a licence it cannot tell.
 const NO_ASSERTION: &str = "NOASSERTION";
@@ -88,40 +88,53 @@ pub fn path_and_query(address: &RepositoryAddress) -> String {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Description {
     Public(PublicRepository),
-    /// The host says it is not public, which it seldom tells a stranger.
+    /// There is none, or it is not public: most answers to a stranger do not tell which.
     NotPublic,
 }
 
 /// Reads the `body` `host` answered with. `None` when it is not what the host's API documents,
 /// or does not say whether the **Repository** is public.
 pub fn read(host: RepositoryHost, body: &[u8]) -> Option<Description> {
-    let described = match host {
-        RepositoryHost::GitHub => serde_json::from_slice::<GitHubRepository>(body)
-            .ok()?
-            .into(),
-        RepositoryHost::GitLab => serde_json::from_slice::<GitLabProject>(body).ok()?.into(),
-        RepositoryHost::Codeberg => serde_json::from_slice::<CodebergRepository>(body)
-            .ok()?
-            .into(),
+    let body: Value = serde_json::from_slice(body).ok()?;
+    let is_public = match host {
+        RepositoryHost::GitHub => !body["private"].as_bool()?,
+        // The others are `private`, and `internal`: shown to whoever is logged in.
+        RepositoryHost::GitLab => body["visibility"].as_str()? == "public",
+        // `internal` is shown to whoever is logged in too, though not `private`.
+        RepositoryHost::Codeberg => !body["private"].as_bool()? && !body["internal"].as_bool()?,
     };
-    let Described {
-        is_public,
-        id,
-        path,
-        licence,
-    } = described;
     if !is_public {
         return Some(Description::NotPublic);
     }
-    if !is_canonical(host, &path) {
-        return None;
-    }
+    let path = match host {
+        RepositoryHost::GitHub | RepositoryHost::Codeberg => &body["full_name"],
+        RepositoryHost::GitLab => &body["path_with_namespace"],
+    };
     Some(Description::Public(PublicRepository {
         host,
-        host_repository_id: id,
-        path,
-        licence,
+        host_repository_id: body["id"].as_i64()?,
+        path: path
+            .as_str()
+            .filter(|path| is_canonical(host, path))?
+            .to_owned(),
+        licence: licence(host, &body).map(str::to_owned),
     }))
+}
+
+/// The SPDX id of the licence `host` detected, which Codeberg's answer never has.
+fn licence(host: RepositoryHost, body: &Value) -> Option<&str> {
+    match host {
+        RepositoryHost::GitHub => body["license"]["spdx_id"]
+            .as_str()
+            .filter(|id| *id != NO_ASSERTION),
+        RepositoryHost::GitLab => {
+            let key = body["license"]["key"].as_str()?;
+            GITLAB_LICENCES
+                .into_iter()
+                .find(|id| id.eq_ignore_ascii_case(key))
+        }
+        RepositoryHost::Codeberg => None,
+    }
 }
 
 /// Whether `path` is one a **Repository** on `host` may have: it becomes a link on the site, so
@@ -129,94 +142,4 @@ pub fn read(host: RepositoryHost, body: &[u8]) -> Option<Description> {
 fn is_canonical(host: RepositoryHost, path: &str) -> bool {
     RepositoryAddress::new(&format!("{}/{path}", host.domain_name()))
         .is_ok_and(|address| address.path() == path)
-}
-
-/// What the three answers say alike.
-struct Described {
-    is_public: bool,
-    id: i64,
-    path: String,
-    licence: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct GitHubRepository {
-    id: i64,
-    full_name: String,
-    private: bool,
-    license: Option<GitHubLicence>,
-}
-
-#[derive(Deserialize)]
-struct GitHubLicence {
-    spdx_id: Option<String>,
-}
-
-impl From<GitHubRepository> for Described {
-    fn from(repository: GitHubRepository) -> Self {
-        Self {
-            is_public: !repository.private,
-            id: repository.id,
-            path: repository.full_name,
-            licence: repository
-                .license
-                .and_then(|licence| licence.spdx_id)
-                .filter(|id| id != NO_ASSERTION),
-        }
-    }
-}
-
-#[derive(Deserialize)]
-struct GitLabProject {
-    id: i64,
-    path_with_namespace: String,
-    /// `public`, `internal` (to whoever is logged in) or `private`.
-    visibility: String,
-    license: Option<GitLabLicence>,
-}
-
-#[derive(Deserialize)]
-struct GitLabLicence {
-    key: String,
-}
-
-impl From<GitLabProject> for Described {
-    fn from(project: GitLabProject) -> Self {
-        Self {
-            is_public: project.visibility == "public",
-            id: project.id,
-            path: project.path_with_namespace,
-            licence: project
-                .license
-                .and_then(|licence| spdx_id_of_gitlab_key(&licence.key))
-                .map(str::to_owned),
-        }
-    }
-}
-
-fn spdx_id_of_gitlab_key(key: &str) -> Option<&'static str> {
-    GITLAB_LICENCES
-        .into_iter()
-        .find(|id| id.eq_ignore_ascii_case(key))
-}
-
-/// Codeberg's answer has no licence in it.
-#[derive(Deserialize)]
-struct CodebergRepository {
-    id: i64,
-    full_name: String,
-    private: bool,
-    /// Shown only to whoever is logged in, though not `private`.
-    internal: bool,
-}
-
-impl From<CodebergRepository> for Described {
-    fn from(repository: CodebergRepository) -> Self {
-        Self {
-            is_public: !repository.private && !repository.internal,
-            id: repository.id,
-            path: repository.full_name,
-            licence: None,
-        }
-    }
 }
