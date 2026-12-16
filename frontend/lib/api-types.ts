@@ -808,6 +808,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/solutions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member gives the address of a Repository on a Problem's page, the first step of
+         *     proposing a Solution for it, and the API asks the Repository's host whether it is public.
+         * @description The block "Proponer una Solución" is a plain HTML form that posts here, so every answer but
+         *     a malformed or cross-site request, or a number that is not one, is a `303`. The checks run
+         *     in this order, and the first that fails answers. Nobody is logged in: `Location` is
+         *     `/entrar?destino=solucion-para-<number>`, and logging in lands on the block. The Member's
+         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. Every refusal from here
+         *     on but one returns to the block, `/problemas/<number>-<slug>?error=<code>#proponer`. The
+         *     Member is Blocked: `bloqueado`. No Problem anyone can see has the number, as when it is
+         *     Hidden, even to the Member who posted it: `Location` is `/problemas/<number>`, which renders
+         *     the `404` page. What was typed is no address of a Repository on GitHub, GitLab.com or
+         *     Codeberg, an SSH address included: `repositorio-otro-sitio`. The Member checked 20
+         *     Repositories in the last 24 hours: `limite-comprobaciones`, with the wait until one more
+         *     fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>` otherwise. Then the host is
+         *     asked, which counts as a check whatever it answers; nothing before it does. There is no
+         *     public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
+         *     The host could not answer: `repositorio-sin-respuesta`.
+         *
+         *     A public Repository is kept for the Member for an hour, and `Location` is the second step,
+         *     `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
+         *     Repository, percent-encoded. Nothing is posted yet.
+         */
+        post: operations["checkRepository"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/solutions/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the second step of proposing a Solution for a Problem shows: the Repository, as its
+         *     host described it to this Member in the first step.
+         * @description It never asks a host. The check must be this Member's own, less than an hour old, and have
+         *     found the Repository public; otherwise `repository` is null and `refusal` is
+         *     `repositorio-vencido`, which sends the Member back to the first step. A renamed Repository is
+         *     found by either path. A Hidden Problem is a `404`, to the Member who posted it too, since
+         *     nobody may propose a Solution for it.
+         */
+        get: operations["readProposal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/vote": {
         parameters: {
             query?: never;
@@ -916,6 +980,18 @@ export interface components {
             /** @description What names it in an address: lowercase words joined by hyphens; never changed. */
             slug: string;
         };
+        /** @description A public **Repository**, as its host described it when the **Member** checked it. */
+        CheckedRepository: {
+            /**
+             * @description The domain name of its host: `github.com`, `gitlab.com` or `codeberg.org`. With `path`
+             *     after a slash, it is the Repository's address.
+             */
+            host: string;
+            /** @description The SPDX id of the licence the host detects; null when it detects none. */
+            licence: string | null;
+            /** @description The path the host gives it, whatever path it was asked for by. */
+            path: string;
+        };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
             /**
@@ -1015,11 +1091,11 @@ export interface components {
             /**
              * @description Where to return the person to once they are logged in, as the code the login page was
              *     given: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of
-             *     Problems ordered by Votes; or `problema-<number>`, the page of the Problem with that
-             *     number, written in digits with no leading zero. It is a code, never an address. Any
-             *     other value is ignored, never refused. Without one on the list, the
-             *     destination of the login attempt this browser's code replaces is kept, else the home
-             *     page.
+             *     Problems ordered by Votes; `problema-<number>`, the page of the Problem with that
+             *     number, written in digits with no leading zero; or `solucion-para-<number>`, the block on
+             *     that page that proposes a Solution. It is a code, never an address. Any other value is
+             *     ignored, never refused. Without one on the list, the destination of the login attempt
+             *     this browser's code replaces is kept, else the home page.
              */
             destination?: string | null;
             /**
@@ -1381,6 +1457,20 @@ export interface components {
             votes: number;
         };
         /**
+         * @description What the second step of proposing a **Solution** shows: the **Repository** the **Member**
+         *     checked, or why they must go back to the first step. Exactly one of the two is null.
+         */
+        Proposal: {
+            refusal: components["schemas"]["ProposalRefusal"] | null;
+            repository: components["schemas"]["CheckedRepository"] | null;
+        };
+        /**
+         * @description Why the second step of proposing cannot go on: the code the **Problem's** page takes as its
+         *     `error`.
+         * @enum {string}
+         */
+        ProposalRefusal: "repositorio-vencido";
+        /**
          * @description What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
          *     of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
          *     date, no mark of a block (ADR 0021).
@@ -1441,6 +1531,14 @@ export interface components {
              *     reflex; the site's own "¿Dónde se usa?" field is unrelated.
              */
             website?: string;
+        };
+        /** @description What the block "Proponer una Solución" on a Problem's page posts. */
+        RepositoryCheckForm: {
+            /**
+             * @description The address of the Repository as the Member pasted it, with or without its scheme. A
+             *     form without the field is answered as one whose text is no address.
+             */
+            repository?: string;
         };
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
@@ -2874,6 +2972,135 @@ export interface operations {
                 };
             };
             /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    checkRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["RepositoryCheckForm"];
+            };
+        };
+        responses: {
+            /** @description The Repository is public and `Location` is the second step; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readProposal: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The address of the Repository, as the first step's `Location` carries it in
+                 *     `repositorio`, or in any form the first step accepts. Missing, or no address on an
+                 *     accepted host, it is one with no usable check.
+                 */
+                repository?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the second step shows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Proposal"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Nobody is logged in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Problem anyone can see has this number, or it is not a number at all */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -8,10 +8,11 @@
 
 use axum::response::Response;
 use domain::problems::application::PostedProblem;
-use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, TagError, Wait};
+use domain::problems::{CapReached, CategoryError, ProblemError, TagCapReached, TagError};
 
 use super::address::problem_path;
 use crate::http::redirect::{percent_encoded, see_other};
+use crate::http::wait::wait_in_query;
 
 /// The form that posts a **Problem**.
 const POSTING_PAGE: &str = "/publicar";
@@ -117,10 +118,7 @@ pub fn cap_reached(reached: CapReached) -> Response {
         CapReached::FirstDay(_) => "limite-primer-dia",
         CapReached::PerDay(_) => "limite-diario",
     };
-    let wait = match reached.wait() {
-        Wait::Minutes(minutes) => format!("minutos={minutes}"),
-        Wait::Hours(hours) => format!("horas={hours}"),
-    };
+    let wait = wait_in_query(reached.wait());
     see_other(format!("{POSTING_PAGE}?error={outcome}&{wait}"))
 }
 

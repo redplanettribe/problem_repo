@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE repository_checks\n             SET host = $2, host_repository_id = $3, path = $4, licence = $5\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9034bfa666f0a38458a53a463ec6aa5937b642891d1fea435402bef1592db2c4"
+}

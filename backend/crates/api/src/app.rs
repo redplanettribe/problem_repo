@@ -83,13 +83,14 @@ fn documented_routes() -> OpenApiRouter<AppState> {
             "/api/v1",
             members::routes().merge(problems::public_page_routes()),
         )
-        // A Report hangs from the Problem it is about, and an Image from the Problem it shows,
-        // so their routes sit under the Problem's.
+        // A Report hangs from the Problem it is about, an Image from the Problem it shows, and
+        // a Solution is proposed for a Problem, so their routes sit under the Problem's.
         .nest(
             "/api/v1/problems",
             problems::routes()
                 .merge(reports::routes())
-                .merge(images::routes()),
+                .merge(images::routes())
+                .merge(solutions::routes()),
         )
         // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
         // by its key alone, whichever Member holds it.

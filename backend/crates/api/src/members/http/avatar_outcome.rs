@@ -7,9 +7,10 @@
 
 use axum::response::Response;
 use domain::images::application::CleaningRefusal;
-use domain::problems::{CapReached, Wait};
+use domain::problems::CapReached;
 
 use crate::http::redirect::see_other;
+use crate::http::wait::wait_in_query;
 
 /// The page of the **Member's** own data, where the **Avatar** is set and removed.
 const PROFILE_PAGE: &str = "/perfil";
@@ -64,10 +65,7 @@ pub fn cap_reached(reached: CapReached) -> Response {
     let CapReached::SiteWide(_) = reached else {
         // AVATAR_CHANGE_CAPS allows 3 a day, the first day too, and none by the minute, so
         // every cap of the Member's is the daily one.
-        let wait = match reached.wait() {
-            Wait::Minutes(minutes) => format!("minutos={minutes}"),
-            Wait::Hours(hours) => format!("horas={hours}"),
-        };
+        let wait = wait_in_query(reached.wait());
         return see_other(format!("{PROFILE_PAGE}?error=limite-diario&{wait}"));
     };
     back_to_profile("limite-sitio")

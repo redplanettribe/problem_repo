@@ -524,6 +524,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 
 `backend serve` runs the cleanup when it starts and every hour after.
 Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
+Its step for the checks of **Repositories** deletes those a day old or more, which no cap counts any more.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

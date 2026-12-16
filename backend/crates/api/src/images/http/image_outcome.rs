@@ -10,9 +10,10 @@
 use axum::response::Response;
 use domain::images::ImageError;
 use domain::images::application::CleaningRefusal;
-use domain::problems::{CapReached, Wait};
+use domain::problems::CapReached;
 
 use crate::http::redirect::see_other;
+use crate::http::wait::wait_in_query;
 use crate::problems::{problem_number_path, problem_path};
 
 /// The page that asks a **Member** to accept the **Privacy notice** in force (ADR 0014).
@@ -81,10 +82,7 @@ pub fn cap_reached(number: i64, title: &str, reached: CapReached) -> Response {
         // IMAGE_UPLOAD_CAPS has no cap by the minute, so this answers only the daily one.
         CapReached::PerDay(_) | CapReached::PerMinute(_) => "limite-diario",
     };
-    let wait = match reached.wait() {
-        Wait::Minutes(minutes) => format!("minutos={minutes}"),
-        Wait::Hours(hours) => format!("horas={hours}"),
-    };
+    let wait = wait_in_query(reached.wait());
     see_other(format!("{page}?error={code}&{wait}"))
 }
 

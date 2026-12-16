@@ -142,6 +142,19 @@ impl PostingCaps {
         }
     }
 
+    /// A cap on each **Member** by the day alone, with none across the site: `per_day` a day, on
+    /// their [`FIRST_DAY`] too.
+    #[must_use]
+    pub const fn per_member_daily(per_day: u32) -> Self {
+        let per_day = PostingCap::new(per_day, Duration::days(1));
+        Self {
+            per_minute: None,
+            first_day: per_day,
+            per_day,
+            site_wide: None,
+        }
+    }
+
     /// The caps of the whole site, the hourly one then the daily one, or `None` when the kind
     /// of post has none.
     #[must_use]

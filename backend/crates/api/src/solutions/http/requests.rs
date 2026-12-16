@@ -1,0 +1,22 @@
+use serde::Deserialize;
+use utoipa::{IntoParams, ToSchema};
+
+/// What the block "Proponer una Solución" on a Problem's page posts.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct RepositoryCheckForm {
+    /// The address of the Repository as the Member pasted it, with or without its scheme. A
+    /// form without the field is answered as one whose text is no address.
+    #[serde(default)]
+    pub repository: String,
+}
+
+/// Which **Repository** the second step of proposing is about.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ProposalParams {
+    /// The address of the Repository, as the first step's `Location` carries it in
+    /// `repositorio`, or in any form the first step accepts. Missing, or no address on an
+    /// accepted host, it is one with no usable check.
+    #[serde(default)]
+    pub repository: String,
+}

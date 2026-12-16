@@ -1,4 +1,7 @@
-//! The limits on what a **Member** says about a **Solution** (spec #333).
+//! The limits on what a **Member** says about a **Solution** and on the checks of
+//! **Repositories** they ask for (spec #333).
+
+use time::Duration;
 
 use crate::problems::PostingCaps;
 
@@ -7,9 +10,22 @@ use crate::problems::PostingCaps;
 /// or 5 on their first day. There is no cap across the site.
 pub const ADDRESS_STATEMENT_CAPS: PostingCaps = PostingCaps::per_member(1, 5, 10);
 
+/// The cap on checks of a **Repository** with its host (spec #333, "The Repository check"): a
+/// **Member** asks for 20 a day, on their first day too, so that one person cannot spend the
+/// hosts' allowance everybody's posts depend on. There is none across the site.
+pub const REPOSITORY_CHECK_CAPS: PostingCaps = PostingCaps::per_member_daily(20);
+
+/// How long the host's answer to a check serves the **Member** it answered, so that one check
+/// serves both steps of proposing a **Solution**.
+pub const CHECK_USABLE_FOR: Duration = Duration::hours(1);
+
+/// How long a check is kept: a day, as long as the cap counts it, so the hourly cleanup deletes
+/// only checks nothing looks at any more.
+pub const CHECKS_KEPT_FOR: Duration = Duration::days(1);
+
 #[cfg(test)]
 mod tests {
-    use time::{Duration, OffsetDateTime};
+    use time::OffsetDateTime;
 
     use super::*;
     use crate::problems::{CapReached, PostingCap, StoredPosts, Wait};
@@ -81,6 +97,16 @@ mod tests {
 
         assert_eq!(judged, Ok(None));
         assert_eq!(ADDRESS_STATEMENT_CAPS.site_wide(), None);
+    }
+
+    #[test]
+    fn a_check_is_kept_for_as_long_as_the_cap_counts_it_or_it_is_usable() {
+        for consented_ago in [SETTLED, ON_FIRST_DAY] {
+            let cap = REPOSITORY_CHECK_CAPS.in_force(NOW - consented_ago, NOW);
+
+            assert!(cap.counted_after() >= NOW - CHECKS_KEPT_FOR);
+        }
+        assert!(CHECK_USABLE_FOR <= CHECKS_KEPT_FOR);
     }
 
     #[test]

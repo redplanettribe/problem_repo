@@ -6,7 +6,9 @@ mod repository_address;
 mod solution;
 mod where_to_use;
 
-pub use limits::ADDRESS_STATEMENT_CAPS;
+pub use limits::{
+    ADDRESS_STATEMENT_CAPS, CHECK_USABLE_FOR, CHECKS_KEPT_FOR, REPOSITORY_CHECK_CAPS,
+};
 pub use repository_address::{InvalidRepositoryAddress, RepositoryAddress, RepositoryHost};
 pub use solution::{SolutionError, SolutionText};
 pub use where_to_use::{WhereToUse, WhereToUseError};

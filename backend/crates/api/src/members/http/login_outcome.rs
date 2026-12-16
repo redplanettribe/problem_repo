@@ -21,6 +21,7 @@ use super::session_cookie::{cleared_session_cookie, session_cookie};
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::members::infrastructure::{LoginToken, SessionToken};
 use crate::problems::problem_number_path;
+use crate::solutions::proposing_block_path;
 
 /// The home page, where a **Member** lands once logged in.
 const HOME_PAGE: &str = "/";
@@ -208,7 +209,8 @@ pub fn other_browser() -> Response {
 
 /// The page of the site `destination` names, or `otherwise` when there is none.
 /// A **Problem's** page is its bare number, which redirects to its current address, or
-/// renders the `404` page when the **Problem** was **Hidden** meanwhile.
+/// renders the `404` page when the **Problem** was **Hidden** meanwhile. A browser carries the
+/// fragment of the block that proposes a **Solution** along that redirect.
 fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
     destination.map_or_else(
         || otherwise.to_owned(),
@@ -216,6 +218,7 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
             LoginDestination::PostingForm => POSTING_FORM.to_owned(),
             LoginDestination::MostVoted => MOST_VOTED.to_owned(),
             LoginDestination::ProblemPage(number) => problem_number_path(number.get()),
+            LoginDestination::ProposingBlock(number) => proposing_block_path(number.get()),
         },
     )
 }

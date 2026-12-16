@@ -102,6 +102,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/images/{key}/delete",
             "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
+            "/api/v1/problems/{number}/solutions/check",
+            "/api/v1/problems/{number}/solutions/proposal",
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
@@ -246,6 +248,65 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
         assert!(vote["responses"]["303"].is_object(), "{path}");
         assert!(vote["responses"]["404"].is_object(), "{path}");
     }
+}
+
+#[test]
+fn checking_a_repository_takes_its_address_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let check = &document["paths"]["/api/v1/problems/{number}/solutions/check"]["post"];
+
+    assert_eq!(
+        check["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/RepositoryCheckForm"
+    );
+    assert!(
+        document["components"]["schemas"]["RepositoryCheckForm"]["properties"]["repository"]
+            .is_object()
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(check["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(check["responses"]["303"].is_object());
+    assert!(check["responses"]["404"].is_object());
+}
+
+#[test]
+fn the_proposals_read_needs_a_member_and_carries_the_repository_or_why_there_is_none() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/problems/{number}/solutions/proposal"]["get"];
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(read["security"], json!([{ "sessionCookie": [] }]));
+    assert!(read["responses"]["401"].is_object());
+    assert!(read["responses"]["404"].is_object());
+    let parameters: Vec<_> = read["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| (&parameter["in"], &parameter["name"]))
+        .collect();
+    assert_eq!(
+        parameters,
+        [
+            (&json!("path"), &json!("number")),
+            (&json!("query"), &json!("repository")),
+        ]
+    );
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/Proposal"
+    );
+    assert_eq!(
+        schemas["Proposal"]["required"],
+        json!(["refusal", "repository"])
+    );
+    assert_eq!(
+        schemas["ProposalRefusal"]["enum"],
+        json!(["repositorio-vencido"])
+    );
+    assert_eq!(
+        schemas["CheckedRepository"]["required"],
+        json!(["host", "path", "licence"])
+    );
 }
 
 #[test]
