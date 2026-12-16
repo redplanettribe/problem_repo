@@ -105,6 +105,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/solutions",
             "/api/v1/problems/{number}/solutions/check",
             "/api/v1/problems/{number}/solutions/proposal",
+            "/api/v1/problems/{number}/solutions/{solution}/address",
+            "/api/v1/problems/{number}/solutions/{solution}/withdraw",
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
@@ -299,11 +301,19 @@ fn the_proposals_read_needs_a_member_and_carries_the_repository_or_why_there_is_
     );
     assert_eq!(
         schemas["Proposal"]["required"],
-        json!(["refusal", "repository"])
+        json!(["refusal", "repository", "solution"])
+    );
+    assert_eq!(
+        schemas["ProposedSolution"]["required"],
+        json!(["number", "name", "slug", "excerpt"])
     );
     assert_eq!(
         schemas["ProposalRefusal"]["enum"],
-        json!(["repositorio-vencido"])
+        json!([
+            "repositorio-vencido",
+            "ya-atiende",
+            "solucion-no-disponible"
+        ])
     );
     assert_eq!(
         schemas["Repository"]["required"],
@@ -373,8 +383,56 @@ fn a_problems_solutions_carry_whether_the_member_asking_may_propose_another() {
     );
     assert_eq!(
         schemas["ProposingRefusal"]["enum"],
-        json!(["blocked", "checksUsedUp"])
+        json!([
+            "blocked",
+            "checksUsedUp",
+            "siteWide",
+            "perMinute",
+            "firstDay",
+            "perDay",
+            "statementsPerMinute",
+            "statementsFirstDay",
+            "statementsPerDay",
+        ])
     );
+}
+
+#[test]
+fn a_problems_solutions_say_whether_the_member_asking_may_undo_each_and_never_who_said_it() {
+    let document = document();
+    let listed = document["components"]["schemas"]["ProblemSolution"].to_string();
+
+    assert!(listed.contains("mayWithdraw"), "{listed}");
+    assert!(!document.to_string().contains("saidBy"));
+}
+
+#[test]
+fn saying_it_addresses_a_problem_and_undoing_it_take_two_numbers_and_answer_with_a_redirect() {
+    let document = document();
+    for action in ["address", "withdraw"] {
+        let path = format!("/api/v1/problems/{{number}}/solutions/{{solution}}/{action}");
+        let press = &document["paths"][&path]["post"];
+
+        let parameters: Vec<_> = press["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| (&parameter["in"], &parameter["name"]))
+            .collect();
+        assert_eq!(
+            parameters,
+            [
+                (&json!("path"), &json!("number")),
+                (&json!("path"), &json!("solution")),
+            ]
+        );
+        assert!(press["requestBody"].is_null(), "{action}");
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(press["security"], json!([{}, { "sessionCookie": [] }]));
+        for status in ["303", "403", "404"] {
+            assert!(press["responses"][status].is_object(), "{action} {status}");
+        }
+    }
 }
 
 #[test]

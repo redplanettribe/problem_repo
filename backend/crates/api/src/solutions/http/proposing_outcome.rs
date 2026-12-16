@@ -1,6 +1,7 @@
 //! Where the browser is sent after each step of proposing a **Solution** for a **Problem**: the
 //! address of a **Repository** in the block "Proponer una Solución" of the **Problem's** page,
-//! then the form that asks for the rest (spec #333, "Proposing, step by step").
+//! then the form that asks for the rest, or the confirmation that a **Solution** already on the
+//! site addresses the **Problem** too (spec #333, "Proposing, step by step"); and after undoing it.
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! names why with a short code in the query string and returns to the block, or, for what was
@@ -8,8 +9,10 @@
 //! Spanish copy. Nothing typed travels back in a URL.
 
 use axum::response::Response;
+use domain::problems::CapReached;
 use domain::solutions::application::{
     CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionRefusal,
+    StatementRefusal, WithdrawalRefusal,
 };
 use domain::solutions::{SolutionError, WhereToUseError};
 
@@ -49,8 +52,67 @@ fn second_step_path(problem: &ProposalProblem, repository: &PublicRepository) ->
 
 /// To the page of the **Problem** the **Solution** was posted for, which says it was posted.
 pub fn posted(problem: &ProposalProblem) -> Response {
+    to_the_page(problem, "aviso=solucion-publicada")
+}
+
+/// To the page of the **Problem** a **Solution** was said to address, which says so.
+pub fn said(problem: &ProposalProblem) -> Response {
+    to_the_page(problem, "aviso=solucion-enlazada")
+}
+
+/// Back to the block, naming why a **Solution** may not be said to address `problem`.
+pub fn not_said(problem: &ProposalProblem, refusal: StatementRefusal) -> Response {
+    let error = match refusal {
+        StatementRefusal::NoSolution => UNAVAILABLE.to_owned(),
+        StatementRefusal::AlreadyAddresses(number) => already_addresses(number),
+        StatementRefusal::CapReached(reached) => statement_cap_code(reached),
+    };
+    back_to_the_block(problem.number, &problem.title, &error)
+}
+
+/// To the page of the **Problem** a **Solution** is no longer said to address, which says so.
+pub fn withdrawn(problem: &ProposalProblem) -> Response {
+    to_the_page(problem, "aviso=solucion-desenlazada")
+}
+
+/// To the page of the **Problem**, naming why the **Solution** is still said to address it. Not
+/// to the block, since the button is beside the **Solution**.
+pub fn not_withdrawn(problem: &ProposalProblem, refusal: WithdrawalRefusal) -> Response {
+    let error = match refusal {
+        WithdrawalRefusal::NotTheirs => "error=desenlazar-ajena",
+        WithdrawalRefusal::Last => "error=desenlazar-ultima",
+    };
+    to_the_page(problem, error)
+}
+
+/// The same, for a **Solution** nobody can see any more.
+pub fn nothing_to_withdraw(problem: &ProposalProblem) -> Response {
+    to_the_page(problem, &format!("error={UNAVAILABLE}"))
+}
+
+fn to_the_page(problem: &ProposalProblem, outcome: &str) -> Response {
     let page = problem_path(problem.number, &problem.title);
-    see_other(format!("{page}?aviso=solucion-publicada"))
+    see_other(format!("{page}?{outcome}"))
+}
+
+/// The code of a **Hidden** **Solution**, which says no more than that it is not available.
+const UNAVAILABLE: &str = "solucion-no-disponible";
+
+/// The code of the **Solution** numbered `number` already addressing the **Problem**.
+fn already_addresses(number: i64) -> String {
+    format!("ya-atiende&solucion={number}")
+}
+
+/// The code of a refusal by the cap on statements, with its wait. Not a posting cap's, since the
+/// page says another sentence.
+fn statement_cap_code(reached: CapReached) -> String {
+    let code = match reached {
+        CapReached::PerMinute(_) => "limite-enlazar-minuto",
+        CapReached::FirstDay(_) => "limite-enlazar-primer-dia",
+        // No cap on statements is the whole site's.
+        CapReached::PerDay(_) | CapReached::SiteWide(_) => "limite-enlazar-diario",
+    };
+    format!("{code}&{}", wait_in_query(reached.wait()))
 }
 
 /// Where a **Solution** not posted leads: back to the block, naming why, or to the second step,
@@ -59,10 +121,8 @@ pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Respo
     let to_the_block = |error: &str| back_to_the_block(problem.number, &problem.title, error);
     match refusal {
         SolutionRefusal::NoUsableCheck => to_the_block("repositorio-vencido"),
-        SolutionRefusal::AlreadyAddresses(number) => {
-            to_the_block(&format!("ya-atiende&solucion={number}"))
-        }
-        SolutionRefusal::Hidden => to_the_block("solucion-no-disponible"),
+        SolutionRefusal::AlreadyAddresses(number) => to_the_block(&already_addresses(*number)),
+        SolutionRefusal::Hidden => to_the_block(UNAVAILABLE),
         SolutionRefusal::CapReached(reached) => to_the_block(&posting_cap_code(*reached)),
         SolutionRefusal::Text { repository, error } => {
             let form = second_step_path(problem, repository);
@@ -109,7 +169,7 @@ pub fn blocked(number: i64, title: &str) -> Response {
 }
 
 /// Back to the block, naming why the **Repository** may not be proposed, with the wait when the
-/// **Member** used up their checks or a posting cap is reached.
+/// **Member** used up their checks or a cap on posting or on statements is reached.
 pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
     let error = match refusal {
         CheckRefusal::Address(_) => "repositorio-otro-sitio".to_owned(),
@@ -118,6 +178,9 @@ pub fn refused(problem: &ProposalProblem, refusal: CheckRefusal) -> Response {
         }
         CheckRefusal::NoPublicRepository => "repositorio-no-encontrado".to_owned(),
         CheckRefusal::HostCouldNotAnswer => "repositorio-sin-respuesta".to_owned(),
+        CheckRefusal::Hidden => UNAVAILABLE.to_owned(),
+        CheckRefusal::AlreadyAddresses(number) => already_addresses(number),
+        CheckRefusal::StatementCapReached(reached) => statement_cap_code(reached),
         CheckRefusal::PostingCapReached(reached) => posting_cap_code(reached),
     };
     back_to_the_block(problem.number, &problem.title, &error)

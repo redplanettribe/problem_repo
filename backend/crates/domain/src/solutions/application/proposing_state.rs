@@ -1,9 +1,10 @@
 use time::OffsetDateTime;
 
-use super::ports::RepositoryCheckRepository;
+use super::caps::{one_more_post_fits, one_more_statement_fits};
+use super::ports::{RepositoryCheckRepository, SolutionRepository};
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::{StoredPosts, Wait};
+use crate::problems::{CapReached, StoredPosts, Wait};
 use crate::solutions::REPOSITORY_CHECK_CAPS;
 
 /// Whether a **Member** may propose a **Solution** now, as the block on a **Problem's** page
@@ -16,6 +17,18 @@ pub enum ProposingState {
     Blocked,
     /// They used up their checks of **Repositories**, and the wait until one more fits.
     ChecksUsedUp(Wait),
+    /// They can neither post a **Solution** nor say that one addresses a **Problem**, and this
+    /// cap is the one of the two that opens first.
+    NothingFits(ProposingCap),
+}
+
+/// A cap that stops a **Member** from one of the two things proposing a **Repository** may store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProposingCap {
+    /// On posting a **Solution**.
+    OnPosts(CapReached),
+    /// On saying that a **Solution** addresses a **Problem**.
+    OnStatements(CapReached),
 }
 
 /// Whether the **Member** `member` may propose a **Solution** at `now`, so the block tells them
@@ -24,19 +37,25 @@ pub enum ProposingState {
 /// It answers what [`check_repository`](super::check_repository) would, from the same checks in
 /// the same order, leaving out those that need the address: a Member who may not write, as
 /// [`may_write`] answers, is [`ProposingState::Blocked`]; then [`REPOSITORY_CHECK_CAPS`] judge
-/// one more check. A posting cap reached closes nothing here: the **Repository** may be a
-/// **Solution** already, which no posting cap refuses, and the site cannot know before it has
-/// the address. The consent check is left to the page, as for the form that posts a **Problem**.
+/// one more check; then the caps on posting a **Solution** and on saying that one addresses a
+/// **Problem**. Only both reached close the block, until the first of them opens: which of the
+/// two the **Repository** needs, the site cannot know before it has the address. The consent check is left to the page, as for the form that posts a **Problem**.
 ///
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed.
-pub async fn proposing_state<M: MemberRepository, C: RepositoryCheckRepository>(
+pub async fn proposing_state<M, C, S>(
     members: &M,
     checks: &C,
+    solutions: &S,
     member: &Member,
     now: OffsetDateTime,
-) -> Result<ProposingState, RepositoryError> {
+) -> Result<ProposingState, RepositoryError>
+where
+    M: MemberRepository,
+    C: RepositoryCheckRepository,
+    S: SolutionRepository,
+{
     if !may_write(members, member.id(), now).await? {
         return Ok(ProposingState::Blocked);
     }
@@ -49,10 +68,21 @@ pub async fn proposing_state<M: MemberRepository, C: RepositoryCheckRepository>(
         across_the_site: &[],
         by_the_member: &by_the_member,
     });
-    Ok(match judged {
-        Ok(_) => ProposingState::Open,
-        Err(reached) => ProposingState::ChecksUsedUp(reached.wait()),
-    })
+    if let Err(reached) = judged {
+        return Ok(ProposingState::ChecksUsedUp(reached.wait()));
+    }
+    let Err(on_posts) = one_more_post_fits(solutions, member, now).await? else {
+        return Ok(ProposingState::Open);
+    };
+    let Err(on_statements) = one_more_statement_fits(solutions, member, now).await? else {
+        return Ok(ProposingState::Open);
+    };
+    let opens_first = if on_statements.wait() < on_posts.wait() {
+        ProposingCap::OnStatements(on_statements)
+    } else {
+        ProposingCap::OnPosts(on_posts)
+    };
+    Ok(ProposingState::NothingFits(opens_first))
 }
 
 #[cfg(test)]
@@ -62,7 +92,7 @@ mod tests {
     use pollster::block_on;
     use time::Duration;
 
-    use super::super::fakes::InMemoryChecks;
+    use super::super::fakes::{InMemoryChecks, InMemorySolutions};
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
@@ -77,7 +107,16 @@ mod tests {
     }
 
     fn state(members: &InMemoryMembers, checks: &InMemoryChecks) -> ProposingState {
-        block_on(proposing_state(members, checks, &ana(), NOW)).unwrap()
+        state_beside(members, checks, &InMemorySolutions::default())
+    }
+
+    /// The same, beside the **Solutions** posted and the statements made.
+    fn state_beside(
+        members: &InMemoryMembers,
+        checks: &InMemoryChecks,
+        solutions: &InMemorySolutions,
+    ) -> ProposingState {
+        block_on(proposing_state(members, checks, solutions, &ana(), NOW)).unwrap()
     }
 
     /// `count` checks by the **Member** `id`, the oldest 20 hours ago.
@@ -109,6 +148,56 @@ mod tests {
         );
     }
 
+    /// Ana, on her first day, posted 2 **Solutions** and made 5 statements, the oldest of each
+    /// so many hours ago.
+    fn both_caps_reached(posted_ago: i64, said_ago: i64) -> InMemorySolutions {
+        let hours = Duration::hours;
+        InMemorySolutions::default()
+            .with_removed_at(ana().id(), [NOW - hours(posted_ago), NOW - hours(1)])
+            .with_logged_at(ana().id(), [NOW - hours(said_ago)])
+            .with_logged_at(ana().id(), [NOW - hours(1); 4])
+    }
+
+    #[test]
+    fn one_of_the_two_caps_reached_leaves_it_open() {
+        let moments = [NOW - Duration::hours(2); 5];
+        for solutions in [
+            InMemorySolutions::default().with_removed_at(ana().id(), moments),
+            InMemorySolutions::default().with_logged_at(ana().id(), moments),
+        ] {
+            let state = state_beside(&site(), &InMemoryChecks::default(), &solutions);
+
+            assert_eq!(state, ProposingState::Open);
+        }
+    }
+
+    #[test]
+    fn both_caps_reached_close_it_until_the_first_of_them_opens() {
+        let on_posts = |hours| ProposingCap::OnPosts(CapReached::FirstDay(Wait::Hours(hours)));
+        let on_statements =
+            |hours| ProposingCap::OnStatements(CapReached::FirstDay(Wait::Hours(hours)));
+        for (posted_ago, said_ago, opens_first) in [
+            (20, 10, on_posts(4)),
+            (10, 20, on_statements(4)),
+            (20, 20, on_posts(4)),
+        ] {
+            let solutions = both_caps_reached(posted_ago, said_ago);
+
+            assert_eq!(
+                state_beside(&site(), &InMemoryChecks::default(), &solutions),
+                ProposingState::NothingFits(opens_first)
+            );
+        }
+    }
+
+    #[test]
+    fn no_check_left_is_told_before_the_two_caps() {
+        assert_eq!(
+            state_beside(&site(), &checks_by(1, 20), &both_caps_reached(20, 20)),
+            ProposingState::ChecksUsedUp(Wait::Hours(4))
+        );
+    }
+
     #[test]
     fn a_blocked_member_is_told_of_the_block_even_with_no_check_left() {
         let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
@@ -122,7 +211,8 @@ mod tests {
         let checks = InMemoryChecks::default();
         checks.fail();
 
-        let state = block_on(proposing_state(&site(), &checks, &ana(), NOW));
+        let solutions = InMemorySolutions::default();
+        let state = block_on(proposing_state(&site(), &checks, &solutions, &ana(), NOW));
 
         assert_eq!(state, Err(RepositoryError));
     }

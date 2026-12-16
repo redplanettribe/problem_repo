@@ -23,6 +23,9 @@ pub const CHECK_USABLE_FOR: Duration = Duration::hours(1);
 /// only checks nothing looks at any more.
 pub const CHECKS_KEPT_FOR: Duration = Duration::days(1);
 
+/// How long the log of statements keeps that one was made: a day, as long as the cap counts it.
+pub const STATEMENTS_LOGGED_FOR: Duration = Duration::days(1);
+
 #[cfg(test)]
 mod tests {
     use time::OffsetDateTime;

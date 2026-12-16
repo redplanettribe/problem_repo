@@ -816,15 +816,20 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The Solutions that address a Problem, all of them, the one it was said of first leading; and
-         *     whether the Member asking may propose another.
-         * @description A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
+         * The Solutions that address a Problem, all of them, the one it was said of first leading, each
+         *     with whether the Member asking may undo that it does; and whether they may propose another.
+         * @description `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution is
+         *     said to address, Hidden ones counted. On a Hidden Problem it is always false.
+         *
+         *     A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
          *     to anyone but the logged-in Member it was posted by, as the read of the Problem is.
          *
          *     `proposing` is what the block "Proponer una Solución" shows them, from the checks the first step
          *     makes before it has an address: a Blocked Member is refused first, then one who checked 20
-         *     Repositories in the last 24 hours, with the wait until one more fits. A posting cap reached
-         *     leaves it open, since the Repository may be a Solution already. It is null when nobody is logged
+         *     Repositories in the last 24 hours, with the wait until one more fits. Last, one who can neither
+         *     post a Solution nor say that one addresses a Problem, with the limit of the two that opens first
+         *     and its wait; either alone leaves it open, since the site cannot know which the Repository needs
+         *     before it has the address. It is null when nobody is logged
          *     in, and on a Hidden Problem, which nobody may propose a Solution for.
          */
         get: operations["listProblemSolutions"];
@@ -901,14 +906,20 @@ export interface paths {
          *     check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
          *     a refusal before it counts for nothing. There is no
          *     public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
-         *     The host could not answer: `repositorio-sin-respuesta`. Last, for a Repository that is no
-         *     Solution yet, the caps on posting one, counted from the Solutions as those on Problems are from
+         *     The host could not answer: `repositorio-sin-respuesta`.
+         *
+         *     Then what the Repository is on the site, by its host and the host's numeric id, so a renamed one
+         *     is recognised by either name. It is a Hidden Solution: `solucion-no-disponible`, its poster told
+         *     the same. It is a Solution that already addresses this Problem: `ya-atiende&solucion=<n>`, its
+         *     number. It is one that does not: the cap on saying that a Solution addresses a Problem,
+         *     `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, with its wait.
+         *     It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems are from
          *     the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
          *     `limite-diario`, each with its wait, so that the Member is told before writing the rest.
          *
          *     A public Repository is kept for the Member for an hour, and `Location` is the second step,
          *     `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
-         *     Repository, percent-encoded. Nothing is posted yet.
+         *     Repository, percent-encoded. Nothing is posted or said yet.
          */
         post: operations["checkRepository"];
         delete?: never;
@@ -930,12 +941,87 @@ export interface paths {
          * @description It never asks a host. The check must be this Member's own, less than an hour old, and have
          *     found the Repository public; otherwise `repository` is null and `refusal` is
          *     `repositorio-vencido`, which sends the Member back to the first step. A renamed Repository is
-         *     found by either path. A Hidden Problem is a `404`, to the Member who posted it too, since
+         *     found by either path.
+         *
+         *     When the Repository is a Solution already, by its host and the host's numeric id, `solution` is
+         *     that one, with its name and excerpt, and the step offers to say that it addresses this Problem in
+         *     place of the form. If it already does, `refusal` is `ya-atiende`, and if it is Hidden,
+         *     `solucion-no-disponible`, with no `solution`. A Hidden Problem is a `404`, to the Member who posted it too, since
          *     nobody may propose a Solution for it.
          */
         get: operations["readProposal"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/solutions/{solution}/address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member says that a Solution already on the site addresses a Problem too, the second
+         *     step of proposing a Repository that is one. Any Member may, whoever posted either.
+         * @description The button "Enlazar con este Problema" is a plain HTML form with no fields that posts here, so
+         *     every answer but a cross-site request, or a number that is not one, is a `303`. The checks run
+         *     in this order, and the first that fails answers; nothing is stored on a refusal. The first
+         *     three are those of checking a Repository: nobody is logged in, the Member's consent is to an
+         *     older Privacy notice, the Member is Blocked. No Problem anyone can see has the number:
+         *     `Location` is `/problemas/<number>`, which renders the `404` page. The rest return to the
+         *     block, `/problemas/<number>-<slug>?error=<code>#proponer`. No Solution anyone can see has the
+         *     number, as when it is Hidden, its poster told the same: `solucion-no-disponible`. It already
+         *     addresses the Problem: `ya-atiende&solucion=<n>`. Last, the Member's cap: they said it of one in
+         *     the last minute, `limite-enlazar-minuto`; within 24 hours of consenting, of 5 in the last day,
+         *     `limite-enlazar-primer-dia`; after that, of 10 in the last day, `limite-enlazar-diario`; each with
+         *     the wait until one more fits, as `minutos=<n>` or `horas=<n>`. One undone since still counts;
+         *     posting a Solution never does.
+         *
+         *     Who said it and when are stored, and who is never sent by any read. `Location` is the
+         *     Problem's page, `/problemas/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same
+         *     Member says the same again within 10 minutes, which stores nothing more.
+         */
+        post: operations["sayItAddresses"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/problems/{number}/solutions/{solution}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who said that a Solution addresses a Problem undoes it.
+         * @description The button "Quitar de este Problema" is a plain HTML form with no fields that posts here, so
+         *     every answer but a cross-site request, or a number that is not one, is a `303`. A Blocked
+         *     Member, and one whose consent is to an older Privacy notice, may undo it too, since it only
+         *     takes something off the site. Nobody is logged in: `Location` is
+         *     `/entrar?destino=solucion-para-<number>`. No Problem anyone can see has the number, as when it is
+         *     Hidden, even to the Member who posted it: it is `/problemas/<number>`, which renders the `404`
+         *     page. The rest lead to the Problem's page, `/problemas/<number>-<slug>?error=<code>`. No
+         *     Solution anyone can see has the number: `solucion-no-disponible`. Another Member said it, or one
+         *     who left the site: `desenlazar-ajena`. It is the last Problem the Solution is said to address,
+         *     Hidden ones counted: `desenlazar-ultima`.
+         *
+         *     Undone, `Location` is `/problemas/<number>-<slug>?aviso=solucion-desenlazada`, and so it is when
+         *     nobody says any more that the Solution addresses the Problem. The statement still counts toward
+         *     the cap on saying it.
+         */
+        post: operations["withdrawStatement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1501,6 +1587,15 @@ export interface components {
              */
             updatedAt: string;
         };
+        /** @description A **Solution** as the page of a **Problem** it addresses lists it. */
+        ProblemSolution: components["schemas"]["SolutionSummary"] & {
+            /**
+             * @description Whether the logged-in **Member** asking may undo that it addresses this Problem: they
+             *     said it, and it addresses another too, a **Hidden** one counted. Who said it is never
+             *     sent.
+             */
+            mayWithdraw: boolean;
+        };
         /** @description The **Solutions** of a **Problem**, as its page lists them. */
         ProblemSolutions: {
             proposing: components["schemas"]["ProposingState"] | null;
@@ -1508,7 +1603,7 @@ export interface components {
              * @description Every Solution anyone can see that addresses the Problem, the one it was said of first
              *     leading.
              */
-            solutions: components["schemas"]["SolutionSummary"][];
+            solutions: components["schemas"]["ProblemSolution"][];
         };
         /**
          * @description A Problem as every list shows it: the excerpt instead of the whole description, which only
@@ -1564,24 +1659,43 @@ export interface components {
         };
         /**
          * @description What the second step of proposing a **Solution** shows: the **Repository** the **Member**
-         *     checked, or why they must go back to the first step. Exactly one of the two is null.
+         *     checked, with the **Solution** it already is, if it is one; or why they must go back to the
+         *     first step. Exactly one of `refusal` and `repository` is null.
          */
         Proposal: {
             refusal: components["schemas"]["ProposalRefusal"] | null;
             repository: components["schemas"]["Repository"] | null;
+            solution: components["schemas"]["ProposedSolution"] | null;
         };
         /**
          * @description Why the second step of proposing cannot go on: the code the **Problem's** page takes as its
          *     `error`.
          * @enum {string}
          */
-        ProposalRefusal: "repositorio-vencido";
+        ProposalRefusal: "repositorio-vencido" | "ya-atiende" | "solucion-no-disponible";
         /**
-         * @description Why the **Member** asking may propose no **Solution** now. A block is answered first, as the
-         *     first step checks it first.
+         * @description The **Solution** a **Repository** already is, as the second step shows it before the
+         *     **Member** confirms that it addresses the **Problem** too.
+         */
+        ProposedSolution: {
+            /** @description The start of its description, as `SolutionSummary` carries it. */
+            excerpt: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description The public number its address carries, which the confirmation names it by.
+             */
+            number: number;
+            /** @description The decorative part of its address, as `SolutionSummary` carries it. */
+            slug: string;
+        };
+        /**
+         * @description Why the **Member** asking may propose no **Solution** now. A block is answered first, then the
+         *     checks, as the first step checks them. The rest are for a Member who can neither post a
+         *     Solution nor say that one addresses a Problem: the limit of the two that opens first.
          * @enum {string}
          */
-        ProposingRefusal: "blocked" | "checksUsedUp";
+        ProposingRefusal: "blocked" | "checksUsedUp" | "siteWide" | "perMinute" | "firstDay" | "perDay" | "statementsPerMinute" | "statementsFirstDay" | "statementsPerDay";
         /**
          * @description Whether the **Member** asking may propose a **Solution** now, so the block on the **Problem's**
          *     page tells them before they give an address. Both fields are null when they may.
@@ -3430,6 +3544,110 @@ export interface operations {
                 };
             };
             /** @description No Problem anyone can see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    sayItAddresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+                /** @description The Solution's public number, from 1 */
+                solution: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Solution addresses the Problem, or the Member said so moments before, and `Location` is the Problem's page with `aviso=solucion-enlazada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem or a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    withdrawStatement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+                /** @description The Solution's public number, from 1 */
+                solution: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Solution is not said to address the Problem any more, and `Location` is the Problem's page with `aviso=solucion-desenlazada`; or it was refused and `Location` is the login page, the Problem's page with an `error`, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem or a Solution could have */
             404: {
                 headers: {
                     [name: string]: unknown;

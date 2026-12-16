@@ -1,16 +1,17 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::CapsInForce;
 use domain::problems::application::CountedPosts;
+use domain::problems::{CapsInForce, StoredPosts};
 use domain::solutions::WhereToUse;
 use domain::solutions::application::{
-    AddressStatement, ExistingSolution, NewSolution, PublicRepository, SolutionPosting,
-    SolutionRepository,
+    AddressStatement, Addressing, ExistingSolution, NewAddressStatement, NewSolution,
+    PublicRepository, SolutionPosting, SolutionRepository, Withdrawal,
 };
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::queries::lock_visible_solution;
 use super::storage::{failed, lock_member};
 use crate::problems;
 
@@ -85,7 +86,11 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                     return Ok(SolutionPosting::AlreadyASolution(existing));
                 }
             };
-            say_it_addresses(&mut transaction, solution, problem_id).await?;
+            let statement = AddressStatement {
+                said_by: Some(solution.posted_by),
+                said_at: solution.posted_at,
+            };
+            insert_statement(&mut transaction, solution.id, problem_id, statement).await?;
             transaction.commit().await?;
             Ok(SolutionPosting::Posted {
                 number,
@@ -106,6 +111,152 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         };
         read.await
             .map_err(failed("read when the Solutions the caps count were posted"))
+    }
+
+    async fn say_it_addresses(
+        &self,
+        statement: &NewAddressStatement,
+        caps: &CapsInForce,
+    ) -> Result<Addressing, RepositoryError> {
+        let say = async {
+            let mut transaction = self.pool.begin().await?;
+            // The Member, then the Problem, then the Solution, so that no two writes wait for
+            // each other.
+            if !lock_member(&mut transaction, statement.said_by).await? {
+                return Ok(Addressing::NoMember);
+            }
+            let Some(problem_id) =
+                problems::lock_visible_problem(&mut transaction, statement.problem).await?
+            else {
+                return Ok(Addressing::NoProblem);
+            };
+            let Some(solution_id) =
+                lock_visible_solution(&mut transaction, statement.solution).await?
+            else {
+                return Ok(Addressing::NoSolution);
+            };
+            // Looked for before the cap is judged, since no cap refuses what is never counted.
+            let said = sqlx::query!(
+                "SELECT said_by, said_at FROM solution_addresses_problem
+                 WHERE solution_id = $1 AND problem_id = $2",
+                solution_id,
+                problem_id,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if let Some(said) = said {
+                return Ok(Addressing::AlreadySaid(AddressStatement {
+                    said_by: said.said_by.map(MemberId::new),
+                    said_at: said.said_at,
+                }));
+            }
+            let by_the_member =
+                logged_after(&mut transaction, statement.said_by, caps.counted_after()).await?;
+            // No cap on statements reads what the whole site said.
+            let judged = caps.judge(StoredPosts {
+                across_the_site: &[],
+                by_the_member: &by_the_member,
+            });
+            if let Err(reached) = judged {
+                return Ok(Addressing::CapReached(reached));
+            }
+            let said = AddressStatement {
+                said_by: Some(statement.said_by),
+                said_at: statement.said_at,
+            };
+            insert_statement(&mut transaction, solution_id, problem_id, said).await?;
+            sqlx::query!(
+                "INSERT INTO address_statements (member_id, said_at) VALUES ($1, $2)",
+                statement.said_by.as_uuid(),
+                statement.said_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(Addressing::Said)
+        };
+        say.await
+            .map_err(failed("store that a Solution addresses a Problem"))
+    }
+
+    async fn counted_statements(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<Vec<OffsetDateTime>, RepositoryError> {
+        let read = async {
+            let mut connection = self.pool.acquire().await?;
+            logged_after(&mut connection, member_id, after).await
+        };
+        read.await
+            .map_err(failed("read when a Member's statements were made"))
+    }
+
+    async fn withdraw_statement(
+        &self,
+        member_id: MemberId,
+        solution: i64,
+        problem: i64,
+    ) -> Result<Withdrawal, RepositoryError> {
+        let withdraw = async {
+            let mut transaction = self.pool.begin().await?;
+            if !lock_member(&mut transaction, member_id).await? {
+                return Ok(Withdrawal::NoMember);
+            }
+            // Locking the Solution serialises what is said of it, so two statements withdrawn
+            // at once cannot both find the other standing.
+            let Some(solution_id) = lock_visible_solution(&mut transaction, solution).await? else {
+                return Ok(Withdrawal::NoSolution);
+            };
+            let said = sqlx::query!(
+                r#"SELECT problem_id, said_by, said_at,
+                       (SELECT count(*) FROM solution_addresses_problem
+                        WHERE solution_id = $1) AS "standing!"
+                   FROM solution_addresses_problem
+                   WHERE solution_id = $1
+                     AND problem_id = (SELECT id FROM problems WHERE number = $2)"#,
+                solution_id,
+                problem,
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(said) = said else {
+                return Ok(Withdrawal::Withdrawn);
+            };
+            let statement = AddressStatement {
+                said_by: said.said_by.map(MemberId::new),
+                said_at: said.said_at,
+            };
+            if let Err(refusal) = statement.may_be_withdrawn_by(member_id, said.standing) {
+                return Ok(Withdrawal::Refused(refusal));
+            }
+            sqlx::query!(
+                "DELETE FROM solution_addresses_problem WHERE solution_id = $1 AND problem_id = $2",
+                solution_id,
+                said.problem_id,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(Withdrawal::Withdrawn)
+        };
+        withdraw
+            .await
+            .map_err(failed("withdraw that a Solution addresses a Problem"))
+    }
+
+    async fn delete_logged_statements(
+        &self,
+        said_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        sqlx::query!(
+            "DELETE FROM address_statements WHERE said_at <= $1",
+            said_at_or_before,
+        )
+        .execute(self.pool)
+        .await
+        .map_err(failed("delete the old log of statements"))?;
+        Ok(())
     }
 }
 
@@ -198,21 +349,38 @@ async fn insert_solution(
     .await
 }
 
-/// Stores that `solution` addresses the **Problem** `problem_id`, said by whoever posts it.
-async fn say_it_addresses(
+/// Stores `statement`, that the **Solution** `solution_id` addresses the **Problem**
+/// `problem_id`.
+async fn insert_statement(
     transaction: &mut PgConnection,
-    solution: &NewSolution,
+    solution_id: Uuid,
     problem_id: Uuid,
+    statement: AddressStatement,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
          VALUES ($1, $2, $3, $4)",
-        solution.id,
+        solution_id,
         problem_id,
-        solution.posted_by.as_uuid(),
-        solution.posted_at,
+        statement.said_by.map(|member| member.as_uuid()),
+        statement.said_at,
     )
     .execute(transaction)
     .await?;
     Ok(())
+}
+
+/// When each statement of `member_id` logged after `after` was made: what their cap counts.
+async fn logged_after(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    after: OffsetDateTime,
+) -> Result<Vec<OffsetDateTime>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT said_at FROM address_statements WHERE member_id = $1 AND said_at > $2",
+        member_id.as_uuid(),
+        after,
+    )
+    .fetch_all(connection)
+    .await
 }

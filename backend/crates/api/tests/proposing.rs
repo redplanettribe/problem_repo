@@ -90,7 +90,7 @@ async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestRes
 
 /// What step two shows when the **Member** must check the **Repository** again.
 fn lapsed() -> Value {
-    json!({ "refusal": "repositorio-vencido", "repository": null })
+    json!({ "refusal": "repositorio-vencido", "repository": null, "solution": null })
 }
 
 /// How many checks the site keeps.
@@ -363,6 +363,7 @@ async fn step_two_shows_the_repository_as_its_host_described_it(pool: PgPool) {
                 "path": "minka-ec/mapa-basura",
                 "licence": "AGPL-3.0",
             },
+            "solution": null,
         })
     );
     assert_eq!(

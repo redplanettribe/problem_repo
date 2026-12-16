@@ -6,7 +6,9 @@ use domain::members::{Member, MemberId};
 use domain::problems::{CapReached, PostingCap};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, PostSolutionError,
-    PostSolutionRequest, SolutionPosted, SolutionRefusal,
+    PostSolutionRequest, SayItAddressesError, SayItAddressesRequest, SolutionPosted,
+    SolutionRefusal, StatementMade, StatementRefusal, WithdrawStatementError,
+    WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use time::OffsetDateTime;
@@ -30,6 +32,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(check_repository))
         .routes(routes!(proposal))
         .routes(routes!(of_problem, post_solution))
+        .routes(routes!(say_it_addresses))
+        .routes(routes!(withdraw_statement))
 }
 
 /// The routes of a **Solution** on its own, relative to where `app` nests them.
@@ -60,14 +64,20 @@ fn post_number(number: Result<Path<String>, PathRejection>) -> Option<i64> {
 /// check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
 /// a refusal before it counts for nothing. There is no
 /// public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
-/// The host could not answer: `repositorio-sin-respuesta`. Last, for a Repository that is no
-/// Solution yet, the caps on posting one, counted from the Solutions as those on Problems are from
+/// The host could not answer: `repositorio-sin-respuesta`.
+///
+/// Then what the Repository is on the site, by its host and the host's numeric id, so a renamed one
+/// is recognised by either name. It is a Hidden Solution: `solucion-no-disponible`, its poster told
+/// the same. It is a Solution that already addresses this Problem: `ya-atiende&solucion=<n>`, its
+/// number. It is one that does not: the cap on saying that a Solution addresses a Problem,
+/// `limite-enlazar-minuto`, `limite-enlazar-primer-dia` or `limite-enlazar-diario`, with its wait.
+/// It is no Solution yet: the caps on posting one, counted from the Solutions as those on Problems are from
 /// the Problems, and apart from them: `limite-sitio`, `limite-minuto`, `limite-primer-dia` or
 /// `limite-diario`, each with its wait, so that the Member is told before writing the rest.
 ///
 /// A public Repository is kept for the Member for an hour, and `Location` is the second step,
 /// `/problemas/<number>-<slug>/proponer?repositorio=<address>`, the address the host gives the
-/// Repository, percent-encoded. Nothing is posted yet.
+/// Repository, percent-encoded. Nothing is posted or said yet.
 #[utoipa::path(
     post,
     path = "/{number}/solutions/check",
@@ -172,6 +182,9 @@ async fn answer(
                     tracing::info!(%member_id, "a check of a Repository was refused by its cap");
                 }
                 CheckRefusal::PostingCapReached(reached) => log_posting_cap(member_id, reached),
+                CheckRefusal::StatementCapReached(reached) => {
+                    log_statement_cap(member_id, reached);
+                }
                 _ => {}
             }
             Ok(proposing_outcome::refused(&problem, refusal))
@@ -203,7 +216,12 @@ async fn blocked(state: &AppState, number: i64) -> Result<Response, AppError> {
 /// It never asks a host. The check must be this Member's own, less than an hour old, and have
 /// found the Repository public; otherwise `repository` is null and `refusal` is
 /// `repositorio-vencido`, which sends the Member back to the first step. A renamed Repository is
-/// found by either path. A Hidden Problem is a `404`, to the Member who posted it too, since
+/// found by either path.
+///
+/// When the Repository is a Solution already, by its host and the host's numeric id, `solution` is
+/// that one, with its name and excerpt, and the step offers to say that it addresses this Problem in
+/// place of the form. If it already does, `refusal` is `ya-atiende`, and if it is Hidden,
+/// `solucion-no-disponible`, with no `solution`. A Hidden Problem is a `404`, to the Member who posted it too, since
 /// nobody may propose a Solution for it.
 #[utoipa::path(
     get,
@@ -252,7 +270,7 @@ async fn proposal(
 ) -> Result<Json<ProposalResponse>, AppError> {
     let number = post_number(number).ok_or(AppError::NoProblem)?;
     let Query(params) = params?;
-    problems::by_number(&state.pool, number, None)
+    let problem = problems::by_number(&state.pool, number, None)
         .await?
         .ok_or(AppError::NoProblem)?;
     let usable_after = OffsetDateTime::now_utc() - CHECK_USABLE_FOR;
@@ -263,7 +281,11 @@ async fn proposal(
         }
         Err(_) => None,
     };
-    Ok(Json(ProposalResponse::from(check)))
+    let Some(check) = check else {
+        return Ok(Json(ProposalResponse::lapsed()));
+    };
+    let solution = infrastructure::proposed_solution(&state.pool, &check, problem.id).await?;
+    Ok(Json(ProposalResponse::new(check, solution)))
 }
 
 /// A logged-in Member posts a Solution for a Problem, the second step of proposing it: the
@@ -432,16 +454,242 @@ fn log_site_cap_filled(member_id: MemberId, number: i64, cap: PostingCap) {
     );
 }
 
-/// The Solutions that address a Problem, all of them, the one it was said of first leading; and
-/// whether the Member asking may propose another.
+/// A logged-in Member says that a Solution already on the site addresses a Problem too, the second
+/// step of proposing a Repository that is one. Any Member may, whoever posted either.
+///
+/// The button "Enlazar con este Problema" is a plain HTML form with no fields that posts here, so
+/// every answer but a cross-site request, or a number that is not one, is a `303`. The checks run
+/// in this order, and the first that fails answers; nothing is stored on a refusal. The first
+/// three are those of checking a Repository: nobody is logged in, the Member's consent is to an
+/// older Privacy notice, the Member is Blocked. No Problem anyone can see has the number:
+/// `Location` is `/problemas/<number>`, which renders the `404` page. The rest return to the
+/// block, `/problemas/<number>-<slug>?error=<code>#proponer`. No Solution anyone can see has the
+/// number, as when it is Hidden, its poster told the same: `solucion-no-disponible`. It already
+/// addresses the Problem: `ya-atiende&solucion=<n>`. Last, the Member's cap: they said it of one in
+/// the last minute, `limite-enlazar-minuto`; within 24 hours of consenting, of 5 in the last day,
+/// `limite-enlazar-primer-dia`; after that, of 10 in the last day, `limite-enlazar-diario`; each with
+/// the wait until one more fits, as `minutos=<n>` or `horas=<n>`. One undone since still counts;
+/// posting a Solution never does.
+///
+/// Who said it and when are stored, and who is never sent by any read. `Location` is the
+/// Problem's page, `/problemas/<number>-<slug>?aviso=solucion-enlazada`, and so it is when the same
+/// Member says the same again within 10 minutes, which stores nothing more.
+#[utoipa::path(
+    post,
+    path = "/{number}/solutions/{solution}/address",
+    tag = "solutions",
+    operation_id = "sayItAddresses",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("number" = i64, Path, description = "The Problem's public number, from 1"),
+        ("solution" = i64, Path, description = "The Solution's public number, from 1"),
+    ),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Solution addresses the Problem, or the Member said so moments before, and \
+                           `Location` is the Problem's page with `aviso=solucion-enlazada`; or it \
+                           was refused and `Location` is the login page, the page that asks to \
+                           accept the Privacy notice, the block on the Problem's page with an \
+                           `error`, or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem or a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn say_it_addresses(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    numbers: Result<Path<(String, String)>, PathRejection>,
+) -> Result<Response, AppError> {
+    let (number, solution) = problem_and_solution_numbers(numbers)?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(proposing_outcome::log_in_first(number));
+    };
+    let request = SayItAddressesRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        number,
+        solution,
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let checks = PgRepositoryCheckRepository::new(&state.pool);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let member_id = member.id();
+    match application::say_it_addresses(&members, &checks, &solutions, request, now).await {
+        Ok(StatementMade::Stored(problem)) => {
+            // Without the Member, as for a Vote: who said it is shown to nobody.
+            tracing::info!(
+                number = solution,
+                problem_number = number,
+                "a Member said that a Solution addresses a Problem"
+            );
+            Ok(proposing_outcome::said(&problem))
+        }
+        Ok(StatementMade::Repeat(problem)) => Ok(proposing_outcome::said(&problem)),
+        Err(SayItAddressesError::ConsentNotCurrent) => {
+            Ok(proposing_outcome::accept_privacy_notice_first())
+        }
+        Err(SayItAddressesError::Blocked) => {
+            tracing::info!(%member_id, "a Blocked Member's statement was refused");
+            blocked(&state, number).await
+        }
+        Err(SayItAddressesError::NoProblem) => Ok(proposing_outcome::no_problem(number)),
+        Err(SayItAddressesError::Refused { problem, refusal }) => {
+            if let StatementRefusal::CapReached(reached) = refusal {
+                log_statement_cap(member_id, reached);
+            }
+            Ok(proposing_outcome::not_said(&problem, refusal))
+        }
+        Err(SayItAddressesError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
+        Err(SayItAddressesError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// Logs that the cap on statements refused one, at either step.
+fn log_statement_cap(member_id: MemberId, reached: CapReached) {
+    tracing::info!(
+        %member_id,
+        ?reached,
+        "a statement that a Solution addresses a Problem was refused by its cap"
+    );
+}
+
+/// The numbers of the **Problem** and of the **Solution** a path names, if they are ones.
+fn problem_and_solution_numbers(
+    numbers: Result<Path<(String, String)>, PathRejection>,
+) -> Result<(i64, i64), AppError> {
+    let Path((number, solution)) = numbers.map_err(|_| AppError::NoProblem)?;
+    let number = problem_number(&number).ok_or(AppError::NoProblem)?;
+    let solution = problem_number(&solution).ok_or(AppError::NoSolution)?;
+    Ok((number, solution))
+}
+
+/// The logged-in Member who said that a Solution addresses a Problem undoes it.
+///
+/// The button "Quitar de este Problema" is a plain HTML form with no fields that posts here, so
+/// every answer but a cross-site request, or a number that is not one, is a `303`. A Blocked
+/// Member, and one whose consent is to an older Privacy notice, may undo it too, since it only
+/// takes something off the site. Nobody is logged in: `Location` is
+/// `/entrar?destino=solucion-para-<number>`. No Problem anyone can see has the number, as when it is
+/// Hidden, even to the Member who posted it: it is `/problemas/<number>`, which renders the `404`
+/// page. The rest lead to the Problem's page, `/problemas/<number>-<slug>?error=<code>`. No
+/// Solution anyone can see has the number: `solucion-no-disponible`. Another Member said it, or one
+/// who left the site: `desenlazar-ajena`. It is the last Problem the Solution is said to address,
+/// Hidden ones counted: `desenlazar-ultima`.
+///
+/// Undone, `Location` is `/problemas/<number>-<slug>?aviso=solucion-desenlazada`, and so it is when
+/// nobody says any more that the Solution addresses the Problem. The statement still counts toward
+/// the cap on saying it.
+#[utoipa::path(
+    post,
+    path = "/{number}/solutions/{solution}/withdraw",
+    tag = "solutions",
+    operation_id = "withdrawStatement",
+    security((), ("sessionCookie" = [])),
+    params(
+        ("number" = i64, Path, description = "The Problem's public number, from 1"),
+        ("solution" = i64, Path, description = "The Solution's public number, from 1"),
+    ),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Solution is not said to address the Problem any more, and \
+                           `Location` is the Problem's page with `aviso=solucion-desenlazada`; or \
+                           it was refused and `Location` is the login page, the Problem's page \
+                           with an `error`, or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem or a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn withdraw_statement(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    numbers: Result<Path<(String, String)>, PathRejection>,
+) -> Result<Response, AppError> {
+    let (number, solution) = problem_and_solution_numbers(numbers)?;
+    let Some(CurrentMember(member)) = member else {
+        return Ok(proposing_outcome::log_in_first(number));
+    };
+    let request = WithdrawStatementRequest {
+        member_id: member.id(),
+        number,
+        solution,
+    };
+    let checks = PgRepositoryCheckRepository::new(&state.pool);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    match application::withdraw_statement(&checks, &solutions, request).await {
+        Ok(problem) => {
+            tracing::info!(
+                number = solution,
+                problem_number = number,
+                "a Solution is no longer said to address a Problem"
+            );
+            Ok(proposing_outcome::withdrawn(&problem))
+        }
+        Err(WithdrawStatementError::NoProblem) => Ok(proposing_outcome::no_problem(number)),
+        Err(WithdrawStatementError::NoSolution { problem }) => {
+            Ok(proposing_outcome::nothing_to_withdraw(&problem))
+        }
+        Err(WithdrawStatementError::Refused { problem, refusal }) => {
+            Ok(proposing_outcome::not_withdrawn(&problem, refusal))
+        }
+        Err(WithdrawStatementError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
+        Err(WithdrawStatementError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// The Solutions that address a Problem, all of them, the one it was said of first leading, each
+/// with whether the Member asking may undo that it does; and whether they may propose another.
+///
+/// `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution is
+/// said to address, Hidden ones counted. On a Hidden Problem it is always false.
 ///
 /// A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
 /// to anyone but the logged-in Member it was posted by, as the read of the Problem is.
 ///
 /// `proposing` is what the block "Proponer una Solución" shows them, from the checks the first step
 /// makes before it has an address: a Blocked Member is refused first, then one who checked 20
-/// Repositories in the last 24 hours, with the wait until one more fits. A posting cap reached
-/// leaves it open, since the Repository may be a Solution already. It is null when nobody is logged
+/// Repositories in the last 24 hours, with the wait until one more fits. Last, one who can neither
+/// post a Solution nor say that one addresses a Problem, with the limit of the two that opens first
+/// and its wait; either alone leaves it open, since the site cannot know which the Repository needs
+/// before it has the address. It is null when nobody is logged
 /// in, and on a Hidden Problem, which nobody may propose a Solution for.
 #[utoipa::path(
     get,
@@ -478,17 +726,21 @@ async fn of_problem(
     let problem = problems::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoProblem)?;
-    let solutions = infrastructure::of_problem(&state.pool, problem.id).await?;
+    let may_withdraw = reader.filter(|_| !problem.hidden);
+    let listed = infrastructure::of_problem(&state.pool, problem.id, may_withdraw).await?;
     let proposing = match member {
         Some(member) if !problem.hidden => {
             let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
             let checks = PgRepositoryCheckRepository::new(&state.pool);
             let now = OffsetDateTime::now_utc();
-            Some(application::proposing_state(&members, &checks, &member, now).await?)
+            let solutions = PgSolutionRepository::new(&state.pool);
+            let state =
+                application::proposing_state(&members, &checks, &solutions, &member, now).await?;
+            Some(state)
         }
         _ => None,
     };
-    Ok(Json(ProblemSolutionsResponse::new(solutions, proposing)))
+    Ok(Json(ProblemSolutionsResponse::new(listed, proposing)))
 }
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count

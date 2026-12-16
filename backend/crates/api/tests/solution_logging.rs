@@ -1,4 +1,5 @@
-//! What posting a **Solution** and reading it leave in the logs, through the router and the same
+//! What posting a **Solution**, reading it, saying that it addresses another **Problem** and undoing
+//! that leave in the logs, through the router and the same
 //! subscriber the `backend` binary installs, writing to a buffer.
 //!
 //! A binary of its own with one test: the subscriber is the test thread's default, and tracing
@@ -31,10 +32,13 @@ async fn press(pool: &PgPool, member: &LoggedIn, uri: &str, body: String) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(pool: PgPool) {
+async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
+    pool: PgPool,
+) {
     sqlx::query(
         "INSERT INTO problems (title, description)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.')",
+         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.'),
+                ('No pasa el bus', 'Desde mayo.'), ('Sin agua', 'Desde ayer.')",
     )
     .execute(&pool)
     .await
@@ -73,17 +77,28 @@ async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
         .replace("mapa-basura", "cortes-de-agua");
     press(&pool, &jose, &format!("{POST}/check"), another.clone()).await;
     press(&pool, &jose, POST, another).await;
+    // Said of the second Problem and undone, then refused by the cap within the minute.
+    for action in [
+        "2/solutions/1/address",
+        "2/solutions/1/withdraw",
+        "3/solutions/1/address",
+    ] {
+        let uri = format!("/api/v1/problems/{action}");
+        press(&pool, &jose, &uri, String::new()).await;
+    }
     let block = MemberToBlock::read("jose", "spam", None).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
         .unwrap();
     press(&pool, &jose, POST, filled).await;
+    let say = "/api/v1/problems/3/solutions/1/address";
+    press(&pool, &jose, say, String::new()).await;
     drop(guard);
 
     let logged = buffer.text();
     assert_eq!(
         logged.matches("request finished").count(),
-        9,
+        13,
         "every request is logged: {logged}"
     );
     for part in [
@@ -100,6 +115,11 @@ async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
         ("a Member posted a Solution", 1),
         ("a Solution was refused by a posting cap", 2),
         ("a Blocked Member's Solution was refused", 1),
+        (
+            "a statement that a Solution addresses a Problem was refused by its cap",
+            1,
+        ),
+        ("a Blocked Member's statement was refused", 1),
     ] {
         let lines: Vec<_> = logged
             .lines()
@@ -107,5 +127,17 @@ async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
             .collect();
         assert_eq!(lines.len(), times, "{message}: {logged}");
         assert!(lines[0].contains(&jose_id), "{}", lines[0]);
+    }
+    // Who said it is shown to nobody, so the line does not name them.
+    for message in [
+        "a Member said that a Solution addresses a Problem",
+        "a Solution is no longer said to address a Problem",
+    ] {
+        let lines: Vec<_> = logged
+            .lines()
+            .filter(|line| line.contains(message))
+            .collect();
+        assert_eq!(lines.len(), 1, "{message}: {logged}");
+        assert!(!lines[0].contains(&jose_id), "{}", lines[0]);
     }
 }

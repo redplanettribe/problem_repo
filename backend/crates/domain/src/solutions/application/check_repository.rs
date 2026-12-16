@@ -1,13 +1,14 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::caps::{one_more_post_fits, one_more_statement_fits};
 use super::ports::{
     CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
     RepositoryCheckRepository, RepositoryHosts, SolutionRepository,
 };
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
-use crate::problems::{CapReached, PostingCaps, Wait};
+use crate::problems::{CapReached, Wait};
 use crate::solutions::{InvalidRepositoryAddress, REPOSITORY_CHECK_CAPS, RepositoryAddress};
 
 /// A **Member** giving the address of a **Repository** on the page of a **Problem**, the first
@@ -50,6 +51,17 @@ pub enum CheckRefusal {
     /// The host could not answer.
     #[error("the host could not answer")]
     HostCouldNotAnswer,
+    /// The **Repository** is a **Hidden** **Solution**, its poster told no more than anyone.
+    #[error("the Repository is a Hidden Solution")]
+    Hidden,
+    /// The **Repository** is the **Solution** with this number, which already addresses the
+    /// **Problem**.
+    #[error("the Solution already addresses the Problem")]
+    AlreadyAddresses(i64),
+    /// The **Repository** is a **Solution** that does not address the **Problem** yet, and the
+    /// **Member's** cap on saying that one does is reached (ADR 0019).
+    #[error("the cap on statements is reached")]
+    StatementCapReached(CapReached),
     /// The **Repository** would be a new **Solution**, and a cap on posting one, of the whole
     /// site or of the **Member**, is reached (ADR 0019).
     #[error("a posting cap is reached")]
@@ -93,9 +105,15 @@ pub enum CheckRepositoryError {
 /// The checks run in this order, and the first that fails answers: the Member's consent is to
 /// the Privacy notice in force; they may write, as [`may_write`] answers; a **Problem** anyone
 /// can see has the number; the address is on one of the three hosts; the Member's checks are
-/// not used up ([`REPOSITORY_CHECK_CAPS`]); the host answers that the Repository is public; and,
-/// when it is no **Solution** yet, no cap on posting one is reached ([`PostingCaps::POSTS`],
-/// counted apart from **Problems**), so that the Member is told before they write the rest.
+/// not used up ([`REPOSITORY_CHECK_CAPS`]); and the host answers that the Repository is public.
+///
+/// Then what the Repository is on the site, by its host and the host's numeric id, so a renamed
+/// one is recognised by either name. A **Hidden** **Solution** is refused, and so is one that
+/// already addresses the Problem. One that does not leads to the second step unless the Member's
+/// cap on statements is reached ([`ADDRESS_STATEMENT_CAPS`](crate::solutions::ADDRESS_STATEMENT_CAPS)),
+/// and a Repository that is no Solution yet unless a cap on posting one is
+/// ([`PostingCaps::POSTS`](crate::problems::PostingCaps::POSTS), counted apart from
+/// **Problems**), so that the Member is told before they write or confirm anything.
 ///
 /// The check is stored before its host is asked, so it counts whatever the host answers, and
 /// even when nobody waits for the answer. A refusal before that stores nothing, and one after it
@@ -159,31 +177,30 @@ where
     if !checks.keep_answer(check.id, &repository).await? {
         return Err(CheckRepositoryError::NoMember);
     }
-    // A post of a Repository that is a Solution already is never counted, so no cap refuses it.
-    let is_new = solutions
+    let existing = solutions
         .with_repository(&repository, problem.number)
-        .await?
-        .is_none();
-    if is_new && let Err(reached) = one_more_post_fits(solutions, member, now).await? {
-        return refused(problem, CheckRefusal::PostingCapReached(reached));
+        .await?;
+    // Each cap counts one of the two things the second step may store, so only the one that
+    // would count this Repository may refuse it.
+    let fits = match existing {
+        Some(existing) if existing.hidden => return refused(problem, CheckRefusal::Hidden),
+        Some(existing) if existing.statement.is_some() => {
+            return refused(problem, CheckRefusal::AlreadyAddresses(existing.number));
+        }
+        Some(_) => one_more_statement_fits(solutions, member, now)
+            .await?
+            .map_err(CheckRefusal::StatementCapReached),
+        None => one_more_post_fits(solutions, member, now)
+            .await?
+            .map_err(CheckRefusal::PostingCapReached),
+    };
+    if let Err(refusal) = fits {
+        return refused(problem, refusal);
     }
     Ok(CheckedRepository {
         problem,
         repository,
     })
-}
-
-/// Whether the caps on posting a **Solution** let `member` post one more at `now`.
-async fn one_more_post_fits<S: SolutionRepository>(
-    solutions: &S,
-    member: &Member,
-    now: OffsetDateTime,
-) -> Result<Result<(), CapReached>, RepositoryError> {
-    let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
-    let counted = solutions
-        .counted_posts(member.id(), caps.counted_after())
-        .await?;
-    Ok(caps.judge(counted.stored()).map(|_| ()))
 }
 
 #[cfg(test)]
@@ -193,13 +210,15 @@ mod tests {
     use pollster::block_on;
     use time::Duration;
 
-    use super::super::fakes::{FakeHosts, InMemoryChecks, InMemorySolutions, StoredCheck};
+    use super::super::fakes::{
+        FakeHosts, InMemoryChecks, InMemorySolutions, StoredCheck, a_solution_by,
+    };
     use super::super::ports::NewSolution;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
     use crate::reports::ReportReason;
-    use crate::solutions::{RepositoryHost, SolutionText};
+    use crate::solutions::RepositoryHost;
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;
@@ -450,17 +469,53 @@ mod tests {
         }
     }
 
+    /// Beto's **Solution** of [`public_repository`], which addresses the **Problem** numbered
+    /// `problem`, renamed since it was posted.
+    fn betos_solution(problem: i64) -> (NewSolution, i64) {
+        let mut solution = a_solution_by(beto().id(), NOW - Duration::days(2));
+        solution.repository.path = "ana/otro-nombre".to_owned();
+        (solution, problem)
+    }
+
     #[test]
-    fn a_repository_that_is_a_solution_already_meets_no_posting_cap() {
+    fn a_repository_that_is_a_solution_is_refused_when_it_addresses_the_problem_or_is_hidden() {
         let ana = ana();
-        let existing = NewSolution {
-            id: Uuid::from_u128(9),
-            repository: public_repository(),
-            text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
-            posted_by: beto().id(),
-            posted_at: NOW - Duration::days(2),
+        let kept = |problem| {
+            let (solution, problem) = betos_solution(problem);
+            InMemorySolutions::default()
+                .with_solution(solution, problem)
+                .with_logged_at(ana.id(), [NOW])
         };
-        let solutions = no_more_posts_for_ana().with_solution(existing, 2);
+        for (solutions, refusal) in [
+            (kept(1), CheckRefusal::AlreadyAddresses(1)),
+            (kept(1).all_hidden(), CheckRefusal::Hidden),
+            (kept(2).all_hidden(), CheckRefusal::Hidden),
+            (
+                kept(2),
+                CheckRefusal::StatementCapReached(CapReached::PerMinute(Wait::Minutes(1))),
+            ),
+        ] {
+            let before = solutions.statements();
+
+            let checked = check_beside(
+                &site(),
+                &with_the_problem(),
+                &solutions,
+                &public(),
+                request(&ana, 1, TYPED),
+            );
+
+            assert_eq!(checked, refused(refusal));
+            assert_eq!(solutions.statements(), before);
+            assert_eq!(solutions.logged().len(), 1);
+        }
+    }
+
+    #[test]
+    fn a_solution_of_another_problem_meets_no_posting_cap() {
+        let ana = ana();
+        let (existing, problem) = betos_solution(2);
+        let solutions = no_more_posts_for_ana().with_solution(existing, problem);
 
         let checked = check_beside(
             &site(),

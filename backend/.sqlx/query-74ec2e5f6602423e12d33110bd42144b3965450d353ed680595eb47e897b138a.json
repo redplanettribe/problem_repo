@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT said_by, said_at FROM solution_addresses_problem\n                 WHERE solution_id = $1 AND problem_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "said_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solution_addresses_problem",
+            "name": "said_by"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "said_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solution_addresses_problem",
+            "name": "said_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "74ec2e5f6602423e12d33110bd42144b3965450d353ed680595eb47e897b138a"
+}

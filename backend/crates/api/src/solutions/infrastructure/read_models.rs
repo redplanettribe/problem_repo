@@ -19,7 +19,8 @@ pub struct CheckedRepositoryReadModel {
 
 /// A **Solution** as a read query returns it: the columns of its row, with no rule checked. The
 /// reads of one and of a **Problem's** share it; the latter is nobody's read, so its
-/// `posted_by_me` and `hidden` are false whoever asks, and it sends neither.
+/// `posted_by_me` and `hidden` are false whoever asks, and it sends neither, while `may_withdraw`
+/// is the latter's alone.
 #[derive(Debug)]
 pub struct SolutionReadModel {
     pub id: Uuid,
@@ -42,8 +43,24 @@ pub struct SolutionReadModel {
     pub posted_by_me: bool,
     /// Whether a maintainer hid it, which only its poster's read of it can show.
     pub hidden: bool,
+    /// Whether the **Member** reading may withdraw that it addresses the **Problem** it is
+    /// listed on; false in the read of one.
+    pub may_withdraw: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
     /// When its poster last edited it; `None` when they never did.
     pub edited_at: Option<OffsetDateTime>,
+}
+
+/// The **Solution** a **Repository** being proposed already is, as the second step shows it.
+#[derive(Debug)]
+pub struct ProposedSolutionReadModel {
+    /// The public number its address carries (ADR 0018).
+    pub number: i64,
+    pub name: String,
+    pub description: String,
+    /// Whether a maintainer hid it.
+    pub hidden: bool,
+    /// Whether it already addresses the **Problem** it is proposed for.
+    pub addresses_it: bool,
 }

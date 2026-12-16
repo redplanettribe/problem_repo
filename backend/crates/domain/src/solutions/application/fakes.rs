@@ -1,20 +1,23 @@
 //! Handwritten in-memory fakes of the ports, for the use cases' unit tests.
 
+#![allow(clippy::unwrap_used)]
+
 use std::cell::{Cell, RefCell};
 
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    AddressStatement, CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck,
-    NewSolution, ProposalProblem, PublicCheck, PublicRepository, RepositoryCheckRepository,
-    RepositoryHosts, SolutionPosting, SolutionRepository,
+    AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
+    NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
+    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
+    SolutionRepository, Withdrawal,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
 use crate::problems::{CapsInForce, StoredPosts};
-use crate::solutions::RepositoryAddress;
+use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A check as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,23 +266,58 @@ impl RepositoryHosts for FakeHosts {
     }
 }
 
-/// The **Solutions** on the site, kept in memory, each with the numbers of the **Problems** it
-/// addresses. It can be told that the **Problem**, the **Member** or the **Repository** changes
-/// between the checks and the post, and to fail.
+/// A **Solution** as the fake keeps it, with each **Problem** it addresses, by its number, and
+/// the statement that it does.
+type KeptSolution = (NewSolution, Vec<(i64, AddressStatement)>);
+
+/// The **Solutions** on the site, kept in memory, each with the statements of the **Problems** it
+/// addresses, and the log of statements. It can be told that the **Problem**, the **Member** or
+/// the **Repository** changes between the checks and the write, and to fail.
 #[derive(Default)]
 pub struct InMemorySolutions {
-    solutions: RefCell<Vec<(NewSolution, Vec<i64>)>>,
+    solutions: RefCell<Vec<KeptSolution>>,
+    /// Who made each statement the cap counts, and when.
+    logged: RefCell<Vec<(MemberId, OffsetDateTime)>>,
     /// Who posted each **Removed** one, and when.
     removed: Vec<(MemberId, OffsetDateTime)>,
     hidden: Cell<bool>,
     meanwhile: RefCell<Option<SolutionPosting>>,
+    meanwhile_addressing: Cell<Option<Addressing>>,
     failing: Cell<bool>,
 }
 
 impl InMemorySolutions {
-    /// Keeps `solution`, which addresses the **Problem** numbered `problem`.
+    /// Keeps `solution`, whose poster said that it addresses the **Problem** numbered `problem`.
     pub fn with_solution(self, solution: NewSolution, problem: i64) -> Self {
-        self.solutions.borrow_mut().push((solution, vec![problem]));
+        let statement = said_by_its_poster(&solution);
+        let kept = (solution, vec![(problem, statement)]);
+        self.solutions.borrow_mut().push(kept);
+        self
+    }
+
+    /// Keeps that the first **Solution** addresses the **Problem** numbered `problem` too, as
+    /// `said_by` said at `said_at`, and nothing in the log.
+    pub fn with_statement(
+        self,
+        problem: i64,
+        said_by: Option<MemberId>,
+        said_at: OffsetDateTime,
+    ) -> Self {
+        let statement = AddressStatement { said_by, said_at };
+        if let Some((_, statements)) = self.solutions.borrow_mut().first_mut() {
+            statements.push((problem, statement));
+        }
+        self
+    }
+
+    /// Keeps in the log a statement `member_id` made at each moment of `at`.
+    pub fn with_logged_at(
+        self,
+        member_id: MemberId,
+        at: impl IntoIterator<Item = OffsetDateTime>,
+    ) -> Self {
+        let logged = at.into_iter().map(|said_at| (member_id, said_at));
+        self.logged.borrow_mut().extend(logged);
         self
     }
 
@@ -307,6 +345,12 @@ impl InMemorySolutions {
         self
     }
 
+    /// Makes the next statement store nothing and answer `outcome`.
+    pub fn meanwhile_addressing(self, outcome: Addressing) -> Self {
+        self.meanwhile_addressing.set(Some(outcome));
+        self
+    }
+
     /// Makes every later call fail.
     pub fn fail(&self) {
         self.failing.set(true);
@@ -314,7 +358,29 @@ impl InMemorySolutions {
 
     /// Every **Solution** kept and the **Problems** it addresses, in the order they were stored.
     pub fn solutions(&self) -> Vec<(NewSolution, Vec<i64>)> {
-        self.solutions.borrow().clone()
+        self.solutions
+            .borrow()
+            .iter()
+            .map(|(solution, statements)| {
+                let problems = statements.iter().map(|(problem, _)| *problem).collect();
+                (solution.clone(), problems)
+            })
+            .collect()
+    }
+
+    /// The **Problems** the first **Solution** addresses and each statement of it, in the order
+    /// they were stored.
+    pub fn statements(&self) -> Vec<(i64, AddressStatement)> {
+        self.solutions
+            .borrow()
+            .first()
+            .map(|(_, statements)| statements.clone())
+            .unwrap_or_default()
+    }
+
+    /// Who made each statement in the log, and when, in the order they were stored.
+    pub fn logged(&self) -> Vec<(MemberId, OffsetDateTime)> {
+        self.logged.borrow().clone()
     }
 
     fn existing(&self, repository: &PublicRepository, problem: i64) -> Option<ExistingSolution> {
@@ -325,14 +391,24 @@ impl InMemorySolutions {
                 (stored.host, stored.host_repository_id)
                     == (repository.host, repository.host_repository_id)
             })
-            .map(|(number, (solution, problems))| ExistingSolution {
+            .map(|(number, (_, statements))| ExistingSolution {
                 number,
                 hidden: self.hidden.get(),
-                statement: problems.contains(&problem).then_some(AddressStatement {
-                    said_by: Some(solution.posted_by),
-                    said_at: solution.posted_at,
-                }),
+                statement: statement_of(statements, problem),
             })
+    }
+
+    /// Runs `write` on the statements of the **Solution** numbered `number`, if anyone can see
+    /// it.
+    fn on_statements<T>(
+        &self,
+        number: i64,
+        write: impl FnOnce(&mut Vec<(i64, AddressStatement)>) -> T,
+    ) -> Option<T> {
+        let mut solutions = self.solutions.borrow_mut();
+        let index = usize::try_from(number).ok()?.checked_sub(1)?;
+        let (_, statements) = solutions.get_mut(index)?;
+        (!self.hidden.get()).then(|| write(statements))
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -342,6 +418,37 @@ impl InMemorySolutions {
             Ok(())
         }
     }
+}
+
+/// A **Solution** `posted_by` posted at `posted_at`.
+pub fn a_solution_by(posted_by: MemberId, posted_at: OffsetDateTime) -> NewSolution {
+    NewSolution {
+        id: Uuid::from_u128(9),
+        repository: PublicRepository {
+            host: RepositoryHost::GitHub,
+            host_repository_id: 42,
+            path: "Ana/mapa".to_owned(),
+            licence: Some("MIT".to_owned()),
+        },
+        text: SolutionText::new("Mapa", "Shows it.", None).unwrap(),
+        posted_by,
+        posted_at,
+    }
+}
+
+/// The statement posting `solution` makes.
+fn said_by_its_poster(solution: &NewSolution) -> AddressStatement {
+    AddressStatement {
+        said_by: Some(solution.posted_by),
+        said_at: solution.posted_at,
+    }
+}
+
+fn statement_of(statements: &[(i64, AddressStatement)], problem: i64) -> Option<AddressStatement> {
+    statements
+        .iter()
+        .find(|(about, _)| *about == problem)
+        .map(|(_, statement)| *statement)
 }
 
 impl SolutionRepository for InMemorySolutions {
@@ -375,7 +482,8 @@ impl SolutionRepository for InMemorySolutions {
             Err(reached) => return Ok(SolutionPosting::CapReached(reached)),
         };
         let mut solutions = self.solutions.borrow_mut();
-        solutions.push((solution.clone(), vec![problem]));
+        let statement = said_by_its_poster(solution);
+        solutions.push((solution.clone(), vec![(problem, statement)]));
         Ok(SolutionPosting::Posted {
             number: i64::try_from(solutions.len()).unwrap_or(i64::MAX),
             fills_site_cap,
@@ -403,5 +511,88 @@ impl SolutionRepository for InMemorySolutions {
                 .map(|(_, posted_at)| *posted_at)
                 .collect(),
         })
+    }
+
+    async fn say_it_addresses(
+        &self,
+        statement: &NewAddressStatement,
+        caps: &CapsInForce,
+    ) -> Result<Addressing, RepositoryError> {
+        self.check()?;
+        if let Some(outcome) = self.meanwhile_addressing.take() {
+            return Ok(outcome);
+        }
+        let logged = self
+            .counted_statements(statement.said_by, caps.counted_after())
+            .await?;
+        let addressing = self.on_statements(statement.solution, |statements| {
+            if let Some(said) = statement_of(statements, statement.problem) {
+                return Addressing::AlreadySaid(said);
+            }
+            let judged = caps.judge(StoredPosts {
+                across_the_site: &[],
+                by_the_member: &logged,
+            });
+            if let Err(reached) = judged {
+                return Addressing::CapReached(reached);
+            }
+            let said = AddressStatement {
+                said_by: Some(statement.said_by),
+                said_at: statement.said_at,
+            };
+            statements.push((statement.problem, said));
+            self.logged
+                .borrow_mut()
+                .push((statement.said_by, statement.said_at));
+            Addressing::Said
+        });
+        Ok(addressing.unwrap_or(Addressing::NoSolution))
+    }
+
+    async fn counted_statements(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<Vec<OffsetDateTime>, RepositoryError> {
+        self.check()?;
+        Ok(self
+            .logged
+            .borrow()
+            .iter()
+            .filter(|(said_by, said_at)| *said_by == member_id && *said_at > after)
+            .map(|(_, said_at)| *said_at)
+            .collect())
+    }
+
+    async fn withdraw_statement(
+        &self,
+        member_id: MemberId,
+        solution: i64,
+        problem: i64,
+    ) -> Result<Withdrawal, RepositoryError> {
+        self.check()?;
+        let withdrawal = self.on_statements(solution, |statements| {
+            let Some(said) = statement_of(statements, problem) else {
+                return Withdrawal::Withdrawn;
+            };
+            let standing = i64::try_from(statements.len()).unwrap_or(i64::MAX);
+            if let Err(refusal) = said.may_be_withdrawn_by(member_id, standing) {
+                return Withdrawal::Refused(refusal);
+            }
+            statements.retain(|(about, _)| *about != problem);
+            Withdrawal::Withdrawn
+        });
+        Ok(withdrawal.unwrap_or(Withdrawal::NoSolution))
+    }
+
+    async fn delete_logged_statements(
+        &self,
+        said_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError> {
+        self.check()?;
+        self.logged
+            .borrow_mut()
+            .retain(|(_, said_at)| *said_at > said_at_or_before);
+        Ok(())
     }
 }

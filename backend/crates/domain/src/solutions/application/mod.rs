@@ -3,24 +3,36 @@
 //! A use case is a function generic over its ports that is handed the current time, so it
 //! knows nothing of cookies, HTTP or the clock.
 
+mod caps;
 mod check_repository;
 #[cfg(test)]
 mod fakes;
 mod forget_old_checks;
+mod forget_old_statements;
 mod ports;
 mod post_solution;
 mod proposing_state;
+mod say_it_addresses;
+mod withdraw_statement;
 
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
 };
 pub use forget_old_checks::forget_old_checks;
+pub use forget_old_statements::forget_old_statements;
 pub use ports::{
-    AddressStatement, CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck,
-    NewSolution, ProposalProblem, PublicCheck, PublicRepository, RepositoryCheckRepository,
-    RepositoryHosts, SolutionPosting, SolutionRepository,
+    AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
+    NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
+    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
+    SolutionRepository, Withdrawal, WithdrawalRefusal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
 };
-pub use proposing_state::{ProposingState, proposing_state};
+pub use proposing_state::{ProposingCap, ProposingState, proposing_state};
+pub use say_it_addresses::{
+    SayItAddressesError, SayItAddressesRequest, StatementMade, StatementRefusal, say_it_addresses,
+};
+pub use withdraw_statement::{
+    WithdrawStatementError, WithdrawStatementRequest, withdraw_statement,
+};

@@ -175,9 +175,11 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
         "createdAt": one.body["createdAt"],
         "updatedAt": one.body["createdAt"],
     });
+    let mut listed = expected.clone();
+    listed["mayWithdraw"] = json!(false);
     assert_eq!(
         list.body,
-        json!({ "solutions": [expected], "proposing": null })
+        json!({ "solutions": [listed], "proposing": null })
     );
     let whole = expected.as_object_mut().unwrap();
     whole.insert(

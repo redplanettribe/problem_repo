@@ -325,7 +325,8 @@ impl CapReached {
 }
 
 /// A wait as the site tells it, rounded up: in minutes under an hour, in hours otherwise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The shorter of two is the lesser, so minutes come before hours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Wait {
     /// From 1 to 59 minutes.
     Minutes(u32),

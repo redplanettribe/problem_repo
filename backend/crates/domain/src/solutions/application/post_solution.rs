@@ -251,9 +251,9 @@ async fn check_of<C: RepositoryCheckRepository>(
 /// since its poster would be told it is on the site.
 fn is_repeat(existing: &ExistingSolution, member_id: MemberId, now: OffsetDateTime) -> bool {
     !existing.hidden
-        && existing.statement.is_some_and(|statement| {
-            statement.said_by == Some(member_id) && now - statement.said_at < REPEAT_WINDOW
-        })
+        && existing
+            .statement
+            .is_some_and(|statement| statement.is_repeated_by(member_id, now))
 }
 
 /// Why `repository`, which is already `existing`, is not posted again.

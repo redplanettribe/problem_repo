@@ -1,4 +1,5 @@
-use domain::solutions::application::ProposingState;
+use domain::problems::CapReached;
+use domain::solutions::application::{ProposingCap, ProposingState};
 use domain::text;
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -8,33 +9,87 @@ use uuid::Uuid;
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::problems::AddressedProblemReadModel;
-use crate::solutions::infrastructure::{CheckedRepositoryReadModel, SolutionReadModel};
+use crate::solutions::infrastructure::{
+    CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
+};
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
-/// checked, or why they must go back to the first step. Exactly one of the two is null.
+/// checked, with the **Solution** it already is, if it is one; or why they must go back to the
+/// first step. Exactly one of `refusal` and `repository` is null.
 // Named `Proposal` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = Proposal)]
 pub struct ProposalResponse {
-    /// Why the Member must check the Repository again, or null when they need not.
+    /// Why there is nothing to confirm or fill in here, or null when there is.
     // Sent as null rather than left out, so the contract marks both required.
     #[schema(required = true)]
     pub refusal: Option<ProposalRefusalResponse>,
-    /// The Repository, as its host described it to this Member; null when there is no usable
-    /// check.
+    /// The Repository, as its host described it to this Member; null on a refusal.
     #[schema(required = true)]
     pub repository: Option<RepositoryResponse>,
+    /// The Solution the Repository already is, which the step offers to say addresses this
+    /// Problem, in place of the form; null for a Repository that is none yet. On the refusal
+    /// `ya-atiende` it is the one that does already.
+    #[schema(required = true)]
+    pub solution: Option<ProposedSolutionResponse>,
 }
 
-impl From<Option<CheckedRepositoryReadModel>> for ProposalResponse {
-    fn from(check: Option<CheckedRepositoryReadModel>) -> Self {
-        let refusal = check
-            .is_none()
-            .then_some(ProposalRefusalResponse::NoUsableCheck);
+impl ProposalResponse {
+    /// The Member has no usable check of the Repository.
+    pub const fn lapsed() -> Self {
         Self {
+            refusal: Some(ProposalRefusalResponse::NoUsableCheck),
+            repository: None,
+            solution: None,
+        }
+    }
+
+    /// The Repository the Member's `check` found, which is already `solution`, if it is one.
+    pub fn new(
+        check: CheckedRepositoryReadModel,
+        solution: Option<ProposedSolutionReadModel>,
+    ) -> Self {
+        let refusal = match &solution {
+            Some(solution) if solution.hidden => Some(ProposalRefusalResponse::Hidden),
+            Some(solution) if solution.addresses_it => {
+                Some(ProposalRefusalResponse::AlreadyAddresses)
+            }
+            _ => None,
+        };
+        Self {
+            repository: refusal.is_none().then(|| RepositoryResponse::from(check)),
             refusal,
-            repository: check.map(RepositoryResponse::from),
+            solution: solution
+                .filter(|solution| !solution.hidden)
+                .map(ProposedSolutionResponse::from),
+        }
+    }
+}
+
+/// The **Solution** a **Repository** already is, as the second step shows it before the
+/// **Member** confirms that it addresses the **Problem** too.
+// Named `ProposedSolution` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProposedSolution)]
+pub struct ProposedSolutionResponse {
+    /// The public number its address carries, which the confirmation names it by.
+    pub number: i64,
+    pub name: String,
+    /// The decorative part of its address, as `SolutionSummary` carries it.
+    pub slug: String,
+    /// The start of its description, as `SolutionSummary` carries it.
+    pub excerpt: String,
+}
+
+impl From<ProposedSolutionReadModel> for ProposedSolutionResponse {
+    fn from(solution: ProposedSolutionReadModel) -> Self {
+        Self {
+            number: solution.number,
+            slug: text::slug(&solution.name),
+            name: solution.name,
+            excerpt: text::excerpt(&solution.description),
         }
     }
 }
@@ -48,6 +103,13 @@ pub enum ProposalRefusalResponse {
     /// No check this Member made of the Repository in the last hour found it public.
     #[serde(rename = "repositorio-vencido")]
     NoUsableCheck,
+    /// The Repository is the Solution `solution`, which already addresses this Problem. The
+    /// page's address also takes its number, as `solucion`.
+    #[serde(rename = "ya-atiende")]
+    AlreadyAddresses,
+    /// The Repository is a Hidden Solution, its poster told the same.
+    #[serde(rename = "solucion-no-disponible")]
+    Hidden,
 }
 
 /// A public **Repository**, as its host described it when a **Member** checked it. Nothing is
@@ -155,7 +217,7 @@ impl From<AddressedProblemReadModel> for AddressedProblemResponse {
 pub struct ProblemSolutionsResponse {
     /// Every Solution anyone can see that addresses the Problem, the one it was said of first
     /// leading.
-    pub solutions: Vec<SolutionSummaryResponse>,
+    pub solutions: Vec<ProblemSolutionResponse>,
     /// Whether the **Member** asking may propose another; null when nobody is logged in, and on a
     /// **Hidden** Problem, which nobody may propose one for.
     #[schema(required = true)]
@@ -169,8 +231,31 @@ impl ProblemSolutionsResponse {
             proposing: proposing.map(ProposingStateResponse::from),
             solutions: solutions
                 .into_iter()
-                .map(SolutionSummaryResponse::from)
+                .map(ProblemSolutionResponse::from)
                 .collect(),
+        }
+    }
+}
+
+/// A **Solution** as the page of a **Problem** it addresses lists it.
+// Named `ProblemSolution` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = ProblemSolution)]
+pub struct ProblemSolutionResponse {
+    #[serde(flatten)]
+    pub summary: SolutionSummaryResponse,
+    /// Whether the logged-in **Member** asking may undo that it addresses this Problem: they
+    /// said it, and it addresses another too, a **Hidden** one counted. Who said it is never
+    /// sent.
+    pub may_withdraw: bool,
+}
+
+impl From<SolutionReadModel> for ProblemSolutionResponse {
+    fn from(solution: SolutionReadModel) -> Self {
+        Self {
+            may_withdraw: solution.may_withdraw,
+            summary: SolutionSummaryResponse::from(solution),
         }
     }
 }
@@ -200,13 +285,21 @@ impl From<ProposingState> for ProposingStateResponse {
                 Some(ProposingRefusalResponse::ChecksUsedUp),
                 Some(WaitResponse::from(wait)),
             ),
+            ProposingState::NothingFits(cap) => {
+                let (ProposingCap::OnPosts(reached) | ProposingCap::OnStatements(reached)) = cap;
+                (
+                    Some(ProposingRefusalResponse::from(cap)),
+                    Some(WaitResponse::from(reached.wait())),
+                )
+            }
         };
         Self { refusal, wait }
     }
 }
 
-/// Why the **Member** asking may propose no **Solution** now. A block is answered first, as the
-/// first step checks it first.
+/// Why the **Member** asking may propose no **Solution** now. A block is answered first, then the
+/// checks, as the first step checks them. The rest are for a Member who can neither post a
+/// Solution nor say that one addresses a Problem: the limit of the two that opens first.
 // Named `ProposingRefusal` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -216,6 +309,36 @@ pub enum ProposingRefusalResponse {
     Blocked,
     /// The Member checked 20 Repositories in the last day.
     ChecksUsedUp,
+    /// The whole site took 60 Solutions in the last hour or 200 in the last day.
+    SiteWide,
+    /// The Member posted a Solution in the last minute.
+    PerMinute,
+    /// The Member, within 24 hours of consenting, posted 2 Solutions in the last day.
+    FirstDay,
+    /// The Member posted 5 Solutions in the last day.
+    PerDay,
+    /// The Member said in the last minute that a Solution addresses a Problem.
+    StatementsPerMinute,
+    /// The Member, within 24 hours of consenting, said it of 5 in the last day.
+    StatementsFirstDay,
+    /// The Member said it of 10 in the last day.
+    StatementsPerDay,
+}
+
+impl From<ProposingCap> for ProposingRefusalResponse {
+    fn from(cap: ProposingCap) -> Self {
+        match cap {
+            // No cap on statements is the whole site's, so that is always the one on posts.
+            ProposingCap::OnPosts(CapReached::SiteWide(_))
+            | ProposingCap::OnStatements(CapReached::SiteWide(_)) => Self::SiteWide,
+            ProposingCap::OnPosts(CapReached::PerMinute(_)) => Self::PerMinute,
+            ProposingCap::OnPosts(CapReached::FirstDay(_)) => Self::FirstDay,
+            ProposingCap::OnPosts(CapReached::PerDay(_)) => Self::PerDay,
+            ProposingCap::OnStatements(CapReached::PerMinute(_)) => Self::StatementsPerMinute,
+            ProposingCap::OnStatements(CapReached::FirstDay(_)) => Self::StatementsFirstDay,
+            ProposingCap::OnStatements(CapReached::PerDay(_)) => Self::StatementsPerDay,
+        }
+    }
 }
 
 /// A **Solution** as a list shows it: the excerpt instead of the whole description, which only

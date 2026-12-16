@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::CountedPosts;
+use crate::problems::application::{CountedPosts, REPEAT_WINDOW};
 use crate::problems::{CapReached, CapsInForce, PostingCap};
 use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
@@ -181,6 +181,89 @@ pub struct AddressStatement {
     pub said_at: OffsetDateTime,
 }
 
+impl AddressStatement {
+    /// Whether `member_id` saying it again at `now` is the same form sent twice: they said it
+    /// themselves within the [`REPEAT_WINDOW`].
+    pub(super) fn is_repeated_by(&self, member_id: MemberId, now: OffsetDateTime) -> bool {
+        self.said_by == Some(member_id) && now - self.said_at < REPEAT_WINDOW
+    }
+
+    /// Whether `member_id` may withdraw it, when `standing` statements about its **Solution**
+    /// are stored, itself and those about a **Hidden** **Problem** included.
+    ///
+    /// # Errors
+    ///
+    /// [`WithdrawalRefusal`], that it is not theirs before that it is the last.
+    pub fn may_be_withdrawn_by(
+        &self,
+        member_id: MemberId,
+        standing: i64,
+    ) -> Result<(), WithdrawalRefusal> {
+        if self.said_by != Some(member_id) {
+            Err(WithdrawalRefusal::NotTheirs)
+        } else if standing <= 1 {
+            Err(WithdrawalRefusal::Last)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Why a statement that a **Solution** addresses a **Problem** is not withdrawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum WithdrawalRefusal {
+    /// Another **Member** said it, or one who left the site.
+    #[error("another Member said it")]
+    NotTheirs,
+    /// It is the **Solution's** last one.
+    #[error("it is the Solution's last statement")]
+    Last,
+}
+
+/// A **Member** saying that a **Solution** already on the site addresses a **Problem**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewAddressStatement {
+    /// The public number of the **Solution**.
+    pub solution: i64,
+    /// The public number of the **Problem**.
+    pub problem: i64,
+    /// The **Member** who says it.
+    pub said_by: MemberId,
+    /// When they say it.
+    pub said_at: OffsetDateTime,
+}
+
+/// What became of saying that a **Solution** addresses a **Problem**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Addressing {
+    /// The statement is stored, and logged for the cap.
+    Said,
+    /// It was said already, by this statement. Nothing is stored.
+    AlreadySaid(AddressStatement),
+    /// The **Member's** cap on statements refused it. Nothing is stored.
+    CapReached(CapReached),
+    /// No **Solution** anyone can see has the number. Nothing is stored.
+    NoSolution,
+    /// No **Problem** anyone can see has the number any more. Nothing is stored.
+    NoProblem,
+    /// The **Member** left the site. Nothing is stored.
+    NoMember,
+}
+
+/// What became of withdrawing a statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Withdrawal {
+    /// Nobody says any more that the **Solution** addresses the **Problem**, whether the
+    /// statement was deleted now or there was none.
+    Withdrawn,
+    /// The statement stays.
+    Refused(WithdrawalRefusal),
+    /// No **Solution** anyone can see has the number. Nothing changed.
+    NoSolution,
+    /// The **Member** left the site. Nothing changed.
+    NoMember,
+}
+
 /// What became of posting a **Solution**.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionPosting {
@@ -242,4 +325,43 @@ pub trait SolutionRepository {
         member_id: MemberId,
         after: OffsetDateTime,
     ) -> Result<CountedPosts, RepositoryError>;
+
+    /// Stores `statement` and logs when it was made, both or neither, unless it was said
+    /// already or nobody can see the **Solution** or the **Problem**.
+    ///
+    /// `caps` judge it against the log of the **Member's** statements made after
+    /// [`CapsInForce::counted_after`], which keeps one withdrawn since and never holds one made
+    /// by posting a **Solution**. The count and the insert are one step, serialised per
+    /// **Member**, so they never exceed their cap.
+    async fn say_it_addresses(
+        &self,
+        statement: &NewAddressStatement,
+        caps: &CapsInForce,
+    ) -> Result<Addressing, RepositoryError>;
+
+    /// When each statement of `member_id` logged after `after` was made: what their cap counts,
+    /// read outside a statement, so it locks nothing.
+    async fn counted_statements(
+        &self,
+        member_id: MemberId,
+        after: OffsetDateTime,
+    ) -> Result<Vec<OffsetDateTime>, RepositoryError>;
+
+    /// Deletes the statement that the **Solution** numbered `solution` addresses the **Problem**
+    /// numbered `problem`, if [`AddressStatement::may_be_withdrawn_by`] lets `member_id`. The log
+    /// keeps that it was made. Counting the **Solution's** statements and deleting one are one
+    /// step, so two withdrawn at once never leave it with none.
+    async fn withdraw_statement(
+        &self,
+        member_id: MemberId,
+        solution: i64,
+        problem: i64,
+    ) -> Result<Withdrawal, RepositoryError>;
+
+    /// Deletes from the log every statement made at or before `said_at_or_before`. The
+    /// statements themselves stay.
+    async fn delete_logged_statements(
+        &self,
+        said_at_or_before: OffsetDateTime,
+    ) -> Result<(), RepositoryError>;
 }

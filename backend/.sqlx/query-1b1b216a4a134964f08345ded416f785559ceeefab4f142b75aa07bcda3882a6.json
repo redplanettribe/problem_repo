@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT said_at FROM address_statements WHERE member_id = $1 AND said_at > $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "said_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "address_statements",
+            "name": "said_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1b1b216a4a134964f08345ded416f785559ceeefab4f142b75aa07bcda3882a6"
+}

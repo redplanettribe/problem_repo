@@ -1,10 +1,12 @@
 use domain::members::MemberId;
 use domain::solutions::RepositoryAddress;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::read_models::{CheckedRepositoryReadModel, SolutionReadModel};
+use super::read_models::{
+    CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
+};
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
 /// are, as `visible_problems!` does for **Problems**, and by the same rule. Anyone sees every
@@ -15,6 +17,9 @@ use super::read_models::{CheckedRepositoryReadModel, SolutionReadModel};
 /// It splices `FROM solutions WHERE <visible>` between the query's two literals. A macro,
 /// because sqlx checks a query at compile time only when it is written as literals.
 macro_rules! visible_solutions {
+    (query_scalar!($select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
+        sqlx::query_scalar!($select + " FROM solutions WHERE hidden_at IS NULL " + $rest $(, $arg)*)
+    };
     (query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::query_as!($out, $select + " FROM solutions WHERE hidden_at IS NULL " + $rest $(, $arg)*)
     };
@@ -40,7 +45,8 @@ pub async fn by_number(
         r#"SELECT id, number, name, description, host, path, licence, where_to_use,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
             COALESCE(posted_by = $1, false) AS "posted_by_me!",
-            hidden_at IS NOT NULL AS "hidden!", created_at, updated_at, edited_at"#,
+            hidden_at IS NOT NULL AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at"#,
         "AND number = $2",
         number,
     ))
@@ -49,23 +55,71 @@ pub async fn by_number(
 }
 
 /// Every Solution anyone can see that addresses the **Problem** `problem_id`, the one it was
-/// said of first leading. A **Hidden** one is left out for its poster too.
+/// said of first leading, each with whether `reader` may withdraw that it does: they said it, and
+/// it is not the Solution's only statement, as the withdrawal judges again. A **Hidden** one is
+/// left out for its poster too.
 pub async fn of_problem(
     pool: &PgPool,
     problem_id: Uuid,
+    reader: Option<MemberId>,
 ) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
     visible_solutions!(query_as!(
         SolutionReadModel,
         r#"SELECT id, number, name, description, host, path, licence, where_to_use,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
-            false AS "posted_by_me!", false AS "hidden!", created_at, updated_at, edited_at"#,
+            false AS "posted_by_me!", false AS "hidden!",
+            EXISTS (SELECT 1 FROM solution_addresses_problem
+                WHERE solution_id = solutions.id AND problem_id = $1 AND said_by = $2)
+            AND (SELECT count(*) FROM solution_addresses_problem
+                WHERE solution_id = solutions.id) > 1 AS "may_withdraw!",
+            created_at, updated_at, edited_at"#,
         "AND EXISTS (SELECT 1 FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1)
          ORDER BY (SELECT said_at FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1), number",
         problem_id,
+        reader.map(|member| member.as_uuid()),
     ))
     .fetch_all(pool)
+    .await
+}
+
+/// Locks the Solution numbered `number` while anyone can see it, until `transaction` ends, and
+/// answers its id. A hide or a removal under way is waited for, and so is anything else being
+/// said of it, so that its statements may be counted.
+pub async fn lock_visible_solution(
+    transaction: &mut PgConnection,
+    number: i64,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    visible_solutions!(query_scalar!(
+        "SELECT id",
+        "AND number = $1 FOR NO KEY UPDATE",
+        number
+    ))
+    .fetch_optional(transaction)
+    .await
+}
+
+/// The Solution the **Repository** of `check` already is, if it is one, beside the **Problem**
+/// `problem_id` it is proposed for. It reads `solutions` directly, since a **Hidden** one, which
+/// is marked so, may not be proposed either.
+pub async fn proposed_solution(
+    pool: &PgPool,
+    check: &CheckedRepositoryReadModel,
+    problem_id: Uuid,
+) -> Result<Option<ProposedSolutionReadModel>, sqlx::Error> {
+    sqlx::query_as!(
+        ProposedSolutionReadModel,
+        r#"SELECT number, name, description, hidden_at IS NOT NULL AS "hidden!",
+               EXISTS (SELECT 1 FROM solution_addresses_problem
+                   WHERE solution_id = solutions.id AND problem_id = $3) AS "addresses_it!"
+           FROM solutions
+           WHERE host = $1 AND host_repository_id = $2"#,
+        check.host,
+        check.host_repository_id,
+        problem_id,
+    )
+    .fetch_optional(pool)
     .await
 }
 
