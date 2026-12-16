@@ -96,8 +96,9 @@ pub struct PostingCaps {
 }
 
 impl PostingCaps {
-    /// The caps on posting **Problems**, and on posting **Solutions**: a **Member** posts 1 a minute and 5 a day, or 2 a day
-    /// on their [`FIRST_DAY`]; the whole site takes 60 an hour and 200 a day.
+    /// The caps on posting **Problems**, and on posting **Solutions**: a **Member** posts 1 a
+    /// minute and 5 a day, or 2 a day on their [`FIRST_DAY`]; the whole site takes 60 an hour
+    /// and 200 a day.
     pub const POSTS: Self = Self {
         per_minute: Some(PostingCap::new(1, Duration::minutes(1))),
         first_day: PostingCap::new(2, Duration::days(1)),

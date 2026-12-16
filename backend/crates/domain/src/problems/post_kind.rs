@@ -1,7 +1,7 @@
 /// Which kind of post something is about. Each kind is numbered by itself (ADR 0018), so a
 /// number names a post only beside its kind, and each is counted apart by the posting caps
 /// (ADR 0019).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostKind {
     /// A **Problem**.
     Problem,

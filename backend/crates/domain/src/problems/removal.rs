@@ -111,9 +111,9 @@ impl RemovalRecord {
     }
 
     /// The record `removal` left before a database backup was restored, written again for the
-    /// post of `kind` the restored database holds: posted at `posted_at` by `posted_by`, **Hidden**
-    /// as `hiding` says. It holds the listed date and reason, and keeps the poster, the hide
-    /// and nothing more by the rules of [`RemovalRecord::new`].
+    /// post of `kind` the restored database holds: posted at `posted_at` by `posted_by`,
+    /// **Hidden** as `hiding` says. It holds the listed date and reason, and keeps the poster,
+    /// the hide and nothing more by the rules of [`RemovalRecord::new`].
     #[must_use]
     pub fn again(
         kind: PostKind,

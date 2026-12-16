@@ -3,9 +3,8 @@ use time::OffsetDateTime;
 use crate::reports::ReportReason;
 
 /// What a maintainer recorded when they made a post of either kind, a **Problem** or a
-/// **Solution**, **Hidden** (spec #202, spec #333): when, the
-/// reason, one of the four a **Report** gives, and a note for maintainers, which the poster
-/// never sees.
+/// **Solution**, **Hidden** (spec #202, spec #333): when, the reason, one of the four a
+/// **Report** gives, and a note for maintainers, which the poster never sees.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hiding {
     reason: ReportReason,
