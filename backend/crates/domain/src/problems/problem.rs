@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::text::one_line;
+use crate::text::{one_line, paragraphs};
 
 /// The most characters a title may have, counted after it is cleaned.
 const MAX_TITLE_CHARACTERS: usize = 120;
@@ -223,24 +223,6 @@ impl Problem {
     pub const fn updated_at(&self) -> OffsetDateTime {
         self.updated_at
     }
-}
-
-/// `text` as paragraphs: line endings made `\n`, every line trimmed at its end, two or more
-/// empty lines in a row made one, and the whole trimmed.
-///
-/// A line keeps its leading whitespace, so indentation inside the text survives, but loses its
-/// trailing whitespace, which nobody sees and would count against the limit.
-fn paragraphs(text: &str) -> String {
-    let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
-    let mut lines: Vec<&str> = Vec::new();
-    for line in normalised.split('\n') {
-        let line = line.trim_end();
-        if line.is_empty() && lines.last().is_some_and(|last| last.is_empty()) {
-            continue;
-        }
-        lines.push(line);
-    }
-    lines.join("\n").trim().to_owned()
 }
 
 #[cfg(test)]

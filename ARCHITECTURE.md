@@ -64,13 +64,15 @@ crates/domain/src/
   lib.rs
   text/                    rules about text that belong to no feature in particular
     mod.rs                 re-exports slug, excerpt, searched_words and fold_all, which the api
-                           crate's tests hold the database's search_fold to; one_line stays
-                           inside the crate
+                           crate's tests hold the database's search_fold to; one_line and
+                           paragraphs stay inside the crate
     folding.rs             the folding of ADR 0013 a Username, a slug and a search share
     slug.rs                the slug of a post's address (ADR 0018) and its unit tests
     excerpt.rs             the excerpt of a description and its unit tests
     one_line.rs            a text read as one line, as a title, a Place and an excerpt are; and
                            its unit tests
+    paragraphs.rs          a text read as paragraphs, as the description of a Problem or a
+                           Solution is; and its unit tests
     searched_words.rs      the cleaning of the words a person searches: control characters and
                            line breaks made spaces, read as one line, cut silently to
                            SEARCHED_WORDS_MAX (100) characters; and its unit tests
@@ -349,6 +351,17 @@ crates/domain/src/
       forget_old_reports.rs  forget_old_reports: clears the client of a Report after 24 hours
                            and deletes the Report after a year; and its unit tests
       fakes.rs             the handwritten in-memory fake of the port, compiled for tests only
+  solutions/               the Solutions feature
+    mod.rs                 re-exports what the files below hold
+    repository_address.rs  RepositoryAddress, the RepositoryHost (GitHub, GitLab.com or Codeberg,
+                           compared whole) and the path read from the address a Member pasted,
+                           with one refusal for anything else (InvalidRepositoryAddress,
+                           ADR 0025); and its unit tests
+    where_to_use.rs        WhereToUse, an https address on a domain name, judged by its shape and
+                           never fetched (WhereToUseError); and its unit tests
+    solution.rs            SolutionText, the cleaned name, description and Where to use it that
+                           posting and editing both build under the same rules (SolutionError);
+                           and its unit tests
 ```
 
 ### `backend/crates/api`: the adapters
