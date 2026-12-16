@@ -2,7 +2,9 @@
 //! Their addresses are on the real hosts, whose owner `minka-ec` nobody had taken when they were
 //! written, and nothing here asks a host for them.
 //!
-//! CONTRIBUTING.md lists them for whoever tries the form; change both together.
+//! CONTRIBUTING.md lists them for whoever tries the form; change both together. The dev seed
+//! (backend/seeds/dev.sql) posts some of them as **Solutions**, with the same host, id, path and
+//! licence, which tests/seed_solutions.rs holds.
 
 use domain::solutions::application::{HostAnswer, PublicRepository};
 use domain::solutions::{RepositoryAddress, RepositoryHost};
@@ -17,8 +19,9 @@ struct SampleRepository {
     licence: Option<&'static str>,
 }
 
-/// Codeberg's has no licence because Codeberg reports none.
-const PUBLIC: [SampleRepository; 5] = [
+/// The first five are no **Solution** of the dev seed, so each can be posted locally; the rest
+/// are the seed's. Codeberg's have no licence because Codeberg reports none.
+const PUBLIC: [SampleRepository; 11] = [
     SampleRepository {
         host: RepositoryHost::GitHub,
         host_repository_id: 900_000_001,
@@ -53,6 +56,48 @@ const PUBLIC: [SampleRepository; 5] = [
         path: "minka-ec/cortes-de-agua",
         old_path: None,
         licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_101,
+        path: "minka-ec/cuaderno-de-feria",
+        old_path: None,
+        licence: Some("MIT"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_102,
+        path: "minka-ec/buses-en-vivo",
+        old_path: None,
+        licence: Some("AGPL-3.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitLab,
+        host_repository_id: 90_000_101,
+        path: "minka-ec/movilidad/paradas",
+        old_path: None,
+        licence: Some("GPL-3.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::Codeberg,
+        host_repository_id: 9_000_101,
+        path: "minka-ec/rutas-a-pie",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_103,
+        path: "minka-ec/fila-virtual",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_104,
+        path: "minka-ec/baches-a-la-vista",
+        old_path: None,
+        licence: Some("Apache-2.0"),
     },
 ];
 

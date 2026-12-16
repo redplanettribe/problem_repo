@@ -277,19 +277,29 @@ pub async fn log_in(pool: &PgPool, member: &Member) -> String {
     cookie_header(&session_cookie(&token), SESSION_COOKIE)
 }
 
-/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is
-/// read back; the seed already stored her.
+/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device.
 pub async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
+    seeded_member(pool, "vecina").await
+}
+
+/// The dev seed's `username`, logged in on one device. Only their id is read back; the seed
+/// already stored them.
+pub async fn seeded_member(pool: &PgPool, username: &str) -> LoggedIn {
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM members WHERE username = $1")
+        .bind(username)
+        .fetch_one(pool)
+        .await
+        .unwrap();
     let member = Member::new(
-        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
-        Username::new("vecina").unwrap(),
+        MemberId::new(id),
+        Username::new(username).unwrap(),
         CONSENT_VERSION,
         OffsetDateTime::now_utc(),
     );
     let cookie = log_in(pool, &member).await;
     LoggedIn {
         member,
-        email: "vecina@example.test".to_owned(),
+        email: format!("{username}@example.test"),
         cookie,
     }
 }

@@ -1,7 +1,7 @@
--- Sample Problems, Members, Votes, Categories and Tags for local development only; production
--- gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`.
--- Idempotent: every row has a fixed key, fixed timestamps and, for a Problem, a fixed number, so
--- running it again leaves the same rows. Besides the sample Problems' searched words, which it
+-- Sample Problems, Solutions, Members, Votes, Categories and Tags for local development only;
+-- production gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`.
+-- Idempotent: every row has a fixed key, fixed timestamps and, for a Problem or a Solution, a
+-- fixed number, so running it again leaves the same rows. Besides the sample Problems' searched words, which it
 -- rebuilds from their Categories and Tags at the end, it never updates a row, so a database
 -- seeded by an older version of this file keeps the old rows; `just db-reset` loads these.
 --
@@ -553,3 +553,145 @@ SET classification = concat_ws(' ',
      FROM problem_tags JOIN tags ON id = tag_id
      WHERE problem_id = problems.id))
 WHERE id BETWEEN '019af5a0-6c00-7000-8000-000000000001' AND '019af5a0-6c00-7000-8000-000000000026';
+
+-- Every state of Solutions shows locally (spec #333, "Locally"), and the site checks of their
+-- pages may count on each. The sample Solutions keep the same numbers on every machine, 1 upward
+-- in order of creation:
+-- - 1 addresses only the Hidden 3, said while that was shown, so its page says that its Problems
+--   are gone.
+-- - 2 addresses two Problems, 1 and 18, with a licence and Where to use it, on GitHub, and its
+--   description has two paragraphs.
+-- - 3 was edited after it was posted. It has a licence and nowhere to use it, in a subgroup of
+--   GitLab.com.
+-- - 4 was posted by nobody, its Member having left, so only a maintainer removes it. It has no
+--   licence, as Codeberg reports none, and it has Where to use it.
+-- - 5 has neither a licence nor Where to use it. It addresses 2 and 20.
+-- - 6 is Hidden: vecina alone sees its page, marked so on her Public page, and 4, the only
+--   Problem it addresses, shows no Solution.
+-- And of the Problems: 1 has three Solutions, 2, 3 and 4; 2, 18 and 20 have one; 5 and the rest
+-- have none.
+-- vecina posted 1, 2 and 6, and tendera 3 and 5; ciclista posted none.
+--
+-- The Repositories are invented, and each is one the sample adapter answers for with the same
+-- host, id, path and licence (sample_hosts.rs in the `api` crate); a test holds the two together.
+-- So pasting the address of any but the Hidden 6 on another Problem leads to the confirmation. That
+-- adapter knows others that are no Solution here, for posting one: CONTRIBUTING.md lists them all.
+-- A row is skipped when its number or its Repository is taken locally, as a Problem's is.
+INSERT INTO solutions (
+    id, number, host, host_repository_id, path, licence, name, description, where_to_use,
+    posted_by, created_at, updated_at, edited_at, hidden_at, hidden_reason
+)
+VALUES
+    (
+        '019af5a0-6c00-7000-8000-0000000000e1',
+        1,
+        'github.com', 900000101, 'minka-ec/cuaderno-de-feria', 'MIT',
+        'Cuaderno de la feria',
+        'Reemplaza el cuaderno de ventas por una hoja en el teléfono que funciona sin conexión.',
+        'https://feria.example.org',
+        '019af5a0-6c00-7000-8000-0000000000a1',
+        '2026-11-21 18:00:00-05',
+        '2026-11-21 18:00:00-05',
+        NULL,
+        NULL, NULL
+    ),
+    (
+        '019af5a0-6c00-7000-8000-0000000000e2',
+        2,
+        'github.com', 900000102, 'minka-ec/buses-en-vivo', 'AGPL-3.0',
+        'Buses en vivo',
+        'Muestra en un mapa por dónde va cada bus, con la posición que comparten los pasajeros desde su teléfono.
+
+También avisa cuando el bus está a dos paradas, para salir de casa a tiempo.',
+        'https://buses.example.org/quito',
+        '019af5a0-6c00-7000-8000-0000000000a1',
+        '2026-12-12 08:00:00-05',
+        '2026-12-12 08:00:00-05',
+        NULL,
+        NULL, NULL
+    ),
+    (
+        '019af5a0-6c00-7000-8000-0000000000e3',
+        3,
+        'gitlab.com', 90000101, 'minka-ec/movilidad/paradas', 'GPL-3.0',
+        'Paradas de Quito',
+        'Reúne las paradas y los horarios de cada línea en datos abiertos que otras aplicaciones pueden usar.',
+        NULL,
+        '019af5a0-6c00-7000-8000-0000000000a2',
+        '2026-12-12 09:00:00-05',
+        '2026-12-13 10:30:00-05',
+        '2026-12-13 10:30:00-05',
+        NULL, NULL
+    ),
+    (
+        '019af5a0-6c00-7000-8000-0000000000e4',
+        4,
+        'codeberg.org', 9000101, 'minka-ec/rutas-a-pie', NULL,
+        'Rutas a pie',
+        'Calcula cuánto se tarda en llegar caminando y lo compara con esperar el próximo bus.',
+        'https://rutas.example.org',
+        NULL,
+        '2026-12-12 10:00:00-05',
+        '2026-12-12 10:00:00-05',
+        NULL,
+        NULL, NULL
+    ),
+    (
+        '019af5a0-6c00-7000-8000-0000000000e5',
+        5,
+        'github.com', 900000103, 'minka-ec/fila-virtual', NULL,
+        'Fila virtual',
+        'Reparte los cupos del día por mensaje de texto, para que nadie tenga que hacer fila.',
+        NULL,
+        '019af5a0-6c00-7000-8000-0000000000a2',
+        '2026-12-12 11:00:00-05',
+        '2026-12-12 11:00:00-05',
+        NULL,
+        NULL, NULL
+    ),
+    (
+        '019af5a0-6c00-7000-8000-0000000000e6',
+        6,
+        'github.com', 900000104, 'minka-ec/baches-a-la-vista', 'Apache-2.0',
+        'Baches a la vista',
+        'Recibe fotos de los baches y las pone en un mapa con la fecha en que se reportaron.',
+        NULL,
+        '019af5a0-6c00-7000-8000-0000000000a1',
+        '2026-12-12 12:00:00-05',
+        '2026-12-12 12:00:00-05',
+        NULL,
+        '2026-12-13 09:30:00-05', 'other'
+    )
+ON CONFLICT DO NOTHING;
+
+-- Past the highest number, never back, as for the Problems.
+SELECT setval(
+    'solutions_number_seq',
+    greatest((SELECT max(number) FROM solutions), (SELECT last_value FROM solutions_number_seq))
+);
+
+-- What each addresses. The first statement about a Solution is its poster's, or nobody's once
+-- they left; the second, of 2 and of 5, is another Member's, who may undo it:
+-- - tendera said that vecina's 2 addresses 18, so logged in as her 18's page shows the button.
+-- - vecina said that tendera's 5 addresses 20, so logged in as her 20's page shows it; 1's page
+--   does too, beside her own 2, since that one addresses another Problem.
+-- No statement is logged in `address_statements`, so nobody is nearer its cap.
+-- Only a sample Solution this file added that addresses nothing yet, so a statement undone
+-- locally does not come back.
+INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+SELECT solutions.id, problems.id, said.said_by, said.said_at
+FROM (
+    VALUES
+        ('019af5a0-6c00-7000-8000-0000000000e1'::uuid, '019af5a0-6c00-7000-8000-000000000003'::uuid, '019af5a0-6c00-7000-8000-0000000000a1'::uuid, '2026-11-21 18:00:00-05'::timestamptz),
+        ('019af5a0-6c00-7000-8000-0000000000e2', '019af5a0-6c00-7000-8000-000000000001', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-12 08:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', '019af5a0-6c00-7000-8000-000000000018', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-12 13:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e3', '019af5a0-6c00-7000-8000-000000000001', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-12 09:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e4', '019af5a0-6c00-7000-8000-000000000001', NULL, '2026-12-12 10:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e5', '019af5a0-6c00-7000-8000-000000000002', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-12 11:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e5', '019af5a0-6c00-7000-8000-000000000020', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-12 14:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e6', '019af5a0-6c00-7000-8000-000000000004', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-12 12:00:00-05')
+) AS said (solution_id, problem_id, said_by, said_at)
+JOIN solutions ON solutions.id = said.solution_id
+JOIN problems ON problems.id = said.problem_id
+WHERE NOT EXISTS (SELECT FROM solution_addresses_problem WHERE solution_id = solutions.id)
+ON CONFLICT DO NOTHING;
