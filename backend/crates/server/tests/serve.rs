@@ -1,7 +1,8 @@
 //! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store,
 //! the bucket's variables and the hosts of **Repositories** among it, and what `operator
 //! email-test` does without SES, the `report` command a date it cannot read, the `problem`
-//! commands a number or a reason they cannot read and `problem remove` no reason, the `member
+//! commands a number or a reason they cannot read and `problem remove` no reason, the `solution`
+//! commands a number or a reason they cannot read, the `member
 //! block` command a reason or a date it cannot read, the `login unblock` command an address it
 //! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
 //! **Username**, `image reconcile` any argument at all, and the `tag` commands a word that
@@ -577,6 +578,63 @@ fn problem_remove_refuses_a_reason_it_does_not_know_before_it_connects_to_anythi
         ),
         "{log}"
     );
+}
+
+#[test]
+fn solution_hide_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["solution", "hide", "--number", "3", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to hide a Solution; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn solution_commands_refuse_a_number_they_cannot_read_before_they_connect_to_anything() {
+    for arguments in [
+        &["solution", "hide", "--number", "03", "--reason", "spam"][..],
+        &["solution", "unhide", "--number", "03"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains("`03` is not a Solution's number; write it as its address does"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn a_solution_command_it_does_not_know_is_refused_with_the_usage_line() {
+    for arguments in [
+        &["solution"][..],
+        &["solution", "hide", "--number", "3"][..],
+        &["solution", "erase", "--number", "3", "--reason", "spam"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `solution` command"), "{log}");
+        assert!(
+            log.contains(
+                "|solution hide --number <n> --reason <category> [--note <text>]\
+                 |solution unhide --number <n>"
+            ),
+            "{log}"
+        );
+    }
 }
 
 #[test]

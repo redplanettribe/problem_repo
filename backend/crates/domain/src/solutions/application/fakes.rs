@@ -12,7 +12,7 @@ use super::ports::{
     AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
     NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
     PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, Withdrawal,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
@@ -274,6 +274,15 @@ struct KeptSolution {
     solution: NewSolution,
     /// Each **Problem** it addresses, by its number, and the statement that it does.
     statements: Vec<(i64, AddressStatement)>,
+    /// What a maintainer recorded, while it is **Hidden**.
+    hiding: Option<Hiding>,
+}
+
+impl KeptSolution {
+    fn state(&self) -> SolutionState {
+        let hiding = self.hiding.clone();
+        hiding.map_or(SolutionState::Shown, SolutionState::Hidden)
+    }
 }
 
 /// The **Solutions** on the site, kept in memory, each with the statements of the **Problems** it
@@ -292,7 +301,6 @@ pub struct InMemorySolutions {
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
     /// The **Members** who left the site.
     departed: Vec<MemberId>,
-    hidden: Cell<bool>,
     meanwhile: RefCell<Option<SolutionPosting>>,
     meanwhile_addressing: Cell<Option<Addressing>>,
     failing: Cell<bool>,
@@ -371,7 +379,10 @@ impl InMemorySolutions {
 
     /// Makes every **Solution** it keeps **Hidden**.
     pub fn all_hidden(self) -> Self {
-        self.hidden.set(true);
+        for kept in self.solutions.borrow_mut().iter_mut() {
+            let hiding = Hiding::new(ReportReason::Other, "", kept.solution.posted_at);
+            kept.hiding = Some(hiding);
+        }
         self
     }
 
@@ -402,6 +413,15 @@ impl InMemorySolutions {
                 let problems = kept.statements.iter().map(|(problem, _)| *problem);
                 (kept.solution.clone(), problems.collect())
             })
+            .collect()
+    }
+
+    /// The number and the state of every **Solution** kept, in the order they were stored.
+    pub fn states(&self) -> Vec<(i64, SolutionState)> {
+        self.solutions
+            .borrow()
+            .iter()
+            .map(|kept| (kept.number, kept.state()))
             .collect()
     }
 
@@ -440,6 +460,7 @@ impl InMemorySolutions {
             number,
             solution,
             statements,
+            hiding: None,
         });
         number
     }
@@ -455,7 +476,7 @@ impl InMemorySolutions {
             })
             .map(|kept| ExistingSolution {
                 number: kept.number,
-                hidden: self.hidden.get(),
+                hidden: kept.hiding.is_some(),
                 statement: statement_of(&kept.statements, problem),
             })
     }
@@ -469,7 +490,7 @@ impl InMemorySolutions {
     ) -> Option<T> {
         let mut solutions = self.solutions.borrow_mut();
         let kept = solutions.iter_mut().find(|kept| kept.number == number)?;
-        (!self.hidden.get()).then(|| write(&mut kept.statements))
+        kept.hiding.is_none().then(|| write(&mut kept.statements))
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -563,10 +584,13 @@ impl SolutionRepository for InMemorySolutions {
         let theirs = solutions
             .iter_mut()
             .find(|kept| kept.number == number && kept.solution.posted_by == edited_by);
-        let Some(KeptSolution { solution, .. }) = theirs else {
+        let Some(KeptSolution {
+            solution, hiding, ..
+        }) = theirs
+        else {
             return Ok(SolutionEditing::NoSolution);
         };
-        if self.hidden.get() {
+        if hiding.is_some() {
             return Ok(SolutionEditing::Hidden);
         }
         let Some(text) = text else {
@@ -578,6 +602,34 @@ impl SolutionRepository for InMemorySolutions {
         solution.text = text.clone();
         self.edited_at.borrow_mut().insert(number, edited_at);
         Ok(SolutionEditing::Edited)
+    }
+
+    async fn state(&self, number: i64) -> Result<Option<SolutionState>, RepositoryError> {
+        self.check()?;
+        Ok(self
+            .solutions
+            .borrow()
+            .iter()
+            .find(|kept| kept.number == number)
+            .map(KeptSolution::state))
+    }
+
+    async fn hide(&self, number: i64, hiding: &Hiding) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let mut solutions = self.solutions.borrow_mut();
+        let shown = solutions
+            .iter_mut()
+            .find(|kept| kept.number == number && kept.hiding.is_none());
+        Ok(shown
+            .map(|kept| kept.hiding = Some(hiding.clone()))
+            .is_some())
+    }
+
+    async fn unhide(&self, number: i64) -> Result<bool, RepositoryError> {
+        self.check()?;
+        let mut solutions = self.solutions.borrow_mut();
+        let kept = solutions.iter_mut().find(|kept| kept.number == number);
+        Ok(kept.and_then(|kept| kept.hiding.take()).is_some())
     }
 
     async fn remove(
@@ -611,16 +663,12 @@ impl SolutionRepository for InMemorySolutions {
         };
         let kept = solutions.remove(index);
         let posted_at = kept.solution.posted_at;
-        let hiding = self
-            .hidden
-            .get()
-            .then(|| Hiding::new(ReportReason::Other, "", posted_at));
         self.records.borrow_mut().push(RemovalRecord::new(
             PostKind::Solution,
             number,
             posted_at,
             Some(kept.solution.posted_by),
-            hiding.as_ref(),
+            kept.hiding.as_ref(),
             remover,
             removed_at,
         ));

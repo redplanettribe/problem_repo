@@ -4,7 +4,8 @@
 //! **Solution** with it, or says that the one the **Repository** already is addresses the
 //! **Problem** too, which they may undo. Those routes, and the list of a **Problem's**
 //! **Solutions**, sit under the Problems' in `app.rs`, since a **Solution** is proposed for one.
-//! Its poster edits its text, and never its **Repository**, and removes it.
+//! Its poster edits its text, and never its **Repository**, and removes it, and a maintainer runs commands
+//! that hide one and show it again.
 //!
 //! The hosts are asked through the `domain` crate's `RepositoryHosts` port, one of whose
 //! adapters `REPOSITORY_HOSTS` selects. The hourly cleanup's step here deletes the old checks
@@ -12,12 +13,18 @@
 //! posters.
 //! The Members feature takes from here where a login on the way to proposing a **Solution**
 //! lands, and one on the way to a **Solution's** own page, and the Problems feature how many
-//! **Solutions** a **Problem** has.
+//! **Solutions** a **Problem** has. The commands of `operator` are what the binary's
+//! `backend solution` subcommands call through the crate's root.
 
 mod cleanup;
 mod http;
 mod infrastructure;
+mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{proposing_block_path, routes, solution_number_path, solution_routes};
 pub use infrastructure::{HostsAdapter, count_of_problem};
+pub use operator::{
+    SolutionCommandError, SolutionToHide, UnreadableSolutionCommand, hide_solution_by_number,
+    solution_number_given, unhide_solution_by_number,
+};

@@ -18,7 +18,8 @@
 //! **Avatar** for a maintainer answering a **Report** (spec #281), and `backend image reconcile`
 //! is the last the Operator runs after the restore, so that no row points at a picture the
 //! store no longer holds, and `backend tag refuse`, `backend tag allow` and `backend tag merge`
-//! are a maintainer's only moderation of a **Tag** (spec #311).
+//! are a maintainer's only moderation of a **Tag** (spec #311), and `backend solution hide` and
+//! `backend solution unhide` take a **Solution** out of view and show it again (spec #333).
 
 use std::io::Write;
 use std::net::SocketAddr;
@@ -29,13 +30,14 @@ use anyhow::{Context, anyhow};
 use api::{
     AppState, BlockListKey, Config, HostsAdapter, ImageToRemove, JpegCleaner, LogFormat,
     LoginCodeSenderConfig, LoginToUnblock, MIGRATOR, MemberToBlock, ProblemToHide, ProblemToRemove,
-    SenderAdapter, StoreAdapter, TagToMerge, allow_tag_by_name, block_by_username, check_schema,
-    clean_up, hide_problem_by_number, init_logging, leave_by_username, list_departures,
-    list_removals, list_reports, merge_tag_by_name, problem_number_given, problem_removals_since,
-    reapply_leaves, reapply_removals, reconcile_images, refuse_tag_by_name,
-    remove_avatar_by_username, remove_image_by_key, remove_problem_by_number,
-    remove_votes_by_username, report_list_since, router, send_operator_email_test, tag_given,
-    unblock_by_username, unblock_login_by_email, unhide_problem_by_number,
+    SenderAdapter, SolutionToHide, StoreAdapter, TagToMerge, allow_tag_by_name, block_by_username,
+    check_schema, clean_up, hide_problem_by_number, hide_solution_by_number, init_logging,
+    leave_by_username, list_departures, list_removals, list_reports, merge_tag_by_name,
+    problem_number_given, problem_removals_since, reapply_leaves, reapply_removals,
+    reconcile_images, refuse_tag_by_name, remove_avatar_by_username, remove_image_by_key,
+    remove_problem_by_number, remove_votes_by_username, report_list_since, router,
+    send_operator_email_test, solution_number_given, tag_given, unblock_by_username,
+    unblock_login_by_email, unhide_problem_by_number, unhide_solution_by_number,
 };
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
@@ -51,6 +53,7 @@ const USAGE: &str = "usage: backend <migrate|serve|member leave --username <name
     |problem hide --number <n> --reason <category> [--note <text>]|problem unhide --number <n>\
     |problem remove --number <n> --reason <category>\
     |problem removals --since <date>|problem reapply-removals\
+    |solution hide --number <n> --reason <category> [--note <text>]|solution unhide --number <n>\
     |image remove --key <key>|image reconcile\
     |tag refuse --tag <tag>|tag allow --tag <tag>|tag merge --from <tag> --into <tag>>";
 
@@ -112,6 +115,21 @@ async fn main() -> anyhow::Result<ExitCode> {
         ["problem", "removals", "--since", since] => problem_removals(since).await,
         ["problem", "reapply-removals"] => problem_reapply_removals().await,
         ["problem", ..] => Err(anyhow!("unknown `problem` command; {USAGE}")),
+        ["solution", "hide", "--number", number, "--reason", reason] => {
+            solution_hide(number, reason, None).await
+        }
+        [
+            "solution",
+            "hide",
+            "--number",
+            number,
+            "--reason",
+            reason,
+            "--note",
+            note,
+        ] => solution_hide(number, reason, Some(note)).await,
+        ["solution", "unhide", "--number", number] => solution_unhide(number).await,
+        ["solution", ..] => Err(anyhow!("unknown `solution` command; {USAGE}")),
         ["image", "remove", "--key", key] => image_remove(key).await,
         ["image", "reconcile"] => image_reconcile().await,
         ["image", ..] => Err(anyhow!("unknown `image` command; {USAGE}")),
@@ -359,6 +377,32 @@ async fn problem_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let removed = remove_problem_by_number(&pool, &store, &problem).await;
     pool.close().await;
     removed?;
+    Ok(())
+}
+
+/// Takes a **Solution** out of view, then exits: what a maintainer runs on a **Report** that
+/// holds. What it was given is read before it connects, so an unknown reason changes nothing.
+///
+/// The log line, written by `api::hide_solution_by_number`, is its output: the number, the
+/// reason and whether a note was given, never the note nor what the **Solution** is.
+async fn solution_hide(number: &str, reason: &str, note: Option<&str>) -> anyhow::Result<()> {
+    let solution = SolutionToHide::read(number, reason, note)?;
+    let (pool, _) = operator_pool().await?;
+    let hidden = hide_solution_by_number(&pool, &solution).await;
+    pool.close().await;
+    hidden?;
+    Ok(())
+}
+
+/// Shows a **Hidden** **Solution** again, then exits: what a maintainer runs when a hide was a
+/// mistake. The log line, written by `api::unhide_solution_by_number`, carries the number and
+/// the reason it had been hidden for.
+async fn solution_unhide(number: &str) -> anyhow::Result<()> {
+    let number = solution_number_given(number)?;
+    let (pool, _) = operator_pool().await?;
+    let shown = unhide_solution_by_number(&pool, number).await;
+    pool.close().await;
+    shown?;
     Ok(())
 }
 

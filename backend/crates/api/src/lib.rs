@@ -66,4 +66,7 @@ pub use problems::{
     tag_given,
 };
 pub use reports::{ListReportsError, list_reports, report_list_since};
-pub use solutions::HostsAdapter;
+pub use solutions::{
+    HostsAdapter, SolutionCommandError, SolutionToHide, UnreadableSolutionCommand,
+    hide_solution_by_number, solution_number_given, unhide_solution_by_number,
+};

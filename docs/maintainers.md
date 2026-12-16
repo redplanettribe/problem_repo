@@ -48,6 +48,8 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem hide --number <n> --reason <reason> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
 | `backend problem remove --number <n> --reason <reason>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
+| `backend solution hide --number <n> --reason <reason> [--note <text>]` | [Hides a **Solution**](#hiding-a-solution) |
+| `backend solution unhide --number <n>` | Shows a **Hidden** **Solution** again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
 | `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
@@ -281,6 +283,25 @@ It clears all three, logs the reason the **Problem** had been hidden for, and th
 Each command exits with a failure that says so when no **Problem** has the number, or when the **Problem** is already in that state, and then changes nothing; a number or a reason it cannot read is refused before it connects to the database.
 A database backup restored later loses the hides made after it was taken: hide those **Problems** again.
 It also hides again the **Problems** shown again after it: unhide those again.
+
+### Hiding a Solution
+
+A **Solution** is hidden and shown again as [a **Problem**](#hiding-a-problem) is, with the same reasons, the same note and the same refusals, by the number its address, `/soluciones/<n>`, shows:
+
+```sh
+backend solution hide --number <n> --reason <reason> [--note <text>]
+backend solution unhide --number <n>
+```
+
+**Solutions** are numbered apart from **Problems**, so check which command the number belongs to.
+From then on its address answers the same `404` as a number never given, except to the **Member** it is **posted by**, who sees it marked as **Hidden** and may remove it but not edit it.
+It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included.
+Its **Repository** cannot be posted again meanwhile, nor can anyone say that it addresses another **Problem**: whoever tries, its poster included, is told that the **Solution** is not available and not why.
+Nothing said about it is deleted, so showing it again brings it back on every **Problem**.
+Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
+
+The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
+A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
 
 ### Blocking a Member
 

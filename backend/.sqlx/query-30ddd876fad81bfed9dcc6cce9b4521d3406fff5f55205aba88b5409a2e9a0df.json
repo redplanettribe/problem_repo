@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT hidden_at, hidden_reason, hidden_note FROM solutions WHERE number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hidden_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "hidden_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hidden_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "hidden_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "hidden_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "hidden_note"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "30ddd876fad81bfed9dcc6cce9b4521d3406fff5f55205aba88b5409a2e9a0df"
+}
