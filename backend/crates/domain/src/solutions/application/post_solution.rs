@@ -43,7 +43,7 @@ pub enum SolutionPosted {
         number: i64,
     },
     /// The **Member** posted the same **Repository** for `problem` within the
-    /// [`REPEAT_WINDOW`]; nothing was stored.
+    /// [`REPEAT_WINDOW`], and it is not **Hidden**; nothing was stored.
     Repeat {
         /// The **Problem** it was posted for.
         problem: ProposalProblem,
@@ -208,18 +208,21 @@ async fn check_of<C: RepositoryCheckRepository>(
         .await
 }
 
-/// Whether posting what is already `existing` is `member_id` sending the same form twice.
+/// Whether posting what is already `existing` is `member_id` sending the same form twice: they
+/// just said themselves that it addresses the **Problem**. A **Hidden** one is never a repeat,
+/// since its poster would be told it is on the site.
 fn is_repeat(existing: &ExistingSolution, member_id: MemberId, now: OffsetDateTime) -> bool {
-    existing.posted_by == Some(member_id)
-        && existing.addresses_the_problem
-        && now - existing.posted_at < REPEAT_WINDOW
+    !existing.hidden
+        && existing.statement.is_some_and(|statement| {
+            statement.said_by == Some(member_id) && now - statement.said_at < REPEAT_WINDOW
+        })
 }
 
 /// Why `repository`, which is already `existing`, is not posted again.
 fn already(existing: &ExistingSolution, repository: PublicRepository) -> SolutionRefusal {
     if existing.hidden {
         SolutionRefusal::Hidden
-    } else if existing.addresses_the_problem {
+    } else if existing.statement.is_some() {
         SolutionRefusal::AlreadyAddresses(existing.number)
     } else {
         SolutionRefusal::AlreadyASolution(repository)
@@ -241,6 +244,7 @@ mod tests {
     use time::Duration;
 
     use super::super::fakes::{InMemoryChecks, InMemorySolutions};
+    use super::super::ports::AddressStatement;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
@@ -502,7 +506,7 @@ mod tests {
                 refused_with(SolutionRefusal::AlreadyASolution(repository())),
             ),
             (
-                on_the_site(&ana, long_ago, 1).all_hidden(),
+                on_the_site(&ana, NOW, 1).all_hidden(),
                 refused_with(SolutionRefusal::Hidden),
             ),
         ] {
@@ -520,10 +524,11 @@ mod tests {
         let stored = |posted_by: &Member| {
             SolutionPosting::AlreadyASolution(ExistingSolution {
                 number: 1,
-                posted_by: Some(posted_by.id()),
-                posted_at: NOW,
                 hidden: false,
-                addresses_the_problem: true,
+                statement: Some(AddressStatement {
+                    said_by: Some(posted_by.id()),
+                    said_at: NOW,
+                }),
             })
         };
         for (meanwhile, expected) in [

@@ -799,7 +799,7 @@ crates/api/src/
                            inserts the Solution, unless the unique host and numeric id refuse
                            it, and the statement
       storage.rs           what both adapters share: lock_member() and failed()
-      queries.rs           usable_check, the Member's latest check that found the Repository
+      queries.rs           latest_public_check, the Member's latest check that found the Repository
                            public, by either path of a renamed one, which the second step shows
                            and posts with; by_number, one Solution; of_problem, a Problem's,
                            oldest statement first; and visible_solutions!, the one place that
@@ -1339,7 +1339,7 @@ So is `ProblemRepository::edit`: it locks the **Member's** row, so an edit and a
 What the first feature that takes a JSON body or answers a broken domain rule as an error still has to add, because nothing needed it before: an `AppError` variant for 422 and a `From<JsonRejection>` that answers 400 (axum's own answer to a body of the wrong shape is 422), with their Problem Details responses.
 
 Who issues an id: the handler that writes, never the database.
-The handler that creates a **Member**, and the one that posts a **Problem**, issue the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and read the clock, and hand both to the use case, so the `domain` crate draws nothing at random.
+The handler that creates a **Member**, and the ones that post a **Problem** and a **Solution**, issue the id (`Uuid::now_v7()`, the `v7` feature of `uuid` in `api`) and read the clock, and hand both to the use case, so the `domain` crate draws nothing at random.
 The `problems` column defaults (`DEFAULT uuidv7()`, `DEFAULT now()`) stay as a backstop no insert relies on.
 A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)) is not part of that choice: its column's default draws it from `problems_number_seq`, the posting feature's inserts included, so the database alone keeps it from being given twice.
 

@@ -75,7 +75,7 @@ pub async fn of_problem(
 ///
 /// A renamed **Repository** is found by the path it was asked for by and by the one it has now.
 /// Paths are compared without regard to capitals, as the hosts compare them.
-pub async fn usable_check(
+pub async fn latest_public_check(
     pool: &PgPool,
     member_id: MemberId,
     address: &RepositoryAddress,

@@ -140,6 +140,38 @@ pub async fn stored_keys(site: &Site) -> Vec<String> {
     keys
 }
 
+/// `text` as a form or a query string carries it: every byte but a letter or a digit escaped.
+pub fn percent_encoded(text: &str) -> String {
+    text.bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+/// Answers once a statement on this test's database waits for a lock another one holds, so a
+/// test can let the other go at that moment.
+pub async fn until_a_statement_waits(pool: &PgPool) {
+    for _ in 0..100 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("no statement waited for a lock");
+}
+
 /// A request as a browser on the site's own pages makes it, to be finished with a body.
 pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder {
     Request::builder()

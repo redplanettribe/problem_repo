@@ -2,7 +2,8 @@ use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::solutions::WhereToUse;
 use domain::solutions::application::{
-    ExistingSolution, NewSolution, PublicRepository, SolutionPosting, SolutionRepository,
+    AddressStatement, ExistingSolution, NewSolution, PublicRepository, SolutionPosting,
+    SolutionRepository,
 };
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -46,7 +47,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
     ) -> Result<SolutionPosting, RepositoryError> {
         let post = async {
             let mut transaction = self.pool.begin().await?;
-            // The Member before the Problem, the order every write that locks both takes.
+            // The Member before the Problem, as every other write of a Member's takes them.
             if !lock_member(&mut transaction, solution.posted_by).await? {
                 return Ok(SolutionPosting::NoMember);
             }
@@ -82,12 +83,12 @@ async fn existing(
     problem: i64,
 ) -> Result<Option<ExistingSolution>, sqlx::Error> {
     let row = sqlx::query!(
-        r#"SELECT number, posted_by, created_at, hidden_at IS NOT NULL AS "hidden!",
-               EXISTS (SELECT 1 FROM solution_addresses_problem
-                       JOIN problems ON problems.id = problem_id
-                       WHERE solution_id = solutions.id AND problems.number = $3)
-                   AS "addresses_the_problem!"
+        r#"SELECT solutions.number, solutions.hidden_at IS NOT NULL AS "hidden!",
+               said_by AS "said_by?", said_at AS "said_at?"
            FROM solutions
+           LEFT JOIN solution_addresses_problem
+               ON solution_id = solutions.id
+               AND problem_id = (SELECT id FROM problems WHERE problems.number = $3)
            WHERE host = $1 AND host_repository_id = $2"#,
         repository.host.domain_name(),
         repository.host_repository_id,
@@ -97,10 +98,11 @@ async fn existing(
     .await?;
     Ok(row.map(|row| ExistingSolution {
         number: row.number,
-        posted_by: row.posted_by.map(MemberId::new),
-        posted_at: row.created_at,
         hidden: row.hidden,
-        addresses_the_problem: row.addresses_the_problem,
+        statement: row.said_at.map(|said_at| AddressStatement {
+            said_by: row.said_by.map(MemberId::new),
+            said_at,
+        }),
     }))
 }
 

@@ -59,15 +59,10 @@ async fn a_post_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
     )
     .await;
     // Refused for its address, posted, and repeated.
-    press(&pool, &jose, POST, format!("{filled}%20")).await;
-    press(&pool, &jose, POST, filled.clone()).await;
-    press(
-        &pool,
-        &jose,
-        POST,
-        filled.replace("uso.", "ftp%3A%2F%2Fuso."),
-    )
-    .await;
+    let refused = filled.replace("uso.", "ftp%3A%2F%2Fuso.");
+    for form in [&refused, &filled, &filled] {
+        press(&pool, &jose, POST, form.clone()).await;
+    }
     for uri in [POST, "/api/v1/solutions/1"] {
         let read = send(&pool, Method::GET, uri, None).await;
         assert_eq!(read.status, StatusCode::OK);

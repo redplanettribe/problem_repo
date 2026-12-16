@@ -6,9 +6,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck, NewSolution, ProposalProblem,
-    PublicCheck, PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
-    SolutionRepository,
+    AddressStatement, CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck,
+    NewSolution, ProposalProblem, PublicCheck, PublicRepository, RepositoryCheckRepository,
+    RepositoryHosts, SolutionPosting, SolutionRepository,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
@@ -302,10 +302,11 @@ impl InMemorySolutions {
             })
             .map(|(number, (solution, problems))| ExistingSolution {
                 number,
-                posted_by: Some(solution.posted_by),
-                posted_at: solution.posted_at,
                 hidden: self.hidden.get(),
-                addresses_the_problem: problems.contains(&problem),
+                statement: problems.contains(&problem).then_some(AddressStatement {
+                    said_by: Some(solution.posted_by),
+                    said_at: solution.posted_at,
+                }),
             })
     }
 

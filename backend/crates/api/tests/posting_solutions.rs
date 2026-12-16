@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, logged_in_member, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, logged_in_member,
+    percent_encoded, send, until_a_statement_waits,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -49,20 +50,9 @@ async fn jose_and_anas_problems(pool: &PgPool) -> LoggedIn {
 
 /// `fields` as a browser encodes a form.
 fn form(fields: &[(&str, &str)]) -> String {
-    let encoded = |text: &str| {
-        text.bytes()
-            .map(|byte| {
-                if byte.is_ascii_alphanumeric() {
-                    char::from(byte).to_string()
-                } else {
-                    format!("%{byte:02X}")
-                }
-            })
-            .collect::<String>()
-    };
     fields
         .iter()
-        .map(|(name, value)| format!("{name}={}", encoded(value)))
+        .map(|(name, value)| format!("{name}={}", percent_encoded(value)))
         .collect::<Vec<_>>()
         .join("&")
 }
@@ -87,7 +77,7 @@ async fn press(
         .await
 }
 
-/// `member` takes the first step with `repository` on the **Problem** numbered `problem`.
+/// `member` takes the first step with `repository` on the **Problem** numbered 1.
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) {
     let uri = format!("{POST}/check");
     let checked = press(pool, member, &uri, &[("repository", repository)]).await;
@@ -342,13 +332,13 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_leaves_one_solu
     let first = post(&pool, &jose, PUBLIC).await;
     run(
         &pool,
-        "UPDATE solutions SET created_at = created_at - interval '9 minutes'",
+        "UPDATE solution_addresses_problem SET said_at = said_at - interval '9 minutes'",
     )
     .await;
     let repeat = post(&pool, &jose, PUBLIC).await;
     run(
         &pool,
-        "UPDATE solutions SET created_at = created_at - interval '1 minute'",
+        "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 minute'",
     )
     .await;
     let later = post(&pool, &jose, PUBLIC).await;
@@ -413,7 +403,7 @@ async fn a_post_waits_for_another_of_the_same_repository_under_way(pool: PgPool)
     .unwrap();
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
-        until_one_waits(&pool).await;
+        until_a_statement_waits(&pool).await;
         under_way.commit().await.unwrap();
     });
 
@@ -433,7 +423,7 @@ async fn a_problem_hidden_while_the_solution_is_posted_is_not_found(pool: PgPool
         .unwrap();
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
-        until_one_waits(&pool).await;
+        until_a_statement_waits(&pool).await;
         hiding.commit().await.unwrap();
     });
 
@@ -441,21 +431,33 @@ async fn a_problem_hidden_while_the_solution_is_posted_is_not_found(pool: PgPool
     assert_eq!(stored(&pool).await, (0, 0));
 }
 
-/// Answers once a statement of this test's database waits for a lock another one holds.
-async fn until_one_waits(pool: &PgPool) {
-    loop {
-        let waiting: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
-        )
-        .fetch_one(pool)
+/// A maintainer's removal locks the **Problem**, then its poster's row, through the record's
+/// reference to it; a post locks its **Member**, then the **Problem**.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_removed_while_its_own_poster_posts_a_solution_for_it_is_not_found(pool: PgPool) {
+    let jose = jose_and_anas_problems(&pool).await;
+    check(&pool, &jose, PUBLIC).await;
+    let mut removal = pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM problems WHERE number = 1")
+        .execute(&mut *removal)
         .await
         .unwrap();
-        if waiting {
-            return;
-        }
-        tokio::task::yield_now().await;
-    }
+
+    let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
+        until_a_statement_waits(&pool).await;
+        sqlx::query(
+            "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
+             VALUES ('problem', 1, now(), now(), $1)",
+        )
+        .bind(jose.member.id().as_uuid())
+        .execute(&mut *removal)
+        .await
+        .unwrap();
+        removal.commit().await.unwrap();
+    });
+
+    assert_sent_to(&response, "/problemas/1");
+    assert_eq!(stored(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -482,8 +484,7 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
     .await;
     run(
         &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam',
-                              created_at = created_at - interval '10 minutes'",
+        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
     )
     .await;
     let hidden = post(&pool, &vecina, renamed).await;

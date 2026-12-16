@@ -15,9 +15,9 @@ pub use check_repository::{
 };
 pub use forget_old_checks::forget_old_checks;
 pub use ports::{
-    CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck, NewSolution, ProposalProblem,
-    PublicCheck, PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
-    SolutionRepository,
+    AddressStatement, CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck,
+    NewSolution, ProposalProblem, PublicCheck, PublicRepository, RepositoryCheckRepository,
+    RepositoryHosts, SolutionPosting, SolutionRepository,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,

@@ -18,8 +18,8 @@ pub struct CheckedRepositoryReadModel {
 }
 
 /// A **Solution** as a read query returns it: the columns of its row, with no rule checked. The
-/// reads of one and of a **Problem's** share it, so the latter reads `posted_by_me`, `hidden` and
-/// `edited_at` too, which only the read of one sends.
+/// reads of one and of a **Problem's** share it; the latter is nobody's read, so its
+/// `posted_by_me` and `hidden` are false whoever asks, and it sends neither.
 #[derive(Debug)]
 pub struct SolutionReadModel {
     pub id: Uuid,

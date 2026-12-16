@@ -19,7 +19,7 @@ use sqlx::PgPool;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, empty_store, from_the_site, hide_the_first,
-    logged_in_member, send,
+    logged_in_member, percent_encoded, send,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -65,16 +65,11 @@ fn giving(uri: &str, repository: &str, cookie: Option<&str>) -> Request<Body> {
         request = request.header(header::COOKIE, cookie);
     }
     request
-        .body(Body::from(format!("repository={}", encoded(repository))))
+        .body(Body::from(format!(
+            "repository={}",
+            percent_encoded(repository)
+        )))
         .unwrap()
-}
-
-/// `text` with the bytes of these tests' addresses a browser encodes, encoded.
-fn encoded(text: &str) -> String {
-    text.replace(':', "%3A")
-        .replace('/', "%2F")
-        .replace('@', "%40")
-        .replace(' ', "%20")
 }
 
 /// `member` gives `repository` in the block on the page of the **Problem** numbered 1.
@@ -88,7 +83,7 @@ async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestRespon
 async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
     let uri = format!(
         "/api/v1/problems/1/solutions/proposal?repository={}",
-        encoded(repository)
+        percent_encoded(repository)
     );
     send(pool, Method::GET, &uri, Some(&member.cookie)).await
 }

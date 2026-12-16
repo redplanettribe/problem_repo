@@ -246,7 +246,8 @@ async fn proposal(
     let usable_after = OffsetDateTime::now_utc() - CHECK_USABLE_FOR;
     let check = match RepositoryAddress::new(&params.repository) {
         Ok(address) => {
-            infrastructure::usable_check(&state.pool, member.id(), &address, usable_after).await?
+            infrastructure::latest_public_check(&state.pool, member.id(), &address, usable_after)
+                .await?
         }
         Err(_) => None,
     };

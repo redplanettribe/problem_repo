@@ -10,7 +10,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::queries::usable_check;
+use super::queries::latest_public_check;
 use super::storage::{failed, lock_member};
 use crate::problems;
 
@@ -118,7 +118,7 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
         address: &RepositoryAddress,
         after: OffsetDateTime,
     ) -> Result<Option<PublicCheck>, RepositoryError> {
-        let check = usable_check(self.pool, member_id, address, after)
+        let check = latest_public_check(self.pool, member_id, address, after)
             .await
             .map_err(failed("read the check of a Repository"))?;
         Ok(check.map(|check| PublicCheck {

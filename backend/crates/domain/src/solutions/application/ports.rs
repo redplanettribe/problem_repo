@@ -157,14 +157,19 @@ pub struct NewSolution {
 pub struct ExistingSolution {
     /// Its public number (ADR 0018).
     pub number: i64,
-    /// The **Member** it was posted by, or `None` once they left the site.
-    pub posted_by: Option<MemberId>,
-    /// When it was posted.
-    pub posted_at: OffsetDateTime,
     /// Whether a maintainer hid it.
     pub hidden: bool,
-    /// Whether somebody said that it addresses the **Problem**.
-    pub addresses_the_problem: bool,
+    /// The statement that it addresses the **Problem**, if somebody made it.
+    pub statement: Option<AddressStatement>,
+}
+
+/// That a **Solution** addresses a **Problem**, as a **Member** said it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AddressStatement {
+    /// The **Member** who said it, or `None` once they left the site. Never shown.
+    pub said_by: Option<MemberId>,
+    /// When they said it.
+    pub said_at: OffsetDateTime,
 }
 
 /// What became of posting a **Solution**.
