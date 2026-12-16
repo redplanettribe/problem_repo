@@ -1,13 +1,17 @@
-//! Where the browser is sent after a **Member** gave the address of a **Repository** in the
-//! block "Proponer una Solución" of a **Problem's** page (spec #333, "Proposing, step by
-//! step").
+//! Where the browser is sent after each step of proposing a **Solution** for a **Problem**: the
+//! address of a **Repository** in the block "Proponer una Solución" of the **Problem's** page,
+//! then the form that asks for the rest (spec #333, "Proposing, step by step").
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
-//! names why with a short code in the query string and returns to the block; the page picks the
-//! Spanish copy. The address typed travels back in no URL.
+//! names why with a short code in the query string and returns to the block, or, for what was
+//! typed in the second step, to that step with the checked address alone; the page picks the
+//! Spanish copy. Nothing typed travels back in a URL.
 
 use axum::response::Response;
-use domain::solutions::application::{CheckRefusal, CheckedRepository, ProposalProblem};
+use domain::solutions::application::{
+    CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionRefusal,
+};
+use domain::solutions::{SolutionError, WhereToUseError};
 
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;
@@ -29,20 +33,63 @@ pub fn proposing_block_path(number: i64) -> String {
 /// To the second step, with the address of the **Repository** its host gives, so the step finds
 /// the check by it.
 pub fn checked(checked: &CheckedRepository) -> Response {
-    let CheckedRepository {
-        problem,
-        repository,
-    } = checked;
+    see_other(second_step_path(&checked.problem, &checked.repository))
+}
+
+/// The second step of proposing `repository` for `problem`.
+fn second_step_path(problem: &ProposalProblem, repository: &PublicRepository) -> String {
     let page = problem_path(problem.number, &problem.title);
     let address = format!(
         "https://{}/{}",
         repository.host.domain_name(),
         repository.path
     );
-    see_other(format!(
-        "{page}/proponer?repositorio={}",
-        percent_encoded(&address)
-    ))
+    format!("{page}/proponer?repositorio={}", percent_encoded(&address))
+}
+
+/// To the page of the **Problem** the **Solution** was posted for, which says it was posted.
+pub fn posted(problem: &ProposalProblem) -> Response {
+    let page = problem_path(problem.number, &problem.title);
+    see_other(format!("{page}?aviso=solucion-publicada"))
+}
+
+/// Where a **Solution** not posted leads: back to the block, naming why, or to the second step,
+/// when there is something left to do there.
+pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Response {
+    let to_the_block = |error: &str| back_to_the_block(problem.number, &problem.title, error);
+    match refusal {
+        SolutionRefusal::NoUsableCheck => to_the_block("repositorio-vencido"),
+        SolutionRefusal::AlreadyAddresses(number) => {
+            to_the_block(&format!("ya-atiende&solucion={number}"))
+        }
+        SolutionRefusal::Hidden => to_the_block("solucion-no-disponible"),
+        SolutionRefusal::Text { repository, error } => {
+            let form = second_step_path(problem, repository);
+            see_other(format!("{form}&error={}", text_refusal_code(*error)))
+        }
+        // The second step is where an existing Solution may be said to address the Problem.
+        SolutionRefusal::AlreadyASolution(repository) => {
+            see_other(second_step_path(problem, repository))
+        }
+    }
+}
+
+/// The code that names the rule of the text what was typed breaks.
+const fn text_refusal_code(error: SolutionError) -> &'static str {
+    match error {
+        SolutionError::BlankName => "nombre",
+        SolutionError::NameTooLong => "nombre-largo",
+        SolutionError::BlankDescription => "descripcion",
+        SolutionError::DescriptionTooLong => "descripcion-larga",
+        SolutionError::WhereToUse(error) => match error {
+            WhereToUseError::SpaceOrControlCharacter => "uso-espacios",
+            WhereToUseError::NotHttps => "uso-https",
+            WhereToUseError::Credentials => "uso-credenciales",
+            WhereToUseError::IpAddress => "uso-ip",
+            WhereToUseError::NotADomainName => "uso-dominio",
+            WhereToUseError::TooLong => "uso-largo",
+        },
+    }
 }
 
 /// To the login page, which then leads back to the block: nobody is logged in.

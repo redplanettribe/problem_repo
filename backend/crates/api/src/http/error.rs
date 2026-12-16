@@ -39,6 +39,9 @@ pub enum AppError {
     /// looks as if it never existed.
     #[error("no Problem has this number")]
     NoProblem,
+    /// No visible **Solution** has the number asked for, said as [`AppError::NoProblem`] is.
+    #[error("no Solution has this number")]
+    NoSolution,
     /// No **Member** has the **Username** asked for, whether nobody ever picked it, its Member
     /// left the site, or it could not be one. Said the same way for every case, so a Member who
     /// left looks as if they never existed (ADR 0021).
@@ -128,6 +131,7 @@ impl IntoResponse for AppError {
             other @ (Self::NotFound
             | Self::NoLoginAttempt
             | Self::NoProblem
+            | Self::NoSolution
             | Self::NoMember
             | Self::NoCategory
             | Self::NoTag) => (StatusCode::NOT_FOUND, other.to_string()),

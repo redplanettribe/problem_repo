@@ -4,7 +4,8 @@ use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::Member;
 use domain::solutions::application::{
-    self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository,
+    self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, PostSolutionError,
+    PostSolutionRequest, SolutionPosted,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use time::OffsetDateTime;
@@ -13,13 +14,13 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::proposing_outcome;
-use super::requests::{ProposalParams, RepositoryCheckForm};
-use super::responses::ProposalResponse;
+use super::requests::{ProposalParams, RepositoryCheckForm, SolutionForm};
+use super::responses::{ProblemSolutionsResponse, ProposalResponse, SolutionResponse};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
 use crate::problems::{self, problem_number};
-use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository};
+use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository, PgSolutionRepository};
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
 /// OpenAPI paths: a **Solution** is proposed for a **Problem**.
@@ -27,6 +28,17 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(check_repository))
         .routes(routes!(proposal))
+        .routes(routes!(of_problem, post_solution))
+}
+
+/// The routes of a **Solution** on its own, relative to where `app` nests them.
+pub fn solution_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(read))
+}
+
+/// The number a path names a post by, if it is one: both kinds write theirs alike (ADR 0018).
+fn post_number(number: Result<Path<String>, PathRejection>) -> Option<i64> {
+    number.ok().and_then(|Path(number)| problem_number(&number))
 }
 
 /// A logged-in Member gives the address of a Repository on a Problem's page, the first step of
@@ -104,10 +116,7 @@ async fn check_repository(
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<RepositoryCheckForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    let number = number
-        .ok()
-        .and_then(|Path(number)| problem_number(&number))
-        .ok_or(AppError::NoProblem)?;
+    let number = post_number(number).ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(proposing_outcome::log_in_first(number));
@@ -229,10 +238,7 @@ async fn proposal(
     number: Result<Path<String>, PathRejection>,
     params: Result<Query<ProposalParams>, QueryRejection>,
 ) -> Result<Json<ProposalResponse>, AppError> {
-    let number = number
-        .ok()
-        .and_then(|Path(number)| problem_number(&number))
-        .ok_or(AppError::NoProblem)?;
+    let number = post_number(number).ok_or(AppError::NoProblem)?;
     let Query(params) = params?;
     problems::by_number(&state.pool, number, None)
         .await?
@@ -245,4 +251,224 @@ async fn proposal(
         Err(_) => None,
     };
     Ok(Json(ProposalResponse::from(check)))
+}
+
+/// A logged-in Member posts a Solution for a Problem, the second step of proposing it: the
+/// Solution and the statement that it addresses the Problem are stored together.
+///
+/// The form at `/problemas/<address>/proponer` is a plain HTML form that posts here, so every
+/// answer but a malformed or cross-site request, or a number that is not one, is a `303`. The
+/// checks run in this order, and the first that fails answers; nothing is stored on a refusal.
+/// The first three are the first step's: nobody is logged in, the Member's consent is to an older
+/// Privacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it
+/// was hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders
+/// the `404` page. The Member has no check of the Repository from the last hour that found it
+/// public: the block again, `/problemas/<number>-<slug>?error=repositorio-vencido#proponer`. No
+/// host is asked, and the Repository's path, licence and numeric id are the check's, whatever
+/// the form sent.
+///
+/// The Repository is a Solution already: if that one addresses this Problem, `Location` is the
+/// block with `error=ya-atiende&solucion=<n>`, its number; if it does not, the second step, with
+/// no `error`; if it is Hidden, the block with `error=solucion-no-disponible`, its poster told
+/// the same. Of two posts of one Repository at once, one is stored and the other answered so.
+///
+/// What was typed breaks a rule: `Location` is the second step,
+/// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else
+/// typed travels back. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+/// and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
+/// scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
+/// `uso-largo`.
+///
+/// A Solution posted is answered with the Problem's page,
+/// `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
+/// Repository for the same Problem again within 10 minutes, which stores nothing more.
+#[utoipa::path(
+    post,
+    path = "/{number}/solutions",
+    tag = "solutions",
+    operation_id = "postSolution",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    request_body(content = SolutionForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Solution was posted, or the same one was moments before, and \
+                           `Location` is the Problem's page with `aviso=solucion-publicada`; or \
+                           it was refused and `Location` is the login page, the page that asks \
+                           to accept the Privacy notice, the block on the Problem's page with an \
+                           `error`, the second step, or `/problemas/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Problem could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn post_solution(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<SolutionForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = post_number(number).ok_or(AppError::NoProblem)?;
+    // Nobody logged in answers before the body is judged.
+    let Some(CurrentMember(member)) = member else {
+        return Ok(proposing_outcome::log_in_first(number));
+    };
+    let Form(form) = form?;
+    let request = PostSolutionRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        id: Uuid::now_v7(),
+        number,
+        repository: &form.repository,
+        name: &form.name,
+        description: &form.description,
+        where_to_use: Some(&form.where_to_use),
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let checks = PgRepositoryCheckRepository::new(&state.pool);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let posted = application::post_solution(&members, &checks, &solutions, request, now).await;
+    answer_post(&state, number, &member, posted).await
+}
+
+/// Logs what became of the post, where it helps, and answers where the browser goes next. No
+/// line holds the **Repository's** path, the name or the description.
+async fn answer_post(
+    state: &AppState,
+    problem_number: i64,
+    member: &Member,
+    posted: Result<SolutionPosted, PostSolutionError>,
+) -> Result<Response, AppError> {
+    let member_id = member.id();
+    match posted {
+        Ok(SolutionPosted::Stored { problem, number }) => {
+            tracing::info!(%member_id, number, problem_number, "a Member posted a Solution");
+            Ok(proposing_outcome::posted(&problem))
+        }
+        Ok(SolutionPosted::Repeat { problem }) => Ok(proposing_outcome::posted(&problem)),
+        Err(PostSolutionError::ConsentNotCurrent) => {
+            Ok(proposing_outcome::accept_privacy_notice_first())
+        }
+        Err(PostSolutionError::Blocked) => {
+            tracing::info!(%member_id, "a Blocked Member's Solution was refused");
+            blocked(state, problem_number).await
+        }
+        Err(PostSolutionError::NoProblem) => Ok(proposing_outcome::no_problem(problem_number)),
+        Err(PostSolutionError::Refused { problem, refusal }) => {
+            Ok(proposing_outcome::not_posted(&problem, &refusal))
+        }
+        Err(PostSolutionError::NoMember) => Ok(proposing_outcome::log_in_first(problem_number)),
+        Err(PostSolutionError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// The Solutions that address a Problem, all of them, the one it was said of first leading.
+///
+/// A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
+/// to anyone but the logged-in Member it was posted by, as the read of the Problem is.
+#[utoipa::path(
+    get,
+    path = "/{number}/solutions",
+    tag = "solutions",
+    operation_id = "listProblemSolutions",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Problem's public number, from 1")),
+    responses(
+        (status = OK, description = "The Problem's Solutions", body = ProblemSolutionsResponse),
+        (
+            status = NOT_FOUND,
+            description = "No Problem the person asking may see has this number, or it is not a \
+                           number at all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn of_problem(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Json<ProblemSolutionsResponse>, AppError> {
+    let number = post_number(number).ok_or(AppError::NoProblem)?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let problem = problems::by_number(&state.pool, number, reader)
+        .await?
+        .ok_or(AppError::NoProblem)?;
+    let solutions = infrastructure::of_problem(&state.pool, problem.id).await?;
+    Ok(Json(ProblemSolutionsResponse::from(solutions)))
+}
+
+/// One Solution in full, with the Problems it addresses that anyone can see, each with its count
+/// of Votes, in the order it was said of each. Who said it is never sent.
+///
+/// A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
+/// anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
+/// out, for the Member who posted it too.
+#[utoipa::path(
+    get,
+    path = "/{number}",
+    tag = "solutions",
+    operation_id = "readSolution",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    responses(
+        (status = OK, description = "The Solution", body = SolutionResponse),
+        (
+            status = NOT_FOUND,
+            description = "No Solution the person asking may see has this number, or it is not a \
+                           number at all",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn read(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+) -> Result<Json<SolutionResponse>, AppError> {
+    let number = post_number(number).ok_or(AppError::NoSolution)?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let solution = infrastructure::by_number(&state.pool, number, reader)
+        .await?
+        .ok_or(AppError::NoSolution)?;
+    let problems = problems::addressed_by(&state.pool, solution.id).await?;
+    Ok(Json(SolutionResponse::new(solution, problems)))
 }

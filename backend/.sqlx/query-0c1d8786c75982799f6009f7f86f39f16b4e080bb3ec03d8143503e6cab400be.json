@@ -1,0 +1,68 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, posted_by, created_at, hidden_at IS NOT NULL AS \"hidden!\",\n               EXISTS (SELECT 1 FROM solution_addresses_problem\n                       JOIN problems ON problems.id = problem_id\n                       WHERE solution_id = solutions.id AND problems.number = $3)\n                   AS \"addresses_the_problem!\"\n           FROM solutions\n           WHERE host = $1 AND host_repository_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "posted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "posted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "addresses_the_problem!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "0c1d8786c75982799f6009f7f86f39f16b4e080bb3ec03d8143503e6cab400be"
+}

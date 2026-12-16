@@ -6,8 +6,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
-    RepositoryCheckRepository, RepositoryHosts,
+    CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck, NewSolution, ProposalProblem,
+    PublicCheck, PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
+    SolutionRepository,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
@@ -70,6 +71,22 @@ impl InMemoryChecks {
             answer: None,
         });
         self.checks.borrow_mut().extend(checks);
+        self
+    }
+
+    /// Keeps a check `member_id` asked for at `checked_at`, which found `repository` public.
+    pub fn with_public(
+        self,
+        member_id: MemberId,
+        repository: &PublicRepository,
+        checked_at: OffsetDateTime,
+    ) -> Self {
+        self.checks.borrow_mut().push(StoredCheck {
+            id: Uuid::nil(),
+            member_id,
+            checked_at,
+            answer: Some(repository.clone()),
+        });
         self
     }
 
@@ -163,6 +180,32 @@ impl RepositoryCheckRepository for InMemoryChecks {
         Ok(true)
     }
 
+    /// By the path the host gave alone: the fake keeps no other.
+    async fn latest_public(
+        &self,
+        member_id: MemberId,
+        address: &RepositoryAddress,
+        after: OffsetDateTime,
+    ) -> Result<Option<PublicCheck>, RepositoryError> {
+        self.check()?;
+        Ok(self
+            .checks
+            .borrow()
+            .iter()
+            .filter(|check| check.member_id == member_id && check.checked_at > after)
+            .filter_map(|check| {
+                Some(PublicCheck {
+                    repository: check.answer.clone()?,
+                    checked_at: check.checked_at,
+                })
+            })
+            .filter(|check| {
+                check.repository.host == address.host()
+                    && check.repository.path.eq_ignore_ascii_case(address.path())
+            })
+            .max_by_key(|check| check.checked_at))
+    }
+
     async fn delete_checks(
         &self,
         checked_at_or_before: OffsetDateTime,
@@ -205,5 +248,102 @@ impl RepositoryHosts for FakeHosts {
     async fn ask(&self, address: &RepositoryAddress) -> HostAnswer {
         self.asked.borrow_mut().push(address.clone());
         self.answer.clone()
+    }
+}
+
+/// The **Solutions** on the site, kept in memory, each with the numbers of the **Problems** it
+/// addresses. It can be told that the **Problem**, the **Member** or the **Repository** changes
+/// between the checks and the post, and to fail.
+#[derive(Default)]
+pub struct InMemorySolutions {
+    solutions: RefCell<Vec<(NewSolution, Vec<i64>)>>,
+    hidden: Cell<bool>,
+    meanwhile: RefCell<Option<SolutionPosting>>,
+    failing: Cell<bool>,
+}
+
+impl InMemorySolutions {
+    /// Keeps `solution`, which addresses the **Problem** numbered `problem`.
+    pub fn with_solution(self, solution: NewSolution, problem: i64) -> Self {
+        self.solutions.borrow_mut().push((solution, vec![problem]));
+        self
+    }
+
+    /// Makes every **Solution** it keeps **Hidden**.
+    pub fn all_hidden(self) -> Self {
+        self.hidden.set(true);
+        self
+    }
+
+    /// Makes the next post store nothing and answer `outcome`, as when the site changed after
+    /// the checks before it.
+    pub fn meanwhile(self, outcome: SolutionPosting) -> Self {
+        *self.meanwhile.borrow_mut() = Some(outcome);
+        self
+    }
+
+    /// Makes every later call fail.
+    pub fn fail(&self) {
+        self.failing.set(true);
+    }
+
+    /// Every **Solution** kept and the **Problems** it addresses, in the order they were stored.
+    pub fn solutions(&self) -> Vec<(NewSolution, Vec<i64>)> {
+        self.solutions.borrow().clone()
+    }
+
+    fn existing(&self, repository: &PublicRepository, problem: i64) -> Option<ExistingSolution> {
+        (1..)
+            .zip(self.solutions.borrow().iter())
+            .find(|(_, (solution, _))| {
+                let stored = &solution.repository;
+                (stored.host, stored.host_repository_id)
+                    == (repository.host, repository.host_repository_id)
+            })
+            .map(|(number, (solution, problems))| ExistingSolution {
+                number,
+                posted_by: Some(solution.posted_by),
+                posted_at: solution.posted_at,
+                hidden: self.hidden.get(),
+                addresses_the_problem: problems.contains(&problem),
+            })
+    }
+
+    fn check(&self) -> Result<(), RepositoryError> {
+        if self.failing.get() {
+            Err(RepositoryError)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl SolutionRepository for InMemorySolutions {
+    async fn with_repository(
+        &self,
+        repository: &PublicRepository,
+        problem: i64,
+    ) -> Result<Option<ExistingSolution>, RepositoryError> {
+        self.check()?;
+        Ok(self.existing(repository, problem))
+    }
+
+    async fn post(
+        &self,
+        solution: &NewSolution,
+        problem: i64,
+    ) -> Result<SolutionPosting, RepositoryError> {
+        self.check()?;
+        if let Some(outcome) = self.meanwhile.borrow_mut().take() {
+            return Ok(outcome);
+        }
+        if let Some(existing) = self.existing(&solution.repository, problem) {
+            return Ok(SolutionPosting::AlreadyASolution(existing));
+        }
+        let mut solutions = self.solutions.borrow_mut();
+        solutions.push((solution.clone(), vec![problem]));
+        Ok(SolutionPosting::Posted(
+            i64::try_from(solutions.len()).unwrap_or(i64::MAX),
+        ))
     }
 }

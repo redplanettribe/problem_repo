@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT host, host_repository_id AS \"host_repository_id!\", path AS \"path!\", licence,\n               checked_at\n           FROM repository_checks\n           WHERE member_id = $1 AND checked_at > $2 AND host = $3 AND path IS NOT NULL\n             AND lower($4) IN (lower(path), lower(asked_path))\n           ORDER BY checked_at DESC, id DESC\n           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "host",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository_checks",
+            "name": "host"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "host_repository_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "repository_checks",
+            "name": "host_repository_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "path!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository_checks",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "licence",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repository_checks",
+            "name": "licence"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "repository_checks",
+            "name": "checked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "8c7a96d5a1a024e4e088c54293e41d89a88e500df92ab86f83b2b9f71a6b0399"
+}

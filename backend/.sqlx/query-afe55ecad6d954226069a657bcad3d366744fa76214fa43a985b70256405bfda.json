@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, title,\n            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS \"votes!\" FROM problems WHERE hidden_at IS NULL AND EXISTS (SELECT 1 FROM solution_addresses_problem\n                WHERE solution_id = $1 AND problem_id = problems.id)\n         ORDER BY (SELECT said_at FROM solution_addresses_problem\n                WHERE solution_id = $1 AND problem_id = problems.id), number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "votes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "afe55ecad6d954226069a657bcad3d366744fa76214fa43a985b70256405bfda"
+}

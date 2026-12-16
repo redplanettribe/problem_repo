@@ -8,12 +8,17 @@ mod check_repository;
 mod fakes;
 mod forget_old_checks;
 mod ports;
+mod post_solution;
 
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
 };
 pub use forget_old_checks::forget_old_checks;
 pub use ports::{
-    CheckBeginning, HostAnswer, NewRepositoryCheck, ProposalProblem, PublicRepository,
-    RepositoryCheckRepository, RepositoryHosts,
+    CheckBeginning, ExistingSolution, HostAnswer, NewRepositoryCheck, NewSolution, ProposalProblem,
+    PublicCheck, PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
+    SolutionRepository,
+};
+pub use post_solution::{
+    PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
 };

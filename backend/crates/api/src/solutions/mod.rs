@@ -1,8 +1,8 @@
 //! **Solutions**: open-source projects that address one or more **Problems** (GLOSSARY.md).
-//! So far a **Member** takes the first step of proposing one for a **Problem**: the API asks the
-//! **Repository's** host about it (ADR 0025), keeps the answer, and reads it back for the second
-//! step. The routes sit under the Problems' in `app.rs`, since a **Solution** is proposed for
-//! one.
+//! Anyone reads them. A **Member** posts one for a **Problem** in two steps: the API asks the
+//! **Repository's** host about it (ADR 0025) and keeps the answer, and the second step posts the
+//! **Solution** with it. The routes of both, and the list of a **Problem's** **Solutions**, sit
+//! under the Problems' in `app.rs`, since a **Solution** is proposed for one.
 //!
 //! The hosts are asked through the `domain` crate's `RepositoryHosts` port, one of whose
 //! adapters `REPOSITORY_HOSTS` selects. The hourly cleanup's step here deletes the old checks.
@@ -14,5 +14,5 @@ mod http;
 mod infrastructure;
 
 pub use cleanup::clean_up;
-pub use http::{proposing_block_path, routes};
+pub use http::{proposing_block_path, routes, solution_routes};
 pub use infrastructure::HostsAdapter;

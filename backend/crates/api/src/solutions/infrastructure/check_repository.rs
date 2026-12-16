@@ -1,13 +1,17 @@
+use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::{CapsInForce, StoredPosts};
+use domain::solutions::RepositoryAddress;
 use domain::solutions::application::{
-    CheckBeginning, NewRepositoryCheck, ProposalProblem, PublicRepository,
+    CheckBeginning, NewRepositoryCheck, ProposalProblem, PublicCheck, PublicRepository,
     RepositoryCheckRepository,
 };
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::queries::usable_check;
+use super::storage::{failed, lock_member};
 use crate::problems;
 
 /// The checks of **Repositories** in Postgres, one row per check, however many
@@ -49,13 +53,7 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
             let member_id = check.member_id.as_uuid();
             // Locking the Member's row serialises their checks, so two at once cannot step over
             // the cap, and makes a Member leaving wait.
-            let member = sqlx::query_scalar!(
-                r#"SELECT 1 AS "locked!" FROM members WHERE id = $1 FOR UPDATE"#,
-                member_id,
-            )
-            .fetch_optional(&mut *transaction)
-            .await?;
-            if member.is_none() {
+            if !lock_member(&mut transaction, check.member_id).await? {
                 return Ok(CheckBeginning::NoMember);
             }
             let by_the_member = sqlx::query_scalar!(
@@ -114,6 +112,27 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
         Ok(kept.rows_affected() > 0)
     }
 
+    async fn latest_public(
+        &self,
+        member_id: MemberId,
+        address: &RepositoryAddress,
+        after: OffsetDateTime,
+    ) -> Result<Option<PublicCheck>, RepositoryError> {
+        let check = usable_check(self.pool, member_id, address, after)
+            .await
+            .map_err(failed("read the check of a Repository"))?;
+        Ok(check.map(|check| PublicCheck {
+            repository: PublicRepository {
+                // The query finds checks on this host alone.
+                host: address.host(),
+                host_repository_id: check.host_repository_id,
+                path: check.path,
+                licence: check.licence,
+            },
+            checked_at: check.checked_at,
+        }))
+    }
+
     async fn delete_checks(
         &self,
         checked_at_or_before: OffsetDateTime,
@@ -126,13 +145,5 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
         .await
         .map_err(failed("delete the old checks of Repositories"))?;
         Ok(())
-    }
-}
-
-/// Logs why storage failed, since the use case is told only that it did.
-fn failed(action: &'static str) -> impl FnOnce(sqlx::Error) -> RepositoryError {
-    move |error| {
-        tracing::error!(%error, "cannot {action}");
-        RepositoryError
     }
 }

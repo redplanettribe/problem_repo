@@ -808,6 +808,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/problems/{number}/solutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Solutions that address a Problem, all of them, the one it was said of first leading.
+         * @description A Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`
+         *     to anyone but the logged-in Member it was posted by, as the read of the Problem is.
+         */
+        get: operations["listProblemSolutions"];
+        put?: never;
+        /**
+         * A logged-in Member posts a Solution for a Problem, the second step of proposing it: the
+         *     Solution and the statement that it addresses the Problem are stored together.
+         * @description The form at `/problemas/<address>/proponer` is a plain HTML form that posts here, so every
+         *     answer but a malformed or cross-site request, or a number that is not one, is a `303`. The
+         *     checks run in this order, and the first that fails answers; nothing is stored on a refusal.
+         *     The first three are the first step's: nobody is logged in, the Member's consent is to an older
+         *     Privacy notice, the Member is Blocked. No Problem anyone can see has the number, as when it
+         *     was hidden or removed since the first step: `Location` is `/problemas/<number>`, which renders
+         *     the `404` page. The Member has no check of the Repository from the last hour that found it
+         *     public: the block again, `/problemas/<number>-<slug>?error=repositorio-vencido#proponer`. No
+         *     host is asked, and the Repository's path, licence and numeric id are the check's, whatever
+         *     the form sent.
+         *
+         *     The Repository is a Solution already: if that one addresses this Problem, `Location` is the
+         *     block with `error=ya-atiende&solucion=<n>`, its number; if it does not, the second step, with
+         *     no `error`; if it is Hidden, the block with `error=solucion-no-disponible`, its poster told
+         *     the same. Of two posts of one Repository at once, one is stored and the other answered so.
+         *
+         *     What was typed breaks a rule: `Location` is the second step,
+         *     `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else
+         *     typed travels back. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+         *     and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
+         *     scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
+         *     `uso-largo`.
+         *
+         *     A Solution posted is answered with the Problem's page,
+         *     `/problemas/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
+         *     Repository for the same Problem again within 10 minutes, which stores nothing more.
+         */
+        post: operations["postSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/problems/{number}/solutions/check": {
         parameters: {
             query?: never;
@@ -951,10 +1002,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One Solution in full, with the Problems it addresses that anyone can see, each with its count
+         *     of Votes, in the order it was said of each. Who said it is never sent.
+         * @description A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
+         *     anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
+         *     out, for the Member who posted it too.
+         */
+        get: operations["readSolution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A **Problem** a **Solution** addresses. */
+        AddressedProblem: {
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1 (ADR 0018).
+             */
+            number: number;
+            /** @description The decorative part of its address, as `Problem` carries it. */
+            slug: string;
+            title: string;
+            /**
+             * Format: int64
+             * @description How many **Votes** it holds, from 0.
+             */
+            votes: number;
+        };
         /** @description The form on `/perfil` that sets the **Avatar**: a multipart body with one part. */
         AvatarForm: {
             /**
@@ -980,18 +1070,6 @@ export interface components {
             name: string;
             /** @description What names it in an address: lowercase words joined by hyphens; never changed. */
             slug: string;
-        };
-        /** @description A public **Repository**, as its host described it when the **Member** checked it. */
-        CheckedRepository: {
-            /**
-             * @description The domain name of its host: `github.com`, `gitlab.com` or `codeberg.org`. With `path`
-             *     after a slash, it is the Repository's address.
-             */
-            host: string;
-            /** @description The SPDX id of the licence the host detects; null when it detects none. */
-            licence: string | null;
-            /** @description The path the host gives it, whatever path it was asked for by. */
-            path: string;
         };
         /** @description What the form on `/privacidad/aceptar` posts to accept the Privacy notice in force. */
         ConsentForm: {
@@ -1169,7 +1247,7 @@ export interface components {
          */
         PendingLogin: "none" | "live" | "expired";
         /**
-         * @description The **Member** a Problem is **posted by**, as the site names them and as the address of their
+         * @description The **Member** a **Problem** or a **Solution** is **posted by**, as the site names them and as the address of their
          *     **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
          */
         PostedBy: {
@@ -1405,6 +1483,14 @@ export interface components {
              */
             updatedAt: string;
         };
+        /** @description The **Solutions** of a **Problem**, as its page lists them. */
+        ProblemSolutions: {
+            /**
+             * @description Every Solution anyone can see that addresses the Problem, the one it was said of first
+             *     leading.
+             */
+            solutions: components["schemas"]["SolutionSummary"][];
+        };
         /**
          * @description A Problem as every list shows it: the excerpt instead of the whole description, which only
          *     its own page carries.
@@ -1463,7 +1549,7 @@ export interface components {
          */
         Proposal: {
             refusal: components["schemas"]["ProposalRefusal"] | null;
-            repository: components["schemas"]["CheckedRepository"] | null;
+            repository: components["schemas"]["Repository"] | null;
         };
         /**
          * @description Why the second step of proposing cannot go on: the code the **Problem's** page takes as its
@@ -1533,6 +1619,21 @@ export interface components {
              */
             website?: string;
         };
+        /**
+         * @description A public **Repository**, as its host described it when a **Member** checked it. Nothing is
+         *     asked again later, so it may have been renamed or deleted since (ADR 0025).
+         */
+        Repository: {
+            /**
+             * @description The domain name of its host: `github.com`, `gitlab.com` or `codeberg.org`. With `path`
+             *     after a slash, it is the Repository's address.
+             */
+            host: string;
+            /** @description The SPDX id of the licence the host detects; null when it detects none. */
+            licence: string | null;
+            /** @description The path the host gives it, whatever path it was asked for by. */
+            path: string;
+        };
         /** @description What the block "Proponer una Solución" on a Problem's page posts. */
         RepositoryCheckForm: {
             /**
@@ -1540,6 +1641,96 @@ export interface components {
              *     form without the field is answered as one whose text is no address.
              */
             repository?: string;
+        };
+        /**
+         * @description An open-source project that addresses one or more **Problems**, in full, as its own page
+         *     shows it.
+         */
+        Solution: components["schemas"]["SolutionSummary"] & {
+            /** @description The whole text, line breaks included. */
+            description: string;
+            /**
+             * Format: date-time
+             * @description When its poster last edited it, RFC 3339; null when they never did.
+             */
+            editedAt: string | null;
+            /**
+             * @description Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**
+             *     Solution, so only they are ever sent `true`; why it was hidden is never sent.
+             */
+            hidden: boolean;
+            /** @description Whether the logged-in **Member** asking posted it; false when nobody is logged in. */
+            postedByMe: boolean;
+            /**
+             * @description The **Problems** it addresses that anyone can see, in the order it was said of each;
+             *     none once they are all gone. Who said it is never sent.
+             */
+            problems: components["schemas"]["AddressedProblem"][];
+        };
+        /** @description What the form "Proponer una Solución", the second step, posts. */
+        SolutionForm: {
+            /** @description The description: at most 5,000 characters, once cleaned. */
+            description?: string;
+            /** @description The name: at most 120 characters, once cleaned. */
+            name?: string;
+            /**
+             * @description The address of the Repository, as the first step's `Location` carries it in
+             *     `repositorio`, or in any form the first step accepts. It only finds the Member's check
+             *     of it: what is stored of the Repository is what its host answered then.
+             */
+            repository?: string;
+            /**
+             * @description Where to use it: blank or missing for nowhere, or an address on a domain name, `https`
+             *     or with no scheme, of at most 200 characters.
+             */
+            where_to_use?: string;
+        };
+        /**
+         * @description A **Solution** as a list shows it: the excerpt instead of the whole description, which only
+         *     its own page carries.
+         */
+        SolutionSummary: {
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            createdAt: string;
+            /**
+             * @description The start of the description read as one line: at most 280 characters, ending in "…"
+             *     when anything was cut.
+             */
+            excerpt: string;
+            /**
+             * Format: uuid
+             * @description A UUIDv7, so ids sort by creation time.
+             */
+            id: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1, counted apart from the Problems' numbers;
+             *     never changed and never given to another Solution (ADR 0018).
+             */
+            number: number;
+            postedBy: components["schemas"]["PostedBy"] | null;
+            /** @description Its **Repository**, as its host described it when the Solution was posted. */
+            repository: components["schemas"]["Repository"];
+            /**
+             * @description The decorative part of its address, `/soluciones/<number>-<slug>`, derived from the
+             *     current name: lowercase `a` to `z`, `0` to `9` and hyphens, at most 60 characters, and
+             *     empty when the name leaves nothing usable (ADR 0018).
+             */
+            slug: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            updatedAt: string;
+            /**
+             * @description **Where to use it**: an `https` address the site never fetched; null when its poster gave
+             *     nowhere.
+             */
+            whereToUse: string | null;
         };
         /** @description What the form on `/entrar/codigo` posts to log in with a Login code. */
         TypedLoginCodeForm: {
@@ -2992,6 +3183,110 @@ export interface operations {
             };
         };
     };
+    listProblemSolutions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Problem's Solutions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemSolutions"];
+                };
+            };
+            /** @description No Problem the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    postSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Problem's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["SolutionForm"];
+            };
+        };
+        responses: {
+            /** @description The Solution was posted, or the same one was moments before, and `Location` is the Problem's page with `aviso=solucion-publicada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the block on the Problem's page with an `error`, the second step, or `/problemas/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Problem could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     checkRepository: {
         parameters: {
             query?: never;
@@ -3269,6 +3564,47 @@ export interface operations {
             };
             /** @description The request did not come from the site itself */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Solution */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Solution"];
+                };
+            };
+            /** @description No Solution the person asking may see has this number, or it is not a number at all */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,5 +1,5 @@
 //! The adapters: those of the port a **Repository's** host is asked through, and the Postgres
-//! one, which keeps the checks of **Repositories** and reads them back.
+//! ones, which keep the checks of **Repositories** and the **Solutions**, with the read queries.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits.
@@ -12,8 +12,11 @@ mod live_hosts;
 mod queries;
 mod read_models;
 mod sample_hosts;
+mod solution_repository;
+mod storage;
 
 pub use check_repository::PgRepositoryCheckRepository;
 pub use hosts::HostsAdapter;
-pub use queries::usable_check;
-pub use read_models::CheckedRepositoryReadModel;
+pub use queries::{by_number, of_problem, usable_check};
+pub use read_models::{CheckedRepositoryReadModel, SolutionReadModel};
+pub use solution_repository::PgSolutionRepository;

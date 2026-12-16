@@ -4,13 +4,14 @@ use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::problems::{ListedRemoval, Tag};
 use domain::reports::ReportReason;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    CategoryReadModel, FiledCategoryReadModel, PostedByMemberCountReadModel, ProblemImageReadModel,
-    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
+    AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
+    PostedByMemberCountReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
+    ProblemSitemapEntryReadModel,
 };
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
@@ -340,6 +341,43 @@ pub async fn by_number(
         number,
     ))
     .fetch_optional(pool)
+    .await
+}
+
+/// The id of the Problem numbered `number`, if anyone can see it, its row locked until
+/// `transaction` ends: hiding it and removing it wait, so what is stored about it meanwhile is
+/// stored about a Problem people still see.
+pub async fn lock_visible_problem(
+    transaction: &mut PgConnection,
+    number: i64,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    // Shared, so two posts about one Problem do not wait for each other.
+    visible_problems!(query_scalar!(
+        "SELECT id",
+        "AND number = $1 FOR SHARE",
+        number
+    ))
+    .fetch_optional(transaction)
+    .await
+}
+
+/// The Problems anyone can see that the **Solution** `solution_id` addresses, in the order it
+/// was said of each.
+pub async fn addressed_by(
+    pool: &PgPool,
+    solution_id: Uuid,
+) -> Result<Vec<AddressedProblemReadModel>, sqlx::Error> {
+    visible_problems!(query_as!(
+        AddressedProblemReadModel,
+        r#"SELECT number, title,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!""#,
+        "AND EXISTS (SELECT 1 FROM solution_addresses_problem
+                WHERE solution_id = $1 AND problem_id = problems.id)
+         ORDER BY (SELECT said_at FROM solution_addresses_problem
+                WHERE solution_id = $1 AND problem_id = problems.id), number",
+        solution_id,
+    ))
+    .fetch_all(pool)
     .await
 }
 

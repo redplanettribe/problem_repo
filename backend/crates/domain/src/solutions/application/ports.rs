@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::{CapReached, CapsInForce};
-use crate::solutions::{RepositoryAddress, RepositoryHost};
+use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A public **Repository**, as its host describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -78,6 +78,15 @@ pub enum CheckBeginning {
     NoMember,
 }
 
+/// A check that found its **Repository** public.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicCheck {
+    /// What the host answered.
+    pub repository: PublicRepository,
+    /// When the check was asked for.
+    pub checked_at: OffsetDateTime,
+}
+
 /// Where the checks of **Repositories** are kept, each with the **Member** it answered, beside
 /// the **Problems** a **Solution** may be proposed for (spec #333, "The Repository check").
 #[expect(
@@ -109,9 +118,89 @@ pub trait RepositoryCheckRepository {
         repository: &PublicRepository,
     ) -> Result<bool, RepositoryError>;
 
+    /// The latest check of `member_id` asked for after `after` that found the **Repository** at
+    /// `address` public, if there is one. A renamed **Repository** is found by the path it was
+    /// asked for by and by the one it has now, without regard to capitals.
+    async fn latest_public(
+        &self,
+        member_id: MemberId,
+        address: &RepositoryAddress,
+        after: OffsetDateTime,
+    ) -> Result<Option<PublicCheck>, RepositoryError>;
+
     /// Deletes every check asked for at or before `checked_at_or_before`.
     async fn delete_checks(
         &self,
         checked_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
+}
+
+/// A **Solution** a **Member** posts, with the statement that it addresses the **Problem** they
+/// propose it for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSolution {
+    /// The id its row gets.
+    pub id: Uuid,
+    /// Its **Repository**, as its host described it and never as a form did.
+    pub repository: PublicRepository,
+    /// What the **Member** typed, cleaned and held to its rules.
+    pub text: SolutionText,
+    /// The **Member** it is posted by, who also says that it addresses the **Problem**.
+    pub posted_by: MemberId,
+    /// When it is posted, and the statement made.
+    pub posted_at: OffsetDateTime,
+}
+
+/// The **Solution** a **Repository** already is, beside the **Problem** it is proposed for
+/// again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExistingSolution {
+    /// Its public number (ADR 0018).
+    pub number: i64,
+    /// The **Member** it was posted by, or `None` once they left the site.
+    pub posted_by: Option<MemberId>,
+    /// When it was posted.
+    pub posted_at: OffsetDateTime,
+    /// Whether a maintainer hid it.
+    pub hidden: bool,
+    /// Whether somebody said that it addresses the **Problem**.
+    pub addresses_the_problem: bool,
+}
+
+/// What became of posting a **Solution**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SolutionPosting {
+    /// It and the statement are stored, and this is the public number it took.
+    Posted(i64),
+    /// Its **Repository** is a **Solution** already. Nothing is stored.
+    AlreadyASolution(ExistingSolution),
+    /// No **Problem** anyone can see has the number any more. Nothing is stored.
+    NoProblem,
+    /// The **Member** left the site. Nothing is stored.
+    NoMember,
+}
+
+/// Where **Solutions** are kept, with the **Problems** each addresses.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait SolutionRepository {
+    /// The **Solution** whose **Repository** is `repository`, by its host and the host's numeric
+    /// id alone, a **Hidden** one included, beside the **Problem** numbered `problem`.
+    async fn with_repository(
+        &self,
+        repository: &PublicRepository,
+        problem: i64,
+    ) -> Result<Option<ExistingSolution>, RepositoryError>;
+
+    /// Stores `solution` and the statement that it addresses the **Problem** numbered `problem`,
+    /// both or neither, unless its **Repository** is a **Solution** already or nobody can see the
+    /// **Problem**. Of two posts of one **Repository** at once, one is stored and the other
+    /// answers with it.
+    async fn post(
+        &self,
+        solution: &NewSolution,
+        problem: i64,
+    ) -> Result<SolutionPosting, RepositoryError>;
 }
