@@ -169,7 +169,7 @@ In `compose.yaml` the backend's `REPOSITORY_HOSTS` is `sample`, for `just dev` a
 | `https://github.com/minka-ec/no-existe`, and any other address | There is no public **Repository** there |
 
 The other value is `live`, for the real hosts; it is the default, so production does not set the variable, and any value but these two stops the backend at start.
-The request to the real hosts is not written yet: until it is, `live` answers that the host could not answer.
+No check asks a real host: the tests of `live` ask a server on your machine, which plays back the answers recorded in `backend/crates/api/tests/hosts/`.
 
 Before you open a pull request, run:
 

@@ -57,7 +57,7 @@ The `images` feature has two that reach outside the database ([ADR 0024](docs/ad
 The `solutions` feature has one too ([ADR 0025](docs/adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)), in its own `application/ports.rs`:
 
 - **`RepositoryHosts`**, which asks a **Repository's** host about it and answers that it is public, with what the host says of it, that no public one is there, or that the host could not answer.
-  Its adapters are behind one enum, `HostsAdapter`, in `api`'s `solutions/infrastructure/`, which `REPOSITORY_HOSTS` selects: `Live`, the default and production's, which answers that the host could not answer until the request to the hosts is written; and `Sample`, invented **Repositories** that answer with no network, for `just dev`, `just prod-local` and the tests.
+  Its adapters are behind one enum, `HostsAdapter`, in `api`'s `solutions/infrastructure/`, which `REPOSITORY_HOSTS` selects: `Live`, the default and production's, which asks the hosts' own APIs over the HTTP client the SES sender uses; and `Sample`, invented **Repositories** that answer with no network, for `just dev`, `just prod-local` and the tests.
 
 ## Folder map
 
@@ -728,6 +728,15 @@ crates/api/src/
     infrastructure/
       hosts.rs             HostsAdapter, the enum that implements RepositoryHosts and that
                            REPOSITORY_HOSTS selects: Live and Sample; and its unit test
+      live_hosts.rs        LiveHosts, which Live asks: one anonymous request, and one more for a
+                           renamed Repository, within 5 seconds and 1 MB; it leaves a host whose
+                           limit is spent alone and logs each check without the path; and its
+                           unit tests, against a server on loopback that plays the hosts with
+                           the answers recorded in crates/api/tests/hosts/
+      host_api.rs          what differs between the three APIs: where each answers, the path it
+                           is asked at, how its answer is read, and GitLab's licences
+      allowance.rs         what an answer's headers say of the requests a host still allows, and
+                           until when its limit is spent; and its unit tests
       sample_hosts.rs      the invented Repositories Sample answers from, with no network, which
                            CONTRIBUTING.md lists: one per host at least, with and without a
                            licence, a renamed one and a path never answered; any other address
@@ -1088,7 +1097,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
 | The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store, each of the bucket's variables and an unknown `REPOSITORY_HOSTS` among it, which adapter for the hosts of **Repositories** it selects, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, that an unknown `member` subcommand prints the usage line, which names `member remove-votes`, and that `image remove` refuses a key it cannot read, and it and `member remove-avatar` run without one or without a **Username** print the usage line, as `image reconcile` does given any argument, and that `tag refuse`, `tag allow` and `tag merge` refuse a word that cannot be a **Tag** and print the usage line missing an argument | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
-| An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples; the bucket store against a stand-in for the bucket on loopback, its signature against an independent implementation's | The adapter's own file (`members/infrastructure/ses.rs`, `images/infrastructure/bucket_store.rs`, the shared `sigv4.rs`) |
+| An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples; the bucket store against a stand-in for the bucket on loopback, its signature against an independent implementation's; the live adapter for the hosts of **Repositories** against a stand-in for them on loopback, which plays back the answers recorded in `crates/api/tests/hosts/` | The adapter's own file (`members/infrastructure/ses.rs`, `images/infrastructure/bucket_store.rs`, `solutions/infrastructure/live_hosts.rs`, the shared `sigv4.rs`) |
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
 | The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory. One more test, ignored, puts, gets, lists and deletes in the real bucket; a maintainer runs it by hand as its comment says, and no check runs it | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |

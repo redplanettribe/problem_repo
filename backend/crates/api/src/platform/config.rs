@@ -33,7 +33,7 @@ pub struct Config {
 /// What `REPOSITORY_HOSTS` says answers for the hosts of **Repositories**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepositoryHostsConfig {
-    /// `live`, the default: the hosts themselves, once the request to them is written (#338).
+    /// `live`, the default: the hosts themselves.
     Live,
     /// `sample`: a fixed set of invented **Repositories**, with no network, for `just dev` and
     /// `just prod-local`.
