@@ -23,11 +23,11 @@ pub fn report_list_since(since: &str) -> Result<Date, NotADate> {
 #[error("the Reports could not be read")]
 pub struct ListReportsError;
 
-/// Every stored **Report** received since the start of `since`, in UTC, oldest first, as the
-/// text `backend report list` prints: for each, when it was received, the kind and
-/// the number of the post it is about, the path of that post's page, the reason, the reply address
-/// and the text, with a blank line between two (specs #202 and #333). It is how no **Report** is lost when its email stopped at the
-/// site-wide cap or failed.
+/// Every stored **Report** received since the start of `since`, in UTC, oldest first, as the text
+/// `backend report list` prints: for each, when it was received, the kind and the number of the
+/// post it is about, the path of that post's page, the reason, the reply address and the text,
+/// with a blank line between two (specs #202 and #333). It is how no **Report** is lost when its
+/// email stopped at the site-wide cap or failed.
 ///
 /// The text's lines are indented, so none can pass for the next field or the next
 /// **Report**. When none was received, the text says so.

@@ -371,8 +371,8 @@ pub enum OperatorEmail {
     /// Operator's mailbox before anything else uses it.
     Test,
     /// A **Report** was stored about the post numbered `post_number` among those of its kind,
-    /// which the Report names, whose page is at `post_address`. The Operator's answer goes to the reporter's address, when they
-    /// gave one.
+    /// which the Report names, whose page is at `post_address`. The Operator's answer goes to the
+    /// reporter's address, when they gave one.
     Report {
         report: Report,
         post_number: i64,

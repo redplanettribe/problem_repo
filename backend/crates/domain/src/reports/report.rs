@@ -108,7 +108,8 @@ impl Report {
     /// The most characters a **Report's** text may have, counted after trimming.
     pub const MAX_TEXT_CHARACTERS: usize = 1_000;
 
-    /// The **Report** `typed` about `post`, received at `received_at` from `client`, named as the API groups clients (ADR 0015).
+    /// The **Report** `typed` about `post`, received at `received_at` from `client`, named as the
+    /// API groups clients (ADR 0015).
     ///
     /// The text is kept trimmed, and an address left blank is no address.
     ///

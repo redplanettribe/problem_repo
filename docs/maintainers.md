@@ -101,7 +101,7 @@ A database backup restored later brings back the **Problems** removed after it w
 
 ### A Report about one Image
 
-A **Report** is about a **Problem**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
+A **Report** is about a **Problem** or a **Solution**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
 When the **Problem** itself is fine, erase that **Image** and leave the rest:
 
 1. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the **Problem's** page opens.
@@ -236,7 +236,7 @@ To read the ones received since a date, run this in the production container:
 backend report list --since <YYYY-MM-DD>
 ```
 
-It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, whether it is about a **Problem** or a **Solution** and that post's number, the address of its page on the site, the reason, the reply address and the text.
+It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, whether it is about a **Problem** or a **Solution** and that post's number, the path of its page on the site, such as `/soluciones/<n>-<slug>`, the reason, the reply address and the text.
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
 The **Reports** about a **Removed** **Problem** or **Solution** are deleted with it.
@@ -257,7 +257,7 @@ If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide th
 
 ### Hiding a Problem
 
-A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
+A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows; one about a **Solution**, by [hiding the **Solution**](#hiding-a-solution).
 A **Report** of personal data runs against [the legal clock](#moderation).
 Run this in the production container:
 

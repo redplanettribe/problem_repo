@@ -54,9 +54,9 @@ pub struct ReportedPost {
 /// the **Operator**, unless the same client reported the same post within
 /// [`REPEAT_WINDOW`].
 ///
-/// The caps count stored **Reports**, whichever kind of post each is about, in rolling windows (spec #202). A client over one of
-/// [`ReportCap::PER_CLIENT`] is refused. Once the site is over one of
-/// [`ReportCap::SITE_WIDE`], a **Report** is still stored but not emailed; the one that
+/// The caps count stored **Reports**, whichever kind of post each is about, in rolling windows
+/// (spec #202). A client over one of [`ReportCap::PER_CLIENT`] is refused. Once the site is over
+/// one of [`ReportCap::SITE_WIDE`], a **Report** is still stored but not emailed; the one that
 /// fills a cap is emailed with a warning, so the Operator hears of it once.
 ///
 /// The **Report** is stored whether or not the email goes out: the sender has logged why it
