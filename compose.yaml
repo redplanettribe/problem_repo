@@ -58,7 +58,7 @@ services:
       IMAGE_STORE_DIRECTORY: /srv/images
       # A Repository's host is answered for by a fixed set of invented Repositories, so local
       # work needs no network (ADR 0025); CONTRIBUTING.md lists them. Production sets nothing:
-      # the default, `live`, asks the hosts.
+      # the default, `live`, is for the real hosts.
       REPOSITORY_HOSTS: sample
       RUST_LOG: ${RUST_LOG:-info}
       LOG_FORMAT: ${LOG_FORMAT:-pretty}

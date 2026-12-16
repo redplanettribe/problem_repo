@@ -1,11 +1,11 @@
-//! Tests of the `backend` binary itself: what `serve` refuses to start with, the image
-//! store, the bucket's variables and the hosts of **Repositories** among it, and what `operator email-test` does without SES, the
-//! `report` command a date it cannot read, the `problem` commands a number or a reason they
-//! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
-//! cannot read, the `login unblock` command an address it cannot read, `image remove` a
-//! key missing or one it cannot read, `member remove-avatar` no **Username**,
-//! `image reconcile` any argument at all, and the `tag` commands a word that cannot be a **Tag**
-//! or an argument missing.
+//! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store,
+//! the bucket's variables and the hosts of **Repositories** among it, and what `operator
+//! email-test` does without SES, the `report` command a date it cannot read, the `problem`
+//! commands a number or a reason they cannot read and `problem remove` no reason, the `member
+//! block` command a reason or a date it cannot read, the `login unblock` command an address it
+//! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
+//! **Username**, `image reconcile` any argument at all, and the `tag` commands a word that
+//! cannot be a **Tag** or an argument missing.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -258,23 +258,22 @@ fn serve_refuses_to_start_with_the_directory_store_and_no_directory() {
     }
 }
 
-/// What `serve` logs with every variable it requires, the directory store and `selector`.
-fn log_with_repository_hosts(selector: Option<&str>) -> String {
+/// Runs `serve` with every variable it requires, the directory store and `selector`.
+fn serve_with_repository_hosts(selector: Option<&str>) -> Output {
     let mut env = ALL_BUT_THE_IMAGE_STORE.to_vec();
     env.extend(DIRECTORY_STORE);
     env.extend(selector.map(|value| ("REPOSITORY_HOSTS", value)));
 
-    let output = serve(&env);
-
-    assert!(!output.status.success(), "{selector:?}");
-    log_of(&output)
+    serve(&env)
 }
 
 #[test]
 fn serve_refuses_to_start_with_repository_hosts_it_does_not_know() {
     for value in ["", "Live", "SAMPLE", "fake", "github.com"] {
-        let log = log_with_repository_hosts(Some(value));
+        let output = serve_with_repository_hosts(Some(value));
 
+        assert!(!output.status.success(), "{value:?}");
+        let log = log_of(&output);
         assert!(
             log.contains(&format!(
                 "REPOSITORY_HOSTS must be `live` or `sample`, not `{value}`"
@@ -292,14 +291,14 @@ fn serve_asks_the_live_hosts_unless_the_sample_is_selected() {
         (Some("live"), "live"),
         (Some("sample"), "sample"),
     ] {
-        let log = log_with_repository_hosts(selector);
+        let output = serve_with_repository_hosts(selector);
 
+        assert_only_the_database_stopped_it(&output);
+        let log = log_of(&output);
         assert!(
             log.contains(&format!(r#""repository_hosts":"{selected}""#)),
             "{selector:?}: {log}"
         );
-        // Past the configuration, only the database it does not have stopped it.
-        assert!(log.contains("the database schema check failed"), "{log}");
     }
 }
 

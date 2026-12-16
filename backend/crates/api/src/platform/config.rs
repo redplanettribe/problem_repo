@@ -26,14 +26,14 @@ pub struct Config {
     /// would write them to a disk a deploy erases.
     pub image_store: ImageStoreConfig,
     /// How a **Repository's** host is asked about it (ADR 0025). Production needs no variable:
-    /// the default is the real hosts, so forgetting it never lets an invented one in.
+    /// the default is `live`, so forgetting it never lets an invented one in.
     pub repository_hosts: RepositoryHostsConfig,
 }
 
 /// What `REPOSITORY_HOSTS` says answers for the hosts of **Repositories**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RepositoryHostsConfig {
-    /// `live`, the default: the hosts themselves.
+    /// `live`, the default: the hosts themselves, once the request to them is written (#338).
     Live,
     /// `sample`: a fixed set of invented **Repositories**, with no network, for `just dev` and
     /// `just prod-local`.
