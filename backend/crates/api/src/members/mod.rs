@@ -25,9 +25,8 @@ pub use infrastructure::{
     SenderAdapter, SessionToken, insert_member, member_named,
 };
 pub use operator::{
-    LeavesReapplied, LoginToUnblock, MemberBlocked, MemberCommandError, MemberToBlock,
-    OperatorCommandError, ReapplyLeavesError, UnreadableMemberCommand, block_by_username,
-    leave_by_username, list_departures, reapply_leaves, remove_avatar_by_username,
-    remove_votes_by_username, send_operator_email_test, unblock_by_username,
-    unblock_login_by_email,
+    LeavesReapplied, LoginToUnblock, MemberCommandError, MemberToBlock, OperatorCommandError,
+    ReapplyLeavesError, UnreadableMemberCommand, block_by_username, leave_by_username,
+    list_departures, reapply_leaves, remove_avatar_by_username, remove_votes_by_username,
+    send_operator_email_test, unblock_by_username, unblock_login_by_email,
 };

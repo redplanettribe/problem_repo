@@ -319,14 +319,16 @@ It is recorded on every **Login** the **Member** has, and lasts a year, or until
 Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
 The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
 
-To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's reason and no note.
-A **Problem** already **Hidden** keeps its own reason, note and time.
+To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** and every **Solution** the **Member** posted, with the block's reason and no note.
+A post already **Hidden** keeps its own reason, note and time.
 Either the block and every hide are recorded, or nothing is.
-A **Problem** the **Member** was posting at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
-Unblocking shows none of them again: [unhide](#hiding-a-problem) each one that deserves it, by its number.
+A post the **Member** was sending at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
+What the **Member** said that other people's **Solutions** address stays.
+Unblocking shows none of them again: unhide each [**Problem**](#hiding-a-problem) and each [**Solution**](#hiding-a-solution) that deserves it, by its number.
+Without `--hide-posts`, everything they posted stays visible.
 
-The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** it hid, as `problems_hidden`.
-A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report** and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
+The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** and how many **Solutions** it hid, as `problems_hidden` and `solutions_hidden`; a post already **Hidden** is not counted.
+A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report**, remove what they posted, undo what they said a **Solution** addresses and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
 
 To lift a block that was a mistake:
 

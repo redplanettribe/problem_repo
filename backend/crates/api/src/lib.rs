@@ -38,12 +38,12 @@ pub use images::{
 // and to read the Login code and the email to the Operator its app sent.
 pub use members::{
     BlockListKey, CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
-    LeavesReapplied, LoginToUnblock, LoginToken, MemberBlocked, MemberCommandError, MemberToBlock,
-    NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
-    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
-    UnreadableMemberCommand, block_by_username, insert_member, leave_by_username, list_departures,
-    login_cookie, reapply_leaves, remove_avatar_by_username, remove_votes_by_username,
-    send_operator_email_test, session_cookie, unblock_by_username, unblock_login_by_email,
+    LeavesReapplied, LoginToUnblock, LoginToken, MemberCommandError, MemberToBlock, NoRandomness,
+    OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, ReapplyLeavesError,
+    RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, UnreadableMemberCommand,
+    block_by_username, insert_member, leave_by_username, list_departures, login_cookie,
+    reapply_leaves, remove_avatar_by_username, remove_votes_by_username, send_operator_email_test,
+    session_cookie, unblock_by_username, unblock_login_by_email,
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{

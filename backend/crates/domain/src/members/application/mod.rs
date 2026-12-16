@@ -50,8 +50,8 @@ pub use log_out::log_out;
 pub use may_write::may_write;
 pub use ports::{
     AvatarReplaced, AvatarRepository, ErasedMember, LoginAttemptRepository, LoginCodeSender,
-    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, RepositoryError,
-    SenderError, SendsCounted, SessionRepository,
+    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, PostsHidden,
+    RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 pub use reapply_leave::reapply_leave;
 pub use remove_avatar::remove_avatar;

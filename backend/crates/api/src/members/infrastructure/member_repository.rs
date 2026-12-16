@@ -1,6 +1,6 @@
 use domain::members::application::{
     AvatarReplaced, AvatarRepository, ErasedMember, MemberCreation, MemberRepository, NotSet,
-    RepositoryError,
+    PostsHidden, RepositoryError,
 };
 use domain::members::{
     AvatarKey, Block, EmailAddress, LoginAttemptTokenHash, Member, MemberId, Session, Username,
@@ -189,7 +189,7 @@ impl MemberRepository for PgMemberRepository<'_> {
         member_id: MemberId,
         block: &Block,
         hiding: &Hiding,
-    ) -> Result<Option<u64>, RepositoryError> {
+    ) -> Result<Option<PostsHidden>, RepositoryError> {
         let block_and_hide = async {
             let mut transaction = self.pool.begin().await?;
             if !block_logins(&mut *transaction, member_id, block).await? {
@@ -349,15 +349,17 @@ async fn block_logins(
     Ok(blocked.rows_affected() > 0)
 }
 
-/// Records `hiding` on every **Problem** the **Member** `member_id` posted that is not
-/// **Hidden** yet, and answers how many. It writes `problems` directly, as erasing a Member
-/// does, so that the block and the hide are one transaction (spec #202).
+/// Records `hiding` on every **Problem** and every **Solution** the **Member** `member_id`
+/// posted that is not **Hidden** yet, and answers how many. It writes `problems` and
+/// `solutions` directly, as erasing a Member does `problems`, so that the block and the hides
+/// are one transaction (spec #202). The Problems go first: a write that locks posts of both
+/// kinds locks the Problem before the Solution.
 async fn hide_posts_of(
     connection: &mut PgConnection,
     member_id: MemberId,
     hiding: &Hiding,
-) -> Result<u64, sqlx::Error> {
-    let hidden = sqlx::query!(
+) -> Result<PostsHidden, sqlx::Error> {
+    let problems = sqlx::query!(
         "UPDATE problems SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
          WHERE posted_by = $1 AND hidden_at IS NULL",
         member_id.as_uuid(),
@@ -365,9 +367,22 @@ async fn hide_posts_of(
         hiding.reason().name(),
         hiding.note(),
     )
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
-    Ok(hidden.rows_affected())
+    let solutions = sqlx::query!(
+        "UPDATE solutions SET hidden_at = $2, hidden_reason = $3, hidden_note = $4
+         WHERE posted_by = $1 AND hidden_at IS NULL",
+        member_id.as_uuid(),
+        hiding.hidden_at(),
+        hiding.reason().name(),
+        hiding.note(),
+    )
+    .execute(&mut *connection)
+    .await?;
+    Ok(PostsHidden {
+        problems: problems.rows_affected(),
+        solutions: solutions.rows_affected(),
+    })
 }
 
 /// Takes the email **Login** `address` of the new **Member** off the block list, and when its
