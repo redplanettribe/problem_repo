@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -10,7 +11,7 @@ use uuid::Uuid;
 use super::ports::{
     AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
     NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
-    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
+    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
     SolutionRepository, Withdrawal,
 };
 use crate::members::MemberId;
@@ -280,6 +281,10 @@ pub struct InMemorySolutions {
     logged: RefCell<Vec<(MemberId, OffsetDateTime)>>,
     /// Who posted each **Removed** one, and when.
     removed: Vec<(MemberId, OffsetDateTime)>,
+    /// When each **Solution** marked edited last was, by its number.
+    edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
+    /// The **Members** who left the site.
+    departed: Vec<MemberId>,
     hidden: Cell<bool>,
     meanwhile: RefCell<Option<SolutionPosting>>,
     meanwhile_addressing: Cell<Option<Addressing>>,
@@ -330,6 +335,17 @@ impl InMemorySolutions {
         self.removed
             .extend(at.into_iter().map(|posted_at| (member_id, posted_at)));
         self
+    }
+
+    /// Takes the **Member** `member_id` off the site, for an edit.
+    pub fn without_member(mut self, member_id: MemberId) -> Self {
+        self.departed.push(member_id);
+        self
+    }
+
+    /// When the **Solution** numbered `number` was last edited, if it was.
+    pub fn edited_at(&self, number: i64) -> Option<OffsetDateTime> {
+        self.edited_at.borrow().get(&number).copied()
     }
 
     /// Makes every **Solution** it keeps **Hidden**.
@@ -488,6 +504,38 @@ impl SolutionRepository for InMemorySolutions {
             number: i64::try_from(solutions.len()).unwrap_or(i64::MAX),
             fills_site_cap,
         })
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&SolutionText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<SolutionEditing, RepositoryError> {
+        self.check()?;
+        if self.departed.contains(&edited_by) {
+            return Ok(SolutionEditing::NoMember);
+        }
+        let mut solutions = self.solutions.borrow_mut();
+        let theirs = (1..)
+            .zip(solutions.iter_mut())
+            .find(|(kept, (solution, _))| *kept == number && solution.posted_by == edited_by);
+        let Some((_, (solution, _))) = theirs else {
+            return Ok(SolutionEditing::NoSolution);
+        };
+        if self.hidden.get() {
+            return Ok(SolutionEditing::Hidden);
+        }
+        let Some(text) = text else {
+            return Ok(SolutionEditing::Refused);
+        };
+        if solution.text == *text {
+            return Ok(SolutionEditing::Unchanged);
+        }
+        solution.text = text.clone();
+        self.edited_at.borrow_mut().insert(number, edited_at);
+        Ok(SolutionEditing::Edited)
     }
 
     async fn counted_posts(

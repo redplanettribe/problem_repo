@@ -1131,6 +1131,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions/{number}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Solution edits its name, its description and where to use it.
+         * @description The edit form is a plain HTML form that posts here, so every answer but a malformed or
+         *     cross-site request, or a number that is not one, is a `303`. What is sent overwrites what was
+         *     stored, and no earlier version is kept. The Repository is never edited: its host, its path and
+         *     its licence stay as they were when the Solution was posted, whatever the form holds.
+         *
+         *     The checks run in this order, and the first that fails answers; nothing is stored on a refusal.
+         *     Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is
+         *     to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit
+         *     page, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has
+         *     the number: it is `/soluciones/<number>`, which shows the Solution if they may see it and
+         *     renders the `404` page otherwise. The Solution is Hidden: it is its page, with
+         *     `error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the
+         *     code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
+         *     `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`.
+         *
+         *     A saved edit sets `editedAt`, and one that changes nothing sets no date; both are answered the
+         *     Solution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward
+         *     no cap.
+         */
+        post: operations["editSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1277,9 +1314,9 @@ export interface components {
              * @description Where to return the person to once they are logged in, as the code the login page was
              *     given: `publicar`, the form a Member posts a Problem with; `mas-votados`, the list of
              *     Problems ordered by Votes; `problema-<number>`, the page of the Problem with that
-             *     number, written in digits with no leading zero; or `solucion-para-<number>`, the block on
-             *     that page that proposes a Solution. It is a code, never an address. Any other value is
-             *     ignored, never refused. Without one on the list, the destination of the login attempt
+             *     number, written in digits with no leading zero; `solucion-para-<number>`, the block on
+             *     that page that proposes a Solution; or `solucion-<number>`, the page of the Solution with
+             *     that number. It is a code, never an address. Any other value is ignored, never refused. Without one on the list, the destination of the login attempt
              *     this browser's code replaces is kept, else the home page.
              */
             destination?: string | null;
@@ -1815,6 +1852,21 @@ export interface components {
              *     none once they are all gone. Who said it is never sent.
              */
             problems: components["schemas"]["AddressedProblem"][];
+        };
+        /**
+         * @description What the edit form of a Solution posts. The Repository is never edited, so the form has no
+         *     field for it, and one sent all the same is ignored.
+         */
+        SolutionEditForm: {
+            /** @description The description: at most 5,000 characters, once cleaned. */
+            description?: string;
+            /** @description The name: at most 120 characters, once cleaned. */
+            name?: string;
+            /**
+             * @description Where to use it: blank or missing clears it, or an address on a domain name, `https` or
+             *     with no scheme, of at most 200 characters.
+             */
+            where_to_use?: string;
         };
         /** @description What the form "Proponer una Solución", the second step, posts. */
         SolutionForm: {
@@ -3857,6 +3909,69 @@ export interface operations {
                 };
             };
             /** @description No Solution the person asking may see has this number, or it is not a number at all */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    editSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["SolutionEditForm"];
+            };
+        };
+        responses: {
+            /** @description The edit was saved, or changed nothing, and `Location` is the Solution's page with `aviso=editado`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page with an `error`, the Solution's page with an `error`, or `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
             404: {
                 headers: {
                     [name: string]: unknown;

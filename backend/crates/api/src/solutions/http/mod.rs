@@ -1,13 +1,17 @@
-//! The HTTP adapter: the routes of proposing a **Solution** for a **Problem** and of reading
-//! **Solutions**, their request and response DTOs, and where the browser is sent after each form.
+//! The HTTP adapter: the routes of proposing a **Solution** for a **Problem** and of reading and
+//! editing **Solutions**, their request and response DTOs, a **Solution's** address on the site,
+//! and where the browser is sent after each form.
 //!
-//! This layer hands a check and a post to their use cases with `infrastructure`'s adapters and
+//! This layer hands a check, a post and an edit to their use cases with `infrastructure`'s adapters and
 //! calls its read queries; nothing flows the other way.
 
+mod address;
+mod edit_outcome;
 mod proposing_outcome;
 mod requests;
 mod responses;
 mod routes;
 
+pub use address::solution_number_path;
 pub use proposing_outcome::proposing_block_path;
 pub use routes::{routes, solution_routes};

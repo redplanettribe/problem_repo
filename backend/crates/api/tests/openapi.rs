@@ -111,6 +111,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
             "/api/v1/solutions/{number}",
+            "/api/v1/solutions/{number}/edit",
         ]
     );
 }
@@ -444,6 +445,30 @@ fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_re
         edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
         json!({ "$ref": "#/components/schemas/ProblemForm" })
     );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(edit["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn editing_a_solution_takes_its_text_without_the_repository_and_answers_with_a_redirect() {
+    let document = document();
+    let edit = &document["paths"]["/api/v1/solutions/{number}/edit"]["post"];
+
+    assert_eq!(
+        edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
+        json!({ "$ref": "#/components/schemas/SolutionEditForm" })
+    );
+    let mut fields: Vec<&String> =
+        document["components"]["schemas"]["SolutionEditForm"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+    fields.sort_unstable();
+    assert_eq!(fields, ["description", "name", "where_to_use"]);
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {

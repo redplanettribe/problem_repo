@@ -30,6 +30,22 @@ pub struct SolutionForm {
     pub where_to_use: String,
 }
 
+/// What the edit form of a Solution posts. The Repository is never edited, so the form has no
+/// field for it, and one sent all the same is ignored.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SolutionEditForm {
+    /// The name: at most 120 characters, once cleaned.
+    #[serde(default)]
+    pub name: String,
+    /// The description: at most 5,000 characters, once cleaned.
+    #[serde(default)]
+    pub description: String,
+    /// Where to use it: blank or missing clears it, or an address on a domain name, `https` or
+    /// with no scheme, of at most 200 characters.
+    #[serde(default)]
+    pub where_to_use: String,
+}
+
 /// Which **Repository** the second step of proposing is about.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]

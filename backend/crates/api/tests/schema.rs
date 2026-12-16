@@ -1539,10 +1539,14 @@ async fn start_login(pool: &PgPool, destination: &str) -> Result<(), sqlx::Error
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_login_may_lead_to_proposing_a_solution_and_to_every_page_it_did_before(pool: PgPool) {
+async fn a_login_may_lead_to_proposing_a_solution_to_one_and_to_every_page_it_did_before(
+    pool: PgPool,
+) {
     for destination in [
         "solucion-para-12",
         "solucion-para-9223372036854775807",
+        "solucion-12",
+        "solucion-9223372036854775807",
         "publicar",
         "mas-votados",
         "problema-12",
@@ -1555,7 +1559,10 @@ async fn a_login_may_lead_to_proposing_a_solution_and_to_every_page_it_did_befor
         "solucion-para-0",
         "solucion-para-012",
         "solucion-para-12/../x",
-        "solucion-12",
+        "solucion-",
+        "solucion-0",
+        "solucion-012",
+        "solucion-12/../x",
         "https://otro.example/",
     ] {
         assert_eq!(
@@ -1853,21 +1860,26 @@ async fn a_member_erased_by_the_release_before_solutions_is_named_by_nothing_the
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_release_before_solutions_reads_a_login_on_the_way_to_proposing_one(pool: PgPool) {
+async fn the_release_before_solutions_reads_a_login_on_the_way_to_proposing_or_seeing_one(
+    pool: PgPool,
+) {
     // The row must still be read: that release then takes a code it does not know for no
     // destination, as the LoginDestination tests of the `domain` crate show.
-    start_login(&pool, "solucion-para-12").await.unwrap();
+    for destination in ["solucion-para-12", "solucion-12"] {
+        start_login(&pool, destination).await.unwrap();
 
-    let row = sqlx::query(
-        "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
-         FROM login_attempts WHERE token_hash = sha256('solucion-para-12')",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+        let row = sqlx::query(
+            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
+             FROM login_attempts WHERE token_hash = sha256(convert_to($1, 'UTF8'))",
+        )
+        .bind(destination)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
 
-    assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
-    assert_eq!(row.get::<String, _>("destination"), "solucion-para-12");
+        assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
+        assert_eq!(row.get::<String, _>("destination"), destination);
+    }
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search").

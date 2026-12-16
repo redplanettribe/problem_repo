@@ -89,6 +89,15 @@ impl SolutionText {
     pub const fn where_to_use(&self) -> Option<&WhereToUse> {
         self.where_to_use.as_ref()
     }
+
+    /// Whether this text is exactly what is stored as `name`, `description` and `where_to_use`,
+    /// so writing it would change nothing.
+    #[must_use]
+    pub fn is_stored_as(&self, name: &str, description: &str, where_to_use: Option<&str>) -> bool {
+        self.name == name
+            && self.description == description
+            && self.where_to_use().map(WhereToUse::as_str) == where_to_use
+    }
 }
 
 #[cfg(test)]
@@ -168,6 +177,21 @@ mod tests {
             described(&"ñ".repeat(5_001)),
             Err(SolutionError::DescriptionTooLong)
         );
+    }
+
+    #[test]
+    fn a_text_is_stored_as_what_it_cleans_to_and_not_as_anything_else() {
+        let Ok(text) = SolutionText::new(&format!("  {NAME} "), DESCRIPTION, Some("Example.org"))
+        else {
+            panic!("the text keeps every rule");
+        };
+        let address = Some("https://example.org");
+
+        assert!(text.is_stored_as(NAME, DESCRIPTION, address));
+        assert!(!text.is_stored_as("Another name", DESCRIPTION, address));
+        assert!(!text.is_stored_as(NAME, "Another description.", address));
+        assert!(!text.is_stored_as(NAME, DESCRIPTION, None));
+        assert!(!text.is_stored_as(NAME, DESCRIPTION, Some("https://example.org/mapa")));
     }
 
     #[test]

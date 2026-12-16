@@ -3,7 +3,7 @@
 //! the person lands on it once logged in, through the **Login code**, the **Username** and
 //! consent steps. The posting form (spec #202), and the list ordered by **Votes** and one
 //! **Problem's** page, where a person logs in on the way to voting (spec #237); and the
-//! block on that page that proposes a **Solution** (spec #333).
+//! block on that page that proposes a **Solution**, and a **Solution's** own page (spec #333).
 //!
 //! A test walks every step through the router and reads the code its app sent from the
 //! `Recording` sender, never from a log. Time moves by rewriting rows; nothing sleeps.
@@ -186,6 +186,17 @@ async fn a_login_on_the_way_to_propose_a_solution_lands_on_the_block_of_the_prob
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_on_the_way_to_edit_a_solution_lands_on_its_page(pool: PgPool) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    let cookie = ask_for_code(&site, &vecina.email, "&destination=solucion-12").await;
+
+    let returned = type_the_code(&site, &cookie, &vecina.email).await;
+
+    assert_logged_in_at(&returned, "/soluciones/12");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
     let site = Site::new(&pool);
     sqlx::query("INSERT INTO problems (title, description) VALUES ('Falta alumbrado', 'Sin luz.')")
@@ -314,9 +325,15 @@ async fn a_problems_page_with_no_number_as_the_site_writes_it_is_ignored_and_the
 async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
     let site = Site::new(&pool);
 
-    for (index, code) in ["publicar", "mas-votados", "problema-12", "solucion-para-12"]
-        .into_iter()
-        .enumerate()
+    for (index, code) in [
+        "publicar",
+        "mas-votados",
+        "problema-12",
+        "solucion-para-12",
+        "solucion-12",
+    ]
+    .into_iter()
+    .enumerate()
     {
         let email = format!("ana{index}@example.test");
         ask_for_code(&site, &email, &format!("&destination={code}")).await;
@@ -335,7 +352,13 @@ async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
 async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool: PgPool) {
     let site = Site::new(&pool);
 
-    for code in ["publicar", "mas-votados", "problema-12", "solucion-para-12"] {
+    for code in [
+        "publicar",
+        "mas-votados",
+        "problema-12",
+        "solucion-para-12",
+        "solucion-12",
+    ] {
         let on_the_list = post(&site, SEND, None, format!("email=no&destination={code}")).await;
 
         assert_eq!(

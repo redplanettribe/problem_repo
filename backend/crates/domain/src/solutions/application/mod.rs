@@ -5,6 +5,7 @@
 
 mod caps;
 mod check_repository;
+mod edit_solution;
 #[cfg(test)]
 mod fakes;
 mod forget_old_checks;
@@ -18,12 +19,15 @@ mod withdraw_statement;
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
 };
+pub use edit_solution::{
+    EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,
+};
 pub use forget_old_checks::forget_old_checks;
 pub use forget_old_statements::forget_old_statements;
 pub use ports::{
     AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
     NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
-    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionPosting,
+    PublicRepository, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
     SolutionRepository, Withdrawal, WithdrawalRefusal,
 };
 pub use post_solution::{

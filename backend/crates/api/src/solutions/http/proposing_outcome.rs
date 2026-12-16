@@ -136,7 +136,7 @@ pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Respo
 }
 
 /// The code that names the rule of the text what was typed breaks.
-const fn text_refusal_code(error: SolutionError) -> &'static str {
+pub const fn text_refusal_code(error: SolutionError) -> &'static str {
     match error {
         SolutionError::BlankName => "nombre",
         SolutionError::NameTooLong => "nombre-largo",

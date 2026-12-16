@@ -285,6 +285,23 @@ pub enum SolutionPosting {
     NoMember,
 }
 
+/// What became of an edit handed to [`SolutionRepository::edit`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SolutionEditing {
+    /// The text was written over what was stored, and the **Solution** marked edited.
+    Edited,
+    /// Nothing was written: the text is exactly what is stored.
+    Unchanged,
+    /// Nothing was written: what was typed breaks a rule, which the caller knows.
+    Refused,
+    /// Nothing was written: the **Solution** is **Hidden**.
+    Hidden,
+    /// Nothing was written: no **Solution** the **Member** posted has the number.
+    NoSolution,
+    /// Nothing was written: the **Member** left the site.
+    NoMember,
+}
+
 /// Where **Solutions** are kept, with the **Problems** each addresses.
 #[expect(
     async_fn_in_trait,
@@ -316,6 +333,21 @@ pub trait SolutionRepository {
         problem: i64,
         caps: &CapsInForce,
     ) -> Result<SolutionPosting, RepositoryError>;
+
+    /// Writes `text` over the name, the description and **Where to use it** of the **Solution**
+    /// numbered `number`, and marks it edited at `edited_at`, moving its last change too (ADR
+    /// 0022). Its **Repository** stays as the host described it, and no earlier version is kept.
+    ///
+    /// `text` is `None` when what was typed breaks a rule. The checks run in this order, in one
+    /// step that locks the **Solution**, and the first that fails answers: the **Member**
+    /// `edited_by` posted it; it is not **Hidden**; there is a `text`; and it changes something.
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&SolutionText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<SolutionEditing, RepositoryError>;
 
     /// When each **Solution** posted after `after` was posted, across the site and by the
     /// **Member** `member_id`, **Hidden** ones and the records of **Removed** ones included:

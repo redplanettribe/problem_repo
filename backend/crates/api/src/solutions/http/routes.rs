@@ -5,10 +5,10 @@ use axum::{Form, Json};
 use domain::members::{Member, MemberId};
 use domain::problems::{CapReached, PostingCap};
 use domain::solutions::application::{
-    self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, PostSolutionError,
-    PostSolutionRequest, SayItAddressesError, SayItAddressesRequest, SolutionPosted,
-    SolutionRefusal, StatementMade, StatementRefusal, WithdrawStatementError,
-    WithdrawStatementRequest,
+    self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
+    EditSolutionRequest, PostSolutionError, PostSolutionRequest, SayItAddressesError,
+    SayItAddressesRequest, SolutionEdited, SolutionPosted, SolutionRefusal, StatementMade,
+    StatementRefusal, WithdrawStatementError, WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use time::OffsetDateTime;
@@ -16,9 +16,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::proposing_outcome;
-use super::requests::{ProposalParams, RepositoryCheckForm, SolutionForm};
+use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
 use super::responses::{ProblemSolutionsResponse, ProposalResponse, SolutionResponse};
+use super::{edit_outcome, proposing_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
@@ -38,7 +38,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 
 /// The routes of a **Solution** on its own, relative to where `app` nests them.
 pub fn solution_routes() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(read))
+    OpenApiRouter::new()
+        .routes(routes!(read))
+        .routes(routes!(edit_solution))
 }
 
 /// The number a path names a post by, if it is one: both kinds write theirs alike (ADR 0018).
@@ -788,4 +790,150 @@ async fn read(
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
     Ok(Json(SolutionResponse::new(solution, problems)))
+}
+
+/// The logged-in Member who posted a Solution edits its name, its description and where to use it.
+///
+/// The edit form is a plain HTML form that posts here, so every answer but a malformed or
+/// cross-site request, or a number that is not one, is a `303`. What is sent overwrites what was
+/// stored, and no earlier version is kept. The Repository is never edited: its host, its path and
+/// its licence stay as they were when the Solution was posted, whatever the form holds.
+///
+/// The checks run in this order, and the first that fails answers; nothing is stored on a refusal.
+/// Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent is
+/// to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: it is the edit
+/// page, `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has
+/// the number: it is `/soluciones/<number>`, which shows the Solution if they may see it and
+/// renders the `404` page otherwise. The Solution is Hidden: it is its page, with
+/// `error=edicion-oculto`. What was typed breaks a rule of posting: it is the edit page with the
+/// code posting gives: `nombre`, `nombre-largo`, `descripcion`, `descripcion-larga`,
+/// `uso-espacios`, `uso-https`, `uso-credenciales`, `uso-ip`, `uso-dominio` or `uso-largo`.
+///
+/// A saved edit sets `editedAt`, and one that changes nothing sets no date; both are answered the
+/// Solution's page, its slug from the name now stored, with `aviso=editado`. An edit counts toward
+/// no cap.
+#[utoipa::path(
+    post,
+    path = "/{number}/edit",
+    tag = "solutions",
+    operation_id = "editSolution",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    request_body(content = SolutionEditForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The edit was saved, or changed nothing, and `Location` is the \
+                           Solution's page with `aviso=editado`; or it was refused and \
+                           `Location` is the login page, the page that asks to accept the \
+                           Privacy notice, the edit page with an `error`, the Solution's page \
+                           with an `error`, or `/soluciones/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn edit_solution(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<SolutionEditForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = post_number(number).ok_or(AppError::NoSolution)?;
+    // Nobody logged in answers before the body is judged.
+    let Some(CurrentMember(member)) = member else {
+        return Ok(edit_outcome::log_in_first(number));
+    };
+    let Form(form) = form?;
+    let request = EditSolutionRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        number,
+        name: &form.name,
+        description: &form.description,
+        where_to_use: Some(&form.where_to_use),
+    };
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let member_id = member.id();
+    match application::edit_solution(&members, &solutions, request, now).await {
+        Ok(SolutionEdited::Saved(solution)) => {
+            // The number alone, never a text, before or after: no earlier version is kept
+            // anywhere, the logs included (ADR 0022).
+            tracing::info!(%member_id, number, "a Member edited a Solution");
+            Ok(edit_outcome::saved(&solution))
+        }
+        Ok(SolutionEdited::Unchanged(solution)) => Ok(edit_outcome::saved(&solution)),
+        Err(refused) => answer_edit_refused(&state, number, member_id, refused).await,
+    }
+}
+
+/// Logs why an edit of the **Solution** numbered `number` was refused, where it helps, and sends
+/// the browser back.
+async fn answer_edit_refused(
+    state: &AppState,
+    number: i64,
+    member_id: MemberId,
+    refused: EditSolutionError,
+) -> Result<Response, AppError> {
+    match refused {
+        EditSolutionError::ConsentNotCurrent => Ok(edit_outcome::accept_privacy_notice_first()),
+        EditSolutionError::Blocked => {
+            tracing::info!(%member_id, "a Blocked Member's edit of a Solution was refused");
+            at_stored_name(state, number, member_id, edit_outcome::blocked).await
+        }
+        EditSolutionError::NoSolution => Ok(edit_outcome::no_solution(number)),
+        EditSolutionError::Hidden => {
+            at_stored_name(state, number, member_id, edit_outcome::hidden).await
+        }
+        EditSolutionError::Refused(error) => {
+            at_stored_name(state, number, member_id, |number, name| {
+                edit_outcome::refused(number, name, error)
+            })
+            .await
+        }
+        EditSolutionError::NoMember => Ok(edit_outcome::log_in_first(number)),
+        EditSolutionError::Repository(error) => Err(error.into()),
+    }
+}
+
+/// The page of a refused edit, named by the **Solution's** name as stored, which the refusal left
+/// as it was; read as `member_id` sees it, so a **Hidden** Solution of theirs is found. A
+/// **Blocked** Member is refused before the Solution is looked for, so theirs or not, any they may
+/// see names the page. With none, it is the bare number, which renders the `404` page.
+async fn at_stored_name(
+    state: &AppState,
+    number: i64,
+    member_id: MemberId,
+    page: impl FnOnce(i64, &str) -> Response,
+) -> Result<Response, AppError> {
+    let solution = infrastructure::by_number(&state.pool, number, Some(member_id)).await?;
+    Ok(solution.map_or_else(
+        || edit_outcome::no_solution(number),
+        |solution| page(number, &solution.name),
+    ))
 }

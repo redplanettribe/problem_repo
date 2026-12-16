@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE solutions\n                 SET name = $2, description = $3, where_to_use = $4, edited_at = $5,\n                     updated_at = $5\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c019645c8564c248b20a370269024d999dcbaa114850c62604b88979f8b6f292"
+}

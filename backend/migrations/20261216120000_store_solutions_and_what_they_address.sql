@@ -2,7 +2,7 @@
 -- (ADR 0007): the release before this one names its columns in every read and write and never
 -- names these tables. It removes a Problem and erases a Member with plain deletes, so every
 -- reference below says what its rows do then; its list of Reports joins `problems`, so it skips
--- one about a Solution; and it reads the new login destination as none.
+-- one about a Solution; and it reads the new login destinations as none.
 --
 -- The limits of a Solution's text and the shape of its Repository's address are judged in the
 -- `domain` crate; the schema repeats only that a name is not blank, as it does for a Problem's
@@ -197,7 +197,8 @@ CREATE INDEX reports_solution_id_client_received_at_idx
     ON reports (solution_id, client, received_at);
 
 -- A login on the way to proposing a Solution returns to the block that asks for one on the
--- Problem's page (`solucion-para-<number>`, the number written as for `problema-<number>`).
+-- Problem's page (`solucion-para-<number>`, the number written as for `problema-<number>`), and one
+-- on the way to a Solution's own page returns to it (`solucion-<number>`).
 -- Re-created under its own name in one statement, so no moment goes without it.
 ALTER TABLE login_attempts
     -- A wider guarantee is added back under the same name in this statement.
@@ -208,5 +209,5 @@ ALTER TABLE login_attempts
     ADD CONSTRAINT login_attempts_destination_is_known
         CHECK (
             destination IN ('publicar', 'mas-votados')
-            OR destination ~ '^(problema|solucion-para)-[1-9][0-9]{0,18}$'
+            OR destination ~ '^(problema|solucion|solucion-para)-[1-9][0-9]{0,18}$'
         );

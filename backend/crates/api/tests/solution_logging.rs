@@ -1,4 +1,4 @@
-//! What posting a **Solution**, reading it, saying that it addresses another **Problem** and undoing
+//! What posting a **Solution**, reading it, editing it, saying that it addresses another **Problem** and undoing
 //! that leave in the logs, through the router and the same
 //! subscriber the `backend` binary installs, writing to a buffer.
 //!
@@ -71,6 +71,16 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         let read = send(&pool, Method::GET, uri, None).await;
         assert_eq!(read.status, StatusCode::OK);
     }
+    // Edited, refused for its address, and left as it is.
+    let edit = "/api/v1/solutions/1/edit";
+    let edited = "name=Plano&description=Volquetas&where_to_use=ahora.example.org";
+    for form in [
+        edited,
+        &edited.replace("ahora.", "ftp%3A%2F%2Fahora."),
+        edited,
+    ] {
+        press(&pool, &jose, edit, form.to_owned()).await;
+    }
     // Another Repository within the minute is refused by the cap, at both steps.
     let another = filled
         .replace("github.com", "codeberg.org")
@@ -93,12 +103,13 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     press(&pool, &jose, POST, filled).await;
     let say = "/api/v1/problems/3/solutions/1/address";
     press(&pool, &jose, say, String::new()).await;
+    press(&pool, &jose, edit, edited.to_owned()).await;
     drop(guard);
 
     let logged = buffer.text();
     assert_eq!(
         logged.matches("request finished").count(),
-        13,
+        17,
         "every request is logged: {logged}"
     );
     for part in [
@@ -108,11 +119,17 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         "Mapita",
         "Camiones",
         "uso.",
+        "Plano",
+        "plano",
+        "Volquetas",
+        "ahora.",
     ] {
         assert!(!logged.contains(part), "{part}: {logged}");
     }
     for (message, times) in [
         ("a Member posted a Solution", 1),
+        ("a Member edited a Solution", 1),
+        ("a Blocked Member's edit of a Solution was refused", 1),
         ("a Solution was refused by a posting cap", 2),
         ("a Blocked Member's Solution was refused", 1),
         (

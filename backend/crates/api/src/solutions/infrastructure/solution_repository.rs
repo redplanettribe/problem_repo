@@ -2,11 +2,11 @@ use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::CountedPosts;
 use domain::problems::{CapsInForce, StoredPosts};
-use domain::solutions::WhereToUse;
 use domain::solutions::application::{
     AddressStatement, Addressing, ExistingSolution, NewAddressStatement, NewSolution,
-    PublicRepository, SolutionPosting, SolutionRepository, Withdrawal,
+    PublicRepository, SolutionEditing, SolutionPosting, SolutionRepository, Withdrawal,
 };
+use domain::solutions::{SolutionText, WhereToUse};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -17,7 +17,8 @@ use crate::problems;
 
 /// The **Solutions** in Postgres, for the writes a use case makes. A post reads `solutions`
 /// directly, not through `visible_solutions!`, since a **Hidden** one still holds its
-/// **Repository**; a statement is made and withdrawn only about one anyone can see.
+/// **Repository**, and so does an edit, whose poster is told that theirs is **Hidden**; a statement
+/// is made and withdrawn only about one anyone can see.
 pub struct PgSolutionRepository<'a> {
     pool: &'a PgPool,
 }
@@ -98,6 +99,68 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             })
         };
         post.await.map_err(failed("post the Solution"))
+    }
+
+    async fn edit(
+        &self,
+        number: i64,
+        edited_by: MemberId,
+        text: Option<&SolutionText>,
+        edited_at: OffsetDateTime,
+    ) -> Result<SolutionEditing, RepositoryError> {
+        let edit = async {
+            let mut transaction = self.pool.begin().await?;
+            // The Member before the Solution, as every other write of a Member's takes them; one
+            // who just left is answered as one, and not as someone else.
+            if !lock_member(&mut transaction, edited_by).await? {
+                return Ok(SolutionEditing::NoMember);
+            }
+            // Locking the Solution makes a hide, a removal or another edit wait for this one, so
+            // one is never edited once it is Hidden. Someone else's is not locked: it is
+            // answered as no Solution, whoever can see it.
+            let solution = sqlx::query!(
+                r#"SELECT id, name, description, where_to_use, hidden_at IS NOT NULL AS "hidden!"
+                   FROM solutions
+                   WHERE number = $1 AND posted_by = $2
+                   FOR NO KEY UPDATE"#,
+                number,
+                edited_by.as_uuid(),
+            )
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(solution) = solution else {
+                return Ok(SolutionEditing::NoSolution);
+            };
+            if solution.hidden {
+                return Ok(SolutionEditing::Hidden);
+            }
+            let Some(text) = text else {
+                return Ok(SolutionEditing::Refused);
+            };
+            if text.is_stored_as(
+                &solution.name,
+                &solution.description,
+                solution.where_to_use.as_deref(),
+            ) {
+                return Ok(SolutionEditing::Unchanged);
+            }
+            sqlx::query!(
+                "UPDATE solutions
+                 SET name = $2, description = $3, where_to_use = $4, edited_at = $5,
+                     updated_at = $5
+                 WHERE id = $1",
+                solution.id,
+                text.name(),
+                text.description(),
+                text.where_to_use().map(WhereToUse::as_str),
+                edited_at,
+            )
+            .execute(&mut *transaction)
+            .await?;
+            transaction.commit().await?;
+            Ok(SolutionEditing::Edited)
+        };
+        edit.await.map_err(failed("edit the Solution"))
     }
 
     async fn counted_posts(
