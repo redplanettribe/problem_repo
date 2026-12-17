@@ -363,15 +363,23 @@
   },
   "SearchPage": {
     "emptyTitle": "Buscar",
-    "emptyIntro": "Busca entre los Problemas publicados.",
-    "label": "Buscar Problemas",
+    "emptyIntro": "Busca entre los Problemas y las Soluciones publicados.",
+    "label": "Buscar Problemas y Soluciones",
     "placeholder": "Un tema, un barrio…",
     "search": "Buscar",
     "resultsTitle": "Resultados para «{query}»",
     "problems": "Problemas ({count})",
+    "solutions": "Soluciones ({count})",
     "similar": "No encontramos «{query}». Resultados parecidos:",
-    "nothing": "No encontramos nada con «{query}».",
-    "askForIt": "Si es algo que hace falta en tu comunidad, cuéntalo: publicar el Problema es la forma de pedir una Solución.",
+    "noProblem": "Ningún Problema coincide con «{query}».",
+    "noSolution": "Ninguna Solución coincide con «{query}».",
+    "seeSolutions": "Ver {count, plural, one {# Solución} other {# Soluciones}}",
+    "seeProblems": "Ver {count, plural, one {# Problema} other {# Problemas}}",
+    "seeSimilarSolutions": "Ver Soluciones parecidas",
+    "seeSimilarProblems": "Ver Problemas parecidos",
+    "postIt": "Si es un Problema que nadie ha contado, <post>publícalo</post>.",
+    "nothing": "No encontramos ningún Problema ni ninguna Solución con «{query}».",
+    "askForIt": "Si es algo que hace falta en tu comunidad, publica el Problema: desde su página, cualquiera puede proponer una Solución.",
     "post": "Publicar un Problema"
   },
   "PageLinks": {
@@ -397,7 +405,7 @@
     "home": "Ver los Problemas"
   },
   "Header": {
-    "searchLabel": "Buscar Problemas",
+    "searchLabel": "Buscar Problemas y Soluciones",
     "searchPlaceholder": "Buscar…",
     "search": "Buscar",
     "post": "Publicar un Problema",

@@ -55,7 +55,8 @@
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
-# searched for by its poster once before it is Hidden and once after.
+# searched for by its poster once before it is Hidden and once after, and the Solution the run
+# posts once it is posted.
 #
 # Usage: e2e/run.sh <url> <Compose command that reaches the prod and prod-db containers...>
 set -euo pipefail
@@ -150,9 +151,13 @@ expect_field() {
 
 # The search's checks read the words the seed's comments name (backend/seeds/dev.sql): `árboles`
 # typed without its accent, `semafaro` for "Semáforo", a word nothing holds, and `barrio`, which
-# more than 20 Problems hold. None of them is in an address the run opens otherwise, so the
-# check of the log below can tell they were never logged.
-SEARCHED=(arboles semafaro xilofono barrio)
+# more than 20 Problems hold; and of Solutions, `mercado`, held by one of each kind, `decibeles`,
+# held by a Solution alone, `brújula` typed without its accent, `yachay`, the name of a Repository
+# alone, `virtal` for "Fila virtual", and
+# `minka`, which more than 20 Solutions hold and no Problem. None of them is in an address the run
+# opens otherwise but a Solution's slug, so the check of the log below can tell they were never
+# logged.
+SEARCHED=(arboles semafaro xilofono barrio mercado decibeles brujula yachay virtal minka)
 NOINDEX='<meta name="robots" content="noindex, follow"/>'
 NO_WORDS_BOX='<form class="search-page-form"'
 
@@ -174,9 +179,17 @@ open_page /
 home_canonical="$(canonical)"
 [[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
 
-# The page fetched last, /buscar, shows the count "Problemas ($1)" in its line of counts.
-expect_problems_count() {
-    expect_page "<strong>Problemas ($1)</strong>" "count \"Problemas ($1)\""
+# The page fetched last, /buscar for the words $1, shows the line of counts "Problemas ($2) ·
+# Soluciones ($3)", each a link to its kind's results, and marks the one it shows, $4, `problems`
+# or `solutions`. The words are typed as they go in an address.
+expect_search_counts() {
+    local problems="href=\"/buscar?q=$1&amp;tipo=problemas\">Problemas ($2)</a>"
+    local solutions="href=\"/buscar?q=$1&amp;tipo=soluciones\">Soluciones ($3)</a>"
+    case "$4" in
+        problems) problems="aria-current=\"page\" ${problems}" ;;
+        solutions) solutions="aria-current=\"page\" ${solutions}" ;;
+    esac
+    expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
 }
 
 # The page fetched last is the Public page at $1: its line of counts links to both its lists, with
@@ -193,6 +206,14 @@ expect_public_page_counts() {
 # A Public page fetched last shows the sentence $1 in place of a list.
 expect_empty_list() {
     expect_page "<div class=\"public-page-empty\"><p>$1</p>" "sentence \"$1\" in place of a list"
+}
+
+# The page fetched last links to the outside address $1 with the text $2, vouching for nothing.
+expect_outside_link() {
+    local link
+    link="$(grep -oE '<a [^>]*>[^<]*</a>' <<<"${E2E_BODY}" | grep -F " href=\"$1\"" | grep -F ">$2</a>" || true)"
+    [[ -n "${link}" ]] || fail "${E2E_PAGE} shows no link to $1 named \"$2\""
+    [[ "${link}" == *' rel="nofollow ugc noopener"'* ]] || fail "the link to $1 has no rel=\"nofollow ugc noopener\": ${link}"
 }
 
 # Narrows a list of Solutions fetched last to the card of the one at the address $1, named $2.
@@ -212,7 +233,9 @@ fill q arboles
 press
 [[ "${E2E_PAGE}" == "/buscar?q=arboles" ]] || fail "the header's box opened ${E2E_PAGE}, not /buscar?q=arboles"
 expect_page '<h1>Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
-[[ "${E2E_BODY}" =~ \<strong\>Problemas\ \(([1-9][0-9]*)\)\</strong\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
+[[ "${E2E_BODY}" =~ \>Problemas\ \(([1-9][0-9]*)\)\</a\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
+arboles_count="${BASH_REMATCH[1]}"
+expect_search_counts arboles "${arboles_count}" 0 problems
 expect_page '>Árboles caídos que nadie retira</a>' 'card of "Árboles caídos que nadie retira"'
 expect_search_metadata
 read_form q
@@ -232,25 +255,83 @@ check "a typo shows similar Problems under their line, with a count of 0 and no 
 open_page "/buscar?q=semafaro"
 expect_page '<p class="search-similar">No encontramos «semafaro». Resultados parecidos:</p>' 'line "Resultados parecidos"'
 expect_page '>Semáforo apagado en la avenida principal</a>' 'card of "Semáforo apagado en la avenida principal"'
-expect_problems_count 0
+expect_search_counts semafaro 0 0 problems
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Problems"
 expect_search_metadata
 pass
 
-check "a word nothing holds shows the fruitless sentence and a link to /publicar"
-open_page "/buscar?q=xilofono"
-expect_problems_count 0
-look_within '<div class="search-nothing">' '</div>' 'fruitless search'
-expect_page 'No encontramos nada con «xilofono».' 'sentence "No encontramos nada con «xilofono»."'
-expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
+check "a word nothing holds shows the fruitless sentences and a link to /publicar, on either kind"
+for page in "/buscar?q=xilofono" "/buscar?q=xilofono&tipo=soluciones"; do
+    open_page "${page}"
+    kind=problems
+    [[ "${page}" == *soluciones ]] && kind=solutions
+    expect_search_counts xilofono 0 0 "${kind}"
+    look_within '<div class="search-nothing">' '</div>' 'fruitless search'
+    expect_page 'No encontramos ningún Problema ni ninguna Solución con «xilofono».' 'sentence that nothing of either kind holds «xilofono»'
+    expect_page 'publica el Problema: desde su página, cualquiera puede proponer una Solución.' 'sentence that a Solution is proposed from a Problem'
+    expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
+done
 pass
 
-check "/buscar with no words answers 200 with the wide box"
-for page in /buscar "/buscar?q=" "/buscar?q=+++"; do
+check "a word both kinds hold shows both counts as links and opens on the Problems, and tipo=soluciones shows the Solutions as a Public page's cards"
+open_page "/buscar?q=mercado"
+expect_search_counts mercado 1 1 problems
+expect_page '>Baños públicos cerrados en el mercado</a>' 'card of the Problem "Baños públicos cerrados en el mercado"'
+[[ "${E2E_BODY}" != *'class="solution-card"'* ]] || fail "${E2E_PAGE} shows a Solution's card among the Problems"
+open_page "/buscar?q=mercado&tipo=soluciones"
+expect_search_counts mercado 1 1 solutions
+[[ "${E2E_BODY}" != *'class="problem-card"'* ]] || fail "${E2E_PAGE} shows a Problem's card among the Solutions"
+look_within_solution_card /soluciones/20-llaves-del-mercado "Llaves del mercado"
+expect_outside_link https://github.com/minka-ec/llaves-del-mercado github.com/minka-ec/llaves-del-mercado
+expect_page 'Publicada por <a href="/miembros/tendera">tendera</a> el <time' 'line "Publicada por tendera"'
+open_page "/buscar?q=mercado&tipo=problemas"
+expect_search_counts mercado 1 1 problems
+pass
+
+check "a word only Solutions hold opens on them with no tipo, and the Problems' side says so, links to them and invites to post"
+open_page "/buscar?q=decibeles"
+expect_search_counts decibeles 0 1 solutions
+look_within_solution_card /soluciones/12-hora-de-dormir "Hora de dormir"
+open_page "/buscar?q=decibeles&tipo=problemas"
+expect_search_counts decibeles 0 1 problems
+look_within '<div class="search-nothing">' '</div>' 'side of the Problems with none'
+expect_page 'Ningún Problema coincide con «decibeles». <a href="/buscar?q=decibeles&amp;tipo=soluciones">Ver 1 Solución</a>' 'sentence that no Problem matches, linking to the Solution'
+expect_page '<p>Si es un Problema que nadie ha contado, <a href="/publicar">publícalo</a>.</p>' 'invitation to post the Problem'
+pass
+
+check "a word only Problems hold shows on the Solutions' side that none matches and links to the Problems, with no invitation to post"
+open_page "/buscar?q=arboles&tipo=soluciones"
+expect_search_counts arboles "${arboles_count}" 0 solutions
+look_within '<div class="search-nothing">' '</div>' 'side of the Solutions with none'
+expect_page "Ninguna Solución coincide con «arboles». <a href=\"/buscar?q=arboles&amp;tipo=problemas\">Ver ${arboles_count} Problema" 'sentence that no Solution matches, linking to the Problems'
+[[ "${E2E_BODY}" != *'/publicar'* ]] || fail "the Solutions' side of ${E2E_PAGE} invites to post a Problem"
+pass
+
+check "a Solution is found by a word of its description typed without its accent, and by its Repository's name alone"
+open_page "/buscar?q=brujula"
+expect_search_counts brujula 0 1 solutions
+look_within_solution_card /soluciones/11-calles-con-nombre "Calles con nombre"
+open_page "/buscar?q=yachay"
+expect_search_counts yachay 0 1 solutions
+look_within_solution_card /soluciones/8-tareas-sin-conexion "Tareas sin conexión"
+pass
+
+check "a mistyped Solution's name offers similar Solutions, with a count of 0 and no page links"
+open_page "/buscar?q=virtal&tipo=soluciones"
+expect_search_counts virtal 0 0 solutions
+expect_page '<p class="search-similar">No encontramos «virtal». Resultados parecidos:</p>' 'line "Resultados parecidos"'
+look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
+[[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Solutions"
+pass
+
+check "/buscar with no words answers 200 with the wide box, which searches both kinds"
+for page in /buscar "/buscar?q=" "/buscar?q=+++" "/buscar?tipo=soluciones"; do
     open_page "${page}"
     [[ "${E2E_PAGE}" == "${page}" ]] || fail "${page} redirected to ${E2E_PAGE}"
     expect_page '<h1>Buscar</h1>' 'heading "Buscar"'
+    expect_page '<p>Busca entre los Problemas y las Soluciones publicados.</p>' 'sentence "Busca entre los Problemas y las Soluciones publicados."'
     expect_page "${NO_WORDS_BOX}" 'wide search box'
+    expect_page '<label class="visually-hidden" for="search-page-words">Buscar Problemas y Soluciones</label>' 'hidden label "Buscar Problemas y Soluciones"'
     expect_search_metadata
 done
 pass
@@ -262,7 +343,7 @@ first_page="$(card_numbers)"
 [[ "${E2E_BODY}" =~ \<span\ aria-current=\"page\"\>Página\ 1\ de\ ([2-9]|[1-9][0-9]+)\</span\> ]] ||
     fail "${E2E_PAGE} shows no page links; seed the stack with 'just prod-local --seed'"
 last="${BASH_REMATCH[1]}"
-expect_page '<a class="page-links-next" href="/buscar?q=barrio&amp;pagina=2">' '"Siguiente" linking to /buscar?q=barrio&pagina=2'
+expect_page '<a class="page-links-next" href="/buscar?q=barrio&amp;tipo=problemas&amp;pagina=2">' '"Siguiente" linking to /buscar?q=barrio&tipo=problemas&pagina=2'
 open_page "/buscar?q=barrio&pagina=1"
 [[ "$(card_numbers)" == "${first_page}" ]] || fail "${E2E_PAGE} is not the page with no pagina"
 open_page "/buscar?q=barrio&pagina=2"
@@ -270,12 +351,39 @@ second_page="$(card_numbers)"
 [[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no card"
 [[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
     fail "${E2E_PAGE} repeats cards of the first page"
-expect_page '<a class="page-links-previous" href="/buscar?q=barrio">' '"Anterior" linking to /buscar?q=barrio'
+expect_page '<a class="page-links-previous" href="/buscar?q=barrio&amp;tipo=problemas">' '"Anterior" linking to /buscar?q=barrio&tipo=problemas'
+open_page "/buscar?q=barrio&tipo=problemas&pagina=2"
+[[ "$(card_numbers)" == "${second_page}" ]] || fail "${E2E_PAGE} is not the second page of /buscar?q=barrio"
+pass
+
+# The Solutions' cards carry no number of their own, so a page is told apart by their addresses.
+solution_cards() {
+    grep -oE '<article class="solution-card"><h2><a href="/soluciones/[0-9]+-' <<<"${E2E_BODY}" | grep -oE '/[0-9]+-' | tr -d '/-' || true
+}
+
+check "a word more than 20 Solutions hold opens on them with page links that keep the words and the tipo, and its second page other cards"
+open_page "/buscar?q=minka"
+[[ "${E2E_BODY}" =~ \>Soluciones\ \((2[1-9]|[3-9][0-9])\)\</a\> ]] || fail "${E2E_PAGE} counts fewer than 21 Solutions; seed the stack with 'just prod-local --seed'"
+minka_count="${BASH_REMATCH[1]}"
+expect_search_counts minka 0 "${minka_count}" solutions
+first_page="$(solution_cards)"
+[[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") Solutions, not 20"
+expect_page '<span aria-current="page">Página 1 de 2</span>' '"Página 1 de 2"'
+expect_page '<a class="page-links-next" href="/buscar?q=minka&amp;tipo=soluciones&amp;pagina=2">' '"Siguiente" linking to /buscar?q=minka&tipo=soluciones&pagina=2'
+open_page "/buscar?q=minka&tipo=soluciones&pagina=2"
+expect_search_counts minka 0 "${minka_count}" solutions
+second_page="$(solution_cards)"
+[[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no Solution"
+[[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
+    fail "${E2E_PAGE} repeats Solutions of the first page"
+expect_page '<a class="page-links-previous" href="/buscar?q=minka&amp;tipo=soluciones">' '"Anterior" linking to /buscar?q=minka&tipo=soluciones'
 pass
 
 check "a pagina that is not a number from 1, or past the last page, answers 404"
 for page in "/buscar?q=barrio&pagina=0" "/buscar?q=barrio&pagina=abc" "/buscar?q=barrio&pagina=$((last + 1))" \
-    "/buscar?q=semafaro&pagina=2" "/buscar?q=xilofono&pagina=2" "/buscar?pagina=2"; do
+    "/buscar?q=semafaro&pagina=2" "/buscar?q=xilofono&pagina=2" "/buscar?pagina=2" \
+    "/buscar?q=minka&tipo=soluciones&pagina=3" "/buscar?q=minka&tipo=problemas&pagina=2" \
+    "/buscar?q=barrio&tipo=soluciones&pagina=2" "/buscar?q=virtal&tipo=soluciones&pagina=2"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
 done
@@ -300,10 +408,10 @@ for _ in $(seq 10); do
 done
 [[ -n "${received}" ]] || fail "the prod container's log has no \"request received\" line for request ${log_id}"
 [[ "${received}" == *'"uri":"/buscar"'* ]] || fail "the request log does not hold the path /buscar: ${received}"
-# A result's slug holds words of its title, so a browser that opens or prefetches it logs them
-# in a Problem's path; that path is left out, and the word anywhere else fails the check.
+# A result's slug holds words of its title or name, so a browser that opens or prefetches it logs
+# them in a post's path; that path is left out, and the word anywhere else fails the check.
 for word in "${SEARCHED[@]}"; do
-    lines="$(prod_log_lines "${word}" | sed -E 's#"uri":"/problemas/[1-9][0-9]*-[a-z0-9-]*"##' | grep -F "${word}" || true)"
+    lines="$(prod_log_lines "${word}" | sed -E 's#"uri":"/(problemas|soluciones)/[1-9][0-9]*-[a-z0-9-]*"##' | grep -F "${word}" || true)"
     [[ -z "${lines}" ]] || fail "the prod container's log holds the word searched ${word}: ${lines}"
 done
 pass
@@ -429,14 +537,6 @@ SOLUTIONS_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
 # Narrows the page fetched last to the row of the sample Solution whose address is $1.
 look_within_solution() {
     look_within "<li><div class=\"solution-line\"><a class=\"solution-name\" href=\"$1\">" '</li>' "row of the Solution at $1"
-}
-
-# The page fetched last links to the outside address $1 with the text $2, vouching for nothing.
-expect_outside_link() {
-    local link
-    link="$(grep -oE '<a [^>]*>[^<]*</a>' <<<"${E2E_BODY}" | grep -F " href=\"$1\"" | grep -F ">$2</a>" || true)"
-    [[ -n "${link}" ]] || fail "${E2E_PAGE} shows no link to $1 named \"$2\""
-    [[ "${link}" == *' rel="nofollow ugc noopener"'* ]] || fail "the link to $1 has no rel=\"nofollow ugc noopener\": ${link}"
 }
 
 check "a Problem's page lists its Solutions between the line under the description and the links at its foot, the one it was said of first leading"
@@ -1769,6 +1869,17 @@ expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_profile_and_leaving_counts "${public_page}" "1 problema" "1 solución"
 pass
 
+# The run's number is a word of the Solution's name, as of its Problem's title, and of no other.
+check "the posted Solution is found by a word of its name, beside the run's Problem, under tipo=soluciones"
+open_page "/buscar?q=${run}"
+expect_search_counts "${run}" 1 1 problems
+look_within "${CARD[@]}"
+open_page "/buscar?q=${run}&tipo=soluciones"
+expect_search_counts "${run}" 1 1 solutions
+look_within_solution_card "${solution_page}" "${solution_name}"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+pass
+
 check "nobody else sees \"Editar\" or \"Eliminar\" on the Solution's page"
 put_session_aside
 open_page "${solution_page}"
@@ -2170,7 +2281,7 @@ pass
 # The run's number is a word of the title it posted, and of no other Problem's.
 check "its poster finds the Problem they posted by a word of its title, and its pill there sends no desde"
 open_page "/buscar?q=${run}"
-expect_problems_count 1
+expect_search_counts "${run}" 1 1 problems
 look_within "${CARD[@]}"
 expect_page ">${edited_title}</a>" "title of Problem ${number}"
 read_form
@@ -2209,7 +2320,8 @@ pass
 check "a Hidden Problem is found by no search, its poster's included"
 open_page "/buscar?q=${run}"
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "${E2E_PAGE} shows its poster the Hidden Problem ${number}"
-expect_problems_count 0
+# The run's Solution still holds the word, so the page opens on it.
+expect_search_counts "${run}" 0 1 solutions
 pass
 
 check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"

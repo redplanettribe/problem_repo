@@ -4,6 +4,10 @@ import { problemPath, publicPagePath } from "./problems";
 
 /** A Solution as every list shows it: its excerpt, not its whole description. */
 export type SolutionSummary = components["schemas"]["SolutionSummary"];
+/** What a search found: one page of Solutions, the words as the API cleaned them, and whether
+ * they are similar ones rather than matches. */
+export type SolutionSearchResults =
+  components["schemas"]["SolutionSearchResults"];
 /** The second list of a Member's Public page: their Username, their Avatar, one page of the
  * Solutions they posted and how many Problems they did. */
 export type PublicPageSolutions = components["schemas"]["PublicPageSolutions"];
@@ -289,6 +293,29 @@ export async function readSolutionSitemap(): Promise<SolutionSitemap> {
     throw new Error(
       `Listing the sitemap's Solutions answered ${response.status}`,
     );
+  }
+  return data;
+}
+
+/**
+ * Page `page` of the Solutions that hold every word of `words`, best match first, 20 to a page,
+ * or the similar Solutions when none matches exactly. The answer is the same for everyone, so no
+ * session is read. The words travel in the query string, which neither the site's log nor the
+ * API's records.
+ *
+ * Any failure throws, a search that ran out of time included, so the error page renders rather
+ * than a page claiming nothing was found.
+ */
+export async function searchSolutions(
+  words: string,
+  page: number,
+): Promise<SolutionSearchResults> {
+  const { data, response } = await api.GET("/api/v1/solutions/search", {
+    params: { query: { q: words, page } },
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(`Searching Solutions answered ${response.status}`);
   }
   return data;
 }
