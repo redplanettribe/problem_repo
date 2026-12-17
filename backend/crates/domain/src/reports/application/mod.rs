@@ -11,6 +11,4 @@ mod send_report;
 
 pub use forget_old_reports::forget_old_reports;
 pub use ports::{ReportRepository, ReportsCounted};
-pub use send_report::{
-    REPEAT_WINDOW, ReportReceived, ReportedProblem, SendReportError, send_report,
-};
+pub use send_report::{REPEAT_WINDOW, ReportReceived, ReportedPost, SendReportError, send_report};

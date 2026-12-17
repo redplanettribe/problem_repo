@@ -2,7 +2,7 @@
 //! plain text, as the **Login code** email is.
 
 use domain::members::application::OperatorEmail;
-use domain::problems::PostingCap;
+use domain::problems::{PostKind, PostingCap};
 use domain::reports::{Report, ReportCap, ReportReason};
 use time::{Duration, OffsetDateTime, UtcOffset};
 
@@ -26,26 +26,27 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
         },
         OperatorEmail::Report {
             report,
-            problem_number,
-            problem_address,
+            post_number,
+            post_address,
             fills_site_cap,
         } => Written {
-            subject: report_subject(report, *problem_number),
+            subject: report_subject(report, *post_number),
             body: format!(
                 "{}{}",
                 fills_site_cap.map(site_cap_warning).unwrap_or_default(),
-                report_body(report, *problem_number, problem_address)
+                report_body(report, *post_number, post_address)
             ),
             reply_to: report
                 .reply_address()
                 .map(|address| address.as_str().to_owned()),
         },
-        OperatorEmail::PostingCapFilled {
-            cap,
-            problem_number,
-        } => Written {
-            subject: "El sitio llegó a su límite de problemas".to_owned(),
-            body: posting_cap_warning(*cap, *problem_number),
+        OperatorEmail::PostingCapFilled { kind, number, cap } => Written {
+            subject: match kind {
+                PostKind::Problem => "El sitio llegó a su límite de problemas",
+                PostKind::Solution => "El sitio llegó a su límite de soluciones",
+            }
+            .to_owned(),
+            body: posting_cap_warning(*kind, *number, *cap),
             reply_to: None,
         },
         OperatorEmail::UploadCapFilled { cap } => Written {
@@ -70,32 +71,46 @@ fn upload_cap_warning(cap: PostingCap) -> String {
     )
 }
 
-/// Tells the Operator that posting is closed for everyone until the window rolls over, and
-/// what they can do if it is abuse.
-fn posting_cap_warning(cap: PostingCap, problem_number: i64) -> String {
-    format!(
-        "AVISO: con el Problema {problem_number} el sitio llegó a su límite de {limit} \
-         problemas {window}. Nadie puede publicar otro problema hasta que pase ese plazo; \
-         leer y reportar siguen abiertos.\n\
-         \n\
-         Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a un \
-         Miembro con `backend member block`.\n",
-        limit = cap.limit(),
-        window = within(cap.window()),
-    )
+/// Tells the Operator that posting the kind of the post numbered `number` is closed for everyone
+/// until the window rolls over, and what they can do if it is abuse.
+fn posting_cap_warning(kind: PostKind, number: i64, cap: PostingCap) -> String {
+    let limit = cap.limit();
+    let window = within(cap.window());
+    match kind {
+        PostKind::Problem => format!(
+            "AVISO: con el Problema {number} el sitio llegó a su límite de {limit} problemas \
+             {window}. Nadie puede publicar otro problema hasta que pase ese plazo; leer y \
+             reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar un problema con `backend problem hide` y bloquear a \
+             un Miembro con `backend member block`.\n"
+        ),
+        PostKind::Solution => format!(
+            "AVISO: con la Solución {number} el sitio llegó a su límite de {limit} soluciones \
+             {window}. Nadie puede publicar otra solución hasta que pase ese plazo; publicar \
+             problemas, leer y reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar una solución con `backend solution hide` y bloquear \
+             a un Miembro con `backend member block`.\n"
+        ),
+    }
 }
 
-/// The subject names the **Problem** by its number, and puts the personal data reason first
+/// The subject names the post by its kind and number, and puts the personal data reason first
 /// so it stands out in the inbox: it is the one with a legal clock.
-fn report_subject(report: &Report, problem_number: i64) -> String {
+fn report_subject(report: &Report, post_number: i64) -> String {
     let prefix = match report.reason() {
         ReportReason::PersonalData => "[Datos personales] ",
         _ => "",
     };
-    format!("{prefix}Reporte del Problema {problem_number}")
+    let post = match report.post().kind {
+        PostKind::Problem => "del Problema",
+        PostKind::Solution => "de la Solución",
+    };
+    format!("{prefix}Reporte {post} {post_number}")
 }
 
-fn report_body(report: &Report, problem_number: i64, problem_address: &str) -> String {
+fn report_body(report: &Report, post_number: i64, post_address: &str) -> String {
     let reason = reason_as_the_form_asks_it(report.reason());
     let received = received(report.received_at());
     let reply = match report.reply_address() {
@@ -110,12 +125,16 @@ fn report_body(report: &Report, problem_number: i64, problem_address: &str) -> S
     } else {
         report.text()
     };
+    let (post, label) = match report.post().kind {
+        PostKind::Problem => ("el Problema", "Problema"),
+        PostKind::Solution => ("la Solución", "Solución"),
+    };
     format!(
-        "Alguien reportó el Problema {problem_number} de Problem Repository.\n\
+        "Alguien reportó {post} {post_number} de Problem Repository.\n\
          \n\
          Motivo: {reason}\n\
          Recibido: {received}\n\
-         Problema: {problem_address}\n\
+         {label}: {post_address}\n\
          Correo de quien reporta: {reply}\n\
          \n\
          Lo que escribió:\n\
@@ -174,7 +193,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use domain::images::IMAGE_UPLOAD_CAPS;
-    use domain::problems::PostingCaps;
+    use domain::problems::{PostId, PostingCaps};
     use domain::reports::TypedReport;
     use time::macros::datetime;
     use uuid::Uuid;
@@ -184,17 +203,27 @@ mod tests {
     const ADDRESS: &str = "https://problemas.example.test/problemas/12-falta-alumbrado";
 
     fn report_email(reason: &str, text: &str, reply_address: &str) -> OperatorEmail {
+        let problem = PostId::problem(Uuid::nil());
+        report_email_about(problem, ADDRESS, (reason, text, reply_address))
+    }
+
+    /// The email of a **Report** about `post`, numbered 12, whose page is at `address`.
+    fn report_email_about(
+        post: PostId,
+        address: &str,
+        (reason, text, reply_address): (&str, &str, &str),
+    ) -> OperatorEmail {
         let typed = TypedReport {
             reason,
             text,
             reply_address,
         };
         let received_at = datetime!(2026-12-12 14:03:59 -3);
-        let report = Report::new(Uuid::nil(), typed, "203.0.113.7".to_owned(), received_at);
+        let report = Report::new(post, typed, "203.0.113.7".to_owned(), received_at);
         OperatorEmail::Report {
             report: report.unwrap(),
-            problem_number: 12,
-            problem_address: ADDRESS.to_owned(),
+            post_number: 12,
+            post_address: address.to_owned(),
             fills_site_cap: None,
         }
     }
@@ -204,6 +233,35 @@ mod tests {
         let written = write(&report_email("spam", "", ""));
 
         assert_eq!(written.subject, "Reporte del Problema 12");
+    }
+
+    #[test]
+    fn a_report_about_a_solution_names_its_kind_and_its_address() {
+        let solution = PostId::solution(Uuid::nil());
+        let address = "https://problemas.example.test/soluciones/12-mapa-de-la-basura";
+
+        let written = write(&report_email_about(
+            solution,
+            address,
+            ("personal-data", "Sale mi nombre.", ""),
+        ));
+
+        assert_eq!(
+            written.subject,
+            "[Datos personales] Reporte de la Solución 12"
+        );
+        assert_eq!(
+            written.body,
+            "Alguien reportó la Solución 12 de Problem Repository.\n\
+             \n\
+             Motivo: Contiene datos personales míos o de otra persona\n\
+             Recibido: 2026-12-12 17:03 UTC\n\
+             Solución: https://problemas.example.test/soluciones/12-mapa-de-la-basura\n\
+             Correo de quien reporta: no dejó correo, así que no se le puede responder.\n\
+             \n\
+             Lo que escribió:\n\
+             Sale mi nombre.\n"
+        );
     }
 
     #[test]
@@ -282,8 +340,8 @@ mod tests {
     fn filling(cap: ReportCap) -> OperatorEmail {
         let OperatorEmail::Report {
             report,
-            problem_number,
-            problem_address,
+            post_number,
+            post_address,
             ..
         } = report_email("spam", "", "")
         else {
@@ -291,8 +349,8 @@ mod tests {
         };
         OperatorEmail::Report {
             report,
-            problem_number,
-            problem_address,
+            post_number,
+            post_address,
             fills_site_cap: Some(cap),
         }
     }
@@ -337,11 +395,12 @@ mod tests {
 
     #[test]
     fn the_problem_that_fills_the_sites_hourly_posting_cap_warns_that_posting_is_closed() {
-        let [per_hour, _] = PostingCaps::POSTS.site_wide();
+        let [per_hour, _] = PostingCaps::POSTS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::PostingCapFilled {
+            kind: PostKind::Problem,
+            number: 57,
             cap: per_hour,
-            problem_number: 57,
         });
 
         assert_eq!(written.subject, "El sitio llegó a su límite de problemas");
@@ -359,7 +418,7 @@ mod tests {
 
     #[test]
     fn the_upload_that_fills_the_sites_hourly_cap_warns_that_uploading_alone_is_closed() {
-        let [per_hour, _] = IMAGE_UPLOAD_CAPS.site_wide();
+        let [per_hour, _] = IMAGE_UPLOAD_CAPS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::UploadCapFilled { cap: per_hour });
 
@@ -377,7 +436,7 @@ mod tests {
 
     #[test]
     fn the_upload_that_fills_the_sites_daily_cap_names_its_window_in_hours() {
-        let [_, per_day] = IMAGE_UPLOAD_CAPS.site_wide();
+        let [_, per_day] = IMAGE_UPLOAD_CAPS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::UploadCapFilled { cap: per_day });
 
@@ -392,11 +451,12 @@ mod tests {
 
     #[test]
     fn the_problem_that_fills_the_sites_daily_posting_cap_names_its_window_in_hours() {
-        let [_, per_day] = PostingCaps::POSTS.site_wide();
+        let [_, per_day] = PostingCaps::POSTS.site_wide().unwrap();
 
         let written = write(&OperatorEmail::PostingCapFilled {
+            kind: PostKind::Problem,
+            number: 200,
             cap: per_day,
-            problem_number: 200,
         });
 
         assert!(
@@ -407,6 +467,30 @@ mod tests {
             "{}",
             written.body
         );
+    }
+
+    #[test]
+    fn the_solution_that_fills_the_sites_hourly_posting_cap_warns_that_posting_solutions_is_closed()
+    {
+        let [per_hour, _] = PostingCaps::POSTS.site_wide().unwrap();
+
+        let written = write(&OperatorEmail::PostingCapFilled {
+            kind: PostKind::Solution,
+            number: 57,
+            cap: per_hour,
+        });
+
+        assert_eq!(written.subject, "El sitio llegó a su límite de soluciones");
+        assert_eq!(
+            written.body,
+            "AVISO: con la Solución 57 el sitio llegó a su límite de 60 soluciones en una hora. \
+             Nadie puede publicar otra solución hasta que pase ese plazo; publicar problemas, \
+             leer y reportar siguen abiertos.\n\
+             \n\
+             Si es un abuso, puedes ocultar una solución con `backend solution hide` y bloquear \
+             a un Miembro con `backend member block`.\n"
+        );
+        assert_eq!(written.reply_to, None);
     }
 
     #[test]

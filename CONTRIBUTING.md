@@ -123,7 +123,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` starts the stack, loads sample **Problems**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
+`just dev` starts the stack, loads sample **Problems**, **Solutions**, **Members**, **Votes**, **Images** and an **Avatar**, and prints the URL to open; the first run compiles the backend and takes several minutes.
 The [README's command table](README.md#quickstart) explains the everyday recipes, and `just` on its own lists every one.
 
 ### The local database's locale
@@ -135,12 +135,14 @@ Run `just db-reset` once: it erases the local database server with all its data,
 ### Logging in locally
 
 The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
-Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el"; `tendera` posted one; `ciclista` posted none.
+Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el", and three **Solutions**, one of them **Hidden** too; `tendera` posted two **Solutions** and the rest of the **Problems**, more than a page of them; `ciclista` posted nothing.
 `vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
 Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
 They are cleaned from the files in `backend/seeds/pictures/` as an upload is, and written to the image store's volume; the seed logs no upload, so the API still lets her add an **Image** to 2, 4 or 5.
 The sample **Problems** are filed under **Categories** and carry **Tags**: 4 is under three **Categories** and carries six **Tags**, 12 is under "Otro", 16 under none, as a **Problem** from before **Categories** is; "sin respuesta" and "niñez" are carried by several, the **Hidden** 3 carries one of its own, `groseria` is a refused **Tag** and `huecos` is merged into `baches`.
-A database seeded before these states were added keeps its old rows, since the seed updates none but the sample **Problems'** searched words: run `just db-reset` to see them.
+The sample **Solutions** are in every state too: 1 addresses only the **Hidden** **Problem** 3; 2 addresses two **Problems**, with a licence and **Where to use it**; 3 was edited; 4 was posted by nobody; 5 has neither a licence nor **Where to use it**; and 6 is **Hidden**, so only `vecina`, who posted it, sees it.
+**Problem** 1 has three **Solutions** and 5 has none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
+A database seeded before these states were added keeps its old rows, since the seed updates none but the sample **Problems'** searched words, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
 Use Chrome or Firefox: the cookies are `Secure`, which those browsers accept on `http://localhost` and Safari does not.
@@ -152,6 +154,37 @@ In `compose.yaml` the backend's `IMAGE_STORE` is `directory`, and `IMAGE_STORE_D
 `just db-reset` empties it with the database, and `just down` keeps it as it keeps the database.
 `just prod-local` keeps its pictures on a volume of its own, `prod-image-store`, which it empties on every run as it starts its database empty.
 The tests keep pictures in memory and need nothing but Postgres.
+
+### Repositories locally
+
+Posting a **Solution** is to ask GitHub, GitLab.com or Codeberg about its **Repository** ([ADR 0025](docs/adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)); the local stack asks nobody and needs no network.
+In `compose.yaml` the backend's `REPOSITORY_HOSTS` is `sample`, for `just dev` and `just prod-local` alike, and these invented **Repositories** answer in the hosts' place:
+
+| Address | What answers |
+|---|---|
+| `https://github.com/minka-ec/mapa-basura` | A public **Repository**, licence `AGPL-3.0` |
+| `https://github.com/minka-ec/farmacias-de-turno` | A public **Repository** with no licence |
+| `https://github.com/minka-ec/alertas-de-lluvia` | A public **Repository**, licence `MIT`; its old name, `minka-ec/lluvia-quito`, answers the same |
+| `https://gitlab.com/minka-ec/salud/turnos-medicos` | A public **Repository** in a subgroup, licence `Apache-2.0` |
+| `https://codeberg.org/minka-ec/cortes-de-agua` | A public **Repository** with no licence, as Codeberg reports none |
+| `https://github.com/minka-ec/sin-respuesta`, and the same path on the other two hosts | The host could not answer |
+| `https://github.com/minka-ec/limite-agotado`, and the same path on the other two hosts | The host is not asked, as while its limit is spent: the **Member** reads the same, and the check does not count |
+| `https://github.com/minka-ec/no-existe`, and any other address | There is no public **Repository** there |
+
+The public ones above are no **Solution** of the seed, so each can be posted.
+These are the sample **Solutions**' own, so giving one on a **Problem** it does not address leads to the confirmation that it does too:
+
+| Address | The sample **Solution** |
+|---|---|
+| `https://github.com/minka-ec/cuaderno-de-feria` | 1, licence `MIT` |
+| `https://github.com/minka-ec/buses-en-vivo` | 2, licence `AGPL-3.0` |
+| `https://gitlab.com/minka-ec/movilidad/paradas` | 3, in a subgroup, licence `GPL-3.0` |
+| `https://codeberg.org/minka-ec/rutas-a-pie` | 4, with no licence |
+| `https://github.com/minka-ec/fila-virtual` | 5, with no licence |
+| `https://github.com/minka-ec/baches-a-la-vista` | 6, licence `Apache-2.0`; it is **Hidden**, so it is refused as not available on the site |
+
+The other value is `live`, for the real hosts; it is the default, so production does not set the variable, and any value but these two stops the backend at start.
+No check asks a real host: the tests of `live` ask a server on your machine, which plays back the answers recorded in `backend/crates/api/tests/hosts/`.
 
 Before you open a pull request, run:
 

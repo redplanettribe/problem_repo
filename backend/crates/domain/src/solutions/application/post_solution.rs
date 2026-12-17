@@ -1,0 +1,773 @@
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::ports::{
+    ExistingSolution, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
+    RepositoryCheckRepository, SolutionPosting, SolutionRepository,
+};
+use crate::members::application::{
+    MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
+};
+use crate::members::{Member, MemberId};
+use crate::problems::{CapReached, PostKind, PostingCap, PostingCaps, REPEAT_WINDOW};
+use crate::solutions::{CHECK_USABLE_FOR, RepositoryAddress, SolutionError, SolutionText};
+
+/// A **Member** posting a **Solution** for a **Problem**, the second step of proposing it.
+#[derive(Debug, Clone, Copy)]
+pub struct PostSolutionRequest<'a> {
+    /// The **Member** who posts it, logged in.
+    pub member: &'a Member,
+    /// The version of the **Privacy notice** in force.
+    pub consent_version: u32,
+    /// The id the new **Solution** takes, issued by the caller.
+    pub id: Uuid,
+    /// The public number of the **Problem** it addresses (ADR 0018).
+    pub number: i64,
+    /// The address of its **Repository**, which only finds the **Member's** check of it: every
+    /// fact stored is the check's.
+    pub repository: &'a str,
+    /// The name, as typed.
+    pub name: &'a str,
+    /// The description, as typed.
+    pub description: &'a str,
+    /// **Where to use it**, as typed, if the form had one.
+    pub where_to_use: Option<&'a str>,
+}
+
+/// What became of a post that was not refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SolutionPosted {
+    /// The **Solution** numbered `number` was stored, and that it addresses `problem`.
+    Stored {
+        /// The **Problem** it was posted for.
+        problem: ProposalProblem,
+        /// The public number it took, its own and not the **Problem's**.
+        number: i64,
+        /// The site-wide cap it filled, if it filled one: posting **Solutions** is closed for
+        /// everyone until the window rolls over, and the **Operator** was told.
+        fills_site_cap: Option<PostingCap>,
+    },
+    /// The **Member** posted the same **Repository** for `problem` within the
+    /// [`REPEAT_WINDOW`], and it is not **Hidden**; nothing was stored.
+    Repeat {
+        /// The **Problem** it was posted for.
+        problem: ProposalProblem,
+    },
+}
+
+/// Why a **Solution** was not posted, when the **Member** and the **Problem** allow it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SolutionRefusal {
+    /// The **Member** has no check of the **Repository** from the last hour that found it
+    /// public, so they must take the first step again.
+    #[error("the Member has no usable check of the Repository")]
+    NoUsableCheck,
+    /// What was typed breaks a rule of the text. The **Repository** is the one checked.
+    #[error("the text of the Solution breaks a rule")]
+    Text {
+        /// The **Repository** the second step is shown again for.
+        repository: PublicRepository,
+        /// The rule broken.
+        #[source]
+        error: SolutionError,
+    },
+    /// The **Repository** is the **Solution** with this number, which already addresses the
+    /// **Problem**.
+    #[error("the Solution already addresses the Problem")]
+    AlreadyAddresses(i64),
+    /// The **Repository** is a **Solution** that does not address the **Problem** yet, which
+    /// the second step may offer to say.
+    #[error("the Repository is a Solution already")]
+    AlreadyASolution(PublicRepository),
+    /// The **Repository** is a **Hidden** **Solution**, its poster told no more than anyone.
+    #[error("the Repository is a Hidden Solution")]
+    Hidden,
+    /// A cap on posting **Solutions**, of the whole site or of the **Member**, is reached
+    /// (ADR 0019).
+    #[error("a posting cap is reached")]
+    CapReached(CapReached),
+}
+
+/// Why a **Solution** was not posted. Nothing was stored.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PostSolutionError {
+    /// The **Member's** consent is to an older **Privacy notice**, which they must accept
+    /// again first (ADR 0014).
+    #[error("the Member's consent is to an older Privacy notice")]
+    ConsentNotCurrent,
+    /// The **Member** is **Blocked** (ADR 0020).
+    #[error("the Member is Blocked")]
+    Blocked,
+    /// No **Problem** anyone can see has the number, as when it became **Hidden** or **Removed**
+    /// between the two steps.
+    #[error("no Problem anyone can see has the number")]
+    NoProblem,
+    /// The **Solution** may not be posted for `problem`.
+    #[error("the Solution may not be posted")]
+    Refused {
+        /// The **Problem** it was proposed for.
+        problem: ProposalProblem,
+        /// Why not.
+        #[source]
+        refusal: SolutionRefusal,
+    },
+    /// The **Member** left the site meanwhile.
+    #[error("the Member left the site")]
+    NoMember,
+    /// Storage failed.
+    #[error(transparent)]
+    Repository(#[from] RepositoryError),
+}
+
+/// Posts, at `now`, the **Solution** a **Member** proposes for a **Problem**, with the statement
+/// that it addresses it (spec #333, "Proposing, step by step"; ADR 0025). No host is asked: the
+/// **Member's** check of the first step answers for the **Repository**.
+///
+/// The checks run in this order, and the first that fails answers: the Member's consent is to
+/// the Privacy notice in force; they may write, as [`may_write`] answers; a **Problem** anyone
+/// can see has the number; the Member checked the Repository within [`CHECK_USABLE_FOR`] and it
+/// was public; it is no **Solution** already; what they typed keeps the rules of
+/// [`SolutionText`]; and no cap of [`PostingCaps::POSTS`] is reached, counted from the
+/// **Solutions** and the records of **Removed** ones, apart from **Problems** (ADR 0019).
+///
+/// A Repository the same Member posted for the same Problem within the [`REPEAT_WINDOW`] is
+/// answered as [`SolutionPosted::Repeat`], whatever the text, and even when the check it was
+/// posted with has lapsed since.
+///
+/// The Solution that fills a site-wide cap is stored, and the **Operator** is emailed; a failed
+/// email changes nothing, since the Solution is posted whether or not they hear of it.
+///
+/// # Errors
+///
+/// [`PostSolutionError`], naming the first check that failed, or that the Member left the site
+/// meanwhile, or that storage failed.
+pub async fn post_solution<M, C, S, O>(
+    members: &M,
+    checks: &C,
+    solutions: &S,
+    operator: &O,
+    request: PostSolutionRequest<'_>,
+    now: OffsetDateTime,
+) -> Result<SolutionPosted, PostSolutionError>
+where
+    M: MemberRepository,
+    C: RepositoryCheckRepository,
+    S: SolutionRepository,
+    O: OperatorEmailSender,
+{
+    let member = request.member;
+    if !member.consent_is_current(request.consent_version) {
+        return Err(PostSolutionError::ConsentNotCurrent);
+    }
+    if !may_write(members, member.id(), now).await? {
+        return Err(PostSolutionError::Blocked);
+    }
+    let problem = checks
+        .visible_problem(request.number)
+        .await?
+        .ok_or(PostSolutionError::NoProblem)?;
+    let Some(check) = check_of(checks, &request, now).await? else {
+        return refused(problem, SolutionRefusal::NoUsableCheck);
+    };
+    let repository = check.repository;
+    let existing = solutions
+        .with_repository(&repository, problem.number)
+        .await?;
+    let lapsed = now - check.checked_at >= CHECK_USABLE_FOR;
+    match existing {
+        Some(existing) if is_repeat(&existing, member.id(), now) => {
+            return Ok(SolutionPosted::Repeat { problem });
+        }
+        _ if lapsed => return refused(problem, SolutionRefusal::NoUsableCheck),
+        Some(existing) => return refused(problem, already(&existing, repository)),
+        None => {}
+    }
+    let text = match SolutionText::new(request.name, request.description, request.where_to_use) {
+        Ok(text) => text,
+        Err(error) => return refused(problem, SolutionRefusal::Text { repository, error }),
+    };
+    let solution = NewSolution {
+        id: request.id,
+        repository,
+        text,
+        posted_by: member.id(),
+        posted_at: now,
+    };
+    let caps = PostingCaps::POSTS.in_force(member.consented_at(), now);
+    match solutions.post(&solution, problem.number, &caps).await? {
+        SolutionPosting::Posted {
+            number,
+            fills_site_cap,
+        } => {
+            if let Some(cap) = fills_site_cap {
+                let email = OperatorEmail::PostingCapFilled {
+                    kind: PostKind::Solution,
+                    number,
+                    cap,
+                };
+                // A failed email fails nothing: the sender logged why, and the Solution stands.
+                let _ = operator.tell_operator(&email).await;
+            }
+            Ok(SolutionPosted::Stored {
+                problem,
+                number,
+                fills_site_cap,
+            })
+        }
+        // Another post of the Repository was stored since it was looked for.
+        SolutionPosting::AlreadyASolution(existing) if is_repeat(&existing, member.id(), now) => {
+            Ok(SolutionPosted::Repeat { problem })
+        }
+        SolutionPosting::AlreadyASolution(existing) => {
+            refused(problem, already(&existing, solution.repository))
+        }
+        SolutionPosting::CapReached(reached) => {
+            refused(problem, SolutionRefusal::CapReached(reached))
+        }
+        SolutionPosting::NoProblem => Err(PostSolutionError::NoProblem),
+        SolutionPosting::NoMember => Err(PostSolutionError::NoMember),
+    }
+}
+
+/// The **Member's** latest check that found the **Repository** of `request` public, as far back
+/// as a post repeated now may have used one.
+async fn check_of<C: RepositoryCheckRepository>(
+    checks: &C,
+    request: &PostSolutionRequest<'_>,
+    now: OffsetDateTime,
+) -> Result<Option<PublicCheck>, RepositoryError> {
+    let Ok(address) = RepositoryAddress::new(request.repository) else {
+        return Ok(None);
+    };
+    let after = now - CHECK_USABLE_FOR - REPEAT_WINDOW;
+    checks
+        .latest_public(request.member.id(), &address, after)
+        .await
+}
+
+/// Whether posting what is already `existing` is `member_id` sending the same form twice: they
+/// just said themselves that it addresses the **Problem**. A **Hidden** one is never a repeat,
+/// since its poster would be told it is on the site.
+fn is_repeat(existing: &ExistingSolution, member_id: MemberId, now: OffsetDateTime) -> bool {
+    !existing.hidden
+        && existing
+            .statement
+            .is_some_and(|statement| statement.is_repeated_by(member_id, now))
+}
+
+/// Why `repository`, which is already `existing`, is not posted again.
+fn already(existing: &ExistingSolution, repository: PublicRepository) -> SolutionRefusal {
+    if existing.hidden {
+        SolutionRefusal::Hidden
+    } else if existing.statement.is_some() {
+        SolutionRefusal::AlreadyAddresses(existing.number)
+    } else {
+        SolutionRefusal::AlreadyASolution(repository)
+    }
+}
+
+fn refused(
+    problem: ProposalProblem,
+    refusal: SolutionRefusal,
+) -> Result<SolutionPosted, PostSolutionError> {
+    Err(PostSolutionError::Refused { problem, refusal })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use pollster::block_on;
+    use time::Duration;
+
+    use super::super::fakes::{InMemoryChecks, InMemorySolutions};
+    use super::*;
+    use crate::members::Block;
+    use crate::members::application::fakes::{
+        InMemoryMembers, InMemoryOperator, NOW, address, member,
+    };
+    use crate::problems::Wait;
+    use crate::reports::ReportReason;
+    use crate::solutions::{AddressStatement, RepositoryHost};
+
+    /// The version of the **Privacy notice** the fake **Members** consented to.
+    const IN_FORCE: u32 = 1;
+    const SOLUTION_ID: Uuid = Uuid::from_u128(9);
+
+    fn ana() -> Member {
+        member(1, "ana")
+    }
+
+    fn beto() -> Member {
+        member(2, "beto")
+    }
+
+    fn site() -> InMemoryMembers {
+        InMemoryMembers::default().with_login(&address("ana"), &ana())
+    }
+
+    fn blocked_ana() -> InMemoryMembers {
+        let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
+        site().with_block(&address("ana"), block)
+    }
+
+    fn the_problem() -> ProposalProblem {
+        ProposalProblem {
+            number: 1,
+            title: "No pharmacy opens at night".to_owned(),
+        }
+    }
+
+    fn repository() -> PublicRepository {
+        PublicRepository {
+            host: RepositoryHost::GitHub,
+            host_repository_id: 42,
+            path: "Ana/mapa".to_owned(),
+            licence: Some("MIT".to_owned()),
+        }
+    }
+
+    /// The **Problems** numbered 1 and 2, and no check.
+    fn no_checks() -> InMemoryChecks {
+        InMemoryChecks::default()
+            .with_problem(1, &the_problem().title)
+            .with_problem(2, "The park has no light")
+    }
+
+    /// The same, and Ana's check of [`repository`] asked for `ago`.
+    fn checked(ago: Duration) -> InMemoryChecks {
+        no_checks().with_public(ana().id(), &repository(), NOW - ago)
+    }
+
+    fn just_checked() -> InMemoryChecks {
+        checked(Duration::minutes(5))
+    }
+
+    /// Ana posting the **Repository** she checked for the **Problem** numbered 1.
+    fn request(ana: &Member) -> PostSolutionRequest<'_> {
+        PostSolutionRequest {
+            member: ana,
+            consent_version: IN_FORCE,
+            id: SOLUTION_ID,
+            number: 1,
+            repository: "https://github.com/ana/mapa",
+            name: " Mapa  de farmacias ",
+            description: "Shows which pharmacy is open tonight.",
+            where_to_use: Some("mapa.example.org"),
+        }
+    }
+
+    /// The **Solution** [`request`] leaves, posted by `posted_by` at `posted_at`.
+    fn solution(posted_by: &Member, posted_at: OffsetDateTime) -> NewSolution {
+        NewSolution {
+            id: SOLUTION_ID,
+            repository: repository(),
+            text: SolutionText::new(
+                "Mapa de farmacias",
+                "Shows which pharmacy is open tonight.",
+                Some("https://mapa.example.org"),
+            )
+            .unwrap(),
+            posted_by: posted_by.id(),
+            posted_at,
+        }
+    }
+
+    fn post(
+        members: &InMemoryMembers,
+        checks: &InMemoryChecks,
+        solutions: &InMemorySolutions,
+        request: PostSolutionRequest<'_>,
+    ) -> Result<SolutionPosted, PostSolutionError> {
+        let operator = InMemoryOperator::default();
+        post_telling(members, checks, solutions, &operator, request, NOW)
+    }
+
+    /// The same at `now`, telling `operator` what they should hear of.
+    fn post_telling(
+        members: &InMemoryMembers,
+        checks: &InMemoryChecks,
+        solutions: &InMemorySolutions,
+        operator: &InMemoryOperator,
+        request: PostSolutionRequest<'_>,
+        now: OffsetDateTime,
+    ) -> Result<SolutionPosted, PostSolutionError> {
+        block_on(post_solution(
+            members, checks, solutions, operator, request, now,
+        ))
+    }
+
+    fn refused_with(refusal: SolutionRefusal) -> Result<SolutionPosted, PostSolutionError> {
+        Err(PostSolutionError::Refused {
+            problem: the_problem(),
+            refusal,
+        })
+    }
+
+    fn repeat() -> Result<SolutionPosted, PostSolutionError> {
+        Ok(SolutionPosted::Repeat {
+            problem: the_problem(),
+        })
+    }
+
+    #[test]
+    fn a_solution_is_stored_with_its_problem_its_text_cleaned_and_its_repository_the_checks() {
+        let ana = ana();
+        let solutions = InMemorySolutions::default();
+
+        let posted = post(&site(), &just_checked(), &solutions, request(&ana));
+
+        assert_eq!(
+            posted,
+            Ok(SolutionPosted::Stored {
+                problem: the_problem(),
+                number: 1,
+                fills_site_cap: None,
+            })
+        );
+        assert_eq!(solutions.solutions(), [(solution(&ana, NOW), vec![1])]);
+    }
+
+    /// Everything is wrong at first, and each step puts right what the one before was refused
+    /// for, so each refusal wins over all that come after it.
+    #[test]
+    fn the_first_check_that_fails_answers_and_nothing_is_stored() {
+        let ana = ana();
+        let everything_wrong = PostSolutionRequest {
+            consent_version: IN_FORCE + 1,
+            number: 3,
+            name: " ",
+            ..request(&ana)
+        };
+        let consented = PostSolutionRequest {
+            consent_version: IN_FORCE,
+            ..everything_wrong
+        };
+        let on_a_problem = PostSolutionRequest {
+            number: 1,
+            ..consented
+        };
+
+        for (members, checks, request, expected) in [
+            (
+                blocked_ana(),
+                no_checks(),
+                everything_wrong,
+                Err(PostSolutionError::ConsentNotCurrent),
+            ),
+            (
+                blocked_ana(),
+                no_checks(),
+                consented,
+                Err(PostSolutionError::Blocked),
+            ),
+            (
+                site(),
+                no_checks(),
+                consented,
+                Err(PostSolutionError::NoProblem),
+            ),
+            (
+                site(),
+                no_checks(),
+                on_a_problem,
+                refused_with(SolutionRefusal::NoUsableCheck),
+            ),
+            (
+                site(),
+                just_checked(),
+                on_a_problem,
+                refused_with(SolutionRefusal::Text {
+                    repository: repository(),
+                    error: SolutionError::BlankName,
+                }),
+            ),
+        ] {
+            let solutions = InMemorySolutions::default();
+
+            assert_eq!(post(&members, &checks, &solutions, request), expected);
+            assert_eq!(solutions.solutions(), [], "{expected:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_members_own_check_of_the_last_hour_serves() {
+        let ana = ana();
+        let beto_checked = no_checks().with_public(beto().id(), &repository(), NOW);
+        let found_nothing = no_checks().with_checks_at(ana.id(), [NOW]);
+        for checks in [beto_checked, found_nothing, checked(Duration::hours(1))] {
+            let solutions = InMemorySolutions::default();
+
+            let posted = post(&site(), &checks, &solutions, request(&ana));
+
+            assert_eq!(posted, refused_with(SolutionRefusal::NoUsableCheck));
+            assert_eq!(solutions.solutions(), []);
+        }
+        let last_moment = checked(Duration::hours(1) - Duration::SECOND);
+        let posted = post(
+            &site(),
+            &last_moment,
+            &InMemorySolutions::default(),
+            request(&ana),
+        );
+        assert!(posted.is_ok(), "{posted:?}");
+    }
+
+    #[test]
+    fn a_form_whose_repository_is_no_address_has_no_check() {
+        let ana = ana();
+        let typed = PostSolutionRequest {
+            repository: "",
+            ..request(&ana)
+        };
+
+        let posted = post(
+            &site(),
+            &just_checked(),
+            &InMemorySolutions::default(),
+            typed,
+        );
+
+        assert_eq!(posted, refused_with(SolutionRefusal::NoUsableCheck));
+    }
+
+    #[test]
+    fn a_repeat_within_10_minutes_is_a_success_and_stores_nothing_more() {
+        let ana = ana();
+        let moments_ago = NOW - (Duration::minutes(10) - Duration::SECOND);
+        let solutions = InMemorySolutions::default().with_solution(solution(&ana, moments_ago), 1);
+
+        // The second check lapsed between the two posts.
+        for checks in [just_checked(), checked(Duration::minutes(69))] {
+            assert_eq!(post(&site(), &checks, &solutions, request(&ana)), repeat());
+        }
+
+        assert_eq!(solutions.solutions().len(), 1);
+    }
+
+    #[test]
+    fn a_repository_that_is_a_solution_already_is_not_posted_again() {
+        let ana = ana();
+        let long_ago = NOW - Duration::minutes(10);
+        let already_addresses = || refused_with(SolutionRefusal::AlreadyAddresses(1));
+        let on_the_site = |posted_by: &Member, posted_at, problem| {
+            InMemorySolutions::default().with_solution(solution(posted_by, posted_at), problem)
+        };
+        for (solutions, expected) in [
+            (on_the_site(&ana, long_ago, 1), already_addresses()),
+            (on_the_site(&beto(), NOW, 1), already_addresses()),
+            (
+                on_the_site(&ana, NOW, 2),
+                refused_with(SolutionRefusal::AlreadyASolution(repository())),
+            ),
+            (
+                on_the_site(&ana, NOW, 1).all_hidden(),
+                refused_with(SolutionRefusal::Hidden),
+            ),
+        ] {
+            assert_eq!(
+                post(&site(), &just_checked(), &solutions, request(&ana)),
+                expected
+            );
+            assert_eq!(solutions.solutions().len(), 1);
+        }
+    }
+
+    #[test]
+    fn what_changes_on_the_site_while_it_is_posted_answers_as_if_it_had_been_so_before() {
+        let ana = ana();
+        let stored = |posted_by: &Member| {
+            SolutionPosting::AlreadyASolution(ExistingSolution {
+                number: 1,
+                hidden: false,
+                statement: Some(AddressStatement {
+                    said_by: Some(posted_by.id()),
+                    said_at: NOW,
+                }),
+            })
+        };
+        for (meanwhile, expected) in [
+            (
+                SolutionPosting::NoProblem,
+                Err(PostSolutionError::NoProblem),
+            ),
+            (SolutionPosting::NoMember, Err(PostSolutionError::NoMember)),
+            (stored(&ana), repeat()),
+            (
+                stored(&beto()),
+                refused_with(SolutionRefusal::AlreadyAddresses(1)),
+            ),
+        ] {
+            let solutions = InMemorySolutions::default().meanwhile(meanwhile);
+
+            assert_eq!(
+                post(&site(), &just_checked(), &solutions, request(&ana)),
+                expected
+            );
+            assert_eq!(solutions.solutions(), []);
+        }
+    }
+
+    /// What becomes of Ana's post at `now`, when **Solutions** since **Removed** were posted at
+    /// each moment of `by_ana` and, by another **Member**, of `by_beto`.
+    fn post_after(
+        by_ana: &[OffsetDateTime],
+        by_beto: &[OffsetDateTime],
+        operator: &InMemoryOperator,
+        now: OffsetDateTime,
+    ) -> Result<SolutionPosted, PostSolutionError> {
+        let ana = ana();
+        let checks = no_checks().with_public(ana.id(), &repository(), now);
+        let solutions = InMemorySolutions::default()
+            .with_removed_at(ana.id(), by_ana.iter().copied())
+            .with_removed_at(beto().id(), by_beto.iter().copied());
+
+        let posted = post_telling(&site(), &checks, &solutions, operator, request(&ana), now);
+
+        // All or nothing: a refused post leaves no Solution.
+        assert_eq!(solutions.solutions().len(), usize::from(posted.is_ok()));
+        posted
+    }
+
+    /// `count` moments before `now`, `apart` from each other, the latest `apart` ago.
+    fn before(now: OffsetDateTime, count: i32, apart: Duration) -> Vec<OffsetDateTime> {
+        (1..=count).map(|n| now - apart * n).collect()
+    }
+
+    /// A moment past Ana's first day, which started at [`NOW`].
+    fn settled() -> OffsetDateTime {
+        NOW + Duration::days(30)
+    }
+
+    #[test]
+    fn the_last_solution_each_of_a_members_caps_allows_is_posted_and_the_next_refused() {
+        let first_day = NOW + Duration::hours(6);
+        for (now, last_allowed, first_refused, reached) in [
+            (
+                settled(),
+                vec![settled() - Duration::minutes(1)],
+                vec![settled() - Duration::seconds(59)],
+                CapReached::PerMinute(Wait::Minutes(1)),
+            ),
+            (
+                settled(),
+                before(settled(), 4, Duration::HOUR),
+                before(settled(), 5, Duration::HOUR),
+                CapReached::PerDay(Wait::Hours(19)),
+            ),
+            // The first day ends in 18 hours, before the oldest leaves the day in 22.
+            (
+                first_day,
+                before(first_day, 1, Duration::HOUR),
+                before(first_day, 2, Duration::HOUR),
+                CapReached::FirstDay(Wait::Hours(18)),
+            ),
+        ] {
+            let operator = InMemoryOperator::default();
+
+            let allowed = post_after(&last_allowed, &[], &operator, now);
+            let refused = post_after(&first_refused, &[], &operator, now);
+
+            assert!(allowed.is_ok(), "{reached:?}: {allowed:?}");
+            assert_eq!(refused, refused_with(SolutionRefusal::CapReached(reached)));
+            assert_eq!(operator.told(), [], "{reached:?}");
+        }
+    }
+
+    #[test]
+    fn the_solution_that_fills_a_site_wide_cap_is_posted_the_operator_told_and_the_next_refused() {
+        let now = settled();
+        for (limit, window, ago, wait) in [
+            (
+                60,
+                Duration::hours(1),
+                Duration::minutes(20),
+                Wait::Minutes(40),
+            ),
+            (200, Duration::days(1), Duration::hours(3), Wait::Hours(21)),
+        ] {
+            let operator = InMemoryOperator::default();
+            let mut by_beto = vec![now - ago; limit - 1];
+
+            let filling = post_after(&[], &by_beto, &operator, now);
+            by_beto.push(now - ago);
+            let next = post_after(&[], &by_beto, &operator, now);
+
+            let Ok(SolutionPosted::Stored {
+                number,
+                fills_site_cap: Some(cap),
+                ..
+            }) = filling
+            else {
+                panic!("the last one was not stored filling the cap: {filling:?}");
+            };
+            assert_eq!(usize::try_from(cap.limit()), Ok(limit));
+            assert_eq!(cap.window(), window);
+            assert_eq!(
+                operator.told(),
+                [OperatorEmail::PostingCapFilled {
+                    kind: PostKind::Solution,
+                    number,
+                    cap,
+                }]
+            );
+            let closed = CapReached::SiteWide(wait);
+            assert_eq!(next, refused_with(SolutionRefusal::CapReached(closed)));
+        }
+    }
+
+    #[test]
+    fn a_failed_email_to_the_operator_leaves_the_solution_posted() {
+        let operator = InMemoryOperator::default();
+        operator.fail();
+
+        let posted = post_after(
+            &[],
+            &[settled() - Duration::MINUTE; 59],
+            &operator,
+            settled(),
+        );
+
+        assert!(posted.is_ok(), "{posted:?}");
+    }
+
+    #[test]
+    fn a_reached_cap_answers_after_what_is_on_the_site_already_and_the_rules_of_the_text() {
+        let ana = ana();
+        let at_the_cap = || {
+            InMemorySolutions::default().with_removed_at(ana.id(), before(NOW, 2, Duration::HOUR))
+        };
+        let blank = PostSolutionRequest {
+            name: " ",
+            ..request(&ana)
+        };
+
+        let repeated = post(
+            &site(),
+            &just_checked(),
+            &at_the_cap().with_solution(solution(&ana, NOW), 1),
+            request(&ana),
+        );
+        let refused = post(&site(), &just_checked(), &at_the_cap(), blank);
+
+        assert_eq!(repeated, repeat());
+        assert_eq!(
+            refused,
+            refused_with(SolutionRefusal::Text {
+                repository: repository(),
+                error: SolutionError::BlankName,
+            })
+        );
+    }
+
+    #[test]
+    fn a_repository_that_fails_is_an_error() {
+        let ana = ana();
+        let solutions = InMemorySolutions::default();
+        solutions.fail();
+
+        let posted = post(&site(), &just_checked(), &solutions, request(&ana));
+
+        assert_eq!(posted, Err(PostSolutionError::Repository(RepositoryError)));
+    }
+}

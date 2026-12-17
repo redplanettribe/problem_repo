@@ -1,11 +1,12 @@
-//! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store
-//! and the bucket's variables among it, and what `operator email-test` does without SES, the
-//! `report` command a date it cannot read, the `problem` commands a number or a reason they
-//! cannot read and `problem remove` no reason, the `member block` command a reason or a date it
-//! cannot read, the `login unblock` command an address it cannot read, `image remove` a
-//! key missing or one it cannot read, `member remove-avatar` no **Username**,
-//! `image reconcile` any argument at all, and the `tag` commands a word that cannot be a **Tag**
-//! or an argument missing.
+//! Tests of the `backend` binary itself: what `serve` refuses to start with, the image store,
+//! the bucket's variables and the hosts of **Repositories** among it, and what `operator
+//! email-test` does without SES, the `report` command a date it cannot read, the `problem`
+//! commands a number or a reason they cannot read and `problem remove` no reason, the `solution`
+//! commands a number, a reason or a date they cannot read, the `member
+//! block` command a reason or a date it cannot read, the `login unblock` command an address it
+//! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
+//! **Username**, `image reconcile` any argument at all, and the `tag` commands a word that
+//! cannot be a **Tag** or an argument missing.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -255,6 +256,50 @@ fn serve_refuses_to_start_with_the_directory_store_and_no_directory() {
         assert!(!output.status.success(), "{env:?}");
         let log = log_of(&output);
         assert!(log.contains("IMAGE_STORE_DIRECTORY must be set"), "{log}");
+    }
+}
+
+/// Runs `serve` with every variable it requires, the directory store and `selector`.
+fn serve_with_repository_hosts(selector: Option<&str>) -> Output {
+    let mut env = ALL_BUT_THE_IMAGE_STORE.to_vec();
+    env.extend(DIRECTORY_STORE);
+    env.extend(selector.map(|value| ("REPOSITORY_HOSTS", value)));
+
+    serve(&env)
+}
+
+#[test]
+fn serve_refuses_to_start_with_repository_hosts_it_does_not_know() {
+    for value in ["", "Live", "SAMPLE", "fake", "github.com"] {
+        let output = serve_with_repository_hosts(Some(value));
+
+        assert!(!output.status.success(), "{value:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains(&format!(
+                "REPOSITORY_HOSTS must be `live` or `sample`, not `{value}`"
+            )),
+            "{value:?}: {log}"
+        );
+        assert!(!log.contains("the database schema check"), "{log}");
+    }
+}
+
+#[test]
+fn serve_asks_the_live_hosts_unless_the_sample_is_selected() {
+    for (selector, selected) in [
+        (None, "live"),
+        (Some("live"), "live"),
+        (Some("sample"), "sample"),
+    ] {
+        let output = serve_with_repository_hosts(selector);
+
+        assert_only_the_database_stopped_it(&output);
+        let log = log_of(&output);
+        assert!(
+            log.contains(&format!(r#""repository_hosts":"{selected}""#)),
+            "{selector:?}: {log}"
+        );
     }
 }
 
@@ -533,6 +578,130 @@ fn problem_remove_refuses_a_reason_it_does_not_know_before_it_connects_to_anythi
         ),
         "{log}"
     );
+}
+
+#[test]
+fn solution_hide_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["solution", "hide", "--number", "3", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to hide a Solution; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn solution_commands_refuse_a_number_they_cannot_read_before_they_connect_to_anything() {
+    for arguments in [
+        &["solution", "hide", "--number", "03", "--reason", "spam"][..],
+        &["solution", "unhide", "--number", "03"][..],
+        &["solution", "remove", "--number", "03", "--reason", "spam"][..],
+        &[
+            "solution",
+            "stop-addressing",
+            "--number",
+            "03",
+            "--problem",
+            "4",
+        ][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(
+            log.contains("`03` is not a Solution's number; write it as its address does"),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn solution_remove_refuses_a_reason_it_does_not_know_before_it_connects_to_anything() {
+    let output = backend(
+        &["solution", "remove", "--number", "3", "--reason", "abuse"],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains(
+            "`abuse` is not a reason to remove a Solution; give one of personal-data, spam, \
+             offensive-or-illegal or other"
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn solution_removals_refuses_a_date_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(&["solution", "removals", "--since", "01/12/2026"], &[]);
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`01/12/2026` is not a date; write it as YYYY-MM-DD, such as 2026-12-01"),
+        "{log}"
+    );
+}
+
+#[test]
+fn solution_stop_addressing_refuses_a_problem_it_cannot_read_before_it_connects_to_anything() {
+    let output = backend(
+        &[
+            "solution",
+            "stop-addressing",
+            "--number",
+            "3",
+            "--problem",
+            "dos",
+        ],
+        &[],
+    );
+
+    assert!(!output.status.success());
+    let log = log_of(&output);
+    assert!(
+        log.contains("`dos` is not a Problem's number; write it as its address does"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_solution_command_it_does_not_know_is_refused_with_the_usage_line() {
+    for arguments in [
+        &["solution"][..],
+        &["solution", "hide", "--number", "3"][..],
+        &["solution", "erase", "--number", "3", "--reason", "spam"][..],
+        &["solution", "remove", "--number", "3"][..],
+        &["solution", "remove", "--number", "3", "--reason"][..],
+        &["solution", "removals"][..],
+        &["solution", "stop-addressing", "--number", "3"][..],
+    ] {
+        let output = backend(arguments, &[]);
+
+        assert!(!output.status.success(), "{arguments:?}");
+        let log = log_of(&output);
+        assert!(log.contains("unknown `solution` command"), "{log}");
+        assert!(
+            log.contains(
+                "|solution hide --number <n> --reason <category> [--note <text>]\
+                 |solution unhide --number <n>|solution remove --number <n> --reason <category>\
+                 |solution removals --since <date>|solution reapply-removals\
+                 |solution stop-addressing --number <n> --problem <n>"
+            ),
+            "{log}"
+        );
+    }
 }
 
 #[test]

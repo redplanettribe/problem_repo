@@ -9,7 +9,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::http::csrf::{self, PublicOrigin};
 use crate::http::error;
 use crate::platform::telemetry;
-use crate::{health, images, members, problems, reports};
+use crate::{health, images, members, problems, reports, solutions};
 
 /// Shared state handed to every handler.
 #[derive(Clone)]
@@ -29,6 +29,8 @@ pub struct AppState {
     /// What turns a file a **Member** sends into what is kept of it. Clones share the line
     /// files wait in to be decoded, so the process holds one.
     pub image_cleaner: images::JpegCleaner,
+    /// What asks a **Repository's** host about it (ADR 0025).
+    pub repository_hosts: solutions::HostsAdapter,
 }
 
 /// The document's root; the paths and schemas come from the handlers' `#[utoipa::path]`.
@@ -76,18 +78,28 @@ const OPENAPI_PATH: &str = "/api/v1/openapi.json";
 fn documented_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .nest("/api/health", health::routes())
-        // The Problems a Member posted sit under the Member, as their Public page does.
+        // The Problems and the Solutions a Member posted sit under the Member, as their Public
+        // page does.
         .nest(
             "/api/v1",
-            members::routes().merge(problems::public_page_routes()),
+            members::routes()
+                .merge(problems::public_page_routes())
+                .merge(solutions::public_page_routes()),
         )
-        // A Report hangs from the Problem it is about, and an Image from the Problem it shows,
-        // so their routes sit under the Problem's.
+        // A Report hangs from the Problem it is about, an Image from the Problem it shows, and
+        // a Solution is proposed for a Problem, so their routes sit under the Problem's.
         .nest(
             "/api/v1/problems",
             problems::routes()
                 .merge(reports::routes())
-                .merge(images::routes()),
+                .merge(images::routes())
+                .merge(solutions::routes()),
+        )
+        // Whatever Problems it addresses, a Solution has an address of its own, and a Report
+        // about one hangs from it.
+        .nest(
+            "/api/v1/solutions",
+            solutions::solution_routes().merge(reports::solution_routes()),
         )
         // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
         // by its key alone, whichever Member holds it.

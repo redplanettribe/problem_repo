@@ -80,30 +80,33 @@ impl PostingCap {
 pub const FIRST_DAY: Duration = Duration::days(1);
 
 /// The caps on one kind of post (ADR 0019): per **Member**, tighter on their first day, and
-/// across the whole site. The numbers are constants, not configuration, and nobody is exempt.
+/// across the whole site when the kind has such a cap. The numbers are constants, not
+/// configuration, and nobody is exempt.
 ///
-/// A **Solution** takes [`PostingCaps::POSTS`], counted apart from **Problems**; a **Vote**
-/// will take its own numbers in the same shape.
+/// A **Solution** takes [`PostingCaps::POSTS`], counted apart from **Problems**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PostingCaps {
     /// `None` for a kind of post with no cap by the minute, as an **Image**.
     per_minute: Option<PostingCap>,
     first_day: PostingCap,
     per_day: PostingCap,
-    site_wide: [PostingCap; 2],
+    /// `None` for a kind of post the whole site takes any number of, as the statements that a
+    /// **Solution** addresses a **Problem**.
+    site_wide: Option<[PostingCap; 2]>,
 }
 
 impl PostingCaps {
-    /// The caps on posting **Problems**: a **Member** posts 1 a minute and 5 a day, or 2 a day
-    /// on their [`FIRST_DAY`]; the whole site takes 60 an hour and 200 a day.
+    /// The caps on posting **Problems**, and on posting **Solutions**: a **Member** posts 1 a
+    /// minute and 5 a day, or 2 a day on their [`FIRST_DAY`]; the whole site takes 60 an hour
+    /// and 200 a day.
     pub const POSTS: Self = Self {
         per_minute: Some(PostingCap::new(1, Duration::minutes(1))),
         first_day: PostingCap::new(2, Duration::days(1)),
         per_day: PostingCap::new(5, Duration::days(1)),
-        site_wide: [
+        site_wide: Some([
             PostingCap::new(60, Duration::hours(1)),
             PostingCap::new(200, Duration::days(1)),
-        ],
+        ]),
     };
 
     /// Caps by the day alone: a **Member** posts `per_day` a day, or `first_day` on their
@@ -120,16 +123,42 @@ impl PostingCaps {
             per_minute: None,
             first_day: PostingCap::new(first_day, Duration::days(1)),
             per_day: PostingCap::new(per_day, Duration::days(1)),
-            site_wide: [
+            site_wide: Some([
                 PostingCap::new(site_per_hour, Duration::hours(1)),
                 PostingCap::new(site_per_day, Duration::days(1)),
-            ],
+            ]),
         }
     }
 
-    /// The caps of the whole site, the hourly one then the daily one.
+    /// Caps on each **Member** alone, with none across the site: a **Member** posts
+    /// `per_minute` a minute and `per_day` a day, or `first_day` on their [`FIRST_DAY`].
     #[must_use]
-    pub const fn site_wide(&self) -> [PostingCap; 2] {
+    pub const fn per_member(per_minute: u32, first_day: u32, per_day: u32) -> Self {
+        Self {
+            per_minute: Some(PostingCap::new(per_minute, Duration::minutes(1))),
+            first_day: PostingCap::new(first_day, Duration::days(1)),
+            per_day: PostingCap::new(per_day, Duration::days(1)),
+            site_wide: None,
+        }
+    }
+
+    /// A cap on each **Member** by the day alone, with none across the site: `per_day` a day, on
+    /// their [`FIRST_DAY`] too.
+    #[must_use]
+    pub const fn per_member_daily(per_day: u32) -> Self {
+        let per_day = PostingCap::new(per_day, Duration::days(1));
+        Self {
+            per_minute: None,
+            first_day: per_day,
+            per_day,
+            site_wide: None,
+        }
+    }
+
+    /// The caps of the whole site, the hourly one then the daily one, or `None` when the kind
+    /// of post has none.
+    #[must_use]
+    pub const fn site_wide(&self) -> Option<[PostingCap; 2]> {
         self.site_wide
     }
 
@@ -168,7 +197,7 @@ enum MemberCap {
 /// against the posts already stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CapsInForce {
-    site_wide: [PostingCap; 2],
+    site_wide: Option<[PostingCap; 2]>,
     /// The daily cap in force, and the cap by the minute when the kind of post has one.
     member: [Option<(MemberCap, PostingCap)>; 2],
     /// On the first day, when it ends and the daily cap that holds after it.
@@ -194,6 +223,7 @@ impl CapsInForce {
         let longest = self
             .site_wide
             .iter()
+            .flatten()
             .chain(self.member.iter().flatten().map(|(_, cap)| cap))
             .map(PostingCap::window)
             .max()
@@ -215,6 +245,7 @@ impl CapsInForce {
         let site_wait = self
             .site_wide
             .iter()
+            .flatten()
             .filter_map(|cap| cap.wait(stored.across_the_site, now))
             .max();
         if let Some(wait) = site_wait {
@@ -247,6 +278,7 @@ impl CapsInForce {
         Ok(self
             .site_wide
             .iter()
+            .flatten()
             .filter(|cap| cap.filled_by_one_more(stored.across_the_site, now))
             .max_by_key(|cap| cap.window())
             .copied())
@@ -293,7 +325,8 @@ impl CapReached {
 }
 
 /// A wait as the site tells it, rounded up: in minutes under an hour, in hours otherwise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The shorter of two is the lesser, so minutes come before hours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Wait {
     /// From 1 to 59 minutes.
     Minutes(u32),
@@ -389,7 +422,7 @@ mod tests {
     #[test]
     fn the_site_takes_60_posts_an_hour_and_200_a_day() {
         assert_eq!(
-            caps(&PostingCaps::POSTS.site_wide()),
+            caps(&PostingCaps::POSTS.site_wide().unwrap()),
             [
                 (60, Duration::seconds(3_600)),
                 (200, Duration::seconds(86_400)),
@@ -561,7 +594,7 @@ mod tests {
         let hourly = posts(59, Duration::seconds(30), Duration::seconds(30));
         let daily = posts(199, Duration::minutes(2), Duration::minutes(6));
 
-        let [per_hour, per_day] = PostingCaps::POSTS.site_wide();
+        let [per_hour, per_day] = PostingCaps::POSTS.site_wide().unwrap();
         assert_eq!(
             settled().judge(across_the_site(&hourly)),
             Ok(Some(per_hour))
@@ -576,7 +609,7 @@ mod tests {
 
         let judged = settled().judge(across_the_site(&site));
 
-        assert_eq!(judged, Ok(Some(PostingCaps::POSTS.site_wide()[1])));
+        assert_eq!(judged, Ok(Some(PostingCaps::POSTS.site_wide().unwrap()[1])));
     }
 
     #[test]

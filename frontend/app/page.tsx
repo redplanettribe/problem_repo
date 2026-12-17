@@ -3,9 +3,16 @@ import { getTranslations } from "next-intl/server";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { currentMember } from "@/lib/api/members";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
+import { isKeyOf } from "@/lib/is-key-of";
 import { listOf } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { ListPage } from "@/components/list-page";
+
+// The two outcomes of a removal, each with the notice of the kind of post removed.
+const REMOVED_NOTICES = {
+  "problema-eliminado": "notices.problemRemoved",
+  "solucion-eliminada": "notices.solutionRemoved",
+} as const;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -53,16 +60,18 @@ export default async function HomePage({
     currentMember(),
     getTranslations("HomePage"),
   ]);
-  // Where the API lands a Member who just removed a Problem they posted, consent or not: the
-  // notice that it worked is theirs to read, so a Member on an older consent is let through with
-  // this outcome and sent to the re-consent page without it (lib/consent.ts). Typed by hand, the
+  // Where the API lands a Member who just removed a Problem or a Solution they posted, consent or
+  // not: the notice that it worked is theirs to read, so a Member on an older consent is let
+  // through with this outcome and sent to the re-consent page without it (lib/consent.ts). Typed by hand, the
   // address lets them read the list and no more, as their own Public page does: a Vote pressed
   // from it still lands on the re-consent page.
-  const removed = query.aviso === "problema-eliminado";
-  requireCurrentConsentUnlessTheirs(member, removed);
+  const removed = isKeyOf(REMOVED_NOTICES, query.aviso)
+    ? REMOVED_NOTICES[query.aviso]
+    : null;
+  requireCurrentConsentUnlessTheirs(member, removed !== null);
 
   // The API sends a person here just after they became a Member, naming which of the two ways
-  // it happened, just after they removed a Problem they posted, and just after they left the
+  // it happened, just after they removed a post of theirs, and just after they left the
   // site; the Username comes from the API, never from the URL. With an outcome this page does
   // not know, or one that does not fit whether somebody is logged in, there is no message.
   let notice: string | undefined;
@@ -70,8 +79,8 @@ export default async function HomePage({
     notice = t("notices.welcome", { username: member.username });
   } else if (member && query.aviso === "existente") {
     notice = t("notices.alreadyMember", { username: member.username });
-  } else if (member && removed) {
-    notice = t("notices.removed");
+  } else if (member && removed !== null) {
+    notice = t(removed);
   } else if (!member && query.aviso === "despedida") {
     notice = t("notices.left");
   }

@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, edit_problem_as, from_the_site, logged_in_member,
-    post_problem_as, seeded_vecina, send,
+    percent_encoded, post_problem_as, seeded_vecina, send,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
@@ -85,23 +85,9 @@ impl<'a> Stored<'a> {
     }
 }
 
-/// `words` as a query string carries them: every byte but a letter or a digit escaped.
-fn encoded(words: &str) -> String {
-    words
-        .bytes()
-        .map(|byte| {
-            if byte.is_ascii_alphanumeric() {
-                char::from(byte).to_string()
-            } else {
-                format!("%{byte:02X}")
-            }
-        })
-        .collect()
-}
-
 /// Searches `words` as `cookie`'s browser, or logged out.
 async fn search_as(pool: &PgPool, words: &str, cookie: Option<&str>) -> TestResponse {
-    let uri = format!("/api/v1/problems/search?q={}", encoded(words));
+    let uri = format!("/api/v1/problems/search?q={}", percent_encoded(words));
     send(pool, Method::GET, &uri, cookie).await
 }
 

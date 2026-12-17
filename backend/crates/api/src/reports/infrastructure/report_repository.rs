@@ -1,9 +1,9 @@
 use domain::members::application::RepositoryError;
+use domain::problems::{PostId, PostKind};
 use domain::reports::Report;
 use domain::reports::application::{ReportRepository, ReportsCounted};
 use sqlx::PgPool;
 use time::OffsetDateTime;
-use uuid::Uuid;
 
 /// The **Reports** in Postgres: one row each, with no **Member** id (spec #202).
 pub struct PgReportRepository<'a> {
@@ -21,22 +21,40 @@ impl<'a> PgReportRepository<'a> {
 impl ReportRepository for PgReportRepository<'_> {
     async fn has_reported_since(
         &self,
-        problem_id: Uuid,
+        post: PostId,
         client: &str,
         after: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
-        sqlx::query_scalar!(
-            r#"SELECT EXISTS (
-                   SELECT FROM reports
-                   WHERE problem_id = $1 AND client = $2 AND received_at > $3
-               ) AS "reported!""#,
-            problem_id,
-            client,
-            after,
-        )
-        .fetch_one(self.pool)
-        .await
-        .map_err(failed("count the client's Reports of the Problem"))
+        // One query per kind of post, each served by its own index.
+        match post.kind {
+            PostKind::Problem => {
+                sqlx::query_scalar!(
+                    r#"SELECT EXISTS (
+                           SELECT FROM reports
+                           WHERE problem_id = $1 AND client = $2 AND received_at > $3
+                       ) AS "reported!""#,
+                    post.id,
+                    client,
+                    after,
+                )
+                .fetch_one(self.pool)
+                .await
+            }
+            PostKind::Solution => {
+                sqlx::query_scalar!(
+                    r#"SELECT EXISTS (
+                           SELECT FROM reports
+                           WHERE solution_id = $1 AND client = $2 AND received_at > $3
+                       ) AS "reported!""#,
+                    post.id,
+                    client,
+                    after,
+                )
+                .fetch_one(self.pool)
+                .await
+            }
+        }
+        .map_err(failed("count the client's Reports of the post"))
     }
 
     async fn count_received_since(
@@ -71,10 +89,17 @@ impl ReportRepository for PgReportRepository<'_> {
     }
 
     async fn insert(&self, report: &Report) -> Result<(), RepositoryError> {
+        let post = report.post();
+        let (problem_id, solution_id) = match post.kind {
+            PostKind::Problem => (Some(post.id), None),
+            PostKind::Solution => (None, Some(post.id)),
+        };
         sqlx::query!(
-            "INSERT INTO reports (problem_id, reason, text, reply_address, client, received_at)
-             VALUES ($1, $2, $3, $4, $5, $6)",
-            report.problem_id(),
+            "INSERT INTO reports (problem_id, solution_id, reason, text, reply_address, client,
+                                  received_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            problem_id,
+            solution_id,
             report.reason().name(),
             report.text(),
             report.reply_address().map(|address| address.as_str()),

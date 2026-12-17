@@ -1,6 +1,6 @@
 //! The HTTP adapter: the handlers, the request and response DTOs, a Problem's address on the
-//! site, and where the browser is sent after posting one, editing one, voting for one or
-//! removing one.
+//! site, how the number of a post of either kind is written, and where the browser is sent after
+//! posting a Problem, editing one, voting for one or removing one.
 //!
 //! This layer calls `infrastructure`'s read queries and maps their read models with `From`, and
 //! hands a post, an edit, a **Vote** or a removal to its use case with `infrastructure`'s
@@ -16,5 +16,6 @@ mod responses;
 mod routes;
 mod vote_outcome;
 
-pub use address::{problem_number, problem_number_path, problem_path};
+pub use address::{post_number, problem_number_path, problem_path};
+pub use posting_outcome::posting_cap_code;
 pub use routes::{public_page_routes, routes};

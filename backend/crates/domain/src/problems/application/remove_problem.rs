@@ -31,8 +31,9 @@ pub enum RemoveProblemError {
 }
 
 /// `remover` erases the **Problem** numbered `number` at `now` (spec #249, ADR 0022): its
-/// title, description, **Place**, **Votes** and **Reports** are deleted at once, and a record
-/// with no content is left, as [`RemovalRecord::new`](crate::problems::RemovalRecord::new)
+/// title, description, **Place**, **Votes** and **Reports** are deleted at once, with every
+/// statement that a **Solution** addresses it, while each Solution stays, and a record with no
+/// content is left, as [`RemovalRecord::new`](crate::problems::RemovalRecord::new)
 /// builds it. Its address answers like a number never assigned from then on (ADR 0018).
 ///
 /// Its **Images** go with it (spec #281, "Storing"): their rows in the same step, then, once
@@ -85,7 +86,7 @@ mod tests {
     use crate::images::ImageKey;
     use crate::images::application::fakes::InMemoryStore;
     use crate::members::application::fakes::NOW;
-    use crate::problems::{Hiding, RecordedHide, RemovalRecord, Remover};
+    use crate::problems::{Hiding, PostKind, RecordedHide, RemovalRecord, Remover};
     use crate::reports::ReportReason;
 
     fn remove(
@@ -146,7 +147,15 @@ mod tests {
     /// The record of the **Problem** numbered 1, posted by Beto at `NOW` and removed by
     /// `remover` at `NOW`, not **Hidden**.
     fn record_of_the_first(remover: Remover) -> RemovalRecord {
-        RemovalRecord::new(1, NOW, Some(beto().id()), None, remover, NOW)
+        RemovalRecord::new(
+            PostKind::Problem,
+            1,
+            NOW,
+            Some(beto().id()),
+            None,
+            remover,
+            NOW,
+        )
     }
 
     #[test]

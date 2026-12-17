@@ -2,7 +2,7 @@ use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
-use domain::members::{Member, MemberId, Username};
+use domain::members::{Member, MemberId};
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
@@ -16,7 +16,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::address::problem_number;
+use super::address::post_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
@@ -31,11 +31,12 @@ use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::image_upload_cap_reached;
-use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, member_named};
+use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
     self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
     ProblemSearchReadModel,
 };
+use crate::solutions;
 
 /// How many **Tags** the forms hint (spec #311, "The API").
 const POPULAR_TAGS_MAX: i64 = 20;
@@ -73,10 +74,11 @@ pub fn public_page_routes() -> OpenApiRouter<AppState> {
 /// What a **Member's** **Public page** shows, by their **Username** in any capitals and
 /// accents (ADR 0013): the Username as typed and folded, the key of their Avatar if they have
 /// one, whether the logged-in Member asking is
-/// that Member, and one page of the Problems they posted, newest first, each as the list shows
-/// it with whether it is **Hidden**.
+/// that Member, one page of the Problems they posted, newest first, each as the list shows
+/// it with whether it is **Hidden**, and how many **Solutions** they posted, which the page's
+/// other read lists.
 ///
-/// Their **Hidden** Problems are listed and counted only to the Member themselves. A Member who
+/// Their **Hidden** posts are listed and counted only to the Member themselves. A Member who
 /// posted nothing has an empty page. Nothing else about the Member is sent. Paging is the
 /// list's, by offset.
 #[utoipa::path(
@@ -121,13 +123,7 @@ async fn public_page(
     let Path(typed) = typed.map_err(|_| AppError::NoMember)?;
     let Query(params) = params?;
     let page = PageRequest::try_from(params)?;
-    // Folded by the `domain` crate, but not `Username::new`: a Member's name must still be found
-    // if a rule tightened or a list grew after they picked it, and a text that could not be a
-    // Username folds to no Member's and answers the `404` of a name nobody has.
-    let asked_for = Username::from_storage(typed);
-    let owner = member_named(&state.pool, &asked_for)
-        .await?
-        .ok_or(AppError::NoMember)?;
+    let owner = public_page_member(&state.pool, typed).await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::posted_by_member(
         &state.pool,
@@ -138,6 +134,7 @@ async fn public_page(
     )
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
+    let solutions = solutions::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let items = problems
         .into_iter()
         .map(PublicPageProblemResponse::from)
@@ -150,6 +147,7 @@ async fn public_page(
         // visible_problems! already counts no Hidden Problem for anyone else; `is_me` guards
         // it a second time, as this field exists only to tell a Member about their own.
         is_me && count.any_hidden,
+        solutions.total,
         Page::new(page, items, count.total),
     )))
 }
@@ -348,13 +346,12 @@ async fn search(
 }
 
 /// One Problem in full, by the public number its address carries (ADR 0018), with its count of
-/// **Votes** and whether the logged-in Member asking holds one, the **Categories** it is filed
-/// under in the list's order, its **Tags** alphabetical by folded form, its Images in upload
-/// order,
-/// and, for the Member it was posted by, whether they may add one more and if not why: it is
-/// Hidden, it already holds three, or an upload cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together) or
-/// theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more
-/// fits.
+/// **Votes** and whether the logged-in Member asking holds one, how many **Solutions** anyone can
+/// see address it, the **Categories** it is filed under in the list's order, its **Tags**
+/// alphabetical by folded form, its Images in upload order, and, for the Member it was posted by,
+/// whether they may add one more and if not why: it is Hidden, it already holds three, or an upload
+/// cap is reached: the whole site's (100 uploads an hour, 300 a day, Images and Avatars together)
+/// or theirs (10 Images a day, 3 within 24 hours of consenting), with the wait until one more fits.
 ///
 /// A **Hidden** Problem is read only by the logged-in Member it was posted by, marked
 /// `hidden`; to anyone else it answers the same `404` as a number no Problem has. Why it was
@@ -390,7 +387,7 @@ async fn read(
 ) -> Result<Json<ProblemResponse>, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let member = member.map(|CurrentMember(member)| member);
     let reader = member.as_ref().map(Member::id);
@@ -410,8 +407,14 @@ async fn read(
         }
         None => None,
     };
+    let solution_count = solutions::count_of_problem(&state.pool, problem.id).await?;
     Ok(Json(ProblemResponse::new(
-        problem, categories, tags, images, cap,
+        problem,
+        solution_count,
+        categories,
+        tags,
+        images,
+        cap,
     )))
 }
 
@@ -791,7 +794,7 @@ async fn edit_problem(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
@@ -1051,7 +1054,7 @@ async fn vote(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
@@ -1116,19 +1119,19 @@ async fn blocked(state: &AppState, from: VotedFrom, number: i64) -> Result<Respo
 /// The logged-in Member removes a Problem they posted, which is erased at once, then the
 /// browser is sent to the list.
 ///
-/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
-/// fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-/// The Problem's row, its Votes and the Reports about it are deleted for good, whatever Votes
-/// it has and whether or not it is Hidden, and a record with none of its text is kept, so its
-/// number is never given again; its address answers the `404` of a number never assigned from
-/// then on. Neither consent to the Privacy notice in force nor the absence of a block is
-/// asked: a Blocked Member and one on an older consent remove too. The Problem was removed,
-/// or this Member removed it a moment before, as when the button is pressed twice: `Location`
-/// is `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`.
-/// No Problem this Member posted has the number, as when someone else posted it or it was
-/// removed long enough ago that its record no longer names them: `/problemas/<number>`, which
-/// shows the Problem if anyone may see it and renders the `404` page otherwise. Nothing
-/// changes on any refusal.
+/// The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no fields,
+/// so every answer but a cross-site request, or a number that is not one, is a `303`. The Problem's
+/// row, its Votes, every statement that a Solution addresses it and the Reports about it are
+/// deleted for good, whatever Votes it has and whether or not it is Hidden. The Solutions stay,
+/// even one left addressing no Problem. A record with none of the Problem's text is kept, so its
+/// number is never given again; its address answers the `404` of a number never assigned from then
+/// on. Neither consent to the Privacy notice in force nor the absence of a block is asked: a
+/// Blocked Member and one on an older consent remove too. The Problem was removed, or this Member
+/// removed it a moment before, as when the button is pressed twice: `Location` is
+/// `/?aviso=problema-eliminado`. Nobody is logged in: `/entrar?destino=problema-<number>`. No
+/// Problem this Member posted has the number, as when someone else posted it or it was removed long
+/// enough ago that its record no longer names them: `/problemas/<number>`, which shows the Problem
+/// if anyone may see it and renders the `404` page otherwise. Nothing changes on any refusal.
 #[utoipa::path(
     post,
     path = "/{number}/remove",
@@ -1171,7 +1174,7 @@ async fn remove_problem(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let Some(CurrentMember(member)) = member else {
         return Ok(removal_outcome::log_in_first(number));

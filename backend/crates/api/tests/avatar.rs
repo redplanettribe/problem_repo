@@ -22,8 +22,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, avatar_form, from_the_site, logged_in_member,
-    multipart_type, picture, stored_keys, upload_in_pieces,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, avatar_form, from_the_site,
+    logged_in_member, multipart_type, picture, stored_keys, upload_in_pieces,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -120,12 +120,6 @@ async fn avatar_uploads(pool: &PgPool) -> i64 {
 
 fn object(key: &str) -> String {
     format!("avatars/{key}.jpg")
-}
-
-/// Asserts that `response` sends the browser to `location`.
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 async fn block(pool: &PgPool, username: &str) {

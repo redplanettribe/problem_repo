@@ -15,6 +15,7 @@ use domain::problems::application::PostingState;
 use domain::text;
 
 use crate::http::pagination::{Page, PageRequest};
+use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::problems::infrastructure::{
     CategoryReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
@@ -72,6 +73,10 @@ pub struct ProblemResponse {
     /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
     /// logged in.
     pub voted_by_me: bool,
+    /// How many **Solutions** anyone can see address it, from 0, which the page that confirms its
+    /// removal says.
+    #[schema(minimum = 0)]
+    pub solution_count: i64,
     /// The **Categories** it is filed under, one to three, in the list's order; none for a
     /// Problem posted before Categories existed, until its poster edits it.
     pub categories: Vec<CategoryResponse>,
@@ -89,9 +94,11 @@ pub struct ProblemResponse {
 impl ProblemResponse {
     /// The Problem `problem`, filed under `categories` in the list's order, carrying `tags`
     /// in their order and holding `images` in upload order, as read by a Member the upload
-    /// `cap` refuses one more **Image** from, if one does.
+    /// `cap` refuses one more **Image** from, if one does. `solution_count` **Solutions** anyone
+    /// can see address it.
     pub fn new(
         problem: ProblemReadModel,
+        solution_count: i64,
         categories: Vec<CategoryReadModel>,
         tags: Vec<String>,
         images: Vec<ProblemImageReadModel>,
@@ -116,6 +123,7 @@ impl ProblemResponse {
             edited_at: problem.edited_at,
             votes: problem.votes,
             voted_by_me: problem.voted_by_me,
+            solution_count,
             categories: categories.into_iter().map(CategoryResponse::from).collect(),
             tags,
             images: images.into_iter().map(ProblemImageResponse::from).collect(),
@@ -247,30 +255,6 @@ impl From<CapReached> for ImageAddingRefusalResponse {
             CapReached::FirstDay(_) => Self::FirstDay,
             // Images have no cap by the minute, so this is only ever the daily one.
             CapReached::PerDay(_) | CapReached::PerMinute(_) => Self::PerDay,
-        }
-    }
-}
-
-/// The **Member** a Problem is **posted by**, as the site names them and as the address of their
-/// **Public page** spells them, so no page folds a **Username** itself (ADR 0013, ADR 0021).
-// Named `PostedBy` in the API contract.
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = PostedBy)]
-pub struct PostedByResponse {
-    /// The **Username**, exactly as the Member typed it, which is how the site shows it.
-    pub username: String,
-    /// The **Username's** folded form: lowercased, accents removed, ñ read as n.
-    pub username_folded: String,
-}
-
-impl From<String> for PostedByResponse {
-    /// The folding is the `domain` crate's, applied again to the stored name.
-    fn from(username: String) -> Self {
-        let username = Username::from_storage(username);
-        Self {
-            username_folded: username.folded().to_owned(),
-            username: username.as_typed().to_owned(),
         }
     }
 }
@@ -545,9 +529,9 @@ pub struct ProblemListResponse {
     pub tag: Option<String>,
 }
 
-/// What a **Member's** **Public page** shows: their **Username**, their **Avatar** and one page
-/// of the Problems they posted, and nothing else about them: no **Votes** they cast, no join
-/// date, no mark of a block (ADR 0021).
+/// What a **Member's** **Public page** shows: their **Username**, their **Avatar**, one page
+/// of the Problems they posted and the count of their **Solutions**, and nothing else about
+/// them: no **Votes** they cast, no join date, no mark of a block (ADR 0021).
 // Named `PublicPage` in the API contract.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -569,17 +553,23 @@ pub struct PublicPageResponse {
     /// Whether any of the Problems they posted is **Hidden**, on whatever page is asked: always
     /// false unless `isMe`, as only they are told of their **Hidden** Problems.
     pub any_hidden: bool,
+    /// How many **Solutions** they posted, from 0, as the `total` of
+    /// `/api/v1/members/{username}/solutions` counts them to the asker.
+    #[schema(minimum = 0)]
+    pub solution_count: i64,
     /// One page of the Problems they posted, newest first. `total` counts what the asker sees,
     /// so the Member's own **Hidden** ones only to them.
     pub problems: Page<PublicPageProblemResponse>,
 }
 
 impl PublicPageResponse {
+    /// The page of the Member called `username`, with what the asker sees of their posts.
     pub fn new(
         username: &Username,
         avatar: Option<&AvatarKey>,
         is_me: bool,
         any_hidden: bool,
+        solution_count: i64,
         problems: Page<PublicPageProblemResponse>,
     ) -> Self {
         Self {
@@ -588,6 +578,7 @@ impl PublicPageResponse {
             avatar_key: avatar.map(|key| key.as_str().to_owned()),
             is_me,
             any_hidden,
+            solution_count,
             problems,
         }
     }

@@ -20,8 +20,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
-    logged_in_member, multipart_type, picture, send, stored_keys,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
+    image_form, logged_in_member, multipart_type, picture, send, stored_keys,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -154,12 +154,6 @@ async fn edited_at(pool: &PgPool) -> Option<String> {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-/// Asserts that `response` sends the browser to `location`.
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// Ends every **Member's** first day, by moving when they consented two days into the past.

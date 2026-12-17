@@ -724,9 +724,10 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 }
 
 /// The tables of Member login, in an order in which a restore can fill them, with the block
-/// list, the **Problems**, which name who posted them, the **Votes** and the records of
-/// **Removed** Problems, which name who posted them too; the departures come last.
-const TABLES: [&str; 11] = [
+/// list, the **Problems**, which name who posted them, the **Votes**, the **Solutions**, what each
+/// is said to address and by whom, the checks of **Repositories**, the log of statements and the
+/// records of **Removed** posts, which name who posted them too; the departures come last.
+const TABLES: [&str; 15] = [
     "members",
     "logins",
     "sessions",
@@ -736,6 +737,10 @@ const TABLES: [&str; 11] = [
     "block_list",
     "problems",
     "votes",
+    "solutions",
+    "solution_addresses_problem",
+    "repository_checks",
+    "address_statements",
     "removed_posts",
     "departures",
 ];
@@ -878,6 +883,79 @@ async fn reapplying_a_leave_to_a_restored_backup_deletes_the_members_votes_again
         .unwrap();
 
     assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
+}
+
+/// A **Solution** posted by the **Member** `member`, who said that it addresses `problem`, beside
+/// a check of a **Repository** and a row of the log of statements, both theirs.
+async fn a_solution_posted_by(pool: &PgPool, member: &LoggedIn, problem: Uuid) {
+    let id = member.member.id().as_uuid();
+    sqlx::query(
+        "WITH solution AS (
+             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
+                                    created_at, updated_at)
+             SELECT 'github.com', count(*) + 1, 'otra/mapa', 'Mapa', 'Muestra.', $1, now(), now()
+             FROM solutions
+             RETURNING id
+         )
+         INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+         SELECT id, $2, $1, now() FROM solution",
+    )
+    .bind(id)
+    .bind(problem)
+    .execute(pool)
+    .await
+    .unwrap();
+    for insert in [
+        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
+         VALUES ($1, now(), 'github.com', 'otra/mapa')",
+        "INSERT INTO address_statements (member_id, said_at) VALUES ($1, now())",
+    ] {
+        sqlx::query(insert).bind(id).execute(pool).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reapplying_a_leave_to_a_restored_backup_clears_the_member_from_solutions_again(
+    pool: PgPool,
+) {
+    let jose = logged_in_member(&pool, "José").await;
+    let bea = logged_in_member(&pool, "bea").await;
+    let problem = a_problem_posted_by(&pool, &bea).await;
+    a_solution_posted_by(&pool, &jose, problem).await;
+    a_solution_posted_by(&pool, &bea, problem).await;
+    let backup = back_up(&pool).await;
+    leave(&pool, &jose.cookie).await;
+    let after_the_leave = state(&pool).await;
+    let saved = api::list_departures(&pool).await.unwrap();
+    restore(&pool, &backup).await;
+    let joses_id = jose.member.id().to_string();
+    let naming_jose = |tables: &[String]| {
+        TABLES
+            .into_iter()
+            .zip(tables)
+            .filter(|(_, rows)| rows.contains(&joses_id))
+            .map(|(table, _)| table)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        naming_jose(&back_up(&pool).await),
+        [
+            "members",
+            "logins",
+            "sessions",
+            "solutions",
+            "solution_addresses_problem",
+            "repository_checks",
+            "address_statements",
+        ]
+    );
+
+    api::reapply_leaves(&pool, &common::block_list_key(), &saved)
+        .await
+        .unwrap();
+
+    assert_eq!(naming_jose(&after_the_leave), ["departures"]);
+    assert_eq!(state(&pool).await, after_the_leave);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

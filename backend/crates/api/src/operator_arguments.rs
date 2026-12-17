@@ -1,6 +1,7 @@
 //! What several features' Operator commands are given and read alike: a date, such as
 //! `backend report list --since` and `backend member block --until`, and the four reasons of
-//! a **Report**, which `backend problem hide` and `backend member block` take.
+//! a **Report**, which `backend member block` and the commands that hide and remove a **Problem**
+//! or a **Solution** take.
 
 use domain::reports::ReportReason;
 use time::{Date, Month};

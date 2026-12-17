@@ -2,15 +2,14 @@ use std::collections::HashMap;
 
 use domain::images::ImageKey;
 use domain::members::MemberId;
-use domain::problems::{ListedRemoval, Tag};
-use domain::reports::ReportReason;
-use sqlx::PgPool;
-use time::OffsetDateTime;
+use domain::problems::Tag;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::read_models::{
-    CategoryReadModel, FiledCategoryReadModel, PostedByMemberCountReadModel, ProblemImageReadModel,
-    ProblemReadModel, ProblemSearchReadModel, ProblemSitemapEntryReadModel,
+    AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
+    PostedByMemberCountReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
+    ProblemSitemapEntryReadModel,
 };
 
 /// Runs a sqlx macro over the Problems a read shows: the one place that decides which those
@@ -343,6 +342,43 @@ pub async fn by_number(
     .await
 }
 
+/// The id of the Problem numbered `number`, if anyone can see it, its row locked until
+/// `transaction` ends: hiding it and removing it wait, so what is stored about it meanwhile is
+/// stored about a Problem people still see.
+pub async fn lock_visible_problem(
+    transaction: &mut PgConnection,
+    number: i64,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    // Shared, so two posts about one Problem do not wait for each other.
+    visible_problems!(query_scalar!(
+        "SELECT id",
+        "AND number = $1 FOR SHARE",
+        number
+    ))
+    .fetch_optional(transaction)
+    .await
+}
+
+/// The Problems anyone can see that the **Solution** `solution_id` addresses, in the order it
+/// was said of each.
+pub async fn addressed_by(
+    pool: &PgPool,
+    solution_id: Uuid,
+) -> Result<Vec<AddressedProblemReadModel>, sqlx::Error> {
+    visible_problems!(query_as!(
+        AddressedProblemReadModel,
+        r#"SELECT number, title,
+            (SELECT count(*) FROM votes WHERE problem_id = problems.id) AS "votes!""#,
+        "AND EXISTS (SELECT 1 FROM solution_addresses_problem
+                WHERE solution_id = $1 AND problem_id = problems.id)
+         ORDER BY (SELECT said_at FROM solution_addresses_problem
+                WHERE solution_id = $1 AND problem_id = problems.id), number",
+        solution_id,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
 /// Every **Category** maintainers defined, in the list's order.
 pub async fn categories(pool: &PgPool) -> Result<Vec<CategoryReadModel>, sqlx::Error> {
     sqlx::query_as!(
@@ -552,56 +588,4 @@ pub async fn sitemap(pool: &PgPool) -> Result<Vec<ProblemSitemapEntryReadModel>,
     ))
     .fetch_all(pool)
     .await
-}
-
-/// Whether a record says the **Problem** numbered `number` was **Removed**, whoever removed it,
-/// so a maintainer's command can tell a number already removed from one never assigned, and a
-/// removal applied again after a restore skips one already recorded.
-pub async fn removed<'e>(
-    executor: impl sqlx::PgExecutor<'e>,
-    number: i64,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM removed_posts WHERE kind = 'problem' AND number = $1)
-               AS "removed!""#,
-        number,
-    )
-    .fetch_one(executor)
-    .await
-}
-
-/// Every **Removed** **Problem's** removal at or after `since`, from the earliest to the
-/// latest, as the list of removals carries it. The records are never deleted, so it reaches as
-/// far back as `since` asks.
-pub async fn removals_since(
-    pool: &PgPool,
-    since: OffsetDateTime,
-) -> Result<Vec<ListedRemoval>, sqlx::Error> {
-    let removals = sqlx::query!(
-        "SELECT number, removed_at, removed_reason FROM removed_posts
-         WHERE kind = 'problem' AND removed_at >= $1
-         ORDER BY removed_at, number",
-        since,
-    )
-    .fetch_all(pool)
-    .await?;
-    removals
-        .into_iter()
-        .map(|removal| {
-            let reason = removal
-                .removed_reason
-                .map(|reason| {
-                    // The schema holds only the four reasons a hide takes.
-                    ReportReason::from_name(&reason).ok_or_else(|| {
-                        sqlx::Error::Decode("a removal has no reason the site knows".into())
-                    })
-                })
-                .transpose()?;
-            Ok(ListedRemoval {
-                number: removal.number,
-                removed_at: removal.removed_at,
-                reason,
-            })
-        })
-        .collect()
 }

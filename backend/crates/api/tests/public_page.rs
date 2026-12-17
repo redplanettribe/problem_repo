@@ -407,6 +407,7 @@ async fn the_read_says_nothing_else_about_the_member(pool: PgPool) {
             "avatarKey",
             "isMe",
             "problems",
+            "solutionCount",
             "username",
             "usernameFolded"
         ]

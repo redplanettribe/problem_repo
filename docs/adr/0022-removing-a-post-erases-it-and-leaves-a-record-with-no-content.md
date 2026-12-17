@@ -34,3 +34,13 @@ For the same reason an edit overwrites: no earlier version of a post is kept.
   - "After 24 hours" counts from when the post was posted, so the link to who posted it lasts exactly as long as a posting cap can read it; a post removed later than that is recorded with no poster at all.
   - A removed Problem's **Reports** are deleted with it, since their text may quote what was erased; the Operator keeps the email each Report sent.
   - A restored database backup brings back what was removed after it was taken, so the removals are listed before the restore and applied again after it, as leaves are ([ADR 0017](0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md)); applying them again also keeps their numbers taken.
+- Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333), for **Solutions**, which are removed as the amendment above says of **Problems**, with these differences:
+  - The record is a row of `removed_posts` with the kind `solution`, since the two kinds are numbered apart.
+    The statements that the **Solution** addresses a **Problem**, whoever made them, and its **Reports** go in the same transaction; the **Problems** stay.
+  - The **Repository** is free at once, because only the **Solution's** row held it.
+    So removing a **Solution** does not keep its **Repository** off the site, and leaving it **Hidden** does.
+  - A maintainer can also delete one statement and leave both posts, with `backend solution stop-addressing`, whoever made it and even the last one, which a **Member** cannot undo.
+    It leaves no record but its log line.
+  - The removals of **Solutions** are a list of their own around a restore, and each of its lines starts with the word `solution`.
+    With one format for both, a list handed to the wrong command would erase posts nobody removed; the **Problems'** list keeps its format, so one saved by an older release still applies.
+  - A statement undone or deleted since the backup comes back with it, since nothing records that it went; a maintainer deletes it again.

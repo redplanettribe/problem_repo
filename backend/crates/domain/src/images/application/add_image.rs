@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn the_upload_that_fills_the_hourly_site_wide_cap_is_kept_and_tells_the_operator_once() {
-        let hourly = IMAGE_UPLOAD_CAPS.site_wide()[0];
+        let hourly = IMAGE_UPLOAD_CAPS.site_wide().unwrap()[0];
         let images = site_uploaded(99);
         let operator = InMemoryOperator::default();
 
@@ -743,7 +743,7 @@ mod tests {
 
     #[test]
     fn the_upload_that_fills_the_daily_site_wide_cap_tells_the_operator_of_it() {
-        let daily = IMAGE_UPLOAD_CAPS.site_wide()[1];
+        let daily = IMAGE_UPLOAD_CAPS.site_wide().unwrap()[1];
         // Spread over the day, so the hour holds few.
         let spread = (0..299)
             .map(|n| later() - Duration::hours(2) - Duration::minutes(n * 4))

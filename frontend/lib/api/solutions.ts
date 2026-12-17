@@ -1,0 +1,294 @@
+import type { components, paths } from "../api-types";
+import { api } from "./client";
+import { problemPath, publicPagePath } from "./problems";
+
+/** A Solution as every list shows it: its excerpt, not its whole description. */
+export type SolutionSummary = components["schemas"]["SolutionSummary"];
+/** The second list of a Member's Public page: their Username, their Avatar, one page of the
+ * Solutions they posted and how many Problems they did. */
+export type PublicPageSolutions = components["schemas"]["PublicPageSolutions"];
+/** One Solution in full, with the Problems it addresses that anyone can see. */
+export type Solution = components["schemas"]["Solution"];
+/** A Problem a Solution addresses, as the Solution's page lists it. */
+export type AddressedProblem = components["schemas"]["AddressedProblem"];
+/** What the sitemap lists from the Solutions: each visible one, by its address's parts and when it
+ * last changed. */
+export type SolutionSitemap = components["schemas"]["SolutionSitemap"];
+/** The Solutions of a Problem, as its page lists them, and whether the Member may propose one. */
+export type ProblemSolutions = components["schemas"]["ProblemSolutions"];
+/** A Solution as the page of a Problem it addresses lists it. */
+export type ProblemSolution = components["schemas"]["ProblemSolution"];
+/** Whether the Member asking may propose a Solution now, and if not, why and for how long. */
+export type ProposingState = components["schemas"]["ProposingState"];
+/** Why the Member asking may propose no Solution now: a block or a limit. */
+export type ProposingRefusal = components["schemas"]["ProposingRefusal"];
+/** What the second step of proposing a Solution shows, or why it cannot go on. */
+export type Proposal = components["schemas"]["Proposal"];
+/** The Solution a Repository already is, as the second step shows it. */
+export type ProposedSolution = components["schemas"]["ProposedSolution"];
+/** A public Repository, as its host described it when a Member checked it. */
+export type Repository = components["schemas"]["Repository"];
+
+// Where the block "Proponer una Solución" posts the address of a Repository. The browser itself
+// makes that request, to a path of the site which Next forwards to the API (ADR 0003), so it is
+// not a call made from here; typing it as a path of the contract makes a renamed route a type
+// error.
+const CHECK_REPOSITORY_PATH =
+  "/api/v1/problems/{number}/solutions/check" satisfies keyof paths;
+
+/** Where the block on the page of the Problem with the public `number` posts an address. */
+export function checkRepositoryPath(number: number): string {
+  return CHECK_REPOSITORY_PATH.replace("{number}", String(number));
+}
+
+// Where the second step's form posts a Solution, and where its confirmation and the button that
+// undoes it post, which the browser itself requests as it does the block's form.
+const POST_SOLUTION_PATH =
+  "/api/v1/problems/{number}/solutions" satisfies keyof paths;
+const SAY_IT_ADDRESSES_PATH =
+  "/api/v1/problems/{number}/solutions/{solution}/address" satisfies keyof paths;
+const WITHDRAW_STATEMENT_PATH =
+  "/api/v1/problems/{number}/solutions/{solution}/withdraw" satisfies keyof paths;
+
+/** Where the form that posts a Solution for the Problem with the public `number` posts. */
+export function postSolutionPath(number: number): string {
+  return POST_SOLUTION_PATH.replace("{number}", String(number));
+}
+
+/** Where "Enlazar con este Problema" posts, to say that the Solution addresses the Problem. */
+export function sayItAddressesPath(number: number, solution: number): string {
+  return SAY_IT_ADDRESSES_PATH.replace("{number}", String(number)).replace(
+    "{solution}",
+    String(solution),
+  );
+}
+
+/** Where "Quitar de este Problema" posts, to undo that the Solution addresses the Problem. */
+export function withdrawStatementPath(
+  number: number,
+  solution: number,
+): string {
+  return WITHDRAW_STATEMENT_PATH.replace("{number}", String(number)).replace(
+    "{solution}",
+    String(solution),
+  );
+}
+
+/**
+ * The block "Proponer una Solución" on a Problem's page, the first step, with the outcome code
+ * it is to tell of, if any, as the API's own 303 writes it.
+ */
+export function proposingBlockPath(
+  problem: { number: number; slug: string },
+  outcome?: Record<string, string>,
+): string {
+  const query = outcome ? `?${new URLSearchParams(outcome).toString()}` : "";
+  return `${problemPath(problem)}${query}#proponer`;
+}
+
+/**
+ * The second step of proposing the Repository at the address `repository` for a Problem, which
+ * hangs from the address of its page; the API sends a checked Repository to the same address.
+ */
+export function proposalPath(
+  problem: { number: number; slug: string },
+  repository: string,
+): string {
+  return `${problemPath(problem)}/proponer?repositorio=${encodeURIComponent(repository)}`;
+}
+
+/** A Repository's address without its scheme, as the site shows it: "github.com/owner/name". */
+export function repositoryAddress({ host, path }: Repository): string {
+  return `${host}/${path}`;
+}
+
+/** A Repository's whole address, which a link leads to and the second step's form sends. */
+export function repositoryUrl(repository: Repository): string {
+  return `https://${repositoryAddress(repository)}`;
+}
+
+/**
+ * The address of a Solution's page (ADR 0018): its number and the slug of its current name, or
+ * the bare number when the slug is empty, as `problemPath` builds a Problem's. Every link to a
+ * Solution is built here.
+ */
+export function solutionPath({
+  number,
+  slug,
+}: {
+  number: number;
+  slug: string;
+}): string {
+  return slug ? `/soluciones/${number}-${slug}` : `/soluciones/${number}`;
+}
+
+// Where a Solution's edit form and the confirmation of its removal post, which the browser itself
+// requests as it does the block's form.
+const EDIT_SOLUTION_PATH =
+  "/api/v1/solutions/{number}/edit" satisfies keyof paths;
+const REMOVE_SOLUTION_PATH =
+  "/api/v1/solutions/{number}/remove" satisfies keyof paths;
+
+/** Where the edit form of the Solution with the public `number` posts. */
+export function saveSolutionEditPath(number: number): string {
+  return EDIT_SOLUTION_PATH.replace("{number}", String(number));
+}
+
+/** Where the confirmation of removing the Solution with the public `number` posts. */
+export function confirmSolutionRemovalPath(number: number): string {
+  return REMOVE_SOLUTION_PATH.replace("{number}", String(number));
+}
+
+/** The address of a Solution's edit page, which hangs from the address of its page. */
+export function solutionEditFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/editar`;
+}
+
+/** The address of the page where a Solution's poster confirms removing it. */
+export function solutionRemovalFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/eliminar`;
+}
+
+/**
+ * The login page, told to come back to the Solution with the public `number` once logged in: the
+ * destination the API sends a logged-out edit or removal to.
+ */
+export function logInToSolutionPath(number: number): string {
+  return `/entrar?destino=solucion-${number}`;
+}
+
+/**
+ * The login page, told to come back to the block that proposes a Solution for the Problem with
+ * the public `number`: a destination the API keeps, and the one it sends a logged-out address to.
+ */
+export function logInToProposePath(number: number): string {
+  return `/entrar?destino=solucion-para-${number}`;
+}
+
+/**
+ * The Solutions anyone can see that address the Problem with the public `number`, the one it was
+ * said of first leading, and whether the Member whose request is being rendered may propose
+ * another, the API knowing who asks from the cookies the client forwards. Null when that person
+ * may see no Problem with the number, as `readProblem` answers it.
+ *
+ * Any other failure throws, so the error page renders rather than a page that would claim nobody
+ * proposed a Solution.
+ */
+export async function readProblemSolutions(
+  number: number,
+): Promise<ProblemSolutions | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/problems/{number}/solutions",
+    { params: { path: { number } }, cache: "no-store" },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(
+    `Reading the Solutions of Problem ${number} answered ${response.status}`,
+  );
+}
+
+/**
+ * What the second step of proposing the Repository at the address `repository` for the Problem
+ * with the public `number` shows the Member whose request is being rendered: the answer its host
+ * gave them in the first step, since no host is asked here. Null when nobody can see a Problem
+ * with the number, a Hidden one included, to its poster too. Any other failure throws, so the
+ * error page renders.
+ */
+export async function readProposal(
+  number: number,
+  repository: string,
+): Promise<Proposal | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/problems/{number}/solutions/proposal",
+    {
+      params: { path: { number }, query: { repository } },
+      cache: "no-store",
+    },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(
+    `Reading a proposal for Problem ${number} answered ${response.status}`,
+  );
+}
+
+/**
+ * The Solution with the public `number`, or null when the person whose request is being rendered
+ * may see no Solution with it. A Hidden one is read only by the Member it was posted by, the API
+ * knowing who asks from the cookies the client forwards, and comes marked `hidden`.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than
+ * a 404 that would claim the Solution does not exist.
+ */
+export async function readSolution(number: number): Promise<Solution | null> {
+  const { data, response } = await api.GET("/api/v1/solutions/{number}", {
+    params: { path: { number } },
+    cache: "no-store",
+  });
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading Solution ${number} answered ${response.status}`);
+}
+
+/**
+ * The address of the Solutions on a Member's Public page (ADR 0021), below the page's own and
+ * paged as it is: page 1 is the bare address, any later one adds `?pagina=N`.
+ */
+export function publicPageSolutionsPath(
+  usernameFolded: string,
+  page = 1,
+): string {
+  const path = `${publicPagePath(usernameFolded)}/soluciones`;
+  return page === 1 ? path : `${path}?pagina=${page}`;
+}
+
+/**
+ * Page `page` of the Solutions posted by the Member whose Username is `username` in any spelling,
+ * 20 to a page, newest first, or null when no Member has that Username, as `readPublicPage`
+ * answers it. The API lists and counts their Hidden Solutions only to themselves.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than
+ * a 404 that would claim the Member does not exist.
+ */
+export async function readPublicPageSolutions(
+  username: string,
+  page: number,
+): Promise<PublicPageSolutions | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/members/{username}/solutions",
+    {
+      params: { path: { username }, query: { page } },
+      cache: "no-store",
+    },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(
+    `Reading the Solutions of a Public page answered ${response.status}`,
+  );
+}
+
+/**
+ * What the sitemap lists from the Solutions: every visible one, in order of number.
+ *
+ * Any failure throws, so the sitemap fails rather than tell search engines that the Solutions it
+ * left out are gone.
+ */
+export async function readSolutionSitemap(): Promise<SolutionSitemap> {
+  const { data, response } = await api.GET("/api/v1/solutions/sitemap", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Listing the sitemap's Solutions answered ${response.status}`,
+    );
+  }
+  return data;
+}

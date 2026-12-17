@@ -16,7 +16,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use api::EmailToOperator;
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, send,
+};
 
 const POST: &str = "/api/v1/problems";
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -73,11 +75,6 @@ async fn let_problems_age(pool: &PgPool, interval: &str) {
     .execute(pool)
     .await
     .unwrap();
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The browser is sent to the first Problem's page, which says it was posted.

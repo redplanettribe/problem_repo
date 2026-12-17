@@ -10,6 +10,7 @@ mod current_member;
 mod errors;
 mod login_cookie;
 mod login_outcome;
+mod public_page;
 mod requests;
 mod responses;
 mod routes;
@@ -17,5 +18,6 @@ mod session_cookie;
 
 pub use current_member::CurrentMember;
 pub use login_cookie::{LOGIN_COOKIE, login_cookie};
+pub use public_page::public_page_member;
 pub use routes::{avatar_serving_routes, routes};
 pub use session_cookie::{SESSION_COOKIE, session_cookie};

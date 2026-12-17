@@ -1,11 +1,11 @@
 //! The HTTP API: feature modules, the router, the shared HTTP pieces and the process wiring.
 //!
-//! Feature modules (`health`, `images`, `members`, `problems`, `reports`) hold only their
-//! feature. Shared HTTP plumbing lives in `http`, process wiring in `platform`, and `app` is the
-//! single composition root: it defines `AppState` and builds the router. `cleanup` runs each
-//! feature's hourly cleanup, `operator_arguments` reads what several features' Operator
-//! commands are given alike, and `sigv4` signs what several features' adapters ask of AWS's
-//! APIs.
+//! Feature modules (`health`, `images`, `members`, `problems`, `reports`, `solutions`) hold
+//! only their feature. Shared HTTP plumbing lives in `http`, process wiring in `platform`, and
+//! `app` is the single composition root: it defines `AppState` and builds the router. `cleanup`
+//! runs each feature's hourly cleanup, `operator_arguments` reads what several features'
+//! Operator commands are given alike, and `sigv4` signs what several features' adapters ask of
+//! AWS's APIs.
 
 mod app;
 mod cleanup;
@@ -19,6 +19,7 @@ mod problems;
 mod randomness;
 mod reports;
 mod sigv4;
+mod solutions;
 
 pub use app::{AppState, openapi, openapi_json, router};
 pub use cleanup::{CleanUpError, clean_up};
@@ -37,17 +38,17 @@ pub use images::{
 // and to read the Login code and the email to the Operator its app sent.
 pub use members::{
     BlockListKey, CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
-    LeavesReapplied, LoginToUnblock, LoginToken, MemberBlocked, MemberCommandError, MemberToBlock,
-    NoRandomness, OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository,
-    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
-    UnreadableMemberCommand, block_by_username, insert_member, leave_by_username, list_departures,
-    login_cookie, reapply_leaves, remove_avatar_by_username, remove_votes_by_username,
-    send_operator_email_test, session_cookie, unblock_by_username, unblock_login_by_email,
+    LeavesReapplied, LoginToUnblock, LoginToken, MemberCommandError, MemberToBlock, NoRandomness,
+    OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, ReapplyLeavesError,
+    RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, UnreadableMemberCommand,
+    block_by_username, insert_member, leave_by_username, list_departures, login_cookie,
+    reapply_leaves, remove_avatar_by_username, remove_votes_by_username, send_operator_email_test,
+    session_cookie, unblock_by_username, unblock_login_by_email,
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{
     BucketConfig, Config, ConfigError, ImageStoreConfig, LoginCodeSenderConfig, OperatorAddresses,
-    SesConfig,
+    RepositoryHostsConfig, SesConfig,
 };
 pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
@@ -65,3 +66,9 @@ pub use problems::{
     tag_given,
 };
 pub use reports::{ListReportsError, list_reports, report_list_since};
+pub use solutions::{
+    AddressingToStop, HostsAdapter, ReapplySolutionRemovalsError, SolutionCommandError,
+    SolutionToHide, SolutionToRemove, UnreadableSolutionCommand, hide_solution_by_number,
+    list_solution_removals, reapply_solution_removals, remove_solution_by_number,
+    solution_number_given, solution_removals_since, stop_addressing, unhide_solution_by_number,
+};

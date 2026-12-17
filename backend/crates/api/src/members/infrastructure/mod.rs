@@ -31,8 +31,8 @@ pub use login_token::{LoginToken, issue_login_code};
 pub use member_repository::PgMemberRepository;
 pub use member_store::insert_member;
 pub use queries::{
-    avatar_is_held, avatar_of, departures_that_hold_a_member_id, login_email, member_named,
-    member_with_username,
+    NamedMember, avatar_is_held, avatar_of, departures_that_hold_a_member_id, login_email,
+    member_named, member_with_username,
 };
 pub use secret_token::NoRandomness;
 pub use sender::{EmailToOperator, RecordingSender, SenderAdapter};

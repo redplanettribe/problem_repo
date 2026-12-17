@@ -14,12 +14,12 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  * Every page that renders for a logged-in Member asks through this, except those a Member on
  * an older consent must still reach: the re-consent page itself, the Privacy notice they are
  * asked to accept, and the leave confirmation, which is how they decline; the confirmation of
- * removing a Problem, since erasing what they posted never depends on consenting to more; and
- * their own Public page and the page of a Problem they posted, which ask through
- * `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
- * removal; and the home list with `aviso=problema-eliminado`, where the API lands them once the
- * removal is done, so they are told "Tu problema fue eliminado." rather than sent on to accept
- * the new notice; without that outcome the list still sends them to the re-consent page. A
+ * removing a Problem or a Solution, since erasing what they posted never depends on consenting to
+ * more; and their own Public page, both its lists, and the page of a Problem or a Solution they
+ * posted, which ask through `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
+ * removal; and the home list with `aviso=problema-eliminado` or `aviso=solucion-eliminada`, where
+ * the API lands them once the removal is done, so they are told that it worked rather than sent on
+ * to accept the new notice; without that outcome the list still sends them to the re-consent page. A
  * check in the root layout would not do: it cannot tell those pages apart, and a layout does
  * not render again when the Member follows a link from one of them.
  */
@@ -31,13 +31,13 @@ export async function currentMemberWithCurrentConsent(): Promise<CurrentMember |
 
 /**
  * Sends a Member whose consent is to an older Privacy notice to the re-consent page, unless
- * what the page shows is `theirs`: their own Public page, a Problem they posted, or the home
- * list's notice that they removed one.
+ * what the page shows is `theirs`: their own Public page, a Problem or a Solution they posted,
+ * or the home list's notice that they removed one.
  *
  * Declining the new notice must still let a Member remove what they posted before leaving
- * (spec #249): the leave confirmation links to their Public page, whose cards lead to each
- * Problem's page and its "Eliminar". Only reading those pages is let through; a Vote or an edit
- * pressed from them still lands on the re-consent page, sent there by the API or the edit page.
+ * (spec #249): the leave confirmation links to both lists of their Public page, whose cards lead
+ * to the page of each Problem and each Solution and its "Eliminar". Only reading those pages is let
+ * through; a Vote or an edit pressed from them still lands on the re-consent page, sent there by the API or the edit page.
  */
 export function requireCurrentConsentUnlessTheirs(
   member: CurrentMember | null,

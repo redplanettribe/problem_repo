@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT posted_by FROM solutions WHERE number = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "posted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solutions",
+            "name": "posted_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "9c4ad0fd51866f3e5b4e50deaeb864cf1e13add434f3d1afa38b8e37e786137c"
+}

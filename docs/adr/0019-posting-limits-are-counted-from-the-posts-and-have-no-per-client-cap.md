@@ -33,6 +33,7 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
 - The form page checks the caps when it is requested and shows the message in place of the form, so nobody writes a Problem they cannot post; the check on the `POST` stays as the backstop and answers `303` like every other form ([ADR 0001](0001-nextjs-as-thin-ssr-frontend.md)).
   A cap can then only be met with a text in hand when it filled while the Member was writing, which is rare enough that the browser's Back is the way to recover the text, and no draft is stored.
   When a site-wide cap and a Member's cap are both reached, the site-wide one is answered, since waiting the other out would not help.
+  Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): for a **Solution** the caps are checked once its **Repository** is known, at the end of the first of its two steps, still before anything is written, and the block that asks for the address stays open while only a posting cap is reached, since the **Repository** may be a **Solution** already, which no posting cap refuses.
 - The site shows, in Spanish, with the wait rounded up, in minutes under an hour and in hours otherwise, and with "soluciones" in place of "problemas" for a Solution:
   - "Ya publicaste varios problemas hoy. Podrás publicar otro en N horas." for the daily cap;
   - "En tu primer día puedes publicar 2 problemas. Podrás publicar otro en N horas." for the first-day cap;
@@ -52,3 +53,10 @@ The design is resolved in [issue #156](https://github.com/redplanettribe/problem
   A row of the log holds the Member and the time and never the Tag; it is written in the transaction that posts or edits, where the cap is judged, so a form that would pass the cap is refused whole and creates nothing.
   The hourly cleanup deletes the rows older than a day, and a Member who leaves takes their rows with them.
   Of two Members who type the same new Tag at once, one creates it and the other reuses it, and only the first is counted.
+- Amended 2026-12-16, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333): a **Member** may say that a **Solution** already on the site addresses another **Problem** once a minute and 10 times a day, or 5 during their first day.
+  There is no site-wide cap, so nothing about it closes the site or emails the **Operator**.
+  The statement stored by posting a **Solution** is not counted, since the post itself is.
+  They are counted from a log, `address_statements`, as uploads and new **Tags** are, and not from the statements: the Member who made one can undo it, which deletes its row, so a loop of saying and undoing would never meet the cap.
+  A row of the log holds the Member and the time, and neither the **Solution** nor the **Problem**; it is written in the transaction that stores the statement, where the cap is judged, so a refused one is never counted and an undone one still is.
+  The hourly cleanup deletes the rows a day old, and a Member who leaves takes theirs with them.
+  The checks of **Repositories** have a cap of their own, 20 a day, decided in [ADR 0025](0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md).

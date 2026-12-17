@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE solutions SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL\n             WHERE number = $1 AND hidden_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "15a5d238c698f05961b6b07d6b9014d20ffa2eba52444a755f3310d784472446"
+}

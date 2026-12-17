@@ -1,4 +1,4 @@
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::judged_tags::judged_tags;
@@ -8,14 +8,9 @@ use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
 use crate::problems::{
-    CapReached, CategoryChoice, CategoryError, NewTagCap, PostingCap, PostingCaps, Problem,
-    ProblemError, TagCapReached, TagError,
+    CapReached, CategoryChoice, CategoryError, NewTagCap, PostKind, PostingCap, PostingCaps,
+    Problem, ProblemError, REPEAT_WINDOW, TagCapReached, TagError,
 };
-
-/// How long after a **Member** posts a **Problem** the same one posted again is taken for the
-/// same form sent twice, as by a second click on a slow connection, and answered as a success
-/// that leads to the first (ADR 0019). Later, it is refused as a duplicate.
-pub const REPEAT_WINDOW: Duration = Duration::minutes(10);
 
 /// A **Member** posting the form of a **Problem**.
 #[derive(Debug, Clone, Copy)]
@@ -170,8 +165,9 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
             fills_site_cap: Some(cap),
         } => {
             let email = OperatorEmail::PostingCapFilled {
+                kind: PostKind::Problem,
+                number,
                 cap,
-                problem_number: number,
             };
             // A failed email fails nothing: the sender logged why, and the Problem stands.
             let _ = operator.tell_operator(&email).await;
@@ -192,6 +188,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use pollster::block_on;
+    use time::Duration;
 
     use super::super::fakes::{InMemoryProblems, Post};
     use super::super::hide_problem::hide_problem;
@@ -914,8 +911,9 @@ mod tests {
         assert_eq!(
             operator.told(),
             [OperatorEmail::PostingCapFilled {
+                kind: PostKind::Problem,
+                number: posted.number,
                 cap,
-                problem_number: posted.number
             }]
         );
         assert_eq!(

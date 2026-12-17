@@ -23,8 +23,8 @@ use crate::members::application::RepositoryError;
 use crate::members::application::fakes::{InMemoryMembers, InMemoryOperator, NOW, address, member};
 use crate::members::{Block, Member, MemberId};
 use crate::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, Problem, RemovalRecord, Remover,
-    Tag, TagCapReached, TagRulings, Tags,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
+    RemovalRecord, Remover, Tag, TagCapReached, TagRulings, Tags,
 };
 use crate::reports::ReportReason;
 use crate::text::fold_all;
@@ -490,7 +490,15 @@ impl ProblemRepository for InMemoryProblems {
         };
         // A Problem only `with_problem` stored was posted by nobody, at `NOW`.
         let posted_at = post.map_or(NOW, |post| post.problem.created_at());
-        let record = RemovalRecord::new(number, posted_at, posted_by, hiding, remover, removed_at);
+        let record = RemovalRecord::new(
+            PostKind::Problem,
+            number,
+            posted_at,
+            posted_by,
+            hiding,
+            remover,
+            removed_at,
+        );
         Ok(Removing::Removed(self.erase(record)))
     }
 
@@ -713,7 +721,13 @@ impl ProblemRepository for InMemoryProblems {
         let post = self.post(number);
         let posted_by = post.as_ref().map(|post| post.posted_by);
         let posted_at = post.map_or(NOW, |post| post.problem.created_at());
-        self.erase(RemovalRecord::again(posted_at, posted_by, hiding, removal));
+        self.erase(RemovalRecord::again(
+            PostKind::Problem,
+            posted_at,
+            posted_by,
+            hiding,
+            removal,
+        ));
         Ok(true)
     }
 

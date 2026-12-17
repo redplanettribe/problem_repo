@@ -1,5 +1,6 @@
 //! The Postgres adapter: the read queries and the read models they fill, where the Operator's
-//! commands write, and where a **Member's** **Vote** is cast and withdrawn.
+//! commands write, the records of **Removed** posts, and where a **Member's** **Vote** is cast and
+//! withdrawn.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits: how a Problem looks on the wire is `http`'s business.
@@ -7,18 +8,22 @@
 mod problem_repository;
 mod queries;
 mod read_models;
+mod removal_records;
 mod vote_repository;
 
 pub use problem_repository::PgProblemRepository;
+pub use removal_records::{
+    forget_posters_before, removals_since, removed, removed_by, store_removal, stored_hiding,
+};
 pub use vote_repository::PgVoteRepository;
 
 pub use queries::{
-    ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, by_number,
-    categories, categories_holding_a_problem, categories_of, category_by_slug, count,
-    count_posted_by_member, image_seen_by, images_of, list, popular_tags, posted_by_member,
-    removals_since, removed, search, sitemap, tags_of, visible_tag,
+    ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
+    by_number, categories, categories_holding_a_problem, categories_of, category_by_slug, count,
+    count_posted_by_member, image_seen_by, images_of, list, lock_visible_problem, popular_tags,
+    posted_by_member, search, sitemap, tags_of, visible_tag,
 };
 pub use read_models::{
-    CategoryReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
-    ProblemSitemapEntryReadModel,
+    AddressedProblemReadModel, CategoryReadModel, ProblemImageReadModel, ProblemReadModel,
+    ProblemSearchReadModel, ProblemSitemapEntryReadModel,
 };

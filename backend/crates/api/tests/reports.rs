@@ -1,5 +1,6 @@
 //! Sending a **Report** about a **Problem**, on a freshly migrated Postgres per test: the form
-//! route, logged in or not, where it sends the browser, and what the `reports` table keeps.
+//! route, logged in or not, where it sends the browser, and what the `reports` table keeps. What
+//! a **Solution's** shares with it and where the two meet is in `reporting_solutions.rs`.
 //!
 //! Time moves by rewriting when a stored **Report** was received; nothing sleeps. The email to
 //! the **Operator** is read from the recording sender.
@@ -14,7 +15,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use api::EmailToOperator;
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member};
 
 /// The visitor's address, as Cloudflare names it to Node.
 const VISITOR: &str = "203.0.113.7";
@@ -118,11 +119,6 @@ async fn report_count(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The browser is sent to the Problem's page, which thanks the person.
@@ -295,7 +291,8 @@ async fn nothing_stored_identifies_a_logged_in_reporter(pool: PgPool) {
             "text",
             "reply_address",
             "client",
-            "received_at"
+            "received_at",
+            "solution_id"
         ]
     );
     assert_eq!(
@@ -818,11 +815,13 @@ async fn report_list_prints_every_report_since_the_date_oldest_first_and_leaves_
     assert_eq!(
         list,
         "Received 2026-12-01 00:00:00 UTC about Problem 2\n\
+         Address: /problemas/2-falta-alumbrado-en-el-parque\n\
          Reason: personal-data\n\
          Reply address: ana@correo.com\n\
          Text:\n  Sale mi nombre.\n  Y mi teléfono.\n\
          \n\
          Received 2026-12-03 10:15:42 UTC about Problem 2\n\
+         Address: /problemas/2-falta-alumbrado-en-el-parque\n\
          Reason: other\n\
          Reply address: none\n\
          Text: none\n"

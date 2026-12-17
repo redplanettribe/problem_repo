@@ -46,10 +46,13 @@ a {
   padding: 3rem 1.25rem;
 }
 
+/* A title, a name, a Username or the words searched may be one long word, which breaks rather
+   than widening a phone's page. */
 .page-header h1 {
   margin: 0 0 0.5rem;
   font-size: 2rem;
   line-height: 1.2;
+  overflow-wrap: break-word;
 }
 
 .page-header p {
@@ -107,7 +110,8 @@ a {
   color: var(--muted);
 }
 
-.problem-list {
+.problem-list,
+.solution-list {
   display: grid;
   gap: 1rem;
   margin: 0;
@@ -115,14 +119,16 @@ a {
   list-style: none;
 }
 
-.problem {
+.problem,
+.solution-card {
   padding: 1.25rem 1.5rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
 }
 
-.problem h2 {
+.problem h2,
+.solution-card h2 {
   margin: 0 0 0.5rem;
   font-size: 1.25rem;
   line-height: 1.3;
@@ -171,6 +177,7 @@ a {
   font-size: 0.875rem;
 }
 
+.list-counts a[aria-current],
 .list-order a[aria-current] {
   font-weight: 700;
   color: var(--text);
@@ -236,6 +243,10 @@ a {
   flex: 1 1 16rem;
   min-width: 0;
   margin: 0;
+}
+
+/* A description may hold a long address, with nowhere to break. */
+.post-description {
   overflow-wrap: break-word;
 }
 
@@ -307,11 +318,13 @@ a {
 }
 
 /* The title is the card's link; the accent colour would make every heading in the list red. */
-.problem h2 a {
+.problem h2 a,
+.solution-card h2 a {
   color: inherit;
 }
 
-.problem p {
+.problem p,
+.solution-card p {
   margin: 0;
 }
 
@@ -321,7 +334,8 @@ a {
   color: var(--muted);
 }
 
-.problem .problem-posted-by {
+.problem .problem-posted-by,
+.solution-card .solution-posted-by {
   margin-top: 0.75rem;
   font-size: 0.875rem;
   color: var(--muted);
@@ -945,9 +959,321 @@ a {
   margin-top: 0.5rem;
 }
 
-/* At the foot of a Problem's page, small: few readers need them. The Report, and for its poster
-   the edit and the removal, side by side while they fit. */
-.problem-actions {
+/* The Solutions of a Problem: dense rows in one bordered block, then the block that proposes
+   another. */
+.problem-solutions {
+  margin-top: 2.5rem;
+}
+
+.problem-solutions h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.problem-solutions ul {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.problem-solutions li {
+  padding: 0.6rem 0.9rem;
+}
+
+.problem-solutions li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* The Repository at the right of the name, and under it on a phone, where both do not fit. */
+.solution-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.6rem;
+}
+
+.solution-name {
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.repository-link {
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.solution-line .repository-link {
+  margin-left: auto;
+}
+
+.licence-badge {
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+
+/* A Solution's card on a list, the shape of a Problem's, with its badges beside its name. Its list
+   is a grid, whose column a long word still widens under `break-word`, so here it is `anywhere`. */
+.solution-card {
+  overflow-wrap: anywhere;
+}
+
+.solution-card .licence-badge {
+  display: inline-block;
+  margin-left: 0.6rem;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
+.solution-card .solution-repository {
+  margin-bottom: 0.5rem;
+}
+
+.solution-excerpt {
+  display: -webkit-box;
+  margin: 0.2rem 0 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.solution-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1.25rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.solution-meta .link-button {
+  text-align: left;
+}
+
+/* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet. */
+.proposing {
+  padding: 0.9rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.5rem;
+}
+
+.proposing h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.proposing p {
+  margin: 0.25rem 0 0;
+}
+
+.proposing-field {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.proposing-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.proposing-field input[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.proposing-field button {
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+/* The facts of a Solution, or those the first step of proposing one found: each beside its name,
+   and under it on a phone. */
+.fact-sheet {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 1.5rem 0;
+  font-size: 0.925rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.fact-sheet dt,
+.fact-sheet dd {
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.fact-sheet dt:first-of-type,
+.fact-sheet dt:first-of-type + dd {
+  border-top: 0;
+}
+
+.fact-sheet dt {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Who posted a Solution and when, and the day it was edited, on one line while both fit. */
+.fact-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.addressed-problems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.addressed-problems li + li {
+  margin-top: 0.3rem;
+}
+
+.addressed-votes {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* The second step's form: the labels at the left of their fields, and above them on a phone. */
+.proposal-form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.9rem 1rem;
+  align-items: start;
+}
+
+.proposal-form > label {
+  padding-top: 0.5rem;
+  font-weight: 600;
+}
+
+.proposal-form input,
+.proposal-form textarea {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.proposal-form textarea {
+  resize: vertical;
+}
+
+.proposal-form input[aria-invalid="true"],
+.proposal-form textarea[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.proposal-form .form-hint,
+.proposal-form .form-error {
+  margin-top: 0.2rem;
+}
+
+.proposal-form .proposal-recover {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.proposal-form .proposal-actions {
+  grid-column: 2;
+}
+
+.proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1.25rem;
+}
+
+/* A Repository that is a Solution already: one row, its button at the end. */
+.existing-solution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.existing-solution > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.existing-solution h2 {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.existing-solution p {
+  margin: 0;
+}
+
+@media (max-width: 36rem) {
+  .fact-sheet,
+  .proposal-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fact-sheet dd {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .proposal-form {
+    gap: 0.3rem;
+  }
+
+  .proposal-form > div {
+    margin-bottom: 0.75rem;
+  }
+
+  .proposal-form .proposal-actions {
+    grid-column: 1;
+  }
+}
+
+/* At the foot of a Problem's or a Solution's page, small: few readers need them. The Report, and
+   for its poster the edit and the removal, side by side while they fit. */
+.post-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
@@ -971,11 +1297,6 @@ a {
 
 .public-page-own p + p {
   margin-top: 0.25rem;
-}
-
-/* A Username is one word of up to 20 characters, which a phone may still not fit. */
-.public-page-username {
-  overflow-wrap: anywhere;
 }
 
 /* A Member's Avatar, drawn as a small circle from the square the API keeps; only their Public
@@ -1014,11 +1335,6 @@ a {
 
 .public-page-empty p {
   margin: 0 0 0.5rem;
-}
-
-/* The words searched are whatever was typed, a long unbroken one included. */
-.search-heading {
-  overflow-wrap: anywhere;
 }
 
 /* /buscar with no words: a box of the page's width with the site's filled button beside it, whose

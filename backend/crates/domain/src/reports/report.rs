@@ -1,11 +1,10 @@
 use time::{Duration, OffsetDateTime};
-use uuid::Uuid;
 
 use crate::members::EmailAddress;
+use crate::problems::PostId;
 
-/// Why a person tells the **Operator** a **Problem** should not be on the site: one of four
-/// fixed reasons, the same four a maintainer gives when making a **Problem** **Hidden**
-/// (spec #202).
+/// Why a person tells the **Operator** a post should not be on the site: one of four fixed
+/// reasons, the same four a maintainer gives when making a post **Hidden** (spec #202).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReportReason {
     /// "Contiene datos personales míos o de otra persona": the one reason with a legal clock.
@@ -71,15 +70,15 @@ pub struct TypedReport<'a> {
     pub reply_address: &'a str,
 }
 
-/// A message from anyone, **Member** or not, telling the **Operator** that a **Problem**
-/// should not be on the site (GLOSSARY.md).
+/// A message from anyone, **Member** or not, telling the **Operator** that a **Problem** or a
+/// **Solution** should not be on the site (GLOSSARY.md).
 ///
 /// It holds nothing that identifies a logged-in reporter: only what they typed and the client
 /// it came from, which is cleared after [`Report::CLIENT_LIFETIME`]; the **Report** itself is
 /// deleted after a year (spec #202).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    problem_id: Uuid,
+    post: PostId,
     reason: ReportReason,
     text: String,
     reply_address: Option<EmailAddress>,
@@ -109,8 +108,8 @@ impl Report {
     /// The most characters a **Report's** text may have, counted after trimming.
     pub const MAX_TEXT_CHARACTERS: usize = 1_000;
 
-    /// The **Report** `typed` about the **Problem** `problem_id`, received at `received_at`
-    /// from `client`, named as the API groups clients (ADR 0015).
+    /// The **Report** `typed` about `post`, received at `received_at` from `client`, named as the
+    /// API groups clients (ADR 0015).
     ///
     /// The text is kept trimmed, and an address left blank is no address.
     ///
@@ -119,7 +118,7 @@ impl Report {
     /// [`ReportError`] names the first rule `typed` breaks, in the order of the form's fields:
     /// the reason, the text, then the reply address.
     pub fn new(
-        problem_id: Uuid,
+        post: PostId,
         typed: TypedReport<'_>,
         client: String,
         received_at: OffsetDateTime,
@@ -131,7 +130,7 @@ impl Report {
         }
         let reply_address = reply_address(typed.reply_address)?;
         Ok(Self {
-            problem_id,
+            post,
             reason,
             text: text.to_owned(),
             reply_address,
@@ -149,13 +148,13 @@ impl Report {
         }
     }
 
-    /// The id of the **Problem** the **Report** is about.
+    /// The **Problem** or the **Solution** the **Report** is about.
     #[must_use]
-    pub const fn problem_id(&self) -> Uuid {
-        self.problem_id
+    pub const fn post(&self) -> PostId {
+        self.post
     }
 
-    /// Why the **Problem** should not be on the site.
+    /// Why the post should not be on the site.
     #[must_use]
     pub const fn reason(&self) -> ReportReason {
         self.reason
@@ -201,10 +200,12 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use time::{Date, Month, Time};
+    use uuid::Uuid;
 
     use super::*;
 
-    const PROBLEM: Uuid = Uuid::from_u128(0x0193_a5c0_0000_7000_8000_0000_0000_0001);
+    const PROBLEM: PostId =
+        PostId::problem(Uuid::from_u128(0x0193_a5c0_0000_7000_8000_0000_0000_0001));
     const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
 
     fn report(reason: &str, text: &str, reply_address: &str) -> Result<Report, ReportError> {
@@ -295,10 +296,10 @@ mod tests {
     }
 
     #[test]
-    fn a_report_keeps_its_problem_client_and_time() {
+    fn a_report_keeps_its_post_client_and_time() {
         let report = report("spam", "", "").unwrap();
 
-        assert_eq!(report.problem_id(), PROBLEM);
+        assert_eq!(report.post(), PROBLEM);
         assert_eq!(report.client(), Some("203.0.113.7"));
         assert_eq!(report.received_at(), NOW);
     }

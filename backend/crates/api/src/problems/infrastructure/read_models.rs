@@ -32,6 +32,16 @@ pub struct ProblemReadModel {
     pub voted_by_me: bool,
 }
 
+/// A Problem as the page of a **Solution** that addresses it lists it.
+#[derive(Debug)]
+pub struct AddressedProblemReadModel {
+    /// The public number its address carries (ADR 0018).
+    pub number: i64,
+    pub title: String,
+    /// How many **Votes** it holds, counted as [`ProblemReadModel::votes`] are.
+    pub votes: i64,
+}
+
 /// A **Category**, as the list of them and a Problem's read show it.
 #[derive(Debug, Clone)]
 pub struct CategoryReadModel {

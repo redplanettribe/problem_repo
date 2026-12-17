@@ -40,6 +40,7 @@ use crate::members::infrastructure::{
 };
 // Through the feature's surface, as a handler of any other feature asks for it.
 use crate::members::{CONSENT_VERSION, CurrentMember};
+use crate::solutions;
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths.
 ///
@@ -61,7 +62,8 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(leave_the_site))
 }
 
-/// The Member who is logged in, with their Avatar and whether they may set one now.
+/// The Member who is logged in, with their Avatar, whether they may set one now and how many
+/// Solutions they posted.
 #[utoipa::path(
     get,
     path = "/me",
@@ -91,11 +93,14 @@ async fn me(
     let email = infrastructure::login_email(&state.pool, member.id()).await?;
     let avatar = infrastructure::avatar_of(&state.pool, member.id()).await?;
     let setting = avatar_setting(&state, &member).await?;
+    let solutions =
+        solutions::count_posted_by_member(&state.pool, member.id(), Some(member.id())).await?;
     Ok(Json(CurrentMemberResponse::new(
         &member,
         email,
         avatar.as_ref(),
         setting,
+        solutions.total,
     )))
 }
 

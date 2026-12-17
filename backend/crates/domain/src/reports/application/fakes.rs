@@ -3,10 +3,10 @@
 use std::cell::{Cell, RefCell};
 
 use time::OffsetDateTime;
-use uuid::Uuid;
 
 use super::ports::{ReportRepository, ReportsCounted};
 use crate::members::application::RepositoryError;
+use crate::problems::PostId;
 use crate::reports::Report;
 
 /// **Reports** kept in memory. It can be told to fail.
@@ -51,15 +51,13 @@ impl InMemoryReports {
 impl ReportRepository for InMemoryReports {
     async fn has_reported_since(
         &self,
-        problem_id: Uuid,
+        post: PostId,
         client: &str,
         after: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         self.check()?;
         Ok(self.reports.borrow().iter().any(|report| {
-            report.problem_id() == problem_id
-                && report.client() == Some(client)
-                && report.received_at() > after
+            report.post() == post && report.client() == Some(client) && report.received_at() > after
         }))
     }
 

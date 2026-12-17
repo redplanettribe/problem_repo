@@ -38,6 +38,7 @@ async fn send(method: Method, uri: &str, headers: &[(&str, &str)]) -> axum::resp
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
         image_cleaner: api::JpegCleaner::new(),
+        repository_hosts: api::HostsAdapter::Sample,
     })
     .oneshot(request.body(Body::empty()).unwrap())
     .await

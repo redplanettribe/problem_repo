@@ -1,5 +1,5 @@
 //! **Reports**: messages from anyone, **Member** or not, telling the **Operator** that a
-//! **Problem** should not be on the site (GLOSSARY.md).
+//! **Problem** or a **Solution** should not be on the site (GLOSSARY.md).
 
 pub mod application;
 mod report;

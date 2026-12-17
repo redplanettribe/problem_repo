@@ -4,7 +4,7 @@ use crate::members::{
     AvatarKey, Block, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode, Member,
     MemberId, Session, SessionTokenHash,
 };
-use crate::problems::{CapReached, CapsInForce, Hiding, PostingCap};
+use crate::problems::{CapReached, CapsInForce, Hiding, PostKind, PostingCap};
 use crate::reports::{Report, ReportCap};
 
 /// Storage failed. The adapter has already logged why.
@@ -140,6 +140,16 @@ pub trait LoginAttemptRepository {
     async fn delete_sends(&self, sent_at_or_before: OffsetDateTime) -> Result<(), RepositoryError>;
 }
 
+/// How many of a **Member's** posts were hidden with their block, of each kind; one already
+/// **Hidden** is not counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostsHidden {
+    /// How many **Problems**.
+    pub problems: u64,
+    /// How many **Solutions**.
+    pub solutions: u64,
+}
+
 /// What became of storing a new **Member**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberCreation {
@@ -214,6 +224,10 @@ pub trait MemberRepository {
     /// Login. The folded form of their **Username** joins the retired ones, which nobody may
     /// take again, and the departure is recorded with the id and the time.
     ///
+    /// Each **Problem** and each **Solution** they posted stays, **posted by** nobody, and so
+    /// does each statement of theirs that a Solution **addresses** a Problem, said by nobody;
+    /// their **Votes**, their checks of **Repositories** and their log of statements go.
+    ///
     /// Each of their **Logins** that is **Blocked** at `departed_at` joins the block list with
     /// the block's reason and date, kept so that it names no address and no **Member**
     /// (ADR 0020): someone who comes back through it is Blocked again.
@@ -258,16 +272,17 @@ pub trait MemberRepository {
     async fn block(&self, member_id: MemberId, block: &Block) -> Result<bool, RepositoryError>;
 
     /// Records `block` as [`Self::block`] does and, in the same step, `hiding` on every
-    /// **Problem** the **Member** `member_id` posted that is not **Hidden** yet; one already
-    /// Hidden keeps what was recorded then. Answers how many Problems it hid, or `None` when
-    /// the Member has no Login, and then nothing changes. Either all of it happens or none
-    /// of it.
+    /// **Problem** and every **Solution** the **Member** `member_id` posted that is not
+    /// **Hidden** yet; one already Hidden keeps what was recorded then. What the Member said
+    /// that other people's Solutions address stays. Answers how many posts it hid, or `None`
+    /// when the Member has no Login, and then nothing changes. Either all of it happens or
+    /// none of it.
     async fn block_hiding_posts(
         &self,
         member_id: MemberId,
         block: &Block,
         hiding: &Hiding,
-    ) -> Result<Option<u64>, RepositoryError>;
+    ) -> Result<Option<PostsHidden>, RepositoryError>;
 
     /// Clears the block of every **Login** of the **Member** `member_id`, and answers
     /// whether one of them was **Blocked**, lapsed or not.
@@ -370,24 +385,25 @@ pub enum OperatorEmail {
     /// The fixed message `backend operator email-test` sends, which proves the route to the
     /// Operator's mailbox before anything else uses it.
     Test,
-    /// A **Report** was stored about the **Problem** numbered `problem_number`, whose page is
-    /// at `problem_address`. The Operator's answer goes to the reporter's address, when they
-    /// gave one.
+    /// A **Report** was stored about the post numbered `post_number` among those of its kind,
+    /// which the Report names, whose page is at `post_address`. The Operator's answer goes to the
+    /// reporter's address, when they gave one.
     Report {
         report: Report,
-        problem_number: i64,
+        post_number: i64,
         /// The page's absolute address, so the Operator opens it from their mail program.
-        problem_address: String,
+        post_address: String,
         /// The site-wide cap this **Report** fills, if it fills one: the emails stop after it
         /// until the window rolls over, so this one warns the Operator, once.
         fills_site_cap: Option<ReportCap>,
     },
-    /// The **Problem** numbered `problem_number` filled the site-wide posting `cap`
-    /// (ADR 0019): nobody can post another until the window rolls over, so the Operator is
-    /// told, once.
+    /// The post of `kind` numbered `number` filled the site-wide posting `cap` (ADR 0019):
+    /// nobody can post another of the kind until the window rolls over, so the Operator is
+    /// told, once. The other kind is counted apart and stays open.
     PostingCapFilled {
+        kind: PostKind,
+        number: i64,
         cap: PostingCap,
-        problem_number: i64,
     },
     /// An upload filled the site-wide upload `cap`, which **Images** and **Avatars** share
     /// (spec #281, "Caps"): nobody can upload another picture until the window rolls over,

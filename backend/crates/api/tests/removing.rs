@@ -22,7 +22,9 @@ use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, send,
+};
 
 const FORM: &str = "application/x-www-form-urlencoded";
 
@@ -135,11 +137,6 @@ async fn post(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
         .body(Body::from(body.to_owned()))
         .unwrap();
     Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 async fn count(pool: &PgPool, query: &'static str) -> i64 {

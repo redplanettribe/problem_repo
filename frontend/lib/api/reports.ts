@@ -1,15 +1,23 @@
 import type { paths } from "../api-types";
 import { problemPath } from "./problems";
+import { solutionPath } from "./solutions";
 
-// Where the Report form posts. The browser itself makes that request, to a path of the site
+// Where each Report form posts. The browser itself makes that request, to a path of the site
 // which Next forwards to the API (ADR 0003), so it is not a call made from here; typing it as a
 // path of the contract makes a renamed route a type error.
 const SEND_REPORT_PATH =
   "/api/v1/problems/{number}/reports" satisfies keyof paths;
+const SEND_SOLUTION_REPORT_PATH =
+  "/api/v1/solutions/{number}/reports" satisfies keyof paths;
 
 /** Where the Report form about the Problem with the public `number` posts. */
 export function sendReportPath(number: number): string {
   return SEND_REPORT_PATH.replace("{number}", String(number));
+}
+
+/** Where the Report form about the Solution with the public `number` posts. */
+export function sendSolutionReportPath(number: number): string {
+  return SEND_SOLUTION_REPORT_PATH.replace("{number}", String(number));
 }
 
 /** The address of a Problem's Report form, which hangs from the address of its page. */
@@ -18,4 +26,12 @@ export function reportFormPath(problem: {
   slug: string;
 }): string {
   return `${problemPath(problem)}/reportar`;
+}
+
+/** The address of a Solution's Report form, which hangs from the address of its page. */
+export function solutionReportFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/reportar`;
 }

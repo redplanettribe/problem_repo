@@ -16,9 +16,9 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
-    image_form_up_to_the_file, logged_in_member, multipart_type, picture, send, stored_keys,
-    upload_in_pieces,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
+    image_form, image_form_up_to_the_file, logged_in_member, multipart_type, picture, send,
+    stored_keys, until_a_statement_waits, upload_in_pieces,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -102,12 +102,6 @@ async fn rows(pool: &PgPool) -> (i64, i64) {
     .fetch_one(pool)
     .await
     .unwrap()
-}
-
-/// Asserts that `response` sends the browser to `location`.
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// Asserts that nothing of an upload was kept: no object, no row and no logged upload.
@@ -439,19 +433,7 @@ async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwh
     let file = picture("small.webp");
 
     let commit_once_the_upload_waits = async {
-        for _ in 0..100 {
-            let waiting: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM pg_stat_activity
-                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
-            )
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+        until_a_statement_waits(&pool).await;
         other_upload.commit().await.unwrap();
     };
     let (response, ()) = tokio::join!(add(&site, &ana, "", &file), commit_once_the_upload_waits);
@@ -513,19 +495,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
     let file = picture("small.webp");
 
     let commit_once_the_upload_waits = async {
-        for _ in 0..100 {
-            let waiting: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM pg_stat_activity
-                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
-            )
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+        until_a_statement_waits(&pool).await;
         other_upload.commit().await.unwrap();
     };
     let (response, ()) = tokio::join!(add(&site, &ana, "", &file), commit_once_the_upload_waits);

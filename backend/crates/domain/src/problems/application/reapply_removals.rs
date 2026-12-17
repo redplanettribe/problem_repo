@@ -44,7 +44,7 @@ mod tests {
     use super::super::ports::ProblemState;
     use super::*;
     use crate::members::application::fakes::NOW;
-    use crate::problems::{Hiding, RemovalRecord, Remover};
+    use crate::problems::{Hiding, PostKind, RemovalRecord, Remover};
     use crate::reports::ReportReason;
 
     /// When the listed removals happened, after the backup was taken and before [`NOW`].
@@ -76,6 +76,7 @@ mod tests {
         assert_eq!(
             problems.records(),
             [RemovalRecord::new(
+                PostKind::Problem,
                 1,
                 NOW,
                 Some(beto().id()),
@@ -98,6 +99,7 @@ mod tests {
         assert_eq!(
             problems.records(),
             [RemovalRecord::new(
+                PostKind::Problem,
                 4,
                 NOW,
                 None,

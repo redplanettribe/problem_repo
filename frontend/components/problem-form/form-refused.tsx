@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 
 // What the form of a Problem is for: posting a new one at /publicar, or editing one its Member
 // posted at its address followed by /editar. The two share the questions, the codes and the
-// summary; only the words around them differ.
+// summary; only the words around them differ. A Solution's form has the same two purposes, with
+// codes of its own (solution-form.tsx), and its edit page shows the same summary.
 export type FormPurpose = "post" | "edit";
 
 // The outcome codes the API sends the browser back to the form with when it refuses a post or

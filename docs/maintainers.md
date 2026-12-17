@@ -48,6 +48,12 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem hide --number <n> --reason <reason> [--note <text>]` | [Hides a **Problem**](#hiding-a-problem) |
 | `backend problem unhide --number <n>` | Shows a **Hidden** **Problem** again |
 | `backend problem remove --number <n> --reason <reason>` | [Removes a **Problem**](#a-request-to-remove-a-problem), which erases it and cannot be taken back |
+| `backend solution hide --number <n> --reason <reason> [--note <text>]` | [Hides a **Solution**](#hiding-a-solution) |
+| `backend solution unhide --number <n>` | Shows a **Hidden** **Solution** again |
+| `backend solution remove --number <n> --reason <reason>` | [Removes a **Solution**](#a-request-to-remove-a-solution), which erases it and cannot be taken back |
+| `backend solution stop-addressing --number <n> --problem <n>` | [Takes one **Solution** off one **Problem**](#a-report-about-a-solution-on-the-wrong-problem), whoever said that it addresses it |
+| `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day, one list for each kind |
+| `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
 | `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
@@ -62,7 +68,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 A hide, a removal and a block each take a reason, one of the four a **Report** gives: `personal-data`, `spam`, `offensive-or-illegal` and `other`.
 It is never a **Problem's** **Category**, which only its poster chooses and no command changes.
 
-A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
+A **Report** of personal data is the one with a legal clock, from Ecuador's data protection law: hide the **Problem** or the **Solution** within 3 working days, and answer the person within 10, at the reply address their **Report** gave or by replying to their email.
 The **Posting rules**, at `/normas`, promise both to anyone who finds their data on the site.
 
 A database backup restored later loses the hides and blocks made after it was taken, and undoes the unhides and unblocks; the sections below say what to run again, and the leaves and the removals are applied again as [the restore](#restoring-a-database-backup) describes.
@@ -84,6 +90,7 @@ A request to remove one, from them or from a person whose data it holds, or a **
    It removes any **Problem**, **Hidden** or shown, **posted by** a **Member** or by nobody, by the same use case as the "Sí, eliminar" button ([ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)).
 
 The **Problem** is **Removed**: its row, with its title, description and **Place**, is deleted, and its **Votes**, its **Reports**, its **Images** and its links to its **Categories** and **Tags** with it, in one transaction.
+So is every statement that a **Solution** addresses it; the **Solutions** stay, even one left addressing no **Problem**.
 The same transaction deletes the row of each of its **Tags** that no other **Problem** carries, and the **Images'** objects are deleted from the store right after.
 Read its **Reports** with `backend report list` first when they are still needed: afterwards only the emails they sent are left.
 It cannot be taken back, and the command asks for no confirmation: check the number before pressing Enter.
@@ -96,9 +103,66 @@ It exits with a failure that says so when no **Problem** has the number, or when
 
 A database backup restored later brings back the **Problems** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
+### A request to remove a Solution
+
+A **Solution** is removed as [a **Problem**](#a-request-to-remove-a-problem) is, in the same two steps, hiding it first, with the same reasons, and it cannot be taken back either:
+
+```sh
+backend solution remove --number <n> --reason <reason>
+```
+
+It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, and its **Reports**.
+The **Problems** stay.
+What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
+To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
+
+The log line holds the number, the reason and how many statements and **Reports** went with it, never the **Repository**, the name or the description.
+The command refuses what `backend problem remove` refuses.
+A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
+
+### A Report about a Solution
+
+The email of a **Report** and `backend report list` say whether it is about a **Problem** or a **Solution**, and the two are numbered apart, so check the kind before using the number.
+Choose by what is wrong:
+
+- **The Solution itself breaks the Posting rules**, in its name, its description or where its links lead: [hide it](#hiding-a-solution), which meets [the legal clock](#moderation), and [remove it](#a-request-to-remove-a-solution) when the data in it has to be erased.
+- **The Solution is fine but does not address the Problem**: [take it off that Problem](#a-report-about-a-solution-on-the-wrong-problem) and leave both posts.
+- **Its Repository is not open source**: [see below](#a-repository-that-is-not-open-source).
+- **It is one of many by the same Member**: [block them](#blocking-a-member) with `--hide-posts`, which hides their **Solutions** too.
+
+### A Repository that is not open source
+
+The site checks only that a **Repository** is public, and only when its **Solution** is proposed ([ADR 0025](adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)).
+The licence it shows is the host's guess at that moment, and none shown means only that the site learnt of none: Codeberg never reports one, and a licence GitHub or GitLab.com cannot name counts as none.
+So a **Report** that a **Solution** is not open source is checked by hand:
+
+1. Open the **Repository** and read its licence file and its README.
+   No licence at all means nobody may reuse the code, however public it is.
+2. When it is not open source, or the **Repository** is now private, gone or another project at the same address, hide the **Solution** with the reason `other` and a note that says what you found.
+   Hiding rather than removing keeps the **Repository** from being posted again, and can be undone.
+3. If its makers add a licence later, show it again with `backend solution unhide`.
+   The licence the site shows stays the one stored when it was posted: nothing updates it, and the **Repository** cannot be edited.
+   To correct it, the **Solution** has to be removed and posted again.
+
+### A Report about a Solution on the wrong Problem
+
+Any **Member** may say that a **Solution** addresses a **Problem**, and only they may undo it, so a maintainer takes back a wrong or abusive statement, or one made by somebody who has left the site:
+
+```sh
+backend solution stop-addressing --number <n> --problem <n>
+```
+
+`--number` is the **Solution's** and `--problem` the **Problem's**; either may be **Hidden**.
+The two posts stay, and only the statement is deleted.
+It may be the **Solution's** last one, which a **Member** cannot undo: its page then says that it addresses none.
+The log line holds the two numbers, and never who said it.
+The command exits with a failure that says so when no **Solution** has the number or it does not address that **Problem**, and then changes nothing; a number it cannot read is refused before it connects to the database.
+Nothing stops a **Member** from saying it again: [block](#blocking-a-member) whoever keeps doing it.
+A database backup restored later brings back the statements deleted after it was taken: run the command again for each.
+
 ### A Report about one Image
 
-A **Report** is about a **Problem**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
+A **Report** is about a **Problem** or a **Solution**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
 When the **Problem** itself is fine, erase that **Image** and leave the rest:
 
 1. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the **Problem's** page opens.
@@ -233,17 +297,25 @@ To read the ones received since a date, run this in the production container:
 backend report list --since <YYYY-MM-DD>
 ```
 
-It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, the **Problem's** number, the reason, the reply address and the text.
+It prints each **Report** received since the start of that day in UTC, oldest first: when it was received, whether it is about a **Problem** or a **Solution** and that post's number, the path of its page on the site, such as `/soluciones/<n>-<slug>`, the reason, the reply address and the text.
 A date written any other way is refused before the command connects to the database.
 The hourly cleanup clears a **Report's** client 24 hours after it was received and deletes the **Report** after a year, so the list reaches back a year at most.
-The **Reports** about a **Removed** **Problem** are deleted with it.
+The **Reports** about a **Removed** **Problem** or **Solution** are deleted with it.
 
 ### When the site closes posting
 
 The whole site takes 60 **Problems** an hour and 200 a day ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
-The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post until the window rolls over, while reading and **Reports** stay open.
+The **Problem** that reaches either cap is posted, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de problemas"; then nobody can post one until the window rolls over, while reading and **Reports** stay open.
+**Solutions** have the same two caps, counted apart, and their email is "El sitio llegó a su límite de soluciones": either kind can close while the other stays open, and saying that a **Solution** already on the site addresses a **Problem** stays open too.
 The email is sent once per cap reached, and nothing is lost if it fails.
 If the flood is abuse, hide what should not be there and block who posted it, as below.
+
+Two more limits are each **Member's** alone, so neither closes the site nor emails the **Operator**:
+
+- Saying that a **Solution** already on the site addresses another **Problem**: once a minute and 10 times a day, or 5 on their first day.
+  It is counted from the log `address_statements`, so one they undid still counts.
+- Checking a **Repository**: 20 a day, counted from `repository_checks` whatever the host answered, or if it could not.
+  A check refused without a request, while the host's limit is spent, spends nothing.
 
 A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
@@ -252,9 +324,45 @@ Uploads of pictures have caps of their own: the whole site takes 100 an hour and
 The upload that reaches either is kept, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de fotos"; then nobody can add an **Image** or set an **Avatar** until the window rolls over, while posting, reading and removing an **Avatar** or deleting an **Image** stay open.
 If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide the Problems](#hiding-a-problem) they are on, and block who uploaded them.
 
+### When the hosts of Repositories stop answering
+
+Proposing a **Solution** asks GitHub, GitLab.com or Codeberg about its **Repository**, with no account, so each host limits us by the address production calls from.
+When a host does not answer, the **Member** is told that the **Repository** could not be checked (`repositorio-sin-respuesta`) and nothing is posted; everything else on the site goes on, the other two hosts included.
+
+| Host | Requests without an account, as documented or answered on 2026-12-16 |
+|---|---|
+| GitHub | [60 an hour](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) |
+| GitLab.com | [60 an hour](https://docs.gitlab.com/user/gitlab_com/rate_limits/), and 500 a minute; its headers report only the limit of a minute |
+| Codeberg | 2,000 every 10 minutes, as its answers say |
+
+A check takes one request, or two when the **Repository** was renamed.
+The site-wide cap lets 60 **Solutions** an hour through and a check need not end in a post, so a busy hour can spend GitHub's or GitLab.com's allowance.
+
+Every check logs "the check of a Repository ended", in Sevalla's runtime logs, with the `host`, the `outcome`, `duration_ms` and `allowance_left`, the requests the host says are left; never the path.
+One whose `outcome` is "could not answer" is a warning, with the `reason`:
+
+- **"its limit is spent"**: the host is not asked again before the time it names, or for a minute when it names none, and the checks meanwhile are refused without a request.
+  Those spend none of a **Member's** 20 checks a day; the one whose own request spent the limit does.
+  Wait: it opens by itself.
+  Do not restart the application to hurry it, since a restart forgets the wait, and GitHub bans who goes on asking.
+- **"it did not answer in time"**, **"it cannot be reached"** or a status: the host is slow or down.
+  Look at its status page and wait.
+- **"its answer cannot be read"**, **"its answer is too long"**, **"its answer was cut short"**, **"it redirected twice"** or **"it redirected to another host, or to nowhere"**: one alone is that **Repository** or a broken connection; again and again, the host changed its API and the adapter needs a fix.
+
+To learn whether strangers share the address production calls from, compare `allowance_left` in two checks of GitHub within the same hour: when it fell by more than two for each check logged since, they do.
+GitLab.com's number cannot tell, since it counts the limit of a minute.
+
+When a limit runs out often, the way out is a token, which the host counts by its own account: GitHub and GitLab.com both document 5,000 requests an hour with one.
+The site cannot use one today, so it is a change to make and not a setting:
+
+1. Open an issue, since [ADR 0025](adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md) says the calls are anonymous and has to be amended.
+2. Create the token under an account of the org, not a person's, able to read public **Repositories** and nothing else.
+   One that can do more would do more harm if it leaked.
+3. Send it from `live_hosts.rs`, to its own host alone, read from a secret environment variable that Terraform sets before the code reads it ([ADR 0007](adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)).
+
 ### Hiding a Problem
 
-A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows.
+A **Report** that holds is acted on by hiding the **Problem** it is about, with the number its email's link shows; one about a **Solution**, by [hiding the **Solution**](#hiding-a-solution).
 A **Report** of personal data runs against [the legal clock](#moderation).
 Run this in the production container:
 
@@ -281,6 +389,26 @@ Each command exits with a failure that says so when no **Problem** has the numbe
 A database backup restored later loses the hides made after it was taken: hide those **Problems** again.
 It also hides again the **Problems** shown again after it: unhide those again.
 
+### Hiding a Solution
+
+A **Solution** is hidden and shown again as [a **Problem**](#hiding-a-problem) is, with the same reasons, the same note and the same refusals, by the number its address, `/soluciones/<n>`, shows:
+
+```sh
+backend solution hide --number <n> --reason <reason> [--note <text>]
+backend solution unhide --number <n>
+```
+
+**Solutions** are numbered apart from **Problems**, so check which command the number belongs to: the email of a **Report** and `backend report list` both say which kind it is about.
+From then on its address answers the same `404` as a number never given, except to the **Member** it is **posted by**, who sees it marked as **Hidden** and may remove it but not edit it.
+It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included.
+Its **Repository** cannot be posted again meanwhile, nor can anyone say that it addresses another **Problem**: whoever tries, its poster included, is told that the **Solution** is not available and not why.
+A **Report** sent from a form left open is not stored, and the **Reports** it already has stay in `backend report list` until it is removed.
+Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
+Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
+
+The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
+A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
+
 ### Blocking a Member
 
 A **Member** who abuses the site, such as by posting spam again after a hide, is stopped from writing by blocking them ([ADR 0020](adr/0020-a-block-follows-the-login-and-outlives-leaving-the-site.md)).
@@ -296,14 +424,16 @@ It is recorded on every **Login** the **Member** has, and lasts a year, or until
 Blocking a **Blocked** **Member** again renews the block with the new reason and date; it is how a block is kept past its date.
 The hourly cleanup lifts a block once its date has passed, and from that moment it stops nobody.
 
-To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** the **Member** posted, with the block's reason and no note.
-A **Problem** already **Hidden** keeps its own reason, note and time.
+To clean up after a flood in one step, add `--hide-posts`: the same transaction hides every **Problem** and every **Solution** the **Member** posted, with the block's reason and no note.
+A post already **Hidden** keeps its own reason, note and time.
 Either the block and every hide are recorded, or nothing is.
-A **Problem** the **Member** was posting at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
-Unblocking shows none of them again: [unhide](#hiding-a-problem) each one that deserves it, by its number.
+A post the **Member** was sending at that very moment may still land shown, since the block does not wait for a post under way: hide it by its number.
+What the **Member** said that other people's **Solutions** address stays.
+Unblocking shows none of them again: unhide each [**Problem**](#hiding-a-problem) and each [**Solution**](#hiding-a-solution) that deserves it, by its number.
+Without `--hide-posts`, everything they posted stays visible.
 
-The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** it hid, as `problems_hidden`.
-A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report** and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
+The command logs the id the **Member** has, the reason and when the block lapses, never the **Username**; with `--hide-posts`, also how many **Problems** and how many **Solutions** it hid, as `problems_hidden` and `solutions_hidden`; a post already **Hidden** is not counted.
+A **Blocked** **Member** keeps their sessions, is still sent **Login codes**, and can still read, see their profile, accept a changed **Privacy notice**, send a **Report**, remove what they posted, undo what they said a **Solution** addresses and leave the site; nothing the site shows tells them they are **Blocked** until they try to write.
 
 To lift a block that was a mistake:
 
@@ -416,10 +546,10 @@ Record the request in the Operator's log with the date received, the right asked
 
 ## Restoring a database backup
 
-A backup holds every **Member** who left the site after it was taken, as they were before they left, and every **Problem** removed after it was taken, as it was before it was removed.
+A backup holds every **Member** who left the site after it was taken, as they were before they left, and every **Problem** and **Solution** removed after it was taken, as it was before it was removed.
 Restoring it must bring back neither ([ADR 0017](adr/0017-leaving-the-site-erases-a-member-at-once-and-retires-their-username.md), [ADR 0022](adr/0022-removing-a-post-erases-it-and-leaves-a-record-with-no-content.md)), so every leave and every removal is applied again afterwards.
 The restored database cannot say which those are: its own records of departures and removals are as old as the backup.
-Both lists are therefore saved from the database that is about to be replaced: save both, restore, apply the leaves again, then apply the removals again, then reconcile the pictures.
+The lists are therefore saved from the database that is about to be replaced, one of departures and one of removals for each kind of post: save all three, restore, apply the leaves again, then apply the removals again, then reconcile the pictures.
 The pictures are not in the backup: they live in the bucket, which a restore does not touch ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)), so the restored rows and the stored objects no longer agree until step 9.
 
 Every command below runs in the production container, like the one above.
@@ -435,17 +565,19 @@ Every command below runs in the production container, like the one above.
    The logs share that output, so check that every line of the file is an id and a time and remove any that is not.
    A Member who leaves between this step and the restore is not in the list, and the restore brings them back.
    An empty output means nobody left in the last 8 days, and then steps 5 and 6 have nothing to do.
-2. Save the removals list, from the day the backup was taken or any day before it:
+2. Save the two removals lists, from the day the backup was taken or any day before it:
 
    ```sh
    backend problem removals --since <YYYY-MM-DD>
+   backend solution removals --since <YYYY-MM-DD>
    ```
 
-   It prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason.
-   It logs nothing when it succeeds, so the output is the list alone; copy it to a second file, as for the departures.
+   The first prints one line per **Problem** removed since the start of that day in UTC, earliest first: its number, a space, when it was removed, and, when a maintainer removed it, a space and the reason.
+   The second prints the same for the **Solutions**, each line starting with the word `solution`, so that neither list can be applied as the other.
+   They log nothing when they succeed, so the output is the list alone; copy each to a file of its own, as for the departures.
    The records of removals are never deleted, so a day before the backup only lists more: a removal the backup already holds is skipped in step 7.
-   The list holds no **Member** and no text.
-   A **Problem** removed between this step and the restore is not in the list, and the restore brings it back: remove it again with `backend problem remove`.
+   The lists hold no **Member** and no text.
+   A **Problem** or a **Solution** removed between this step and the restore is not in its list, and the restore brings it back: remove it again with `backend problem remove` or `backend solution remove`.
 3. Restore the backup in Sevalla.
    A restore replaces all the data, so whoever became a Member after the backup is gone and logs in as a new person.
 4. If a migration was deployed after the backup was taken, the restored schema is older than the release, and the next commands refuse to run against it.
@@ -466,15 +598,17 @@ Every command below runs in the production container, like the one above.
 7. Apply the removals again, after the leaves, so that no record written again names a **Member** who left:
 
    ```sh
-   backend problem reapply-removals < removals.txt
+   backend problem reapply-removals < problem-removals.txt
+   backend solution reapply-removals < solution-removals.txt
    ```
 
-   It is fed as step 5 is, Ctrl-D included.
-   First it keeps every number up to the highest listed taken, so a new **Problem** cannot be given a **Removed** one's number.
-   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes** and **Reports**, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
-   The log line says how many removals were listed and how many **Problems** were removed again.
+   Each is fed as step 5 is, Ctrl-D included, and refuses the other's list.
+   First it keeps every number up to the highest listed taken, so a new post cannot be given a **Removed** one's number.
+   Then each listed **Problem** the backup brought back is erased again, as `backend problem remove` erases one, with its **Votes**, its **Reports** and the statements that **Solutions** address it, and its record is written with the listed date and reason; a number the restored database already records as **Removed** is skipped, and so is one it does not hold, as "What this cannot repair" below says.
+   Each listed **Solution** is erased again the same way, as `backend solution remove` erases one.
+   Each log line says how many removals were listed and how many posts were removed again.
    A line it cannot read stops the command before it changes anything, and the error names the line.
-8. Run step 7 a second time and check that it reports no **Problem** removed again.
+8. Run step 7 a second time and check that neither command reports a post removed again.
    Running it twice changes nothing more, so it is also what to do when the first run failed half way.
 9. Reconcile the pictures with the store, last, once the leaves and the removals have dropped their rows again:
 
@@ -488,7 +622,7 @@ Every command below runs in the production container, like the one above.
    Its log line says how many **Image** rows it dropped and how many **Avatar** keys it cleared, never whose.
    It drops nothing and exits with a failure when the store cannot be listed, or when the store holds no object at all while rows point at pictures: that is also what a wrong `IMAGE_STORE` or bucket variable answers, so check them before anything else.
    Running it twice changes nothing more.
-10. Delete both saved lists: the departures list holds the ids of people who left.
+10. Delete the saved lists: the departures list holds the ids of people who left.
 
 What this cannot repair:
 
@@ -496,13 +630,14 @@ What this cannot repair:
   Write the departures list by hand from the Operator's log of emailed requests, one line per request to leave, as `<Member id> <time>` with the time in RFC 3339, such as `2026-12-10T15:04:05Z`.
   List no leave older than 8 days: the backup already holds it, and its departure, which has forgotten the id, would be recorded a second time.
   A leave made with the "Sí, dejar el sitio" button since the backup is then not applied again, and the Member is back until they leave once more.
-  Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove` each one the Operator knows of, such as those answering an emailed request.
+  Likewise, a removal made since the backup is then not applied again: remove again with `backend problem remove` or `backend solution remove` each one the Operator knows of, such as those answering an emailed request.
 - A Member who both joined and left after the backup has their departure recorded again, but not their **Username** retired again: the list holds no names.
 - A departure forgets its Member id after 8 days, a day more than the 7 days Sevalla keeps a backup.
   Keeping backups longer means lengthening that window first.
-- A **Problem** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
-  Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` then answers that no **Problem** has its number rather than that it is already **Removed**.
-- A **Problem** posted after the backup and never removed is lost with the restore, and its number can be given again.
+- A **Problem** or a **Solution** both posted and removed after the backup is not in the restored database, so step 7 writes no record for it: the list does not say when it was posted.
+  Its number stays taken, but it no longer counts toward its poster's posting caps, and `backend problem remove` or `backend solution remove` then answers that no post has its number rather than that it is already **Removed**.
+- A **Problem** or a **Solution** posted after the backup and never removed is lost with the restore, and its number can be given again.
+- A statement that a **Solution** addresses a **Problem**, undone by its **Member** or deleted by a maintainer since the backup, returns with it, and no list names it: delete it again with `backend solution stop-addressing` when the Operator knows of it.
 - A picture uploaded after the backup is lost: an **Image** added since, and an **Avatar** set since, whose **Member** is shown with the **Avatar** the backup holds when its object is still stored, and with none otherwise.
   Its object has no row any more, and the hourly cleanup deletes it; nothing can bring it back, since the bucket has no backup.
 - A picture deleted after the backup does not come back either: its object is gone, and step 9 drops the row the backup brought back.
@@ -524,6 +659,7 @@ If the bucket is lost all the same, every picture answers `503` until `backend i
 
 `backend serve` runs the cleanup when it starts and every hour after.
 Its **Tags'** step deletes the rows of the log of new **Tags** older than a day, then every **Tag** no **Problem** carries, **Hidden** ones counted, which an edit or a removal leaves behind only when run by a release from before **Tags**, as after a rollback; it logs "the cleanup deleted Tags no Problem carries" with how many, when there were any.
+Its step for **Solutions** deletes the checks of **Repositories** and the rows of the log of statements a day old or more, which no cap counts any more; the statements themselves stay.
 Its pictures' step lists the bucket and deletes every object more than an hour old that no **Image** and no **Avatar** points at, then deletes the rows of the upload log older than a day, which no cap counts any more.
 The hour spares an upload between writing its objects and its row.
 An erasure deletes the row first and then the objects, at once; the cleanup is what finishes one whose delete failed, or an upload that stopped half way, within the hour.

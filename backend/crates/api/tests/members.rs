@@ -380,6 +380,7 @@ async fn me_answers_the_member_who_is_logged_in(pool: PgPool) {
             "consentIsCurrent": true,
             "avatarKey": null,
             "avatarSetting": { "refusal": null, "wait": null },
+            "solutionCount": 0,
         })
     );
 }

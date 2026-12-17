@@ -1,5 +1,6 @@
-//! How long until one more post or upload fits, as the reads that say a cap is reached send
-//! it: the posting form's, the poster's of a **Problem** and the **Member's** own.
+//! How long until one more post, upload or check fits: as the reads that say a cap is reached
+//! send it, the posting form's, the poster's of a **Problem** and the **Member's** own; and as
+//! the `303` of a form a cap refused carries it.
 
 use domain::problems::Wait;
 use serde::Serialize;
@@ -24,5 +25,14 @@ impl From<Wait> for WaitResponse {
             Wait::Minutes(minutes) => Self::Minutes(minutes),
             Wait::Hours(hours) => Self::Hours(hours),
         }
+    }
+}
+
+/// `wait` as the query string of a refusal's page carries it: `minutos=<n>` under an hour and
+/// `horas=<n>` otherwise.
+pub fn wait_in_query(wait: Wait) -> String {
+    match wait {
+        Wait::Minutes(minutes) => format!("minutos={minutes}"),
+        Wait::Hours(hours) => format!("horas={hours}"),
     }
 }

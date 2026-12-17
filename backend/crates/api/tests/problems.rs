@@ -28,6 +28,7 @@ async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
         image_cleaner: api::JpegCleaner::new(),
+        repository_hosts: api::HostsAdapter::Sample,
     })
     .oneshot(
         Request::builder()
@@ -611,6 +612,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
             "editedAt": null,
             "votes": 0,
             "votedByMe": false,
+            "solutionCount": 0,
             "categories": [],
             "tags": [],
             "images": [],

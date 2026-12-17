@@ -15,10 +15,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use api::{
-    AppState, BlockListKey, CONSENT_VERSION, JpegCleaner, LOGIN_COOKIE, LoginToken, MemoryStore,
-    PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender, SESSION_COOKIE,
-    SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number, insert_member, login_cookie,
-    router, session_cookie,
+    AppState, BlockListKey, CONSENT_VERSION, HostsAdapter, JpegCleaner, LOGIN_COOKIE, LoginToken,
+    MemoryStore, PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender,
+    SESSION_COOKIE, SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number,
+    insert_member, login_cookie, router, session_cookie,
 };
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
@@ -52,6 +52,12 @@ impl TestResponse {
         assert!(values.next().is_none(), "more than one {name} header");
         value.to_str().unwrap()
     }
+}
+
+/// Asserts that `response` sends the browser to `location`.
+pub fn assert_sent_to(response: &TestResponse, location: &str) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// Node's address as Rust sees it in the production container: every request arrives from
@@ -101,6 +107,7 @@ impl Site {
             block_list_key: block_list_key(),
             image_store: StoreAdapter::Memory(self.images.clone()),
             image_cleaner: self.cleaner.clone(),
+            repository_hosts: HostsAdapter::Sample,
         }
     }
 
@@ -137,6 +144,38 @@ pub async fn stored_keys(site: &Site) -> Vec<String> {
         .collect();
     keys.sort();
     keys
+}
+
+/// `text` as a form or a query string carries it: every byte but a letter or a digit escaped.
+pub fn percent_encoded(text: &str) -> String {
+    text.bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() {
+                char::from(byte).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect()
+}
+
+/// Answers once a statement on this test's database waits for a lock another one holds, so a
+/// test can let the other go at that moment.
+pub async fn until_a_statement_waits(pool: &PgPool) {
+    for _ in 0..100 {
+        let waiting: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE datname = current_database() AND wait_event_type = 'Lock')",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("no statement waited for a lock");
 }
 
 /// A request as a browser on the site's own pages makes it, to be finished with a body.
@@ -244,19 +283,29 @@ pub async fn log_in(pool: &PgPool, member: &Member) -> String {
     cookie_header(&session_cookie(&token), SESSION_COOKIE)
 }
 
-/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device. Only her id is
-/// read back; the seed already stored her.
+/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device.
 pub async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
+    seeded_member(pool, "vecina").await
+}
+
+/// The dev seed's `username`, logged in on one device. Only their id is read back; the seed
+/// already stored them.
+pub async fn seeded_member(pool: &PgPool, username: &str) -> LoggedIn {
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM members WHERE username = $1")
+        .bind(username)
+        .fetch_one(pool)
+        .await
+        .unwrap();
     let member = Member::new(
-        MemberId::new(Uuid::parse_str("019af5a0-6c00-7000-8000-0000000000a1").unwrap()),
-        Username::new("vecina").unwrap(),
+        MemberId::new(id),
+        Username::new(username).unwrap(),
         CONSENT_VERSION,
         OffsetDateTime::now_utc(),
     );
     let cookie = log_in(pool, &member).await;
     LoggedIn {
         member,
-        email: "vecina@example.test".to_owned(),
+        email: format!("{username}@example.test"),
         cookie,
     }
 }
@@ -465,4 +514,27 @@ pub async fn edit_problem_as(
         .body(Body::from(body.to_owned()))
         .unwrap();
     Site::new(pool).send_from(NODE_PEER, request).await
+}
+
+/// Stores that `member` said at `said_at` that the **Solution** numbered `solution` addresses the
+/// **Problem** numbered `problem`, and logs nothing.
+pub async fn said(
+    pool: &PgPool,
+    member: &LoggedIn,
+    solution: i64,
+    problem: i64,
+    said_at: OffsetDateTime,
+) {
+    sqlx::query(
+        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+         SELECT solutions.id, problems.id, $1, $4
+         FROM solutions, problems WHERE solutions.number = $2 AND problems.number = $3",
+    )
+    .bind(member.member.id().as_uuid())
+    .bind(solution)
+    .bind(problem)
+    .bind(said_at)
+    .execute(pool)
+    .await
+    .unwrap();
 }

@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
-use uuid::Uuid;
 
 use crate::members::application::RepositoryError;
+use crate::problems::PostId;
 use crate::reports::Report;
 
 /// Which stored **Reports** a cap counts (spec #202).
@@ -20,11 +20,10 @@ pub enum ReportsCounted<'a> {
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
 )]
 pub trait ReportRepository {
-    /// Whether `client` sent a **Report** about the **Problem** `problem_id` that was received
-    /// after `after`.
+    /// Whether `client` sent a **Report** about `post` that was received after `after`.
     async fn has_reported_since(
         &self,
-        problem_id: Uuid,
+        post: PostId,
         client: &str,
         after: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;

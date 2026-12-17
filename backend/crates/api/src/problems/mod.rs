@@ -13,28 +13,39 @@
 //! the domain on purpose: listing protects no invariant, so no use case or entity sits here.
 //!
 //! What it re-exports beside its routes is for a feature that hangs from a **Problem**, as a
-//! **Report** does: how a request names one, the read that finds it among those anyone may
-//! see, whether an **Image** hangs from one the reader sees, and its address on the site; and
-//! where **Votes** are kept, for the Members feature's command that removes a **Blocked**
-//! **Member's** Votes. The rest is for code outside the crate's routes to call: its part of the
-//! hourly cleanup, and the commands of `operator` and `tag_operator`, which the binary's
-//! `backend problem` and `backend tag` subcommands call through the crate's root.
+//! **Report** does: how a request names one, the read that finds it among those anyone may see, the
+//! lock that keeps one visible while a **Solution** is posted for it, those a **Solution**
+//! addresses, how many a **Member** posted, for the rest of their **Public page**, whether an
+//! **Image** hangs from one the reader sees, and its address on the site; the
+//! code of a refusal by a posting cap and the record of a **Removed** post, with the list the
+//! **Operator** saves of them, which a **Solution** shares; and where **Votes** are kept, for the
+//! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code outside the crate's routes to call: its
+//! part of the hourly cleanup, and the commands of `operator` and `tag_operator`, which the
+//! binary's `backend problem` and `backend tag` subcommands call through the crate's root.
 
 mod cleanup;
 mod http;
 mod infrastructure;
 mod operator;
+mod removal_list;
 mod tag_operator;
 
 pub use cleanup::clean_up;
-pub use http::{problem_number, problem_number_path, problem_path, public_page_routes, routes};
-pub use infrastructure::{PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, by_number, image_seen_by};
+pub use http::{
+    post_number, posting_cap_code, problem_number_path, problem_path, public_page_routes, routes,
+};
+pub use infrastructure::{
+    AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
+    by_number, count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
+    removals_since, removed, removed_by, store_removal, stored_hiding,
+};
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
     RemovalsReapplied, UnreadableProblemCommand, hide_problem_by_number, list_removals,
     problem_number_given, problem_removals_since, reapply_removals, remove_problem_by_number,
     unhide_problem_by_number,
 };
+pub use removal_list::{UnreadableRemoval, read_removals, write_removals};
 pub use tag_operator::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,

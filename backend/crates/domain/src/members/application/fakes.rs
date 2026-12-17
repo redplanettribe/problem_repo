@@ -7,14 +7,14 @@ use uuid::Uuid;
 
 use super::ports::{
     AvatarReplaced, AvatarRepository, ErasedMember, LoginAttemptRepository, LoginCodeSender,
-    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, RepositoryError,
-    SenderError, SendsCounted, SessionRepository,
+    MemberCreation, MemberRepository, NotSet, OperatorEmail, OperatorEmailSender, PostsHidden,
+    RepositoryError, SenderError, SendsCounted, SessionRepository,
 };
 use crate::members::{
     AvatarKey, Block, Departure, EmailAddress, LoginAttempt, LoginAttemptTokenHash, LoginCode,
     LoginCodeHash, Member, MemberId, Session, SessionTokenHash, Username,
 };
-use crate::problems::{CapsInForce, Hiding, StoredPosts};
+use crate::problems::{CapsInForce, Hiding, PostKind, StoredPosts};
 
 /// The moment the tests call "now".
 pub const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -409,7 +409,7 @@ pub struct InMemoryMembers {
     logins: RefCell<Vec<(EmailAddress, MemberId)>>,
     blocks: RefCell<Vec<(EmailAddress, Block)>>,
     listed_blocks: RefCell<Vec<(EmailAddress, Block)>>,
-    posts: RefCell<Vec<(MemberId, Option<Hiding>)>>,
+    posts: RefCell<Vec<(PostKind, MemberId, Option<Hiding>)>>,
     retired_usernames: RefCell<Vec<String>>,
     sessions: RefCell<Vec<Session>>,
     departures: RefCell<Vec<Departure>>,
@@ -495,15 +495,15 @@ impl InMemoryMembers {
         self.avatar_uploads.borrow().clone()
     }
 
-    /// Keeps a **Problem** posted by `member_id`, **Hidden** with `hiding` or shown.
-    pub fn with_post(self, member_id: MemberId, hiding: Option<Hiding>) -> Self {
-        self.posts.borrow_mut().push((member_id, hiding));
+    /// Keeps a post of `kind` by `member_id`, **Hidden** with `hiding` or shown.
+    pub fn with_post(self, kind: PostKind, member_id: MemberId, hiding: Option<Hiding>) -> Self {
+        self.posts.borrow_mut().push((kind, member_id, hiding));
         self
     }
 
-    /// Who posted each **Problem** kept and what hid it, if anything, in the order they were
-    /// kept.
-    pub fn posts(&self) -> Vec<(MemberId, Option<Hiding>)> {
+    /// The kind of each post kept, who posted it and what hid it, if anything, in the order
+    /// they were kept.
+    pub fn posts(&self) -> Vec<(PostKind, MemberId, Option<Hiding>)> {
         self.posts.borrow().clone()
     }
 
@@ -823,19 +823,25 @@ impl MemberRepository for InMemoryMembers {
         member_id: MemberId,
         block: &Block,
         hiding: &Hiding,
-    ) -> Result<Option<u64>, RepositoryError> {
+    ) -> Result<Option<PostsHidden>, RepositoryError> {
         if !self.block(member_id, block).await? {
             return Ok(None);
         }
-        let mut hidden = 0;
-        for (_, kept) in self
+        let mut hidden = PostsHidden {
+            problems: 0,
+            solutions: 0,
+        };
+        for (kind, _, kept) in self
             .posts
             .borrow_mut()
             .iter_mut()
-            .filter(|(posted_by, kept)| *posted_by == member_id && kept.is_none())
+            .filter(|(_, posted_by, kept)| *posted_by == member_id && kept.is_none())
         {
             *kept = Some(hiding.clone());
-            hidden += 1;
+            match kind {
+                PostKind::Problem => hidden.problems += 1,
+                PostKind::Solution => hidden.solutions += 1,
+            }
         }
         Ok(Some(hidden))
     }

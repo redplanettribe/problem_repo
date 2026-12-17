@@ -29,7 +29,8 @@
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
       "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
       "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo.",
-      "removed": "Tu problema fue eliminado."
+      "problemRemoved": "Tu problema fue eliminado.",
+      "solutionRemoved": "Tu Solución fue eliminada."
     }
   },
   "Problem": {
@@ -38,6 +39,12 @@
     "hidden": "Oculto",
     "categories": "Categorías:",
     "tags": "Etiquetas:"
+  },
+  "Solution": {
+    "postedBy": "Publicada por <member>{username}</member> el <time>{date}</time>",
+    "postedByNobody": "Publicada por alguien que dejó el sitio el <time>{date}</time>",
+    "hidden": "Oculto",
+    "whereToUse": "Úsala en {host}"
   },
   "Vote": {
     "cast": "Votar",
@@ -58,6 +65,12 @@
     "imageDeleted": "La foto fue eliminada.",
     "edited": "Tus cambios fueron guardados.",
     "editHidden": "Un problema oculto no se puede editar.",
+    "solutionPosted": "Tu Solución fue publicada.",
+    "solutionAddresses": "La Solución fue enlazada.",
+    "solutionWithdrawn": "La Solución ya no está enlazada con este Problema.",
+    "withdrawNotTheirs": "No se quitó la Solución: solo puede quitarla quien la enlazó con este Problema.",
+    "withdrawLast": "No se quitó la Solución: este es el único Problema que atiende.",
+    "withdrawUnavailable": "Esa Solución no está disponible en el sitio.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema",
     "edit": "Editar",
@@ -68,13 +81,112 @@
     "imagePosition": "Foto {position} de {count}",
     "deleteImage": "Eliminar esta foto"
   },
+  "ProblemSolutions": {
+    "title": "Soluciones",
+    "empty": "Todavía nadie propuso una Solución para este Problema.",
+    "withdraw": "Quitar de este Problema",
+    "withdrawLabel": "Quitar de este Problema: {name}"
+  },
+  "ProposingBlock": {
+    "title": "Proponer una Solución",
+    "hint": "Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.",
+    "placeholder": "github.com/quito-recicla/puntos-de-acopio",
+    "submit": "Continuar",
+    "logIn": "Entra para proponer una Solución",
+    "errors": {
+      "otherHost": "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg.",
+      "notFound": "No encontramos un repositorio público en esa dirección.",
+      "noAnswer": "No pudimos comprobar el repositorio. Inténtalo en unos minutos.",
+      "lapsed": "Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.",
+      "alreadyAddresses": "Esa Solución ya atiende este Problema: <solution>{name}</solution>.",
+      "unavailable": "Esa Solución no está disponible en el sitio."
+    },
+    "limits": {
+      "checksUsedUp": "Hoy ya comprobaste 20 repositorios, que es el límite diario. Podrás comprobar otro en {wait}.",
+      "siteWide": "En este momento no se pueden publicar soluciones. Inténtalo más tarde.",
+      "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otra.",
+      "firstDay": "En tu primer día puedes publicar 2 soluciones. Podrás publicar otra en {wait}.",
+      "perDay": "Ya publicaste varias soluciones hoy. Podrás publicar otra en {wait}.",
+      "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
+      "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
+      "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
+    }
+  },
+  "ProposalPage": {
+    "title": "Proponer una Solución",
+    "back": "← Volver al Problema",
+    "facts": {
+      "problem": "Problema",
+      "repository": "Repositorio",
+      "change": "Cambiar",
+      "licence": "Licencia",
+      "noLicence": "No detectada"
+    },
+    "cancel": "Cancelar",
+    "existing": {
+      "heading": "Ya es una Solución del sitio",
+      "submit": "Enlazar con este Problema"
+    }
+  },
+  "SolutionForm": {
+    "fields": {
+      "name": {
+        "label": "Nombre",
+        "hint": "Máximo 120 caracteres."
+      },
+      "description": {
+        "label": "Descripción",
+        "hint": "{purpose, select, edit {Qué hace y cómo atiende los Problemas con los que está enlazada.} other {Qué hace y cómo atiende este Problema.}} Máximo 5000 caracteres."
+      },
+      "whereToUse": {
+        "label": "Dónde usarla <optional>(opcional)</optional>"
+      }
+    },
+    "submit": "Publicar la Solución",
+    "errors": {
+      "blankName": "Escribe el nombre de la Solución.",
+      "nameTooLong": "El nombre tiene más de 120 caracteres.",
+      "blankDescription": "{purpose, select, edit {Cuenta qué hace y cómo atiende los Problemas con los que está enlazada.} other {Cuenta qué hace y cómo atiende este Problema.}}",
+      "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
+      "whereToUse": {
+        "spaces": "La dirección no puede tener espacios.",
+        "notHttps": "Solo aceptamos direcciones https.",
+        "credentials": "La dirección no puede llevar un nombre de usuario ni una contraseña.",
+        "ipAddress": "Escribe la dirección con un nombre de dominio, no con una dirección IP.",
+        "notADomainName": "Escribe una dirección web completa, por ejemplo https://ejemplo.org.",
+        "tooLong": "La dirección tiene más de 200 caracteres."
+      }
+    }
+  },
+  "SolutionPage": {
+    "back": "← Problemas",
+    "reported": "Gracias. Recibimos tu reporte.",
+    "edited": "Tus cambios fueron guardados.",
+    "editHidden": "Una Solución oculta no se puede editar.",
+    "hidden": "Esta Solución fue ocultada por el equipo del sitio. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+    "facts": {
+      "repository": "Repositorio",
+      "whereToUse": "Dónde usarla",
+      "licence": "Licencia",
+      "noLicence": "No detectada",
+      "posted": "Publicada",
+      "addresses": "Atiende"
+    },
+    "editedOn": "Editado el <time>{date}</time>",
+    "votes": "{count, plural, one {# voto} other {# votos}}",
+    "noProblems": "Los Problemas que atendía ya no están en el sitio.",
+    "anotherProblem": "¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.",
+    "report": "Reportar esta Solución",
+    "edit": "Editar",
+    "remove": "Eliminar"
+  },
   "ReportPage": {
     "title": "Reportar «{title}»",
-    "reasonLegend": "¿Por qué lo reportas?",
+    "reasonLegend": "{post, select, Solution {¿Por qué la reportas?} other {¿Por qué lo reportas?}}",
     "reasons": {
       "personalData": "Contiene datos personales míos o de otra persona",
       "spam": "Es spam o publicidad",
-      "offensiveOrIllegal": "Es ofensivo o ilegal",
+      "offensiveOrIllegal": "{post, select, Solution {Es ofensiva o ilegal} other {Es ofensivo o ilegal}}",
       "other": "Otro"
     },
     "textLabel": "Cuéntanos más (opcional)",
@@ -188,9 +300,16 @@
       "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
     }
   },
+  "SolutionEditPage": {
+    "title": "Editar tu Solución",
+    "repository": "Repositorio",
+    "repositoryFixed": "El repositorio no se puede cambiar. Si no es el correcto, elimina la Solución y publícala de nuevo.",
+    "back": "Volver a la Solución"
+  },
   "RemovalPage": {
     "title": "Eliminar «{title}»",
-    "question": "¿Eliminar este problema? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}No se puede deshacer.",
+    "problemQuestion": "¿Eliminar este problema? {votes, plural, =0 {{solutions, plural, =0 {} one {Tiene # solución propuesta. } other {Tiene # soluciones propuestas. }}} other {Tiene {votes, plural, one {# voto} other {# votos}}{solutions, plural, =0 {} one { y # solución propuesta} other { y # soluciones propuestas}}. }}No se puede deshacer.",
+    "solutionQuestion": "¿Eliminar esta Solución? {problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
   },
@@ -228,8 +347,18 @@
     "own": "Esta es tu página pública. <profile>Tu perfil</profile>",
     "ownHidden": "Las publicaciones marcadas «Oculto» solo las ves tú.",
     "problems": "Problemas ({count})",
-    "empty": "Todavía no ha publicado nada.",
-    "emptyOwn": "Todavía no has publicado nada.",
+    "solutions": "Soluciones ({count})",
+    "solutionsTitle": "Soluciones de {username}",
+    "empty": {
+      "nothing": "Todavía no ha publicado nada.",
+      "problems": "Todavía no ha publicado ningún Problema.",
+      "solutions": "Todavía no ha propuesto ninguna Solución."
+    },
+    "emptyOwn": {
+      "nothing": "Todavía no has publicado nada.",
+      "problems": "Todavía no has publicado ningún Problema.",
+      "solutions": "Todavía no has propuesto ninguna Solución."
+    },
     "post": "Publicar un Problema"
   },
   "SearchPage": {
@@ -363,7 +492,7 @@
     "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo.",
     "posted": {
       "title": "Lo que publicaste",
-      "problems": "<page>{count, plural, one {# problema} other {# problemas}}</page>.",
+      "counts": "<toProblems>{problems, plural, one {# problema} other {# problemas}}</toProblems> y <toSolutions>{solutions, plural, one {# solución} other {# soluciones}}</toSolutions>.",
       "hint": "Para editar o eliminar algo, ábrelo desde tu página pública.",
       "nothing": "Todavía no has publicado nada.",
       "link": "Ver mi página pública"
@@ -383,7 +512,7 @@
       "sessions": "Cerramos tu sesión en todos tus dispositivos.",
       "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
       "posts": "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.",
-      "postsToRemove": "Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. <page>Publicaste {count, plural, one {# problema} other {# problemas}}</page>.",
+      "postsToRemove": "Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. Publicaste <toProblems>{problems, plural, one {# problema} other {# problemas}}</toProblems> y <toSolutions>{solutions, plural, one {# solución} other {# soluciones}}</toSolutions>.",
       "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
     },
     "confirm": "Sí, dejar el sitio",

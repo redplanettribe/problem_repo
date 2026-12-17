@@ -10,7 +10,7 @@ mod common;
 
 use api::{MIGRATOR, SchemaError, check_schema};
 use axum::http::{Method, StatusCode};
-use sqlx::PgPool;
+use sqlx::{PgPool, Row};
 
 use common::send;
 
@@ -1106,6 +1106,780 @@ async fn a_word_of_a_problems_classification_is_found_with_and_without_its_accen
             "transport:B,B",
         ]
     );
+}
+
+/// The migration that stores **Solutions**, the **Problems** they address, the **Repository**
+/// checks and the log of statements (spec #333, "The tables").
+const SOLUTIONS: i64 = 20261216120000;
+
+/// The **Solution** the tests below address, report and delete.
+const SOLUTION: &str = "019af5a0-6c00-7000-8000-0000000000d1";
+/// A second **Solution**.
+const OTHER_SOLUTION: &str = "019af5a0-6c00-7000-8000-0000000000d2";
+
+/// Stores the **Solution** `id` of the **Repository** `repository_id` on `host`, posted by the
+/// **Member** above, and answers its number.
+async fn add_solution(
+    pool: &PgPool,
+    id: &str,
+    host: &str,
+    repository_id: i64,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "INSERT INTO solutions
+             (id, host, host_repository_id, path, licence, name, description, where_to_use,
+              posted_by, created_at, updated_at)
+         VALUES ($1::uuid, $2, $3, 'ana/mapa-basura', 'MIT', 'Mapa de la basura',
+                 'Dice cuándo pasa el camión', 'https://mapa.example.org', $4::uuid, now(), now())
+         RETURNING number",
+    )
+    .bind(id)
+    .bind(host)
+    .bind(repository_id)
+    .bind(MEMBER)
+    .fetch_one(pool)
+    .await
+}
+
+/// Stores that the **Solution** `solution` addresses the **Problem** above, as the **Member**
+/// above said.
+async fn say_it_addresses(pool: &PgPool, solution: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, now())",
+    )
+    .bind(solution)
+    .bind(PROBLEM)
+    .bind(MEMBER)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+/// Stores a **Report** about `problem`, `solution`, both or neither.
+async fn add_report(
+    pool: &PgPool,
+    problem: Option<&str>,
+    solution: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO reports (problem_id, solution_id, reason, text, received_at)
+         VALUES ($1::uuid, $2::uuid, 'spam', 'Publicidad', now())",
+    )
+    .bind(problem)
+    .bind(solution)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+/// The **Member**, the **Problem** and the **Solution** above, the second addressing the first.
+async fn a_solution_that_addresses_a_problem(pool: &PgPool) {
+    insert_member(pool).await;
+    insert_problem(pool).await;
+    add_solution(pool, SOLUTION, "github.com", 1).await.unwrap();
+    say_it_addresses(pool, SOLUTION).await.unwrap();
+}
+
+/// Runs `statement`, which takes the id `id`, and expects it to succeed.
+async fn run(connection: &mut sqlx::PgConnection, statement: &str, id: &str) {
+    sqlx::query(sqlx::AssertSqlSafe(statement))
+        .bind(id)
+        .execute(connection)
+        .await
+        .unwrap_or_else(|error| panic!("{statement}: {error}"));
+}
+
+async fn count(pool: &PgPool, table: &str) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// The name of the rule of the schema that refused a write.
+fn broken_rule<T: std::fmt::Debug>(result: Result<T, sqlx::Error>) -> Option<String> {
+    let refusal = result.unwrap_err();
+    refusal
+        .as_database_error()
+        .unwrap()
+        .constraint()
+        .map(str::to_owned)
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_tables_of_solutions(pool: PgPool) {
+    assert!(embedded_versions().contains(&SOLUTIONS));
+    let columns: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND (table_name IN ('solutions', 'solution_addresses_problem', 'repository_checks',
+                               'address_statements')
+                OR (table_name = 'reports' AND column_name IN ('problem_id', 'solution_id')))
+         ORDER BY table_name, ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let time = "timestamp with time zone";
+    let expected = [
+        ("address_statements", "id", "uuid", "NO"),
+        ("address_statements", "member_id", "uuid", "NO"),
+        ("address_statements", "said_at", time, "NO"),
+        ("reports", "problem_id", "uuid", "YES"),
+        ("reports", "solution_id", "uuid", "YES"),
+        ("repository_checks", "id", "uuid", "NO"),
+        ("repository_checks", "member_id", "uuid", "NO"),
+        ("repository_checks", "checked_at", time, "NO"),
+        ("repository_checks", "host", "text", "NO"),
+        ("repository_checks", "asked_path", "text", "NO"),
+        ("repository_checks", "host_repository_id", "bigint", "YES"),
+        ("repository_checks", "path", "text", "YES"),
+        ("repository_checks", "licence", "text", "YES"),
+        ("solution_addresses_problem", "solution_id", "uuid", "NO"),
+        ("solution_addresses_problem", "problem_id", "uuid", "NO"),
+        ("solution_addresses_problem", "said_by", "uuid", "YES"),
+        ("solution_addresses_problem", "said_at", time, "NO"),
+        ("solutions", "id", "uuid", "NO"),
+        ("solutions", "number", "bigint", "NO"),
+        ("solutions", "host", "text", "NO"),
+        ("solutions", "host_repository_id", "bigint", "NO"),
+        ("solutions", "path", "text", "NO"),
+        ("solutions", "licence", "text", "YES"),
+        ("solutions", "name", "text", "NO"),
+        ("solutions", "description", "text", "NO"),
+        ("solutions", "where_to_use", "text", "YES"),
+        ("solutions", "posted_by", "uuid", "YES"),
+        ("solutions", "created_at", time, "NO"),
+        ("solutions", "updated_at", time, "NO"),
+        ("solutions", "edited_at", time, "YES"),
+        ("solutions", "hidden_at", time, "YES"),
+        ("solutions", "hidden_reason", "text", "YES"),
+        ("solutions", "hidden_note", "text", "YES"),
+        ("solutions", "search", "tsvector", "YES"),
+    ]
+    .map(|(table, column, kind, nullable)| {
+        (
+            table.to_owned(),
+            column.to_owned(),
+            kind.to_owned(),
+            nullable.to_owned(),
+        )
+    });
+    assert_eq!(columns, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_solution_of_the_same_repository_is_refused(pool: PgPool) {
+    // The host and its numeric id are a Repository's identity (ADR 0025).
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+
+    let second = add_solution(&pool, OTHER_SOLUTION, "github.com", 1).await;
+
+    assert_eq!(
+        broken_rule(second).as_deref(),
+        Some("solutions_host_host_repository_id_key")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_hosts_may_give_their_repositories_the_same_id(pool: PgPool) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+
+    add_solution(&pool, OTHER_SOLUTION, "codeberg.org", 1)
+        .await
+        .unwrap();
+}
+
+/// Stores a check the **Member** above made on `host`, which found nothing.
+async fn check_on(pool: &PgPool, host: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
+         VALUES ($1::uuid, now(), $2, 'ana/mapa-basura')",
+    )
+    .bind(MEMBER)
+    .bind(host)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn only_the_hosts_the_domain_crate_accepts_are_stored(pool: PgPool) {
+    use domain::solutions::RepositoryHost::{Codeberg, GitHub, GitLab};
+    insert_member(&pool).await;
+    for (id, host) in [
+        (SOLUTION, GitHub),
+        (OTHER_SOLUTION, GitLab),
+        ("019af5a0-6c00-7000-8000-0000000000d3", Codeberg),
+    ] {
+        add_solution(&pool, id, host.domain_name(), 1)
+            .await
+            .unwrap();
+        check_on(&pool, host.domain_name()).await.unwrap();
+    }
+
+    let refused = add_solution(
+        &pool,
+        "019af5a0-6c00-7000-8000-0000000000d4",
+        "gitlab.example.org",
+        1,
+    )
+    .await;
+    let refused_check = check_on(&pool, "gitlab.example.org").await;
+
+    assert_eq!(
+        broken_rule(refused).as_deref(),
+        Some("solutions_host_is_known")
+    );
+    assert_eq!(
+        broken_rule(refused_check).as_deref(),
+        Some("repository_checks_host_is_known")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn solutions_are_numbered_from_1_apart_from_problems(pool: PgPool) {
+    insert_member(&pool).await;
+    sqlx::query("INSERT INTO problems (title, description) VALUES ('Uno', ''), ('Dos', '')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let first = add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+    let second = add_solution(&pool, OTHER_SOLUTION, "github.com", 2)
+        .await
+        .unwrap();
+    let problem: i64 = sqlx::query_scalar(
+        "INSERT INTO problems (title, description) VALUES ('Tres', '') RETURNING number",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!((first, second, problem), (1, 2, 3));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_solution_has_a_known_reason_and_only_it_has_a_note(pool: PgPool) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+
+    for (hide, rule) in [
+        ("hidden_at = now()", "solutions_hidden_with_a_reason"),
+        ("hidden_reason = 'spam'", "solutions_hidden_with_a_reason"),
+        (
+            "hidden_at = now(), hidden_reason = 'fea'",
+            "solutions_hidden_reason_is_known",
+        ),
+        (
+            "hidden_note = 'Aviso'",
+            "solutions_hidden_note_only_when_hidden",
+        ),
+    ] {
+        let refused = sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE solutions SET {hide}")))
+            .execute(&pool)
+            .await;
+        assert_eq!(broken_rule(refused).as_deref(), Some(rule), "{hide}");
+    }
+    sqlx::query(
+        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam', hidden_note = 'Aviso'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn saying_twice_that_a_solution_addresses_a_problem_is_refused(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+
+    let second = say_it_addresses(&pool, SOLUTION).await;
+
+    assert_eq!(
+        broken_rule(second).as_deref(),
+        Some("solution_addresses_problem_pkey")
+    );
+}
+
+/// Stores a check the **Member** above made of `ana/mapa-basura`, with the host's answer.
+async fn add_check(
+    pool: &PgPool,
+    repository_id: Option<i64>,
+    path: Option<&str>,
+    licence: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO repository_checks
+             (member_id, checked_at, host, asked_path, host_repository_id, path, licence)
+         VALUES ($1::uuid, now(), 'github.com', 'ana/mapa-basura', $2, $3, $4)",
+    )
+    .bind(MEMBER)
+    .bind(repository_id)
+    .bind(path)
+    .bind(licence)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_check_holds_the_whole_answer_of_the_host_or_none_of_it(pool: PgPool) {
+    // A check that found nothing is stored too, since the cap counts every one (spec #333).
+    insert_member(&pool).await;
+    add_check(&pool, None, None, None).await.unwrap();
+    add_check(&pool, Some(1), Some("ana/mapa"), None)
+        .await
+        .unwrap();
+    add_check(&pool, Some(1), Some("ana/mapa"), Some("MIT"))
+        .await
+        .unwrap();
+
+    for (repository_id, path, licence) in [
+        (Some(1), None, None),
+        (None, Some("ana/mapa"), None),
+        (None, None, Some("MIT")),
+    ] {
+        let refused = add_check(&pool, repository_id, path, licence).await;
+        assert_eq!(
+            broken_rule(refused).as_deref(),
+            Some("repository_checks_answer_is_whole"),
+            "{repository_id:?} {path:?} {licence:?}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_problem_row_deletes_the_statements_about_it_and_keeps_the_solution(
+    pool: PgPool,
+) {
+    a_solution_that_addresses_a_problem(&pool).await;
+
+    sqlx::query("DELETE FROM problems")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(count(&pool, "solution_addresses_problem").await, 0);
+    assert_eq!(count(&pool, "solutions").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_solution_row_deletes_its_statements_and_its_reports_alone(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_solution(&pool, OTHER_SOLUTION, "github.com", 2)
+        .await
+        .unwrap();
+    say_it_addresses(&pool, OTHER_SOLUTION).await.unwrap();
+    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+    add_report(&pool, None, Some(OTHER_SOLUTION)).await.unwrap();
+    add_report(&pool, Some(PROBLEM), None).await.unwrap();
+
+    sqlx::query("DELETE FROM solutions WHERE id = $1::uuid")
+        .bind(SOLUTION)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let addressing: Vec<String> =
+        sqlx::query_scalar("SELECT solution_id::text FROM solution_addresses_problem")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(addressing, [OTHER_SOLUTION]);
+    let reported: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT solution_id::text FROM reports ORDER BY solution_id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(reported, [Some(OTHER_SOLUTION.to_owned()), None]);
+    assert_eq!(count(&pool, "problems").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_report_is_about_one_problem_or_one_solution(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_report(&pool, Some(PROBLEM), None).await.unwrap();
+    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+
+    for (problem, solution) in [(Some(PROBLEM), Some(SOLUTION)), (None, None)] {
+        let refused = add_report(&pool, problem, solution).await;
+        assert_eq!(
+            broken_rule(refused).as_deref(),
+            Some("reports_about_one_post"),
+            "{problem:?} {solution:?}"
+        );
+    }
+}
+
+/// Stores a login attempt that leads to `destination`.
+async fn start_login(pool: &PgPool, destination: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO login_attempts
+             (token_hash, address, code_hash, tries_left, code_expires_at, destination)
+         VALUES (sha256(convert_to($1, 'UTF8')), 'vecina@example.test', sha256('code'), 5, now(),
+                 $1)",
+    )
+    .bind(destination)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_may_lead_to_proposing_a_solution_to_a_solutions_page_and_to_every_page_it_did_before(
+    pool: PgPool,
+) {
+    for destination in [
+        "solucion-para-12",
+        "solucion-para-9223372036854775807",
+        "solucion-12",
+        "solucion-9223372036854775807",
+        "publicar",
+        "mas-votados",
+        "problema-12",
+    ] {
+        start_login(&pool, destination).await.unwrap();
+    }
+
+    for destination in [
+        "solucion-para-",
+        "solucion-para-0",
+        "solucion-para-012",
+        "solucion-para-12/../x",
+        "solucion-",
+        "solucion-0",
+        "solucion-012",
+        "solucion-12/../x",
+        "https://otro.example/",
+    ] {
+        assert_eq!(
+            broken_rule(start_login(&pool, destination).await).as_deref(),
+            Some("login_attempts_destination_is_known"),
+            "{destination:?}"
+        );
+    }
+}
+
+/// Whether the search of the **Solution** stored finds it by `words`, read the two ways
+/// the search of **Problems** reads them (ADR 0023).
+async fn solution_is_found_by(pool: &PgPool, words: &str) -> bool {
+    sqlx::query_scalar(
+        "SELECT search @@ websearch_to_tsquery('spanish', lower($1 COLLATE pg_unicode_fast))
+                OR search @@ websearch_to_tsquery('spanish', search_fold($1))
+         FROM solutions",
+    )
+    .bind(words)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solution_is_found_by_its_name_its_description_and_the_names_in_its_path(pool: PgPool) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE solutions SET name = 'Camión a la VISTA', description = 'Avisa a los niños',
+                              path = 'Vecinos-Quito/sub_grupo/rutas-2.js'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Postgres reads `owner/name` and `rutas-2.js` as one token each, so a part of either
+    // needs the separators apart, and the whole of either needs them kept.
+    for words in [
+        "camión",
+        "CAMION vista",
+        "niño",
+        "nino",
+        "vecinos",
+        "vecinos-quito",
+        "sub_grupo",
+        "grupo",
+        "rutas",
+        "rutas-2.js",
+        "Vecinos-Quito/sub_grupo/rutas-2.js",
+        "vecinos rutas",
+    ] {
+        assert!(solution_is_found_by(&pool, words).await, "{words:?}");
+    }
+    for words in ["mapa", "github", "basura"] {
+        assert!(!solution_is_found_by(&pool, words).await, "{words:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solutions_search_text_weighs_the_name_above_the_path_above_the_description(
+    pool: PgPool,
+) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE solutions SET name = 'semáforo', path = 'parque', description = 'basura'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let weighted: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT lexeme || ':' || weight
+         FROM solutions, unnest(search), unnest(weights) AS weight ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(weighted, ["basur:C", "parqu:B", "semafor:A"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_tables_of_solutions_are_keyed_and_indexed_for_their_lists_and_caps(pool: PgPool) {
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, ' ON public.', ' ON ') FROM pg_indexes
+         WHERE tablename IN ('solutions', 'solution_addresses_problem', 'repository_checks',
+                             'address_statements')
+            OR indexname = 'reports_solution_id_client_received_at_idx'
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        indexes,
+        [
+            "CREATE INDEX address_statements_member_id_said_at_idx \
+             ON address_statements USING btree (member_id, said_at)",
+            "CREATE UNIQUE INDEX address_statements_pkey ON address_statements USING btree (id)",
+            "CREATE INDEX address_statements_said_at_idx \
+             ON address_statements USING btree (said_at)",
+            "CREATE INDEX reports_solution_id_client_received_at_idx \
+             ON reports USING btree (solution_id, client, received_at)",
+            "CREATE INDEX repository_checks_checked_at_idx \
+             ON repository_checks USING btree (checked_at)",
+            "CREATE INDEX repository_checks_member_id_checked_at_idx \
+             ON repository_checks USING btree (member_id, checked_at)",
+            "CREATE UNIQUE INDEX repository_checks_pkey ON repository_checks USING btree (id)",
+            "CREATE UNIQUE INDEX solution_addresses_problem_pkey \
+             ON solution_addresses_problem USING btree (solution_id, problem_id)",
+            "CREATE INDEX solution_addresses_problem_problem_id_said_at_idx \
+             ON solution_addresses_problem USING btree (problem_id, said_at)",
+            "CREATE INDEX solution_addresses_problem_said_by_idx \
+             ON solution_addresses_problem USING btree (said_by)",
+            "CREATE INDEX solutions_created_at_id_idx \
+             ON solutions USING btree (created_at DESC, id DESC)",
+            "CREATE UNIQUE INDEX solutions_host_host_repository_id_key \
+             ON solutions USING btree (host, host_repository_id)",
+            "CREATE UNIQUE INDEX solutions_number_key ON solutions USING btree (number)",
+            "CREATE UNIQUE INDEX solutions_pkey ON solutions USING btree (id)",
+            "CREATE INDEX solutions_posted_by_created_at_idx \
+             ON solutions USING btree (posted_by, created_at)",
+            "CREATE INDEX solutions_search_idx ON solutions USING gin (search)",
+        ]
+    );
+}
+
+// The release before Solutions on their schema, after a rollback and while the migration runs
+// (ADR 0007, spec #333 "Rollback"). The statements are those of that release that write or read
+// what the migration touches, copied here, so none of them changes when the code does.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_solutions_posts_a_problem_as_before(pool: PgPool) {
+    insert_member(&pool).await;
+    let mut transaction = pool.begin().await.unwrap();
+
+    let number: i64 = sqlx::query_scalar(
+        "INSERT INTO problems (id, title, description, place, posted_by, created_at, updated_at)
+         VALUES ($1::uuid, 'Sin agua', 'Desde el lunes', 'La Floresta', $2::uuid, now(), now())
+         RETURNING number",
+    )
+    .bind(PROBLEM)
+    .bind(MEMBER)
+    .fetch_one(&mut *transaction)
+    .await
+    .unwrap();
+    run(
+        &mut transaction,
+        "INSERT INTO problem_categories (problem_id, category_slug)
+         SELECT $1::uuid, unnest('{servicios-basicos}'::text[])",
+        PROBLEM,
+    )
+    .await;
+    run(
+        &mut transaction,
+        "UPDATE problems SET classification = 'Agua y servicios básicos' WHERE id = $1::uuid",
+        PROBLEM,
+    )
+    .await;
+    transaction.commit().await.unwrap();
+
+    assert_eq!(number, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_solutions_removes_a_problem_and_its_statements_go_with_it(
+    pool: PgPool,
+) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_report(&pool, Some(PROBLEM), None).await.unwrap();
+    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM votes WHERE problem_id = $1::uuid",
+        "DELETE FROM reports WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_images WHERE problem_id = $1::uuid RETURNING key",
+        "DELETE FROM problem_categories WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_tags WHERE problem_id = $1::uuid RETURNING tag_id",
+        "DELETE FROM problems WHERE id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, PROBLEM).await;
+    }
+    run(
+        &mut transaction,
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+        MEMBER,
+    )
+    .await;
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "problems").await, 0);
+    assert_eq!(count(&pool, "solution_addresses_problem").await, 0);
+    assert_eq!(count(&pool, "solutions").await, 1);
+    assert_eq!(
+        count(&pool, "reports").await,
+        1,
+        "the Report about the Solution"
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_solutions_reports_a_problem_and_lists_no_report_about_a_solution(
+    pool: PgPool,
+) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_report(&pool, None, Some(SOLUTION)).await.unwrap();
+
+    sqlx::query(
+        "INSERT INTO reports (problem_id, reason, text, reply_address, client, received_at)
+         VALUES ($1::uuid, 'other', 'Ya se arregló', NULL, '192.0.2.1', now())",
+    )
+    .bind(PROBLEM)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let reported: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT FROM reports
+             WHERE problem_id = $1::uuid AND client = '192.0.2.1'
+               AND received_at > now() - interval '1 day'
+         )",
+    )
+    .bind(PROBLEM)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(reported);
+    let listed: Vec<(time::OffsetDateTime, i64, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT reports.received_at, problems.number AS problem_number, reports.reason,
+                reports.text, reports.reply_address
+         FROM reports JOIN problems ON problems.id = reports.problem_id
+         WHERE reports.received_at >= now() - interval '1 day'
+         ORDER BY reports.received_at, reports.id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let texts: Vec<&str> = listed.iter().map(|report| report.3.as_str()).collect();
+    assert_eq!(texts, ["Ya se arregló"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_release_before_solutions_is_named_by_nothing_they_did(
+    pool: PgPool,
+) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_check(&pool, Some(1), Some("ana/mapa-basura"), Some("MIT"))
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO address_statements (member_id, said_at) VALUES ($1::uuid, now())")
+        .bind(MEMBER)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
+        "DELETE FROM sessions WHERE member_id = $1::uuid",
+        "DELETE FROM logins WHERE member_id = $1::uuid",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "DELETE FROM members WHERE id = $1::uuid",
+        "INSERT INTO departures (member_id, departed_at) VALUES ($1::uuid, now())",
+    ] {
+        run(&mut transaction, older_write, MEMBER).await;
+    }
+    transaction.commit().await.unwrap();
+
+    // The Solution and the statement stay, naming nobody; the checks and the log go.
+    let posters: Vec<Option<uuid::Uuid>> = sqlx::query_scalar("SELECT posted_by FROM solutions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(posters, [None]);
+    let said_by: Vec<Option<uuid::Uuid>> =
+        sqlx::query_scalar("SELECT said_by FROM solution_addresses_problem")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(said_by, [None]);
+    assert_eq!(count(&pool, "repository_checks").await, 0);
+    assert_eq!(count(&pool, "address_statements").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_solutions_reads_a_login_on_the_way_to_proposing_or_seeing_one(
+    pool: PgPool,
+) {
+    // The row must still be read: that release then takes a code it does not know for no
+    // destination, as the LoginDestination tests of the `domain` crate show.
+    for destination in ["solucion-para-12", "solucion-12"] {
+        start_login(&pool, destination).await.unwrap();
+
+        let row = sqlx::query(
+            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
+             FROM login_attempts WHERE token_hash = sha256(convert_to($1, 'UTF8'))",
+        )
+        .bind(destination)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
+        assert_eq!(row.get::<String, _>("destination"), destination);
+    }
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search").

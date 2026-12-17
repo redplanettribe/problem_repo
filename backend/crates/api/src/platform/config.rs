@@ -25,6 +25,30 @@ pub struct Config {
     /// Where pictures are kept (ADR 0024). It has no default: a production that forgot it
     /// would write them to a disk a deploy erases.
     pub image_store: ImageStoreConfig,
+    /// How a **Repository's** host is asked about it (ADR 0025). Production needs no variable:
+    /// the default is `live`, so forgetting it never lets an invented one in.
+    pub repository_hosts: RepositoryHostsConfig,
+}
+
+/// What `REPOSITORY_HOSTS` says answers for the hosts of **Repositories**.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepositoryHostsConfig {
+    /// `live`, the default: the hosts themselves.
+    Live,
+    /// `sample`: a fixed set of invented **Repositories**, with no network, for `just dev` and
+    /// `just prod-local`.
+    Sample,
+}
+
+impl RepositoryHostsConfig {
+    /// The value of `REPOSITORY_HOSTS` that selects it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Live => "live",
+            Self::Sample => "sample",
+        }
+    }
 }
 
 /// Where `IMAGE_STORE` says pictures are kept. No value selects the tests' memory store.
@@ -148,6 +172,9 @@ pub enum ConfigError {
     /// `IMAGE_STORE` names a store that configuration cannot select.
     #[error("{name} must be `directory` or `bucket`, not `{value}`")]
     InvalidImageStore { name: &'static str, value: String },
+    /// `REPOSITORY_HOSTS` names an adapter that does not exist.
+    #[error("{name} must be `live` or `sample`, not `{value}`")]
+    InvalidRepositoryHosts { name: &'static str, value: String },
     #[error("{name} is {reason}")]
     InvalidOrigin {
         name: &'static str,
@@ -167,6 +194,7 @@ impl Config {
             login_code_sender: parse_sender("LOGIN_CODE_SENDER")?,
             block_list_key: parse_block_list_key("BLOCK_LIST_KEY")?,
             image_store: parse_image_store("IMAGE_STORE")?,
+            repository_hosts: parse_repository_hosts("REPOSITORY_HOSTS")?,
         })
     }
 }
@@ -221,6 +249,22 @@ fn parse_image_store(name: &'static str) -> Result<ImageStoreConfig, ConfigError
             secret_access_key: required_and_not_empty("IMAGE_STORE_SECRET_ACCESS_KEY")?,
         })),
         _ => Err(ConfigError::InvalidImageStore { name, value }),
+    }
+}
+
+/// The adapter `name` selects. Only a variable that is not set is the default: set to nothing,
+/// it is a value like any other it does not know.
+fn parse_repository_hosts(name: &'static str) -> Result<RepositoryHostsConfig, ConfigError> {
+    let Some(value) = env::var_os(name) else {
+        return Ok(RepositoryHostsConfig::Live);
+    };
+    match value.to_str() {
+        Some("live") => Ok(RepositoryHostsConfig::Live),
+        Some("sample") => Ok(RepositoryHostsConfig::Sample),
+        _ => Err(ConfigError::InvalidRepositoryHosts {
+            name,
+            value: value.to_string_lossy().into_owned(),
+        }),
     }
 }
 

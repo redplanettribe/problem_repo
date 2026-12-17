@@ -1,10 +1,10 @@
 /// Where a login returns the person to once they are logged in, when they logged in on the way
-/// to somewhere other than the home page (specs #202 and #237).
+/// to somewhere other than the home page (specs #202, #237 and #333).
 ///
 /// A fixed list of pages, so that login cannot be used as an open redirect: a login attempt
 /// keeps the code of one of them, never an address, and a code that names none of them is
-/// ignored. One destination carries a value, a **Problem's** number, read as a number and
-/// nothing else, so the page it names is always one of the site's.
+/// ignored. Three destinations carry a value, a post's number, read as a number and nothing else,
+/// so the page each names is always one of the site's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LoginDestination {
     /// The form a **Member** posts a **Problem** with: `publicar`.
@@ -13,6 +13,11 @@ pub enum LoginDestination {
     MostVoted,
     /// The page of one **Problem**: `problema-<number>`.
     ProblemPage(DestinationNumber),
+    /// The block on one **Problem's** page that proposes a **Solution** for it:
+    /// `solucion-para-<number>`.
+    ProposingBlock(DestinationNumber),
+    /// The page of one **Solution**: `solucion-<number>`.
+    SolutionPage(DestinationNumber),
 }
 
 /// The code of the posting form.
@@ -24,6 +29,13 @@ const MOST_VOTED: &str = "mas-votados";
 /// What the code of a **Problem's** page starts with, before its number.
 const PROBLEM_PAGE: &str = "problema-";
 
+/// What the code of the block that proposes a **Solution** starts with, before the number of
+/// its **Problem**.
+const PROPOSING_BLOCK: &str = "solucion-para-";
+
+/// What the code of a **Solution's** page starts with, before its number.
+const SOLUTION_PAGE: &str = "solucion-";
+
 impl LoginDestination {
     /// The destination's code, as the login page passes it on and as it is stored.
     #[must_use]
@@ -32,6 +44,8 @@ impl LoginDestination {
             Self::PostingForm => POSTING_FORM.to_owned(),
             Self::MostVoted => MOST_VOTED.to_owned(),
             Self::ProblemPage(number) => format!("{PROBLEM_PAGE}{}", number.get()),
+            Self::ProposingBlock(number) => format!("{PROPOSING_BLOCK}{}", number.get()),
+            Self::SolutionPage(number) => format!("{SOLUTION_PAGE}{}", number.get()),
         }
     }
 
@@ -41,17 +55,21 @@ impl LoginDestination {
         match code {
             POSTING_FORM => Some(Self::PostingForm),
             MOST_VOTED => Some(Self::MostVoted),
-            _ => code
-                .strip_prefix(PROBLEM_PAGE)
-                .and_then(DestinationNumber::parse)
-                .map(Self::ProblemPage),
+            _ => {
+                let numbered =
+                    |prefix| code.strip_prefix(prefix).and_then(DestinationNumber::parse);
+                numbered(PROBLEM_PAGE)
+                    .map(Self::ProblemPage)
+                    .or_else(|| numbered(PROPOSING_BLOCK).map(Self::ProposingBlock))
+                    .or_else(|| numbered(SOLUTION_PAGE).map(Self::SolutionPage))
+            }
         }
     }
 }
 
-/// The number of the **Problem** a login returns to: positive and small enough for the column,
-/// as every **Problem's** number is (ADR 0018). Whether a visible **Problem** has it is for
-/// its page to answer.
+/// The number of the **Problem** or the **Solution** whose page a login returns to: positive and
+/// small enough for the column, as every number of either is (ADR 0018). Whether one anyone can
+/// see has it is for its page to answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DestinationNumber(i64);
 
@@ -90,6 +108,10 @@ mod tests {
             LoginDestination::MostVoted,
             LoginDestination::ProblemPage(DestinationNumber(12)),
             LoginDestination::ProblemPage(DestinationNumber(i64::MAX)),
+            LoginDestination::ProposingBlock(DestinationNumber(12)),
+            LoginDestination::ProposingBlock(DestinationNumber(i64::MAX)),
+            LoginDestination::SolutionPage(DestinationNumber(12)),
+            LoginDestination::SolutionPage(DestinationNumber(i64::MAX)),
         ] {
             assert_eq!(
                 LoginDestination::from_code(&destination.code()),
@@ -128,6 +150,28 @@ mod tests {
     }
 
     #[test]
+    fn the_block_that_proposes_a_solution_is_solucion_para_and_its_problems_number() {
+        let destination = LoginDestination::ProposingBlock(DestinationNumber(12));
+
+        assert_eq!(
+            LoginDestination::from_code("solucion-para-12"),
+            Some(destination)
+        );
+        assert_eq!(destination.code(), "solucion-para-12");
+    }
+
+    #[test]
+    fn a_solutions_page_is_solucion_and_its_number() {
+        let destination = LoginDestination::SolutionPage(DestinationNumber(12));
+
+        assert_eq!(
+            LoginDestination::from_code("solucion-12"),
+            Some(destination)
+        );
+        assert_eq!(destination.code(), "solucion-12");
+    }
+
+    #[test]
     fn a_code_off_the_list_names_no_destination() {
         for code in [
             "",
@@ -154,6 +198,21 @@ mod tests {
             "problema-99999999999999999999999",
             "Problema-12",
             "/problemas/12",
+            "solucion-para",
+            "solucion-para-",
+            "solucion-para-0",
+            "solucion-para-012",
+            "solucion-para-12/../x",
+            "solucion-para-9223372036854775808",
+            "Solucion-para-12",
+            "solucion",
+            "solucion-",
+            "solucion-0",
+            "solucion-012",
+            "solucion-12/../x",
+            "solucion-9223372036854775808",
+            "Solucion-12",
+            "/soluciones/12",
         ] {
             assert_eq!(LoginDestination::from_code(code), None, "{code:?}");
         }

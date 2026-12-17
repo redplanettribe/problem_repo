@@ -6,22 +6,17 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode, header};
+use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{TestResponse, logged_in_member, post_problem_as, send};
+use common::{assert_sent_to, logged_in_member, post_problem_as, send};
 
 /// A Problem's text, which every post here adds its Categories to.
 const TEXT: &str = "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.";
 
 /// The page of the first Problem posted, which says it was posted.
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque?aviso=publicado";
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
-}
 
 async fn count(pool: &PgPool, table: &str) -> i64 {
     // `table` is one of this file's own literals.

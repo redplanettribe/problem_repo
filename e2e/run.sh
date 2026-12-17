@@ -6,8 +6,10 @@
 #
 # Each run logs in a fresh Member, with a fresh address and Username, so a run never depends on
 # the one before on the same stack, and a second fresh Member to see a Problem it did not post
-# and the first one's Public page as someone else: two Login codes per run, under the login
-# limits (ADR 0015).
+# and the first one's Public page as someone else. It also logs in the seed's vecina, to read the
+# sample Solution that is Hidden as its poster: three Login codes per run, under the login limits
+# (ADR 0015). Her address is the same in every run, so a run starts by forgetting, in the `prod-db`
+# container, the codes an earlier one had sent to it, which would refuse another within a minute.
 #
 # A change that adds a form the browser posts adds at least one check here that presses it from
 # the rendered page (read_form, fill, press) and follows the 303 (follow). The helpers are in
@@ -18,7 +20,8 @@
 # Member this run logs in is Blocked near its end, with `backend member block` run in the `prod`
 # container, and the Problem it posted is then Hidden with `backend problem hide`, then removed by
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
-# back to an older Privacy notice in the `prod-db` container for that removal.
+# back to an older Privacy notice in the `prod-db` container for that removal and its Solution's,
+# which comes after it, so that its Public page is read with a Solution and no Problem in between.
 #
 # The Problem the run posts gets its Images from the form its page links to: a text file and a
 # file over 8 MB come back refused, then a JPEG of the repository is added, which its page then
@@ -29,6 +32,26 @@
 # The Member this run logs in sets an Avatar from /perfil, which their Public page then shows,
 # changes it, removes it and sets it again, the third of the day, so /perfil then says the
 # daily cap; once Blocked, they remove it.
+#
+# "Soluciones" on a Problem's page is read from the seed's Problem 1, which three sample Solutions
+# address, and 5, which none does. The second Member logs in through the block "Proponer una
+# Solución" of the run's Problem, pastes the addresses of the sample Repositories there, which the
+# backend answers for without a network (CONTRIBUTING.md lists them), and, once they are needed
+# for nothing else, spends the rest of their 20 checks of the day. The first Member posts one sample
+# Repository as a Solution for the seed's Problem 5, says that it addresses 6 too and undoes that,
+# after one press in vain while `backend solution hide` has the Solution Hidden. Posting and saying so
+# leaves the block closed to them for a minute, so it is not the one who spends checks; the run
+# starts by removing that Solution, with `backend solution remove` in the `prod` container, when
+# an earlier run that failed on the same stack left it.
+#
+# A Solution's page is read from the seed's Solutions, logged out, and from the one the run posts,
+# which its Problem links to, as its poster and as another Member. Its poster edits that one, and
+# removes it from its confirmation page near the end, Blocked and on an older consent. The
+# confirmations that count more are read as vecina, of her sample posts, and never pressed.
+#
+# Nobody logged in reports that Solution and the run's Problem. One client may send three Reports an
+# hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
+# ones, as the hourly cleanup does after a day.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -62,6 +85,25 @@ request GET /api/health/ready
 [[ "${E2E_STATUS}" == 200 ]] ||
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
+
+# The sample Repository this run posts as a Solution, one with no licence: a Solution an earlier
+# run on this stack posted of it is removed first, which frees it to be posted again.
+NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
+left_behind="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "SELECT number FROM solutions WHERE host || '/' || path = '${NEW_REPOSITORY}'")" ||
+    fail "looking for the Solution of an earlier run failed in the prod-db container"
+if [[ -n "${left_behind}" ]]; then
+    "${E2E_COMPOSE[@]}" exec -T prod backend solution remove --number "${left_behind}" --reason spam >/dev/null ||
+        fail "'backend solution remove' failed in the prod container"
+fi
+
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "DELETE FROM sent_login_codes WHERE address = 'vecina@example.test'" ||
+    fail "forgetting the Login codes sent to vecina failed in the prod-db container"
+
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "UPDATE reports SET client = NULL WHERE client IS NOT NULL" ||
+    fail "forgetting the client of the Reports already sent failed in the prod-db container"
 
 # A search carries the words searched in its query string, so both request logs record the path
 # alone, for every route (spec #268). The request id, unique to the run, picks this request's
@@ -132,9 +174,30 @@ open_page /
 home_canonical="$(canonical)"
 [[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
 
-# The page fetched last, /buscar or a Public page, shows the count "Problemas ($1)" in its line of counts.
+# The page fetched last, /buscar, shows the count "Problemas ($1)" in its line of counts.
 expect_problems_count() {
     expect_page "<strong>Problemas ($1)</strong>" "count \"Problemas ($1)\""
+}
+
+# The page fetched last is the Public page at $1: its line of counts links to both its lists, with
+# $2 Problems and $3 Solutions, and marks the one it shows, $4, `problems` or `solutions`.
+expect_public_page_counts() {
+    local problems="href=\"$1\">Problemas ($2)</a>" solutions="href=\"$1/soluciones\">Soluciones ($3)</a>"
+    case "$4" in
+        problems) problems="aria-current=\"page\" ${problems}" ;;
+        solutions) solutions="aria-current=\"page\" ${solutions}" ;;
+    esac
+    expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
+}
+
+# A Public page fetched last shows the sentence $1 in place of a list.
+expect_empty_list() {
+    expect_page "<div class=\"public-page-empty\"><p>$1</p>" "sentence \"$1\" in place of a list"
+}
+
+# Narrows a list of Solutions fetched last to the card of the one at the address $1, named $2.
+look_within_solution_card() {
+    look_within "<article class=\"solution-card\"><h2><a href=\"$1\">$2</a>" '</article>' "card of the Solution at $1"
 }
 
 # The numbers of the Problems whose cards the page fetched last shows, one per line, in order.
@@ -148,7 +211,7 @@ read_form q
 fill q arboles
 press
 [[ "${E2E_PAGE}" == "/buscar?q=arboles" ]] || fail "the header's box opened ${E2E_PAGE}, not /buscar?q=arboles"
-expect_page '<h1 class="search-heading">Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
+expect_page '<h1>Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
 [[ "${E2E_BODY}" =~ \<strong\>Problemas\ \(([1-9][0-9]*)\)\</strong\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
 expect_page '>Árboles caídos que nadie retira</a>' 'card of "Árboles caídos que nadie retira"'
 expect_search_metadata
@@ -357,6 +420,287 @@ check "a Problem with no Image shows none, and its link preview is the site's pi
 open_page "${seeded_page}"
 [[ "${E2E_BODY}" != *'class="problem-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
 expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" "Open Graph image at ${E2E_URL}/og-image.png"
+pass
+
+# The seed's Problem 1 is addressed by the sample Solutions 2, 3 and 4, said in that order: 2 has a
+# licence and Where to use it, 3 a licence alone, and 4 no licence, posted by nobody. 5 has none.
+SOLUTIONS_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
+
+# Narrows the page fetched last to the row of the sample Solution whose address is $1.
+look_within_solution() {
+    look_within "<li><div class=\"solution-line\"><a class=\"solution-name\" href=\"$1\">" '</li>' "row of the Solution at $1"
+}
+
+# The page fetched last links to the outside address $1 with the text $2, vouching for nothing.
+expect_outside_link() {
+    local link
+    link="$(grep -oE '<a [^>]*>[^<]*</a>' <<<"${E2E_BODY}" | grep -F " href=\"$1\"" | grep -F ">$2</a>" || true)"
+    [[ -n "${link}" ]] || fail "${E2E_PAGE} shows no link to $1 named \"$2\""
+    [[ "${link}" == *' rel="nofollow ugc noopener"'* ]] || fail "the link to $1 has no rel=\"nofollow ugc noopener\": ${link}"
+}
+
+check "a Problem's page lists its Solutions between the line under the description and the links at its foot, the one it was said of first leading"
+open_page "${SOLUTIONS_PROBLEM}"
+page="${E2E_BODY}"
+[[ "${page}" == *'class="vote-line"'*'<h2 id="soluciones">Soluciones</h2>'*'id="proponer"'*'class="post-actions"'* ]] ||
+    fail "${E2E_PAGE} does not show the line of the pill, \"Soluciones\", the block and the links at its foot in that order"
+names="$(grep -oE '<a class="solution-name"[^>]*>[^<]*' <<<"${page}" | sed -E 's/.*>//' | paste -sd '|' -)"
+[[ "${names}" == "Buses en vivo|Paradas de Quito|Rutas a pie" ]] || fail "${E2E_PAGE} lists \"${names}\""
+pass
+
+check "a Solution's row shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
+look_within_solution /soluciones/2-buses-en-vivo
+expect_page '>Buses en vivo</a><span class="licence-badge">AGPL-3.0</span>' 'licence AGPL-3.0 beside the name'
+expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
+expect_page '<p class="solution-excerpt">Muestra en un mapa por dónde va cada bus,' 'excerpt'
+expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
+expect_page 'Publicada por <a href="/miembros/vecina">vecina</a> el <time' 'line "Publicada por vecina"'
+pass
+
+check "a Solution's row leaves out the licence or where to use it when it has none, and names nobody once its poster left the site"
+E2E_BODY="${page}"
+look_within_solution /soluciones/3-paradas-de-quito
+expect_page '<span class="licence-badge">GPL-3.0</span>' 'licence GPL-3.0'
+expect_outside_link https://gitlab.com/minka-ec/movilidad/paradas gitlab.com/minka-ec/movilidad/paradas
+[[ "${E2E_BODY}" != *'Úsala en'* ]] || fail "Solution 3 says where to use it"
+E2E_BODY="${page}"
+look_within_solution /soluciones/4-rutas-a-pie
+[[ "${E2E_BODY}" != *'licence-badge'* ]] || fail "Solution 4 shows a licence"
+expect_outside_link https://codeberg.org/minka-ec/rutas-a-pie codeberg.org/minka-ec/rutas-a-pie
+expect_outside_link https://rutas.example.org "Úsala en rutas.example.org"
+expect_page 'Publicada por alguien que dejó el sitio el <time' 'line "Publicada por alguien que dejó el sitio"'
+pass
+
+check "a Problem with no Solution says so"
+open_page /problemas/5
+expect_page '<p>Todavía nadie propuso una Solución para este Problema.</p>' 'sentence that nobody proposed a Solution'
+[[ "${E2E_BODY}" != *'class="solution-line"'* ]] || fail "${E2E_PAGE} lists a Solution"
+pass
+
+# The Open Graph tag $1 of the page fetched last holds $2.
+expect_open_graph() {
+    expect_page "<meta property=\"og:$1\" content=\"$2\"/>" "Open Graph $1 \"$2\""
+}
+
+# The Solution's page fetched last shows, under the name $1 in its sheet of facts, $2.
+expect_fact() {
+    [[ "${E2E_BODY}" == *"<dt>$1</dt><dd"*"$2"* ]] || fail "${E2E_PAGE} has no $1 in its sheet"
+    local fact="${E2E_BODY#*"<dt>$1</dt><dd"}"
+    [[ "${fact%%</dd>*}" == *"$2"* ]] || fail "${E2E_PAGE} does not show \"$2\" as $1"
+}
+
+# The Solution's page fetched last lists under Atiende the Problem at $1, with its count of Votes, $2.
+expect_addressed() {
+    local page="${E2E_BODY}"
+    look_within "<li><a href=\"$1\">" '</li>' "Problem at $1 under Atiende"
+    expect_page ">▲ $2</span><span class=\"visually-hidden\">$(votes_of "$2")</span>" "count of $2 beside the Problem at $1"
+    E2E_BODY="${page}"
+}
+
+ANOTHER_PROBLEM='¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.'
+
+check "logged out, a Solution's page opens from its Problem and shows its name, its facts, each Problem it addresses with its count of Votes, and its description"
+open_page /problemas/18
+addressed_page="${E2E_PAGE}"
+[[ "${E2E_BODY}" =~ aria-label=\"Votar\ \(([0-9]+)\ votos?\)\" ]] || fail "${addressed_page}'s pill names no count"
+addressed_votes="${BASH_REMATCH[1]}"
+open_page "${SOLUTIONS_PROBLEM}"
+[[ "${E2E_BODY}" =~ aria-label=\"Votar\ \(([0-9]+)\ votos?\)\" ]] || fail "${SOLUTIONS_PROBLEM}'s pill names no count"
+first_votes="${BASH_REMATCH[1]}"
+look_within_solution /soluciones/2-buses-en-vivo
+[[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"([^\"]*)\" ]] || fail "the row of Solution 2 links nowhere"
+open_page "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == /soluciones/2-buses-en-vivo ]] || fail "the row of Solution 2 led to ${E2E_PAGE}"
+expect_page '<a href="/">← Problemas</a>' 'link back to the Problems'
+expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
+expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
+expect_fact Repositorio github.com/minka-ec/buses-en-vivo
+expect_outside_link https://buses.example.org/quito buses.example.org/quito
+expect_fact "Dónde usarla" buses.example.org/quito
+expect_fact Licencia AGPL-3.0
+expect_fact Publicada 'Publicada por <a href="/miembros/vecina">vecina</a> el <time'
+[[ "${E2E_BODY}" != *'<span>Editado el'* ]] || fail "${E2E_PAGE} says it was edited"
+expect_addressed "${SOLUTIONS_PROBLEM}" "${first_votes}"
+expect_addressed "${addressed_page}" "${addressed_votes}"
+expect_page 'desde su teléfono.</p><p>También avisa cuando el bus está a dos paradas' 'description in two paragraphs'
+expect_page ">${ANOTHER_PROBLEM}</p>" 'hint on another Problem'
+pass
+
+check "a Solution's page is indexed, canonical to itself, with its own Open Graph tags and the site's picture"
+[[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${E2E_PAGE} carries a robots tag"
+[[ "$(canonical)" == "${E2E_URL}/soluciones/2-buses-en-vivo" ]] || fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_open_graph url "${E2E_URL}/soluciones/2-buses-en-vivo"
+expect_open_graph type article
+expect_open_graph title "Buses en vivo"
+[[ "${E2E_BODY}" == *'<meta property="og:description" content="Muestra en un mapa por dónde va cada bus,'* ]] ||
+    fail "${E2E_PAGE}'s Open Graph description is not its excerpt"
+expect_open_graph image "${E2E_URL}/og-image.png"
+pass
+
+check "logged out, a Solution's page shows \"Reportar esta Solución\" alone at its foot"
+look_within '<p class="post-actions">' '</p>' "line of links at the foot"
+expect_page '<a href="/soluciones/2-buses-en-vivo/reportar">Reportar esta Solución</a>' '"Reportar esta Solución"'
+[[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'>Eliminar</a>'* ]] || fail "${E2E_PAGE} offers nobody to edit or remove the Solution"
+pass
+
+check "an address of a Solution with an outdated slug, or none, answers 308 to the current one, and one no Solution has answers 404"
+for page in /soluciones/2 /soluciones/2-un-nombre-anterior; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == /soluciones/2-buses-en-vivo ]] ||
+        fail "${page} answered ${E2E_STATUS} to \"${E2E_LOCATION}\""
+done
+for page in /soluciones/999999999 /soluciones/02-buses-en-vivo /soluciones/buses-en-vivo; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "a Solution whose only Problem is Hidden says that its Problems are gone"
+open_page /soluciones/1
+expect_fact Atiende "Los Problemas que atendía ya no están en el sitio."
+pass
+
+check "an edited Solution says when, and one with nowhere to use it, no licence or no poster says so or leaves it out"
+open_page /soluciones/3
+expect_fact Publicada 'Editado el <time dateTime="2026-12-13T'
+[[ "${E2E_BODY}" != *'<dt>Dónde usarla</dt>'* ]] || fail "${E2E_PAGE} has a row for where to use it"
+open_page /soluciones/4
+expect_fact Licencia "No detectada"
+expect_fact Publicada 'Publicada por alguien que dejó el sitio el <time'
+pass
+
+check "the sitemap lists every sample Solution anyone can see, with its last change, and not the Hidden one"
+open_page /soluciones/1
+first_solution="${E2E_PAGE}"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+for page in "${first_solution}" /soluciones/2-buses-en-vivo /soluciones/3-paradas-de-quito /soluciones/4-rutas-a-pie /soluciones/5-fila-virtual; do
+    expect_page "<loc>${E2E_URL}${page}</loc>" "${page}"
+done
+[[ "${E2E_BODY}" == *"${E2E_URL}/soluciones/3-paradas-de-quito</loc>"$'\n'"<lastmod>2026-12-13T15:30:00Z</lastmod>"* ]] ||
+    fail "/sitemap.xml does not say when Solution 3 last changed"
+[[ "${E2E_BODY}" != *'/soluciones/6'* ]] || fail "/sitemap.xml lists the Hidden Solution 6"
+pass
+
+HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
+
+# vecina posted the sample Solutions 1, 2 and the Hidden 6, and five Problems, one of them Hidden;
+# ciclista posted nothing.
+VECINA=/miembros/vecina
+
+check "a sample Member's Public page counts their Solutions, and the count leads to the list of them, noindex, without the Hidden one"
+open_page "${VECINA}"
+expect_public_page_counts "${VECINA}" 4 2 problems
+open_page "${VECINA}/soluciones"
+[[ "${E2E_PAGE}" == "${VECINA}/soluciones" ]] || fail "${VECINA}/soluciones redirected to ${E2E_PAGE}"
+expect_public_page_counts "${VECINA}" 4 2 solutions
+expect_page '<h1>vecina</h1>' '<h1> with the Username'
+expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
+[[ "${E2E_BODY}" != *"${HIDDEN_SOLUTION}"* && "${E2E_BODY}" != *'hidden-badge'* ]] || fail "${E2E_PAGE} shows nobody a Hidden Solution"
+names="$(grep -oE '<article class="solution-card"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
+[[ "${names}" == "Buses en vivo|Cuaderno de la feria" ]] || fail "${E2E_PAGE} lists \"${names}\", not the newest first"
+pass
+
+check "a Solution's card shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+expect_page '>Buses en vivo</a><span class="licence-badge">AGPL-3.0</span></h2>' 'licence AGPL-3.0 beside the name'
+expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
+expect_page '<p>Muestra en un mapa por dónde va cada bus,' 'excerpt'
+expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
+expect_page 'Publicada por <a href="/miembros/vecina">vecina</a> el <time' 'line "Publicada por vecina"'
+open_page /miembros/tendera/soluciones
+look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
+[[ "${E2E_BODY}" != *'licence-badge'* && "${E2E_BODY}" != *'Úsala en'* ]] || fail "the card of Solution 5 shows a licence or where to use it"
+pass
+
+check "another spelling of the Username answers 308 to the list of Solutions, and no Member's and a pagina past the last answer 404"
+request GET /miembros/VECINA/soluciones
+[[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${VECINA}/soluciones" ]] ||
+    fail "/miembros/VECINA/soluciones answered ${E2E_STATUS} to ${E2E_LOCATION}, not 308 to ${VECINA}/soluciones"
+for page in "/miembros/nadie-${run}/soluciones" "${VECINA}/soluciones?pagina=2" "${VECINA}/soluciones?pagina=0"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "both lists of a Member who posted nothing say so in one sentence"
+open_page /miembros/ciclista
+expect_public_page_counts /miembros/ciclista 0 0 problems
+expect_empty_list "Todavía no ha publicado nada."
+open_page /miembros/ciclista/soluciones
+expect_public_page_counts /miembros/ciclista 0 0 solutions
+expect_empty_list "Todavía no ha publicado nada."
+pass
+
+check "a Hidden Solution answers 404 logged out, and its poster, logging in on the way to it, reads the notice with \"Eliminar\" and no \"Editar\""
+request GET "${HIDDEN_SOLUTION}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${HIDDEN_SOLUTION}, Hidden, answered ${E2E_STATUS} logged out, not 404"
+log_in vecina@example.test "/entrar?destino=solucion-6"
+[[ "${E2E_PAGE}" == "${HIDDEN_SOLUTION}" ]] || fail "logging in on the way to Solution 6 landed on ${E2E_PAGE}"
+[[ "${E2E_BODY%%<p class=\"back-link\">*}" =~ Esta\ Solución\ fue\ ocultada\ por\ el\ equipo\ del\ sitio\.\ Escríbenos\ a\ \<a\ href=\"mailto:[^\"]+\"\>[^\<]+\</a\>\ si\ crees\ que\ es\ un\ error\. ]] ||
+    fail "${E2E_PAGE} does not say at its top that the Solution is Hidden"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+[[ "${E2E_BODY}" != *">${ANOTHER_PROBLEM}</p>"* ]] || fail "${E2E_PAGE}, Hidden, says how to propose it for another Problem"
+look_within '<p class="post-actions">' '</p>' "line of links at the foot"
+expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
+[[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
+pass
+
+check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
+open_page "${VECINA}/soluciones"
+expect_public_page_counts "${VECINA}" 5 3 solutions
+expect_page '<p>Las publicaciones marcadas «Oculto» solo las ves tú.</p>' 'line explaining the mark "Oculto"'
+look_within_solution_card "${HIDDEN_SOLUTION}" "Baches a la vista"
+expect_page '<span class="licence-badge">Apache-2.0</span><span class="hidden-badge">Oculto</span></h2>' 'licence and badge "Oculto" beside the name'
+open_page "${VECINA}/soluciones"
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+[[ "${E2E_BODY}" != *'hidden-badge'* ]] || fail "the card of Solution 2, which anyone sees, says \"Oculto\""
+pass
+
+# The page at $1 confirms a removal with the question $2, and offers the way back to the post.
+expect_removal_question() {
+    open_page "$1"
+    [[ "${E2E_PAGE}" == "$1" ]] || fail "$1 led to ${E2E_PAGE}"
+    expect_page "<p>$2</p>" "question \"$2\""
+    expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+    expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+    expect_page "<a href=\"${1%/eliminar}\">Cancelar</a>" "\"Cancelar\" leading to ${1%/eliminar}"
+}
+
+check "a Hidden Solution's edit page and Report form answer its poster 404, and its confirmation page opens"
+for page in editar reportar; do
+    request GET "${HIDDEN_SOLUTION}/${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${HIDDEN_SOLUTION}/${page} answered its poster ${E2E_STATUS}, not 404"
+done
+expect_removal_question "${HIDDEN_SOLUTION}/eliminar" "¿Eliminar esta Solución? Está enlazada con 1 problema. No se puede deshacer."
+pass
+
+check "an edit refused since the Solution was Hidden is told on its page"
+open_page "${HIDDEN_SOLUTION}?error=edicion-oculto"
+expect_page 'role="status">Una Solución oculta no se puede editar.</p>' 'sentence that it cannot be edited'
+pass
+
+check "the confirmation of removing a Solution counts the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
+expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Está enlazada con 2 problemas. No se puede deshacer."
+expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
+expect_removal_question "${SOLUTIONS_PROBLEM}/eliminar" \
+    "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. No se puede deshacer."
+E2E_COOKIES=()
+pass
+
+# The block that proposes a Solution, as `look_within` takes it: it ends with its section.
+PROPOSING=('<div id="proponer" class="proposing">' '</section>' 'block "Proponer una Solución"')
+
+# On a Problem's page fetched last, the block shows no field.
+expect_no_proposing_field() {
+    [[ "${E2E_BODY}" != *'name="repository"'* ]] || fail "${E2E_PAGE} shows $1 the field for a Repository's address"
+}
+
+check "logged out, the block \"Proponer una Solución\" shows a link to log in in place of the field"
+open_page /problemas/5
+look_within "${PROPOSING[@]}"
+expect_page '<a href="/entrar?destino=solucion-para-5">Entra para proponer una Solución</a>' '"Entra para proponer una Solución"'
+expect_no_proposing_field nobody
 pass
 
 # A login with no destination lands on the welcome at /?aviso=bienvenida, which the router's
@@ -650,8 +994,8 @@ pass
 check "a Public page lists its Member's Problem with no Categories, and its count, is noindex, and shows its own Member the notice"
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
-expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
-expect_problems_count 1
+expect_page "<h1>${username}</h1>" "<h1> with the Username"
+expect_public_page_counts "${public_page}" 1 0 problems
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 expect_page "${OWN_NOTICE}" "notice to its own Member"
 [[ "${E2E_BODY}" != *"${OWN_HIDDEN}"* ]] || fail "${public_page} explains the mark \"Oculto\" with nothing Hidden"
@@ -661,9 +1005,22 @@ expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to th
 [[ "${E2E_BODY}" != *'category-links'* ]] || fail "the card of Problem ${number} on ${public_page} shows its Categories"
 pass
 
+check "the list of Solutions of a Member who posted a Problem alone says they proposed none, in the second person to its own Member"
+open_page "${public_page}/soluciones"
+expect_public_page_counts "${public_page}" 1 0 solutions
+expect_page "${OWN_NOTICE}" "notice to its own Member"
+expect_empty_list "Todavía no has propuesto ninguna Solución."
+[[ "${E2E_BODY}" != *'href="/publicar">Publicar un Problema</a></p></div>'* ]] || fail "${E2E_PAGE} offers to post a Problem under its empty list"
+put_session_aside
+open_page "${public_page}/soluciones"
+[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${E2E_PAGE} shows nobody the notice to its own Member"
+expect_empty_list "Todavía no ha propuesto ninguna Solución."
+take_session_back
+pass
+
 # "Lo que publicaste" on /perfil and the paragraph of the leave confirmation, each counting the
-# Problems still on the site of the Member logged in, Hidden ones included, as their own Public
-# page does.
+# Problems and the Solutions still on the site of the Member logged in, Hidden ones included, as
+# their own Public page does.
 POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.</li>'
 POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
 # What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
@@ -671,18 +1028,25 @@ POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin 
 LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.</p>'
 AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 
-# /perfil and the leave confirmation count the one Problem the Member logged in posted, with a
-# link to their Public page at $1.
-expect_one_problem_counted() {
+# The leave confirmation counts what the Member logged in posted, $2 such as "1 problema" and $3
+# such as "0 soluciones", each a link to its list on their Public page at $1.
+expect_leaving_counts() {
+    open_page /perfil/dejar
+    [[ "${E2E_PAGE}" == /perfil/dejar ]] || fail "/perfil/dejar led to ${E2E_PAGE}"
+    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
+    expect_page "${POSTS_TO_REMOVE}Publicaste <a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</li>" "paragraph with \"Publicaste $2 y $3.\", each a link"
+    [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
+}
+
+# /perfil and the leave confirmation both count what the Member logged in posted, with the
+# arguments of expect_leaving_counts.
+expect_profile_and_leaving_counts() {
     open_page /perfil
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
-    expect_page "<p><a href=\"$1\">1 problema</a>.</p>" "\"1 problema.\" linking to $1"
+    expect_page "<p><a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</p>" "\"$2 y $3.\", each a link"
     expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
     expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
-    open_page /perfil/dejar
-    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
-    expect_page "${POSTS_TO_REMOVE}<a href=\"$1\">Publicaste 1 problema</a>.</li>" "paragraph with \"Publicaste 1 problema\" linking to $1"
-    [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
+    expect_leaving_counts "$@"
 }
 
 # /perfil says the Member logged in posted nothing, with a link to their Public page at $1, and
@@ -699,8 +1063,8 @@ expect_nothing_counted() {
     [[ "${E2E_BODY}" != *"${POSTS_TO_REMOVE}"* ]] || fail "/perfil/dejar tells a Member who has nothing on the site to remove it"
 }
 
-check "/perfil and the leave confirmation count the one Problem its Member posted, linking to their Public page"
-expect_one_problem_counted "${public_page}"
+check "/perfil and the leave confirmation count the one Problem its Member posted and no Solution, each count a link"
+expect_profile_and_leaving_counts "${public_page}" "1 problema" "0 soluciones"
 pass
 
 check "another spelling of the Username answers 308 to the Public page, and no Member's address answers 404"
@@ -715,7 +1079,7 @@ pass
 
 # The line under a Problem's description that holds "Reportar este Problema", and "Editar" and
 # "Eliminar" for its poster, as `look_within` takes it.
-ACTIONS=('<p class="problem-actions">' '</p>' "line of links under the description")
+ACTIONS=('<p class="post-actions">' '</p>' "line of links under the description")
 
 # The page fetched last, a Problem's page, shows no "Editar".
 expect_no_edit_link() {
@@ -1100,7 +1464,7 @@ check "the Public page shows the circle at the left of the Username, its alt the
 open_page "${public_page}"
 expect_page "<header class=\"page-header public-page-head\"><img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" \
     "circle of ${avatar} at the left of the Username, its alt ${username}"
-expect_page "alt=\"${username}\" width=\"256\" height=\"256\"/><h1 class=\"public-page-username\">${username}</h1></header>" \
+expect_page "alt=\"${username}\" width=\"256\" height=\"256\"/><h1>${username}</h1></header>" \
     "Username right after its circle"
 put_session_aside
 open_page "${public_page}"
@@ -1172,13 +1536,76 @@ pass
 check "nobody logged in sees the Public page without the notice to its own Member, and its pill links to /entrar?destino=problema-${number}"
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the notice to its own Member"
-expect_problems_count 1
+expect_public_page_counts "${public_page}" 1 0 problems
 look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
 
+check "another Member logs in through the block \"Proponer una Solución\" and lands back on it, with the field"
+open_page "${problem}"
+look_within "${PROPOSING[@]}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Entra\ para\ proponer\ una\ Solución\</a\> ]] ||
+    fail "${problem} shows nobody no link \"Entra para proponer una Solución\""
+log_in_new_member "${other_email}" "${other_username}" "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == "${problem}#proponer" ]] || fail "logging in from the block landed on ${E2E_PAGE}, not on ${problem}#proponer"
+look_within "${PROPOSING[@]}"
+expect_page 'Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.' 'hint of the field'
+read_form repository
+expect_field repository ""
+pass
+
+# Pastes the address $2 in the block on the Problem's page at $1 and presses "Continuar".
+propose() {
+    open_page "$1"
+    read_form repository
+    fill repository "$2"
+    press
+}
+
+# Pastes the address $2 in the block on the Problem's page at $1, which comes back to the block
+# with the code $3 and says $4, as written in the HTML, above the field, left empty.
+expect_proposal_refused() {
+    propose "$1" "$2"
+    expect_location "^$1\\?error=$3#proponer\$"
+    follow
+    look_within "${PROPOSING[@]}"
+    look_within '<form' '</form>' "form of the block"
+    read_form repository
+    expect_field repository ""
+    E2E_BODY="${E2E_BODY%%<input*}"
+    expect_page "role=\"alert\">$4</p>" "sentence \"$4\" above the field"
+}
+
+check "an address on another host, a missing Repository's, a silent host's and a Hidden Solution's each come back to the block with its sentence above the field"
+expect_proposal_refused "${problem}" "https://bitbucket.org/minka-ec/mapa-basura" repositorio-otro-sitio \
+    "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg."
+expect_proposal_refused "${problem}" "https://github.com/minka-ec/no-existe" repositorio-no-encontrado \
+    "No encontramos un repositorio público en esa dirección."
+expect_proposal_refused "${problem}" "https://github.com/minka-ec/sin-respuesta" repositorio-sin-respuesta \
+    "No pudimos comprobar el repositorio. Inténtalo en unos minutos."
+expect_proposal_refused "${problem}" "https://github.com/minka-ec/baches-a-la-vista" solucion-no-disponible \
+    "Esa Solución no está disponible en el sitio."
+pass
+
+check "the Repository of a Solution the Problem already lists comes back to the block, which links that Solution"
+expect_proposal_refused "${SOLUTIONS_PROBLEM}" "github.com/minka-ec/buses-en-vivo" 'ya-atiende&solucion=2' \
+    'Esa Solución ya atiende este Problema: <a href="/soluciones/2-buses-en-vivo">Buses en vivo</a>.'
+pass
+
+check "a new public Repository, pasted as a page inside it, leads to the second step"
+propose "${problem}" "http://www.github.com/minka-ec/mapa-basura/tree/main?tab=readme"
+expect_location "^${problem}/proponer\\?repositorio=https%3A%2F%2Fgithub\\.com%2Fminka-ec%2Fmapa-basura\$"
+pass
+
+check "a press of the block's form left open after the session ended answers 303 to the login that comes back to the block"
+open_page "${problem}"
+read_form repository
+fill repository "https://github.com/minka-ec/mapa-basura"
+press_without_cookies
+expect_location "^/entrar\\?destino=solucion-para-${number}\$"
+pass
+
 check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
-log_in_new_member "${other_email}" "${other_username}"
 open_page "${problem}"
 expect_page "<a href=\"/perfil\">${other_username}</a>" "link to /perfil named ${other_username}"
 expect_no_edit_link "another Member"
@@ -1196,9 +1623,349 @@ pass
 
 check "another Member, who posted nothing, finds a link to their Public page on /perfil and the leave confirmation as before"
 expect_nothing_counted "/miembros/${other_username}"
+pass
+
 # Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
 # a count of 0 are done.
 keep_session other
+take_session_back
+
+# The Problem the run's Solution is posted for, and the one it is then said to address too, both
+# the seed's and neither with a Solution of its own, and the name it is given.
+open_page /problemas/5
+first_problem="${E2E_PAGE}"
+open_page /problemas/6
+second_problem="${E2E_PAGE}"
+solution_name="Farmacias de turno ${run}"
+STEP_TWO="proponer\\?repositorio=https%3A%2F%2Fgithub\\.com%2Fminka-ec%2Ffarmacias-de-turno"
+WITHDRAW='>Quitar de este Problema</button>'
+
+# Narrows a Problem's page fetched last to the row of the Solution this run posted.
+look_within_new_solution() {
+    look_within "<a class=\"solution-name\" href=\"${solution_page}\">" \
+        '</li>' "row of the Solution at ${solution_page}"
+}
+
+# The second step fetched last says $2 right under the field named $1, where its hint was.
+expect_error_under() {
+    local after="${E2E_BODY#*" name=\"$1\""}" note='^(</textarea>)?<p id="[^"]*" class="form-error" role="alert">([^<]*)</p></div>'
+    [[ "${after#*>}" =~ ${note} && "${BASH_REMATCH[2]}" == "$2" ]] ||
+        fail "${E2E_PAGE} does not say \"$2\" right under the field $1"
+}
+
+# The Problem's page fetched last says $1 above its back link.
+expect_notice() {
+    [[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"role=\"status\">$1</p>"* ]] ||
+        fail "${E2E_PAGE} does not say \"$1\" at its top"
+}
+
+# The Problem's page fetched last says at its top, and not at the block, that the Solution whose
+# statement was to be undone is not available.
+expect_withdraw_unavailable() {
+    expect_notice "Esa Solución no está disponible en el sitio."
+    [[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} shows an error at the block"
+}
+
+check "opening the second step with no check of the Repository comes back to the block, which says it lapsed"
+open_page "${first_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
+[[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no check landed on ${E2E_PAGE}"
+look_within "${PROPOSING[@]}"
+expect_page 'role="alert">Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.</p>' 'sentence that the check lapsed'
+open_page "${first_problem}/proponer"
+[[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no Repository landed on ${E2E_PAGE}"
+pass
+
+check "a new Repository leads to the second step, noindex, with its facts, \"No detectada\" for no licence, and an empty form"
+propose "${first_problem}" "${NEW_REPOSITORY}"
+expect_location "^${first_problem}/${STEP_TWO}\$"
+follow
+second_step="${E2E_PAGE}"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page '<h1>Proponer una Solución</h1>' 'heading "Proponer una Solución"'
+expect_page "<a href=\"${first_problem}\">← Volver al Problema</a>" 'link back to the Problem'
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_page "<a href=\"${first_problem}#proponer\">Cambiar</a>" '"Cambiar" back to the first step'
+expect_page '<dt>Licencia</dt><dd>No detectada</dd>' 'licence "No detectada"'
+expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
+expect_page "<a href=\"${first_problem}\">Cancelar</a>" '"Cancelar" back to the Problem'
+read_form name
+expect_field repository "https://${NEW_REPOSITORY}"
+expect_field name ""
+expect_field description ""
+expect_field where_to_use ""
+pass
+
+check "a Solution with no name comes back to the second step, the error in place of the name's hint, with the Repository kept and the rest empty"
+fill description "Dice qué farmacia está de turno esta noche."
+press
+expect_location "^${second_step//\?/\\?}&error=nombre\$"
+follow
+expect_error_under name "Escribe el nombre de la Solución."
+[[ "${E2E_BODY}" != *'class="form-hint">Máximo 120'* ]] || fail "${E2E_PAGE} shows the name's hint beside its error"
+expect_page 'Máximo 5000 caracteres.</p>' "hint of the description"
+expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+read_form name
+expect_field repository "https://${NEW_REPOSITORY}"
+expect_field description ""
+pass
+
+check "an address of Where to use it that is not https comes back with its error under that field"
+fill name "${solution_name}"
+fill description "Dice qué farmacia está de turno esta noche."
+fill where_to_use "http://farmacias.example.org"
+press
+expect_location "&error=uso-https\$"
+follow
+expect_error_under where_to_use "Solo aceptamos direcciones https."
+expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
+read_form name
+expect_field repository "https://${NEW_REPOSITORY}"
+expect_field name ""
+expect_field description ""
+expect_field where_to_use ""
+pass
+
+check "a Member posts the Solution and lands on the Problem, which says so and lists it, with no \"Quitar de este Problema\" on its one Problem"
+read_form name
+fill name "${solution_name}"
+fill description "Dice qué farmacia está de turno esta noche."
+fill where_to_use "farmacias.example.org"
+press
+expect_location "^${first_problem}\\?aviso=solucion-publicada\$"
+follow
+expect_notice "Tu Solución fue publicada."
+[[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"(/soluciones/[0-9]+-[^\"]*)\"\>${solution_name}\</a\> ]] ||
+    fail "${E2E_PAGE} does not list \"${solution_name}\""
+solution_page="${BASH_REMATCH[1]}"
+solution_number="${solution_page#/soluciones/}"
+solution_number="${solution_number%%-*}"
+look_within_new_solution
+expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
+pass
+
+check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\" and \"Eliminar\" to its poster"
+read_problem 5
+[[ "${E2E_BODY}" =~ \"votes\":([0-9]+) ]] || fail "the read of ${first_problem} names no count"
+first_problem_votes="${BASH_REMATCH[1]}"
+open_page "${solution_page}"
+[[ "${E2E_PAGE}" == "${solution_page}" ]] || fail "${solution_page} led to ${E2E_PAGE}"
+expect_page "<h1>${solution_name}</h1>" "<h1> with the Solution's name"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_fact Licencia "No detectada"
+expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${username}</a> el <time"
+expect_addressed "${first_problem}" "${first_problem_votes}"
+solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
+expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar" and "Eliminar" for its poster'
+pass
+
+check "the posted Solution is counted and listed on its poster's Public page, and counted on /perfil and the leave confirmation"
+open_page "${public_page}"
+expect_public_page_counts "${public_page}" 1 1 problems
+open_page "${public_page}/soluciones"
+expect_public_page_counts "${public_page}" 1 1 solutions
+look_within_solution_card "${solution_page}" "${solution_name}"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_profile_and_leaving_counts "${public_page}" "1 problema" "1 solución"
+pass
+
+check "nobody else sees \"Editar\" or \"Eliminar\" on the Solution's page"
+put_session_aside
+open_page "${solution_page}"
+expect_page "${solution_actions}</p>" '"Reportar esta Solución" alone, logged out'
+browse_as other
+open_page "${solution_page}"
+expect_page "${solution_actions}</p>" '"Reportar esta Solución" alone, to another Member'
+take_session_back
+pass
+
+check "the second step opened again once the Solution addresses the Problem comes back to the block, which links it"
+open_page "${second_step}"
+look_within "${PROPOSING[@]}"
+expect_page "Esa Solución ya atiende este Problema: <a href=\"${solution_page}\">${solution_name}</a>." 'link to the Solution'
+pass
+
+check "the same Repository on another Problem shows \"Ya es una Solución del sitio\", and confirming lists it there too"
+propose "${second_problem}" "https://${NEW_REPOSITORY}"
+expect_location "^${second_problem}/${STEP_TWO}\$"
+follow
+expect_page '>Ya es una Solución del sitio</h2>' 'heading "Ya es una Solución del sitio"'
+expect_page "href=\"${solution_page}\">${solution_name}</a>" "name of the Solution"
+expect_page '<p class="solution-excerpt">Dice qué farmacia está de turno esta noche.</p>' "excerpt of the Solution"
+expect_page '>Enlazar con este Problema</button>' '"Enlazar con este Problema"'
+[[ "${E2E_BODY}" != *'name="description"'* ]] || fail "${E2E_PAGE} asks for what the Solution has already"
+look_within '<section class="existing-solution"' '</section>' "row of the existing Solution"
+read_form
+press
+expect_location "^${second_problem}\\?aviso=solucion-enlazada\$"
+follow
+expect_notice "La Solución fue enlazada."
+look_within_new_solution
+expect_page "${WITHDRAW}" '"Quitar de este Problema"'
+pass
+
+check "nobody else sees \"Quitar de este Problema\""
+put_session_aside
+open_page "${second_problem}"
+look_within_new_solution
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "${second_problem} offers nobody \"Quitar de este Problema\""
+browse_as other
+open_page "${second_problem}"
+look_within_new_solution
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "${second_problem} offers another Member \"Quitar de este Problema\""
+take_session_back
+pass
+
+check "\"Quitar de este Problema\" pressed on a page left open while the Solution was Hidden lands on the Problem, which says at its top that it is not available"
+open_page "${second_problem}"
+look_within_new_solution
+read_form
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number "${solution_number}" --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+press
+expect_location "^${second_problem}\\?error=desenlazar-no-disponible\$"
+follow
+expect_withdraw_unavailable
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number "${solution_number}" >/dev/null ||
+    fail "'backend solution unhide' failed in the prod container"
+pass
+
+# The Member who pressed it has no field for a minute, as the limits close the block to them.
+check "the same outcome leaves the field of the block as it was"
+put_session_aside
+browse_as other
+open_page "${second_problem}?error=desenlazar-no-disponible"
+expect_withdraw_unavailable
+look_within "${PROPOSING[@]}"
+expect_page 'name="repository"' "field for a Repository's address"
+[[ "${E2E_BODY}" != *aria-invalid* ]] || fail "${E2E_PAGE} marks the field invalid with nothing sent"
+take_session_back
+pass
+
+check "the Member who said it presses \"Quitar de este Problema\" and lands on the Problem, which says so and no longer lists the Solution"
+open_page "${second_problem}"
+look_within_new_solution
+read_form
+press
+expect_location "^${second_problem}\\?aviso=solucion-desenlazada\$"
+follow
+expect_notice "La Solución ya no está enlazada con este Problema."
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${second_problem} still lists the Solution"
+open_page "${first_problem}"
+look_within_new_solution
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
+pass
+
+# Having posted and said so within the minute, the Member can do neither: the statement undone
+# still counts.
+check "the second step, while the limits refuse both a post and a confirmation, comes back to the block, which says the limit in place of the field"
+open_page "${second_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
+[[ "${E2E_PAGE}" == "${second_problem}#proponer" ]] || fail "the second step landed on ${E2E_PAGE}"
+look_within "${PROPOSING[@]}"
+expect_page 'Espera un minuto antes de ' "sentence of the limit"
+expect_no_proposing_field "a Member who reached both limits"
+pass
+
+check "its poster follows \"Editar\" from the Solution to the fields as stored, and the Repository as text with no field for it"
+open_page "${solution_page}"
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Editar\</a\> ]] || fail "${solution_page} shows its poster no \"Editar\""
+open_page "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == "${solution_page}/editar" ]] || fail "\"Editar\" leads to ${E2E_PAGE}"
+expect_page '<h1>Editar tu Solución</h1>' 'heading "Editar tu Solución"'
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page "<dt>Repositorio</dt><dd><span class=\"repository-link\">${NEW_REPOSITORY}</span><p class=\"form-hint\">El repositorio no se puede cambiar. Si no es el correcto, elimina la Solución y publícala de nuevo.</p></dd>" \
+    "the Repository as text with the sentence"
+expect_page "<a href=\"${solution_page}\">Cancelar</a>" '"Cancelar" back to the Solution'
+read_form name
+! form_has repository || fail "${E2E_PAGE} has a field for the Repository"
+expect_field name "${solution_name}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_field where_to_use "https://farmacias.example.org"
+pass
+
+check "an edit with no name comes back to the edit page, which says it under the field, over the text as stored"
+fill name " "
+press
+expect_location "^${solution_page}/editar\\?error=nombre\$"
+follow
+expect_error_under name "Escribe el nombre de la Solución."
+expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
+expect_page "El formulario muestra el texto guardado." "line that the form holds the text as stored"
+expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+read_form name
+expect_field name "${solution_name}"
+pass
+
+check "its poster saves a new name and lands on the Solution's new address, which shows it with \"Editado el\""
+solution_name="Farmacias abiertas ${run}"
+fill name "${solution_name}"
+press
+expect_location "^/soluciones/${solution_number}-farmacias-abiertas-${run}\\?aviso=editado\$"
+old_page="${solution_page}"
+solution_page="${E2E_LOCATION%%\?*}"
+follow
+expect_notice "Tus cambios fueron guardados."
+expect_page "<h1>${solution_name}</h1>" "<h1> with the new name"
+expect_fact Publicada 'Editado el <time dateTime="'
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+request GET "${old_page}/editar"
+[[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${solution_page}/editar" ]] ||
+    fail "${old_page}/editar answered ${E2E_STATUS} to \"${E2E_LOCATION}\""
+open_page "${first_problem}"
+look_within_new_solution
+expect_page ">${solution_name}</a>" "new name in its Problem's row"
+pass
+
+check "a press of the Solution's edit form left open after the session ended, and its edit and confirmation pages, lead nobody to /entrar?destino=solucion-${solution_number}"
+open_page "${solution_page}/editar"
+read_form name
+press_without_cookies
+expect_location "^/entrar\\?destino=solucion-${solution_number}\$"
+put_session_aside
+for page in editar eliminar; do
+    request GET "${solution_page}/${page}"
+    [[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=solucion-${solution_number}" ]] ||
+        fail "${solution_page}/${page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}"
+done
+pass
+
+check "another Member's request for the Solution's edit and confirmation pages answers 404"
+browse_as other
+for page in editar eliminar; do
+    request GET "${solution_page}/${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${solution_page}/${page} answered another Member ${E2E_STATUS}, not 404"
+done
+pass
+
+# Reports the post at $1 as nobody, from the link $2 at its foot: the form asks $3, comes back when
+# no reason is picked, and is thanked for on the post's page once one is.
+expect_report_taken() {
+    open_page "$1"
+    look_within "${ACTIONS[@]}"
+    expect_page "<a href=\"$1/reportar\">$2</a>" "\"$2\""
+    open_page "$1/reportar"
+    [[ "${E2E_PAGE}" == "$1/reportar" ]] || fail "$1/reportar led to ${E2E_PAGE}"
+    expect_page "<legend>$3</legend>" "question \"$3\""
+    expect_page "<a href=\"$1\">Cancelar</a>" "\"Cancelar\" back to $1"
+    read_form reason
+    press
+    expect_location "^$1/reportar\\?error=motivo\$"
+    follow
+    expect_page 'role="alert">Elige un motivo.</p>' 'sentence "Elige un motivo."'
+    read_form reason
+    pick reason spam
+    fill text "Una prueba automática del sitio."
+    press
+    expect_location "^$1\\?aviso=reporte\$"
+    follow
+    expect_notice "Gracias. Recibimos tu reporte."
+}
+
+check "nobody logged in reports a Problem, and then a Solution, which is answered the same"
+E2E_COOKIES=()
+expect_report_taken "${problem}" "Reportar este Problema" "¿Por qué lo reportas?"
+expect_report_taken "${solution_page}" "Reportar esta Solución" "¿Por qué la reportas?"
 take_session_back
 pass
 
@@ -1326,10 +2093,27 @@ before_back_link="${E2E_BODY%%<p class=\"back-link\">*}"
 expect_problem_pills Votar 0 "${INVITE_FIRST}"
 pass
 
+check "a Blocked Member reads the sentence posting shows in the block \"Proponer una Solución\", in place of the field"
+open_page "${problem}"
+look_within "${PROPOSING[@]}"
+expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
+expect_no_proposing_field "a Blocked Member"
+pass
+
+check "a Blocked Member whose undoing found the Solution gone reads so at the top of the Problem's page"
+open_page "${problem}?error=desenlazar-no-disponible"
+expect_withdraw_unavailable
+pass
+
 check "a Blocked Member's edit page shows the block in place of the form"
 open_page "${edit_page}"
 expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está bloqueado." "notice that editing is blocked"
 [[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
+open_page "${solution_page}/editar?error=bloqueado"
+expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
+expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está bloqueado." "notice that editing is blocked"
+expect_page "<a href=\"${solution_page}\">Volver a la Solución</a>" 'link back to the Solution'
+[[ "${E2E_BODY}" != *'name="where_to_use"'* ]] || fail "${solution_page}/editar shows a Blocked Member the form"
 pass
 
 check "a Blocked Member's /perfil shows the block in place of the file control, and \"Quitar la foto\" still removes the Avatar"
@@ -1355,6 +2139,31 @@ expect_location "^${problem}\$"
 follow
 # The Vote its poster's confirmation page counts.
 expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
+pass
+
+# A check is counted whatever its host answers, so a missing Repository's address spends them.
+check "a Member who used up the day's 20 checks reads why the last address was refused, and the limit with its wait in place of the field"
+open_page "${problem}"
+read_form repository
+fill repository "https://github.com/minka-ec/no-existe"
+for _ in $(seq 20); do
+    press
+    expect_location "^${problem}\\?error=repositorio-no-encontrado#proponer\$"
+    follow
+    [[ "${E2E_BODY}" == *'name="repository"'* ]] || break
+done
+look_within "${PROPOSING[@]}"
+expect_no_proposing_field "a Member with no check left"
+expect_page 'role="alert">No encontramos un repositorio público en esa dirección.</p>' 'sentence about the last address'
+[[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
+    fail "${E2E_PAGE} does not say the limit of checks with its wait"
+[[ "${E2E_BODY}" != *'Pega la dirección'* ]] || fail "${E2E_PAGE} shows the hint with no field"
+press
+expect_location "^${problem}\\?error=limite-comprobaciones&horas=[1-9][0-9]*#proponer\$"
+follow
+look_within "${PROPOSING[@]}"
+[[ "$(grep -oF 'Hoy ya comprobaste 20 repositorios' <<<"${E2E_BODY}" | wc -l)" == 1 ]] ||
+    fail "${E2E_PAGE} does not say the limit of checks once"
 take_session_back
 pass
 
@@ -1376,6 +2185,11 @@ expect_page "Este problema fue ocultado por el equipo del sitio." "notice that t
 count_pills
 [[ "${E2E_PILLS}" == 0 ]] || fail "${problem}, Hidden, shows ${E2E_PILLS} pills"
 [[ "${E2E_BODY}" != *'class="vote-line"'* ]] || fail "${problem}, Hidden, shows the line under the description"
+pass
+
+check "a Hidden Problem's page, read by its poster, shows \"Soluciones\" and no block to propose one"
+expect_page '<h2 id="soluciones">Soluciones</h2>' 'heading "Soluciones"'
+[[ "${E2E_BODY}" != *'id="proponer"'* ]] || fail "${problem}, Hidden, shows the block \"Proponer una Solución\""
 pass
 
 check "a Hidden Problem's page shows its poster its Image, with \"Eliminar esta foto\", and the Image's address answers 404 with no session and 200 with theirs"
@@ -1401,7 +2215,7 @@ pass
 check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"
 open_page "${public_page}"
 expect_page "${OWN_HIDDEN}" "line explaining the mark \"Oculto\""
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)" to its own Member'
+expect_public_page_counts "${public_page}" 1 1 problems
 look_within "${CARD[@]}"
 expect_page '<span class="hidden-badge">Oculto</span>' 'badge "Oculto"'
 count_pills
@@ -1410,8 +2224,8 @@ put_session_aside
 browse_as other
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "${public_page} lists the Hidden Problem ${number} to another Member"
-expect_page '<strong>Problemas (0)</strong>' 'count "Problemas (0)" to another Member'
-expect_page '<p>Todavía no ha publicado nada.</p>' 'sentence "Todavía no ha publicado nada."'
+expect_public_page_counts "${public_page}" 0 1 problems
+expect_empty_list "Todavía no ha publicado ningún Problema."
 take_session_back
 pass
 
@@ -1434,7 +2248,7 @@ expect_no_edit_link "its poster once Hidden"
 pass
 
 check "/perfil and the leave confirmation still count the Hidden Problem to its poster"
-expect_one_problem_counted "${public_page}"
+expect_profile_and_leaving_counts "${public_page}" "1 problema" "1 solución"
 pass
 
 # The confirmation page's form, which has no field, apart from the header's "Salir".
@@ -1497,10 +2311,53 @@ expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema 
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
 request GET "${problem}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
+pass
+
+check "a Member on an older consent, with a Solution and no Problem, reaches both lists of their own Public page from the leave confirmation"
+expect_leaving_counts "${public_page}" "0 problemas" "1 solución"
+open_page "${public_page}"
+[[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} sent its own Member, on an older consent, to ${E2E_PAGE}"
+expect_public_page_counts "${public_page}" 0 1 problems
+expect_empty_list "Todavía no has publicado ningún Problema."
+expect_page '<p><a href="/publicar">Publicar un Problema</a></p>' 'link "Publicar un Problema" under the sentence'
+open_page "${public_page}/soluciones"
+[[ "${E2E_PAGE}" == "${public_page}/soluciones" ]] || fail "${public_page}/soluciones sent its own Member, on an older consent, to ${E2E_PAGE}"
+look_within_solution_card "${solution_page}" "${solution_name}"
+open_page "${VECINA}/soluciones"
+[[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${VECINA}/soluciones sent a Member on an older consent to ${E2E_PAGE}"
+pass
+
+check "its Blocked poster, on an older consent, reaches the Solution's confirmation page but not its edit page"
+open_page "${solution_page}/editar"
+[[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${solution_page}/editar sent a Member on an older consent to ${E2E_PAGE}"
+open_page "${solution_page}"
+[[ "${E2E_PAGE}" == "${solution_page}" ]] || fail "${solution_page} sent its poster, on an older consent, to ${E2E_PAGE}"
+look_within "${ACTIONS[@]}"
+expect_page "<a href=\"${solution_page}/eliminar\">Eliminar</a>" '"Eliminar"'
+expect_removal_question "${solution_page}/eliminar" "¿Eliminar esta Solución? Está enlazada con 1 problema. No se puede deshacer."
+expect_page "<h1>${solution_name}</h1>" "<h1> with the Solution's name"
+pass
+
+check "they press \"Sí, eliminar\" and land on the list, which says so, and the Solution is gone from its Problem"
+look_within '<form class="form" action="/api/v1/solutions/' '</form>' "confirmation form"
+read_form
+press_without_cookies
+expect_location "^/entrar\\?destino=solucion-${solution_number}\$"
+press
+expect_location "^/\\?aviso=solucion-eliminada\$"
+follow
+[[ "${E2E_PAGE}" == "/?aviso=solucion-eliminada" ]] || fail "the removal sent a Member on an older consent on to ${E2E_PAGE}"
+expect_page 'role="status">Tu Solución fue eliminada.</p>' 'notice "Tu Solución fue eliminada."'
+request GET "${solution_page}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${solution_page}, removed, answered ${E2E_STATUS}, not 404"
+put_session_aside
+open_page "${first_problem}"
+[[ "${E2E_BODY}" != *"/soluciones/${solution_number}-"* ]] || fail "${first_problem} still lists the Solution"
+take_session_back
 move_consent 1
 pass
 
-check "once its one Problem is removed, /perfil says its poster posted nothing, and the leave confirmation is as before"
+check "once its one Problem and its one Solution are removed, /perfil says their poster posted nothing, and the leave confirmation is as before"
 expect_nothing_counted "${public_page}"
 pass
 

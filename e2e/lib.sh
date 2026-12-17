@@ -31,11 +31,11 @@ E2E_PAGE=""
 
 # The form `read_form` found: where it goes, `post` or `get` as its method says, whether its
 # enctype is `multipart/form-data` (`multipart`) or the default (`urlencoded`), and its fields in
-# order. A field's kind is `checkbox` for a box, which is sent only when ticked, `hidden` for a
+# order. A field's kind is `checkbox` for a box and `radio` for one of the choices that share a
+# name, which are sent only when ticked, `hidden` for a
 # value the page sets and a person cannot change, `file` for a file control, whose value is the
 # path of the file `attach` chose and its type, and `value` for anything a person types into.
-# <select> and radio buttons are not read yet: the first form that has one teaches read_fields
-# about it.
+# <select> is not read yet: the first form that has one teaches read_fields about it.
 E2E_FORM_ACTION=""
 E2E_FORM_METHOD=""
 E2E_FORM_ENCODING=""
@@ -175,9 +175,10 @@ location_path() {
 }
 
 # Opens a page as a browser does: GET, following the page's own redirects, and it must end in a
-# 200. Sets E2E_PAGE to the path it landed on and E2E_BODY to the page.
+# 200. A fragment is kept across a redirect that names none, as a browser keeps it. Sets E2E_PAGE
+# to the path it landed on, its fragment included, and E2E_BODY to the page.
 open_page() {
-    local path="$1" hops
+    local path="$1" hops fragment=""
     for hops in 0 1 2 3 4 5; do
         request GET "${path}"
         case "${E2E_STATUS}" in
@@ -187,7 +188,9 @@ open_page() {
                 ;;
             30[1278])
                 [[ -n "${E2E_LOCATION}" ]] || fail "${path} answered ${E2E_STATUS} with no Location"
+                [[ "${path}" == *"#"* ]] && fragment="#${path#*#}"
                 path="$(location_path "${E2E_LOCATION}")"
+                [[ "${path}" == *"#"* ]] || path+="${fragment}"
                 ;;
             *) fail "${path} answered ${E2E_STATUS}" ;;
         esac
@@ -253,13 +256,13 @@ read_fields() {
                 hidden) kind=hidden ;;
                 # No file is chosen until `attach` chooses one.
                 file) kind="file" ;;
-                radio) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
+                radio) kind=radio ;;
             esac
         fi
         E2E_FORM_NAMES+=("${name}")
         E2E_FORM_VALUES+=("${value}")
         E2E_FORM_KINDS+=("${kind}")
-        if [[ "${kind}" == checkbox ]] && has_attribute "${tag}" checked; then
+        if [[ "${kind}" == checkbox || "${kind}" == radio ]] && has_attribute "${tag}" checked; then
             E2E_FORM_TICKED+=(yes)
         else
             E2E_FORM_TICKED+=(no)
@@ -323,6 +326,21 @@ untick() {
     E2E_FORM_TICKED[E2E_FIELD]=no
 }
 
+# Picks the choice valued $2 among those named $1 of the form read last, as a person does, which
+# leaves the others of that name unpicked.
+pick() {
+    local i found=no
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == radio ]] || continue
+        E2E_FORM_TICKED[i]=no
+        if [[ "${E2E_FORM_VALUES[${i}]}" == "$2" ]]; then
+            E2E_FORM_TICKED[i]=yes
+            found=yes
+        fi
+    done
+    [[ "${found}" == yes ]] || fail "the form posting to ${E2E_FORM_ACTION} has no choice named $1 valued $2"
+}
+
 # The values of the boxes named $1 of the form read last, in the form's order, separated by
 # spaces: every one, or with `ticked` as $2 only those ticked, empty when none is.
 boxes() {
@@ -349,14 +367,14 @@ url_encode() {
     printf '%s' "${encoded}"
 }
 
-# The indexes of the fields of the form read last that a browser sends, one per line: a box only
-# when it is ticked.
+# The indexes of the fields of the form read last that a browser sends, one per line: a box or a
+# choice only when it is ticked.
 sent_fields() {
     local i
     for i in "${!E2E_FORM_NAMES[@]}"; do
-        if [[ "${E2E_FORM_KINDS[${i}]}" == checkbox && "${E2E_FORM_TICKED[${i}]}" != yes ]]; then
-            continue
-        fi
+        case "${E2E_FORM_KINDS[${i}]}" in
+            checkbox | radio) [[ "${E2E_FORM_TICKED[${i}]}" == yes ]] || continue ;;
+        esac
         printf '%s\n' "${i}"
     done
 }
@@ -486,11 +504,13 @@ prod_log_lines() {
     "${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "$1" || true
 }
 
-# The Login code the `prod` container's log holds for an address: the last one sent to it.
+# The Login code the `prod` container's log holds for the address $1: the last one sent to it, once
+# the log has more than the $2 lines about that address it had before the code was asked for, so a
+# code an earlier run was sent is never taken for it.
 login_code_for() {
-    local email="$1" line code
+    local email="$1" before="$2" line code
     for _ in $(seq 10); do
-        line="$(prod_log_lines "\"address\":\"${email}\"" | tail -n 1)"
+        line="$(prod_log_lines "\"address\":\"${email}\"" | tail -n "+$((before + 1))" | tail -n 1)"
         if [[ "${line}" =~ \"code\":\"([0-9]{6})\" ]]; then
             code="${BASH_REMATCH[1]}"
             printf '%s' "${code}"
@@ -501,13 +521,14 @@ login_code_for() {
     fail "the prod container's log has no Login code for ${email}"
 }
 
-# Logs in a new Member through the site, as a person does: opens the login page at $3 (/entrar
-# unless given, such as the address a pill links to), asks it for a Login code for $1, reads it
-# from the container's log, sends it, and picks the Username $2 with both boxes ticked. One Login
-# code per call, so a run stays under the login limits (ADR 0015). Lands on the page the login
-# returns to, in E2E_PAGE and E2E_BODY.
-log_in_new_member() {
-    local email="$1" username="$2" start="${3:-/entrar}" code
+# Logs in at the address $1 through the site, as a person does: opens the login page at $2 (/entrar
+# unless given, such as the address a pill links to), asks it for a Login code, reads it from the
+# container's log and sends it. One Login code per call, so a run stays under the login limits
+# (ADR 0015). Lands on the page the login returns to, or, for an address with no Member, on the one
+# that asks for a Username, in E2E_PAGE and E2E_BODY.
+log_in() {
+    local email="$1" start="${2:-/entrar}" before code
+    before="$(prod_log_lines "\"address\":\"${email}\"" | wc -l)"
     open_page "${start}"
     read_form email
     fill email "${email}"
@@ -516,10 +537,17 @@ log_in_new_member() {
     [[ "${E2E_PAGE}" == /entrar/codigo* ]] || fail "asking for a code landed on ${E2E_PAGE}"
     read_form code
     # On a line of its own, as in `follow`.
-    code="$(login_code_for "${email}")"
+    code="$(login_code_for "${email}" "${before}")"
     fill code "${code}"
     press
     follow
+}
+
+# Logs in a new Member with the address $1 as `log_in` does, from the login page at $3, and picks
+# the Username $2 with both boxes ticked. Lands on the page the login returns to.
+log_in_new_member() {
+    local email="$1" username="$2"
+    log_in "${email}" "${3:-/entrar}"
     [[ "${E2E_PAGE}" == /entrar/nombre* ]] || fail "a right code for a new address landed on ${E2E_PAGE}"
     read_form username
     fill username "${username}"

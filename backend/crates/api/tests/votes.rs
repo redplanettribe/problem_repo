@@ -21,7 +21,9 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+};
 
 const FORM: &str = "application/x-www-form-urlencoded";
 
@@ -111,11 +113,6 @@ async fn vote_count(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// José, logged in, and a **Problem** posted by Ana for him to vote on.

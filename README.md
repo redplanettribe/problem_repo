@@ -31,7 +31,7 @@ cd problem_repo
 just dev
 ```
 
-`just dev` copies `.env.example` to `.env`, builds and starts the stack, waits until it is ready, loads sample **Problems** and prints the URL to open.
+`just dev` copies `.env.example` to `.env`, builds and starts the stack, waits until it is ready, loads sample **Problems** and **Solutions** and prints the URL to open.
 The first run compiles the backend from scratch and takes several minutes.
 Edit the ports in `.env` if they clash with something else on your machine.
 
@@ -45,9 +45,9 @@ Edit the ports in `.env` if they clash with something else on your machine.
 | `just lock-infra` | Rewrite each root's `.terraform.lock.hcl` for linux_amd64, darwin_arm64 and linux_arm64 after bumping a provider pin |
 | `just logs` | Follow the logs of every service; `just logs backend` follows one |
 | `just gen` | Write the generated files (the `.sqlx/` offline query data, `backend/openapi.json` and the TS API types) to the checkout |
-| `just seed` | Load the sample **Problems** (one **Hidden**, one edited, three with **Images**, filed under **Categories** and carrying **Tags**), **Members** (`vecina` among them, with an **Avatar**) and **Votes** again; running it twice changes nothing |
+| `just seed` | Load the sample **Problems** (one **Hidden**, one edited, three with **Images**, filed under **Categories** and carrying **Tags**), **Solutions** (one **Hidden**, one edited, one posted by nobody), **Members** (`vecina` among them, with an **Avatar**) and **Votes** again; running it twice changes nothing |
 | `just db-reset` | Erase the local database server, data volume included, and the pictures in the image store, and rebuild it in production's `C` locale from the migrations and the seed |
-| `just prod-local` | Build the production image and run it on `PROD_WEB_PORT` (8080) against an empty database and an empty image store, migrating first as a deploy does; `--seed` loads the sample **Problems**, **Members** and **Votes**, without the pictures |
+| `just prod-local` | Build the production image and run it on `PROD_WEB_PORT` (8080) against an empty database and an empty image store, migrating first as a deploy does; `--seed` loads the sample **Problems**, **Solutions**, **Members** and **Votes**, without the pictures |
 | `just smoke <url>` | Check a running site: readiness, the home page's title and meta tags, and the version `/api/health/live` reports |
 | `just e2e` | Press the forms of the site `just prod-local --seed` started, as a browser does, logged in as a fresh **Member**, and check where each `303` lands; run it twice on one stack and both pass |
 | `just down` | Stop the stack, keeping its volumes, and the `prod-local` one |

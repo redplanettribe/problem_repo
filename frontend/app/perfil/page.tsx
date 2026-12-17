@@ -11,6 +11,7 @@ import {
   SET_AVATAR_PATH,
 } from "@/lib/api/members";
 import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
+import { publicPageSolutionsPath } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 
@@ -112,13 +113,19 @@ export default async function ProfilePage({
       </p>
       <section className="profile-section">
         <h2>{t("posted.title")}</h2>
-        {problemsPosted > 0 ? (
+        {problemsPosted + member.solutionCount > 0 ? (
           <>
             <p>
-              {t.rich("posted.problems", {
-                count: problemsPosted,
-                page: (chunks: ReactNode) => (
+              {t.rich("posted.counts", {
+                problems: problemsPosted,
+                solutions: member.solutionCount,
+                toProblems: (chunks: ReactNode) => (
                   <Link href={publicPage}>{chunks}</Link>
+                ),
+                toSolutions: (chunks: ReactNode) => (
+                  <Link href={publicPageSolutionsPath(member.usernameFolded)}>
+                    {chunks}
+                  </Link>
                 ),
               })}
             </p>

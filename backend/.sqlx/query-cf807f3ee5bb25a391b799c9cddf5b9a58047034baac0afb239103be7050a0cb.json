@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT number, removed_at, removed_reason FROM removed_posts\n         WHERE kind = $1 AND removed_at >= $2\n         ORDER BY removed_at, number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "removed_posts",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "removed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "removed_posts",
+            "name": "removed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "removed_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "removed_posts",
+            "name": "removed_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "cf807f3ee5bb25a391b799c9cddf5b9a58047034baac0afb239103be7050a0cb"
+}

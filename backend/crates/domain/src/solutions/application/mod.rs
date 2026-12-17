@@ -1,0 +1,54 @@
+//! The use cases of the Solutions feature and the ports they need.
+//!
+//! A use case is a function generic over its ports that is handed the current time, so it
+//! knows nothing of cookies, HTTP or the clock.
+
+mod caps;
+mod check_repository;
+mod edit_solution;
+#[cfg(test)]
+mod fakes;
+mod forget_old_checks;
+mod forget_old_posters;
+mod forget_old_statements;
+mod hide_solution;
+mod ports;
+mod post_solution;
+mod proposing_state;
+mod reapply_removals;
+mod remove_solution;
+mod say_it_addresses;
+mod stop_addressing;
+mod unhide_solution;
+mod withdraw_statement;
+
+pub use check_repository::{
+    CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
+};
+pub use edit_solution::{
+    EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,
+};
+pub use forget_old_checks::forget_old_checks;
+pub use forget_old_posters::forget_old_posters;
+pub use forget_old_statements::forget_old_statements;
+pub use hide_solution::{HideSolutionError, hide_solution};
+pub use ports::{
+    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NewAddressStatement,
+    NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
+    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
+    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+};
+pub use post_solution::{
+    PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
+};
+pub use proposing_state::{ProposingCap, ProposingState, proposing_state};
+pub use reapply_removals::reapply_removals;
+pub use remove_solution::{RemoveSolutionError, SolutionRemoved, remove_solution};
+pub use say_it_addresses::{
+    SayItAddressesError, SayItAddressesRequest, StatementMade, StatementRefusal, say_it_addresses,
+};
+pub use stop_addressing::{StopAddressingError, stop_addressing};
+pub use unhide_solution::{UnhideSolutionError, unhide_solution};
+pub use withdraw_statement::{
+    WithdrawStatementError, WithdrawStatementRequest, withdraw_statement,
+};

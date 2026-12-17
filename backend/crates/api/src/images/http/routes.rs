@@ -20,7 +20,7 @@ use crate::http::picture::StoredPicture;
 use crate::http::upload_form::{UPLOAD_BODY_MAX, UploadForm, read_upload};
 use crate::images::infrastructure::{Cleaning, MeasuredCleaner, PgImageRepository, new_image_key};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository};
-use crate::problems::{by_number, image_seen_by, problem_number};
+use crate::problems::{by_number, image_seen_by, post_number};
 
 /// The feature's routes, relative to where `app` nests them, with their OpenAPI paths. The
 /// upload's own body limit sits above the 10 MiB Next.js forwards, so that Rust decides what
@@ -113,7 +113,7 @@ async fn add_image(
     } = read_upload(multipart).await?;
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let Some(CurrentMember(member)) = member else {
         log_upload(None, number, "logged-out", file_bytes, None);
@@ -333,7 +333,7 @@ async fn delete_image(
     let Ok(Path((number, key))) = address else {
         return Err(AppError::NoProblem);
     };
-    let number = problem_number(&number).ok_or(AppError::NoProblem)?;
+    let number = post_number(&number).ok_or(AppError::NoProblem)?;
     // Anything but a key names no Image, so it never reaches an object's name.
     let key = ImageKey::parse(&key).ok_or(AppError::NotFound)?;
     let Some(CurrentMember(member)) = member else {

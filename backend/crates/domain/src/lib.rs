@@ -9,4 +9,5 @@ pub mod images;
 pub mod members;
 pub mod problems;
 pub mod reports;
+pub mod solutions;
 pub mod text;

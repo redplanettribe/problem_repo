@@ -42,6 +42,7 @@ async fn the_api_serves_the_committed_document() {
         block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
         image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
         image_cleaner: api::JpegCleaner::new(),
+        repository_hosts: api::HostsAdapter::Sample,
     })
     .oneshot(
         Request::get("/api/v1/openapi.json")
@@ -89,6 +90,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/me/leave",
             "/api/v1/members",
             "/api/v1/members/{username}/problems",
+            "/api/v1/members/{username}/solutions",
             "/api/v1/problems",
             "/api/v1/problems/categories",
             "/api/v1/problems/posting",
@@ -101,9 +103,19 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/images/{key}/delete",
             "/api/v1/problems/{number}/remove",
             "/api/v1/problems/{number}/reports",
+            "/api/v1/problems/{number}/solutions",
+            "/api/v1/problems/{number}/solutions/check",
+            "/api/v1/problems/{number}/solutions/proposal",
+            "/api/v1/problems/{number}/solutions/{solution}/address",
+            "/api/v1/problems/{number}/solutions/{solution}/withdraw",
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
+            "/api/v1/solutions/sitemap",
+            "/api/v1/solutions/{number}",
+            "/api/v1/solutions/{number}/edit",
+            "/api/v1/solutions/{number}/remove",
+            "/api/v1/solutions/{number}/reports",
         ]
     );
 }
@@ -211,15 +223,22 @@ fn becoming_a_member_takes_a_form_and_the_login_cookie_and_answers_with_a_redire
 #[test]
 fn sending_a_report_takes_a_form_with_no_cookie_and_answers_with_a_redirect() {
     let document = document();
-    let send = &document["paths"]["/api/v1/problems/{number}/reports"]["post"];
+    for path in [
+        "/api/v1/problems/{number}/reports",
+        "/api/v1/solutions/{number}/reports",
+    ] {
+        let send = &document["paths"][path]["post"];
 
-    assert_eq!(
-        send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
-        "#/components/schemas/ReportForm"
-    );
-    // Anyone may report, and nothing stored names a logged-in reporter, so no cookie is read.
-    assert!(send["security"].is_null());
-    assert!(send["responses"]["303"].is_object());
+        assert_eq!(
+            send["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+            "#/components/schemas/ReportForm",
+            "{path}"
+        );
+        // Anyone may report, and nothing stored names a logged-in reporter, so no cookie is read.
+        assert!(send["security"].is_null(), "{path}");
+        assert!(send["responses"]["303"].is_object(), "{path}");
+        assert!(send["responses"]["404"].is_object(), "{path}");
+    }
 }
 
 #[test]
@@ -248,6 +267,187 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
 }
 
 #[test]
+fn checking_a_repository_takes_its_address_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let check = &document["paths"]["/api/v1/problems/{number}/solutions/check"]["post"];
+
+    assert_eq!(
+        check["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/RepositoryCheckForm"
+    );
+    assert!(
+        document["components"]["schemas"]["RepositoryCheckForm"]["properties"]["repository"]
+            .is_object()
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(check["security"], json!([{}, { "sessionCookie": [] }]));
+    assert!(check["responses"]["303"].is_object());
+    assert!(check["responses"]["404"].is_object());
+}
+
+#[test]
+fn the_proposals_read_needs_a_member_and_carries_the_repository_or_why_there_is_none() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/problems/{number}/solutions/proposal"]["get"];
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(read["security"], json!([{ "sessionCookie": [] }]));
+    assert!(read["responses"]["401"].is_object());
+    assert!(read["responses"]["404"].is_object());
+    let parameters: Vec<_> = read["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| (&parameter["in"], &parameter["name"]))
+        .collect();
+    assert_eq!(
+        parameters,
+        [
+            (&json!("path"), &json!("number")),
+            (&json!("query"), &json!("repository")),
+        ]
+    );
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/Proposal"
+    );
+    assert_eq!(
+        schemas["Proposal"]["required"],
+        json!(["refusal", "repository", "solution"])
+    );
+    assert_eq!(
+        schemas["ProposedSolution"]["required"],
+        json!(["number", "name", "slug", "excerpt"])
+    );
+    assert_eq!(
+        schemas["ProposalRefusal"]["enum"],
+        json!([
+            "repositorio-vencido",
+            "ya-atiende",
+            "solucion-no-disponible"
+        ])
+    );
+    assert_eq!(
+        schemas["Repository"]["required"],
+        json!(["host", "path", "licence"])
+    );
+}
+
+#[test]
+fn posting_a_solution_takes_its_form_and_the_session_cookie_and_answers_with_a_redirect() {
+    let document = document();
+    let post = &document["paths"]["/api/v1/problems/{number}/solutions"]["post"];
+
+    assert_eq!(
+        post["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"]["$ref"],
+        "#/components/schemas/SolutionForm"
+    );
+    let fields = document["components"]["schemas"]["SolutionForm"]["properties"]
+        .as_object()
+        .unwrap();
+    let mut fields: Vec<&str> = fields.keys().map(String::as_str).collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        ["description", "name", "repository", "where_to_use"]
+    );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(post["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(post["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn the_reads_of_solutions_take_the_session_cookie_or_none_and_answer_404() {
+    let document = document();
+    for (path, schema) in [
+        ("/api/v1/problems/{number}/solutions", "ProblemSolutions"),
+        ("/api/v1/solutions/{number}", "Solution"),
+    ] {
+        let read = &document["paths"][path]["get"];
+
+        assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+        assert!(read["responses"]["404"].is_object(), "{path}");
+    }
+    assert_eq!(
+        document["components"]["schemas"]["AddressedProblem"]["required"],
+        json!(["number", "title", "slug", "votes"])
+    );
+}
+
+#[test]
+fn a_problems_solutions_carry_whether_the_member_asking_may_propose_another() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(
+        schemas["ProblemSolutions"]["required"],
+        json!(["solutions", "proposing"])
+    );
+    assert_eq!(
+        schemas["ProposingState"]["required"],
+        json!(["refusal", "wait"])
+    );
+    assert_eq!(
+        schemas["ProposingRefusal"]["enum"],
+        json!([
+            "blocked",
+            "checksUsedUp",
+            "siteWide",
+            "perMinute",
+            "firstDay",
+            "perDay",
+            "statementsPerMinute",
+            "statementsFirstDay",
+            "statementsPerDay",
+        ])
+    );
+}
+
+#[test]
+fn a_problems_solutions_say_whether_the_member_asking_may_undo_each_and_never_who_said_it() {
+    let document = document();
+    let listed = document["components"]["schemas"]["ProblemSolution"].to_string();
+
+    assert!(listed.contains("mayWithdraw"), "{listed}");
+    assert!(!document.to_string().contains("saidBy"));
+}
+
+#[test]
+fn saying_it_addresses_a_problem_and_undoing_it_take_two_numbers_and_answer_with_a_redirect() {
+    let document = document();
+    for action in ["address", "withdraw"] {
+        let path = format!("/api/v1/problems/{{number}}/solutions/{{solution}}/{action}");
+        let press = &document["paths"][&path]["post"];
+
+        let parameters: Vec<_> = press["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| (&parameter["in"], &parameter["name"]))
+            .collect();
+        assert_eq!(
+            parameters,
+            [
+                (&json!("path"), &json!("number")),
+                (&json!("path"), &json!("solution")),
+            ]
+        );
+        assert!(press["requestBody"].is_null(), "{action}");
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(press["security"], json!([{}, { "sessionCookie": [] }]));
+        for status in ["303", "403", "404"] {
+            assert!(press["responses"][status].is_object(), "{action} {status}");
+        }
+    }
+}
+
+#[test]
 fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let edit = &document["paths"]["/api/v1/problems/{number}/edit"]["post"];
@@ -256,6 +456,30 @@ fn editing_a_problem_takes_its_text_and_the_session_cookie_and_answers_with_a_re
         edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
         json!({ "$ref": "#/components/schemas/ProblemForm" })
     );
+    // A logged-out browser is sent to log in, so the cookie is not required.
+    assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
+    for status in ["303", "400", "403", "404"] {
+        assert!(edit["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
+fn editing_a_solution_takes_its_text_without_the_repository_and_answers_with_a_redirect() {
+    let document = document();
+    let edit = &document["paths"]["/api/v1/solutions/{number}/edit"]["post"];
+
+    assert_eq!(
+        edit["requestBody"]["content"]["application/x-www-form-urlencoded"]["schema"],
+        json!({ "$ref": "#/components/schemas/SolutionEditForm" })
+    );
+    let mut fields: Vec<&String> =
+        document["components"]["schemas"]["SolutionEditForm"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+    fields.sort_unstable();
+    assert_eq!(fields, ["description", "name", "where_to_use"]);
     // A logged-out browser is sent to log in, so the cookie is not required.
     assert_eq!(edit["security"], json!([{}, { "sessionCookie": [] }]));
     for status in ["303", "400", "403", "404"] {
@@ -397,17 +621,33 @@ fn the_list_and_the_search_carry_no_images() {
 }
 
 #[test]
-fn removing_a_problem_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
+fn removing_a_post_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
-    let remove = &document["paths"]["/api/v1/problems/{number}/remove"]["post"];
+    for kind in ["problems", "solutions"] {
+        let path = format!("/api/v1/{kind}/{{number}}/remove");
+        let remove = &document["paths"][&path]["post"];
 
-    // "Sí, eliminar" posts a form with no fields, so no body is read, as for leaving the site.
-    assert!(remove["requestBody"].is_null());
-    // A logged-out browser is sent to log in, so the cookie is not required.
-    assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
-    assert!(remove["responses"]["303"].is_object());
-    assert!(remove["responses"]["403"].is_object());
-    assert!(remove["responses"]["404"].is_object());
+        // "Sí, eliminar" posts a form with no fields, so no body is read, as for leaving the site.
+        assert!(remove["requestBody"].is_null(), "{kind}");
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(remove["security"], json!([{}, { "sessionCookie": [] }]));
+        for status in ["303", "403", "404"] {
+            assert!(remove["responses"][status].is_object(), "{kind}: {status}");
+        }
+    }
+}
+
+#[test]
+fn the_read_of_one_post_counts_those_of_the_other_kind_and_no_list_does() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    for (schema, count) in [("Problem", "solutionCount"), ("Solution", "problemCount")] {
+        // The Solution's is an `allOf` of its summary and what its own page adds.
+        let one = schemas[schema].to_string();
+        assert!(one.contains(&format!("\"{count}\":{{")), "{schema}: {one}");
+        let summary = schemas[format!("{schema}Summary")].to_string();
+        assert!(!summary.contains(count), "{schema}: {summary}");
+    }
 }
 
 #[test]
@@ -565,32 +805,65 @@ fn the_read_of_one_problem_says_whether_the_reader_posted_it_and_when_it_was_edi
 }
 
 #[test]
-fn the_public_pages_read_takes_a_username_and_a_page_and_the_session_cookie_without_needing_one() {
+fn a_public_pages_reads_take_a_username_and_a_page_and_the_session_cookie_without_needing_one() {
     let document = document();
-    let read = &document["paths"]["/api/v1/members/{username}/problems"]["get"];
-    let parameters: Vec<(&str, &str)> = read["parameters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|parameter| {
-            (
-                parameter["name"].as_str().unwrap(),
-                parameter["in"].as_str().unwrap(),
-            )
-        })
-        .collect();
+    for (list, schema) in [
+        ("problems", "PublicPage"),
+        ("solutions", "PublicPageSolutions"),
+    ] {
+        let path = format!("/api/v1/members/{{username}}/{list}");
+        let read = &document["paths"][&path]["get"];
+        let parameters: Vec<(&str, &str)> = read["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter["name"].as_str().unwrap(),
+                    parameter["in"].as_str().unwrap(),
+                )
+            })
+            .collect();
+
+        assert_eq!(
+            parameters,
+            [
+                ("username", "path"),
+                ("page", "query"),
+                ("perPage", "query")
+            ],
+            "{list}"
+        );
+        assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
+        assert_eq!(
+            read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+            format!("#/components/schemas/{schema}")
+        );
+        assert!(read["responses"]["400"].is_object(), "{list}");
+        assert!(read["responses"]["404"].is_object(), "{list}");
+    }
+}
+
+#[test]
+fn a_public_pages_solutions_carry_whose_they_are_the_count_of_problems_and_a_page_of_cards() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
 
     assert_eq!(
-        parameters,
-        [
-            ("username", "path"),
-            ("page", "query"),
-            ("perPage", "query")
-        ]
+        schemas["PublicPageSolutions"]["required"],
+        json!([
+            "username",
+            "usernameFolded",
+            "avatarKey",
+            "isMe",
+            "anyHidden",
+            "problemCount",
+            "solutions"
+        ])
     );
-    assert_eq!(read["security"], json!([{}, { "sessionCookie": [] }]));
-    assert!(read["responses"]["400"].is_object());
-    assert!(read["responses"]["404"].is_object());
+    let item = &schemas["Page_PublicPageSolution"]["properties"]["items"]["items"]["allOf"];
+    assert_eq!(item[0]["$ref"], "#/components/schemas/SolutionSummary");
+    assert_eq!(item[1]["required"], json!(["hidden"]));
 }
 
 #[test]
@@ -607,6 +880,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
             "avatarKey",
             "isMe",
             "anyHidden",
+            "solutionCount",
             "problems"
         ])
     );
@@ -628,7 +902,7 @@ fn the_public_pages_read_carries_the_username_whose_it_is_whether_any_is_hidden_
 }
 
 #[test]
-fn the_current_member_carries_their_avatar_and_whether_they_may_set_one() {
+fn the_current_member_carries_their_avatar_whether_they_may_set_one_and_their_solutions_count() {
     let document = document();
     let schemas = &document["components"]["schemas"];
     let member = &schemas["CurrentMember"];
@@ -636,6 +910,7 @@ fn the_current_member_carries_their_avatar_and_whether_they_may_set_one() {
 
     assert!(required.contains(&json!("avatarKey")));
     assert!(required.contains(&json!("avatarSetting")));
+    assert!(required.contains(&json!("solutionCount")));
     assert_eq!(
         member["properties"]["avatarKey"]["type"],
         json!(["string", "null"])
@@ -982,4 +1257,26 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
         json!({ "type": "string" })
     );
     assert_eq!(sitemap["required"], json!(["problems", "categories"]));
+}
+
+#[test]
+fn the_solutions_sitemap_read_carries_each_ones_number_slug_and_last_change() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/solutions/sitemap"]["get"];
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(read["operationId"], "readSolutionSitemap");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SolutionSitemap"
+    );
+    assert_eq!(schemas["SolutionSitemap"]["required"], json!(["solutions"]));
+    assert_eq!(
+        schemas["SolutionSitemap"]["properties"]["solutions"]["items"]["$ref"],
+        "#/components/schemas/SolutionSitemapEntry"
+    );
+    assert_eq!(
+        schemas["SolutionSitemapEntry"]["required"],
+        json!(["number", "slug", "updatedAt"])
+    );
 }

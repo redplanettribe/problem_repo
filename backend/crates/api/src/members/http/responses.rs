@@ -33,16 +33,21 @@ pub struct CurrentMemberResponse {
     /// Whether the Member may set an **Avatar** now, so `/perfil` hides the file control when
     /// they may not. Removing one is always open.
     pub avatar_setting: AvatarSettingResponse,
+    /// How many **Solutions** they posted are on the site, from 0, their **Hidden** ones
+    /// counted: what their own **Public page** counts to them.
+    #[schema(minimum = 0)]
+    pub solution_count: i64,
 }
 
 impl CurrentMemberResponse {
     /// `member` with what the entity does not hold: the address of their email **Login**, their
-    /// **Avatar** and whether they may set one now.
+    /// **Avatar**, whether they may set one now and how many **Solutions** they posted.
     pub fn new(
         member: &Member,
         email: String,
         avatar: Option<&AvatarKey>,
         avatar_setting: AvatarSettingResponse,
+        solution_count: i64,
     ) -> Self {
         Self {
             username: member.username().as_typed().to_owned(),
@@ -52,6 +57,7 @@ impl CurrentMemberResponse {
             consent_is_current: member.consent_is_current(CONSENT_VERSION),
             avatar_key: avatar.map(|key| key.as_str().to_owned()),
             avatar_setting,
+            solution_count,
         }
     }
 }
