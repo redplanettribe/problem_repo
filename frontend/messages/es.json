@@ -62,6 +62,11 @@
     "imageDeleted": "La foto fue eliminada.",
     "edited": "Tus cambios fueron guardados.",
     "editHidden": "Un problema oculto no se puede editar.",
+    "solutionPosted": "Tu Solución fue publicada.",
+    "solutionAddresses": "La Solución fue enlazada.",
+    "solutionWithdrawn": "La Solución ya no está enlazada con este Problema.",
+    "withdrawNotTheirs": "No se quitó la Solución: solo puede quitarla quien la enlazó con este Problema.",
+    "withdrawLast": "No se quitó la Solución: este es el único Problema que atiende.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema",
     "edit": "Editar",
@@ -75,7 +80,9 @@
   "ProblemSolutions": {
     "title": "Soluciones",
     "empty": "Todavía nadie propuso una Solución para este Problema.",
-    "whereToUse": "Úsala en {host}"
+    "whereToUse": "Úsala en {host}",
+    "withdraw": "Quitar de este Problema",
+    "withdrawLabel": "Quitar de este Problema: {name}"
   },
   "ProposingBlock": {
     "title": "Proponer una Solución",
@@ -100,6 +107,50 @@
       "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
       "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
       "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
+    }
+  },
+  "ProposalPage": {
+    "title": "Proponer una Solución",
+    "back": "← Volver al Problema",
+    "facts": {
+      "problem": "Problema",
+      "repository": "Repositorio",
+      "change": "Cambiar",
+      "licence": "Licencia",
+      "noLicence": "No detectada"
+    },
+    "fields": {
+      "name": {
+        "label": "Nombre",
+        "hint": "Máximo 120 caracteres."
+      },
+      "description": {
+        "label": "Descripción",
+        "hint": "Qué hace y cómo atiende este Problema. Máximo 5000 caracteres."
+      },
+      "whereToUse": {
+        "label": "Dónde usarla <optional>(opcional)</optional>"
+      }
+    },
+    "submit": "Publicar la Solución",
+    "cancel": "Cancelar",
+    "existing": {
+      "heading": "Ya es una Solución del sitio",
+      "submit": "Enlazar con este Problema"
+    },
+    "errors": {
+      "blankName": "Escribe el nombre de la Solución.",
+      "nameTooLong": "El nombre tiene más de 120 caracteres.",
+      "blankDescription": "Cuenta qué hace y cómo atiende este Problema.",
+      "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
+      "whereToUse": {
+        "spaces": "La dirección no puede tener espacios.",
+        "notHttps": "La dirección tiene que empezar con https://.",
+        "credentials": "La dirección no puede llevar un nombre de usuario ni una contraseña.",
+        "ipAddress": "Escribe la dirección con un nombre de dominio, no con una dirección IP.",
+        "notADomainName": "Escribe una dirección web completa, por ejemplo https://ejemplo.org.",
+        "tooLong": "La dirección tiene más de 200 caracteres."
+      }
     }
   },
   "ReportPage": {

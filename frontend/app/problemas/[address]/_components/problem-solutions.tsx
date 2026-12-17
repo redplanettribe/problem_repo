@@ -3,15 +3,22 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { OutsideLink } from "@/components/outside-link";
 import { PostedBy } from "@/components/posted-by";
-import { type ProblemSolution, solutionPath } from "@/lib/api/solutions";
+import { RepositoryLink } from "@/components/repository-link";
+import {
+  type ProblemSolution,
+  solutionPath,
+  withdrawStatementPath,
+} from "@/lib/api/solutions";
 
 // The Solutions that address a Problem, as dense rows in one block, in the order the API answers
 // them: the one it was said of first leading. The page puts the block that proposes another
 // under them, as `children`.
 export async function ProblemSolutions({
+  problemNumber,
   solutions,
   children,
 }: {
+  problemNumber: number;
   solutions: ProblemSolution[];
   children: ReactNode;
 }) {
@@ -24,7 +31,11 @@ export async function ProblemSolutions({
       ) : (
         <ul>
           {solutions.map((solution) => (
-            <SolutionRow key={solution.id} solution={solution} />
+            <SolutionRow
+              key={solution.id}
+              problemNumber={problemNumber}
+              solution={solution}
+            />
           ))}
         </ul>
       )}
@@ -40,10 +51,15 @@ function hostOf(address: string): string {
   return address.replace(/^https:\/\/([^/?#]*).*$/, "$1");
 }
 
-async function SolutionRow({ solution }: { solution: ProblemSolution }) {
+async function SolutionRow({
+  problemNumber,
+  solution,
+}: {
+  problemNumber: number;
+  solution: ProblemSolution;
+}) {
   const t = await getTranslations("ProblemSolutions");
   const { repository, whereToUse } = solution;
-  const repositoryAddress = `${repository.host}/${repository.path}`;
   return (
     <li>
       <div className="solution-line">
@@ -53,15 +69,11 @@ async function SolutionRow({ solution }: { solution: ProblemSolution }) {
         {repository.licence !== null && (
           <span className="licence-badge">{repository.licence}</span>
         )}
-        <OutsideLink
-          className="solution-repository"
-          href={`https://${repositoryAddress}`}
-        >
-          {repositoryAddress}
-        </OutsideLink>
+        <RepositoryLink repository={repository} />
       </div>
       <p className="solution-excerpt">{solution.excerpt}</p>
-      <p className="solution-meta">
+      {/* Not a paragraph, which could not hold the form. */}
+      <div className="solution-meta">
         {whereToUse !== null && (
           <OutsideLink href={whereToUse}>
             {t("whereToUse", { host: hostOf(whereToUse) })}
@@ -74,7 +86,24 @@ async function SolutionRow({ solution }: { solution: ProblemSolution }) {
             createdAt={solution.createdAt}
           />
         </span>
-      </p>
+        {/* Only to the Member who may undo it, as the API answers: they said it, and the
+            Solution addresses another Problem too. A plain form with no field, which the API
+            answers with a 303 back to this page. */}
+        {solution.mayWithdraw && (
+          <form
+            method="post"
+            action={withdrawStatementPath(problemNumber, solution.number)}
+          >
+            <button
+              type="submit"
+              className="link-button"
+              aria-label={t("withdrawLabel", { name: solution.name })}
+            >
+              {t("withdraw")}
+            </button>
+          </form>
+        )}
+      </div>
     </li>
   );
 }

@@ -1,5 +1,6 @@
 import type { components, paths } from "../api-types";
 import { api } from "./client";
+import { problemPath } from "./problems";
 
 /** The Solutions of a Problem, as its page lists them, and whether the Member may propose one. */
 export type ProblemSolutions = components["schemas"]["ProblemSolutions"];
@@ -9,6 +10,12 @@ export type ProblemSolution = components["schemas"]["ProblemSolution"];
 export type ProposingState = components["schemas"]["ProposingState"];
 /** Why the Member asking may propose no Solution now: a block or a limit. */
 export type ProposingRefusal = components["schemas"]["ProposingRefusal"];
+/** What the second step of proposing a Solution shows, or why it cannot go on. */
+export type Proposal = components["schemas"]["Proposal"];
+/** The Solution a Repository already is, as the second step shows it. */
+export type ProposedSolution = components["schemas"]["ProposedSolution"];
+/** A public Repository, as its host described it when a Member checked it. */
+export type Repository = components["schemas"]["Repository"];
 
 // Where the block "Proponer una Solución" posts the address of a Repository. The browser itself
 // makes that request, to a path of the site which Next forwards to the API (ADR 0003), so it is
@@ -20,6 +27,67 @@ const CHECK_REPOSITORY_PATH =
 /** Where the block on the page of the Problem with the public `number` posts an address. */
 export function checkRepositoryPath(number: number): string {
   return CHECK_REPOSITORY_PATH.replace("{number}", String(number));
+}
+
+// Where the second step's form posts a Solution, and where its confirmation and the button that
+// undoes it post, which the browser itself requests as it does the block's form.
+const POST_SOLUTION_PATH =
+  "/api/v1/problems/{number}/solutions" satisfies keyof paths;
+const SAY_IT_ADDRESSES_PATH =
+  "/api/v1/problems/{number}/solutions/{solution}/address" satisfies keyof paths;
+const WITHDRAW_STATEMENT_PATH =
+  "/api/v1/problems/{number}/solutions/{solution}/withdraw" satisfies keyof paths;
+
+/** Where the form that posts a Solution for the Problem with the public `number` posts. */
+export function postSolutionPath(number: number): string {
+  return POST_SOLUTION_PATH.replace("{number}", String(number));
+}
+
+/** Where "Enlazar con este Problema" posts, to say that the Solution addresses the Problem. */
+export function sayItAddressesPath(number: number, solution: number): string {
+  return SAY_IT_ADDRESSES_PATH.replace("{number}", String(number)).replace(
+    "{solution}",
+    String(solution),
+  );
+}
+
+/** Where "Quitar de este Problema" posts, to undo that the Solution addresses the Problem. */
+export function withdrawStatementPath(
+  number: number,
+  solution: number,
+): string {
+  return WITHDRAW_STATEMENT_PATH.replace("{number}", String(number)).replace(
+    "{solution}",
+    String(solution),
+  );
+}
+
+/**
+ * The block "Proponer una Solución" on a Problem's page, the first step, with the outcome code
+ * it is to tell of, if any, as the API's own 303 writes it.
+ */
+export function proposingBlockPath(
+  problem: { number: number; slug: string },
+  outcome?: Record<string, string>,
+): string {
+  const query = outcome ? `?${new URLSearchParams(outcome).toString()}` : "";
+  return `${problemPath(problem)}${query}#proponer`;
+}
+
+/**
+ * The second step of proposing the Repository at the address `repository` for a Problem, which
+ * hangs from the address of its page; the API sends a checked Repository to the same address.
+ */
+export function proposalPath(
+  problem: { number: number; slug: string },
+  repository: string,
+): string {
+  return `${problemPath(problem)}/proponer?repositorio=${encodeURIComponent(repository)}`;
+}
+
+/** A Repository's address without its scheme, as the site shows it: "github.com/owner/name". */
+export function repositoryAddress({ host, path }: Repository): string {
+  return `${host}/${path}`;
 }
 
 /**
@@ -65,5 +133,30 @@ export async function readProblemSolutions(
   if (response.status === 404) return null;
   throw new Error(
     `Reading the Solutions of Problem ${number} answered ${response.status}`,
+  );
+}
+
+/**
+ * What the second step of proposing the Repository at the address `repository` for the Problem
+ * with the public `number` shows the Member whose request is being rendered: the answer its host
+ * gave them in the first step, since no host is asked here. Null when nobody can see a Problem
+ * with the number, a Hidden one included, to its poster too. Any other failure throws, so the
+ * error page renders.
+ */
+export async function readProposal(
+  number: number,
+  repository: string,
+): Promise<Proposal | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/problems/{number}/solutions/proposal",
+    {
+      params: { path: { number }, query: { repository } },
+      cache: "no-store",
+    },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(
+    `Reading a proposal for Problem ${number} answered ${response.status}`,
   );
 }

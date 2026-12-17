@@ -1072,11 +1072,25 @@ frontend/
                            to the API, the sentence of the `error` it came back with above the
                            field; a link to the login page that lands back on the block for
                            nobody logged in, and the block or the limit the read's `proposing`
-                           names in place of the hint and the field; a Hidden one, which only
+                           names in place of the hint and the field; above the back link, that a
+                           Solution was posted, said to address it or taken off it, and in the
+                           row of one "Quitar de este Problema" to the Member who may undo it,
+                           as the read's `mayWithdraw` says; a Hidden one, which only
                            its poster reads, shows no such block,
                            is noindex and says it was hidden instead of showing the pills and
                            linking to either form, links its poster to the confirmation page
                            alone, and says it cannot be edited when an edit was refused for it
+    problemas/[address]/proponer/page.tsx  the second step of proposing a Solution, at
+                           `?repositorio=<address>`, noindex: a sheet with the Problem, the
+                           Repository and its licence, from the API's `proposal`, which asks no
+                           host, then the form that posts the Solution, a field's error in
+                           place of its hint (_components/solution-form.tsx), or for a
+                           Repository that is a Solution already the form that says it addresses
+                           this Problem too (_components/existing-solution.tsx); its address
+                           answers 308, keeping `repositorio`, and 404 as the Problem's page
+                           does, and 404 for a Hidden one; nobody logged in is sent to the login
+                           page, and whatever leaves nothing to do here leads back to the block
+                           with its `error`
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -1156,6 +1170,7 @@ frontend/
     <route>/_components/   components only that route uses
   components/              components shared across routes: outside-link.tsx, the one link to an
                            address a Member supplied, with rel="nofollow ugc noopener";
+                           repository-link.tsx, a Repository's host and path as such a link;
                            posting-limits.tsx, the sentence that a Blocked Member may not post
                            and a limit's wait in words, for /publicar and the block that
                            proposes a Solution;
@@ -1204,6 +1219,11 @@ frontend/
                            Problem and whether the Member may propose one, with their types;
                            checkRepositoryPath(), where the block "Proponer una Solución" posts,
                            logInToProposePath(), the login page that lands back on it, and
+                           proposingBlockPath(), its address; readProposal(), what the second
+                           step shows, and proposalPath(), its address; postSolutionPath(),
+                           sayItAddressesPath() and withdrawStatementPath(), where the
+                           step's two forms and "Quitar de este Problema" post;
+                           repositoryAddress(), a Repository's address as the site shows it; and
                            solutionPath(), the one function that builds a Solution's address
       images.ts            the Images API module: largeImagePath() and smallImagePath(), the
                            addresses of an Image's 1600 px and 400 px files, which the browser

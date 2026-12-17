@@ -988,12 +988,15 @@ a {
   overflow-wrap: anywhere;
 }
 
-.solution-repository {
+.repository-link {
   min-width: 0;
-  margin-left: auto;
   font-family: ui-monospace, monospace;
   font-size: 0.8rem;
   overflow-wrap: anywhere;
+}
+
+.solution-line .repository-link {
+  margin-left: auto;
 }
 
 .licence-badge {
@@ -1024,6 +1027,10 @@ a {
   font-size: 0.875rem;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.solution-meta .link-button {
+  text-align: left;
 }
 
 /* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet. */
@@ -1072,6 +1079,142 @@ a {
   border: 0;
   border-radius: 0.5rem;
   cursor: pointer;
+}
+
+/* What the first step found, each fact beside its name, and under it on a phone. */
+.fact-sheet {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 1.5rem 0;
+  font-size: 0.925rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.fact-sheet dt,
+.fact-sheet dd {
+  margin: 0;
+  padding: 0.45rem 0.9rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.fact-sheet dt:first-of-type,
+.fact-sheet dt:first-of-type + dd {
+  border-top: 0;
+}
+
+.fact-sheet dt {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The second step's form: the labels at the left of their fields, and above them on a phone. */
+.proposal-form {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.9rem 1rem;
+  align-items: start;
+}
+
+.proposal-form > label {
+  padding-top: 0.5rem;
+  font-weight: 600;
+}
+
+.proposal-form input,
+.proposal-form textarea {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.proposal-form textarea {
+  resize: vertical;
+}
+
+.proposal-form input[aria-invalid="true"],
+.proposal-form textarea[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.proposal-form .form-hint,
+.proposal-form .form-error {
+  margin-top: 0.2rem;
+}
+
+.proposal-form .proposal-recover {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.proposal-form .proposal-actions {
+  grid-column: 2;
+}
+
+.proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 1.25rem;
+}
+
+/* A Repository that is a Solution already: one row, its button at the end. */
+.existing-solution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.existing-solution > div {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.existing-solution h2 {
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.existing-solution p {
+  margin: 0;
+}
+
+@media (max-width: 36rem) {
+  .fact-sheet,
+  .proposal-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fact-sheet dd {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .proposal-form {
+    gap: 0.3rem;
+  }
+
+  .proposal-form > div {
+    margin-bottom: 0.75rem;
+  }
+
+  .proposal-form .proposal-actions {
+    grid-column: 1;
+  }
 }
 
 /* At the foot of a Problem's page, small: few readers need them. The Report, and for its poster

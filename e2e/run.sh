@@ -34,7 +34,11 @@
 # address, and 5, which none does. The second Member logs in through the block "Proponer una
 # Solución" of the run's Problem, pastes the addresses of the sample Repositories there, which the
 # backend answers for without a network (CONTRIBUTING.md lists them), and, once they are needed
-# for nothing else, spends the rest of their 20 checks of the day.
+# for nothing else, spends the rest of their 20 checks of the day. The first Member posts one sample
+# Repository as a Solution for the seed's Problem 5, says that it addresses 6 too and undoes that,
+# which leaves the block closed to them for a minute, so it is not the one who spends checks; the run
+# starts by removing that Solution, with `backend solution remove` in the `prod` container, when
+# an earlier run on the same stack left it.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -68,6 +72,17 @@ request GET /api/health/ready
 [[ "${E2E_STATUS}" == 200 ]] ||
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
+
+# The sample Repository this run posts as a Solution, one with no licence: a Solution an earlier
+# run on this stack posted of it is removed first, which frees it to be posted again.
+NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
+left_behind="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "SELECT number FROM solutions WHERE host || '/' || path = '${NEW_REPOSITORY}'")" ||
+    fail "looking for the Solution of an earlier run failed in the prod-db container"
+if [[ -n "${left_behind}" ]]; then
+    "${E2E_COMPOSE[@]}" exec -T prod backend solution remove --number "${left_behind}" --reason spam >/dev/null ||
+        fail "'backend solution remove' failed in the prod container"
+fi
 
 # A search carries the words searched in its query string, so both request logs record the path
 # alone, for every route (spec #268). The request id, unique to the run, picks this request's
@@ -1334,10 +1349,160 @@ pass
 
 check "another Member, who posted nothing, finds a link to their Public page on /perfil and the leave confirmation as before"
 expect_nothing_counted "/miembros/${other_username}"
+pass
+
 # Kept, so this Member can cast the Vote the confirmation page counts once the checks that read
 # a count of 0 are done.
 keep_session other
 take_session_back
+
+# The Problem the run's Solution is posted for, and the one it is then said to address too, both
+# the seed's and neither with a Solution of its own, and the name it is given.
+open_page /problemas/5
+first_problem="${E2E_PAGE}"
+open_page /problemas/6
+second_problem="${E2E_PAGE}"
+solution_name="Farmacias de turno ${run}"
+STEP_TWO="proponer\\?repositorio=https%3A%2F%2Fgithub\\.com%2Fminka-ec%2Ffarmacias-de-turno"
+WITHDRAW='>Quitar de este Problema</button>'
+
+# Narrows a Problem's page fetched last to the row of the Solution this run posted.
+look_within_new_solution() {
+    look_within "<a class=\"solution-name\" href=\"${solution_page}\">" \
+        '</li>' "row of the Solution at ${solution_page}"
+}
+
+check "opening the second step with no check of the Repository comes back to the block, which says it lapsed"
+open_page "${first_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
+[[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no check landed on ${E2E_PAGE}"
+look_within "${PROPOSING[@]}"
+expect_page 'role="alert">Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.</p>' 'sentence that the check lapsed'
+open_page "${first_problem}/proponer"
+[[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no Repository landed on ${E2E_PAGE}"
+pass
+
+check "a new Repository leads to the second step, noindex, with its facts, \"No detectada\" for no licence, and an empty form"
+propose "${first_problem}" "${NEW_REPOSITORY}"
+expect_location "^${first_problem}/${STEP_TWO}\$"
+follow
+second_step="${E2E_PAGE}"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page '<h1>Proponer una Solución</h1>' 'heading "Proponer una Solución"'
+expect_page "<a href=\"${first_problem}\">← Volver al Problema</a>" 'link back to the Problem'
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_page "<a href=\"${first_problem}#proponer\">Cambiar</a>" '"Cambiar" back to the first step'
+expect_page '<dt>Licencia</dt><dd>No detectada</dd>' 'licence "No detectada"'
+expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
+expect_page "<a href=\"${first_problem}\">Cancelar</a>" '"Cancelar" back to the Problem'
+read_form name
+expect_field repository "https://${NEW_REPOSITORY}"
+expect_field name ""
+expect_field description ""
+expect_field where_to_use ""
+pass
+
+check "a Solution with no name comes back to the second step, the error in place of the name's hint, with the Repository kept and the rest empty"
+fill description "Dice qué farmacia está de turno esta noche."
+press
+expect_location "^${second_step//\?/\\?}&error=nombre\$"
+follow
+expect_page 'class="form-error" role="alert">Escribe el nombre de la Solución.</p>' "error of the name"
+[[ "${E2E_BODY}" != *'class="form-hint">Máximo 120'* ]] || fail "${E2E_PAGE} shows the name's hint beside its error"
+expect_page 'Máximo 5000 caracteres.</p>' "hint of the description"
+expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+read_form name
+expect_field repository "https://${NEW_REPOSITORY}"
+expect_field description ""
+pass
+
+check "an address of Where to use it that is not https comes back with its error under that field"
+fill name "${solution_name}"
+fill description "Dice qué farmacia está de turno esta noche."
+fill where_to_use "http://farmacias.example.org"
+press
+expect_location "&error=uso-https\$"
+follow
+expect_page 'role="alert">La dirección tiene que empezar con https://.</p>' "error of Where to use it"
+expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
+pass
+
+check "a Member posts the Solution and lands on the Problem, which says so and lists it, with no \"Quitar de este Problema\" on its one Problem"
+read_form name
+fill name "${solution_name}"
+fill description "Dice qué farmacia está de turno esta noche."
+fill where_to_use "farmacias.example.org"
+press
+expect_location "^${first_problem}\\?aviso=solucion-publicada\$"
+follow
+[[ "${E2E_BODY%%<p class=\"back-link\">*}" == *'role="status">Tu Solución fue publicada.</p>'* ]] ||
+    fail "${E2E_PAGE} shows no \"Tu Solución fue publicada.\" at its top"
+[[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"(/soluciones/[0-9]+-[^\"]*)\"\>${solution_name}\</a\> ]] ||
+    fail "${E2E_PAGE} does not list \"${solution_name}\""
+solution_page="${BASH_REMATCH[1]}"
+look_within_new_solution
+expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
+pass
+
+check "the second step opened again once the Solution addresses the Problem comes back to the block, which links it"
+open_page "${second_step}"
+look_within "${PROPOSING[@]}"
+expect_page "Esa Solución ya atiende este Problema: <a href=\"${solution_page}\">${solution_name}</a>." 'link to the Solution'
+pass
+
+check "the same Repository on another Problem shows \"Ya es una Solución del sitio\", and confirming lists it there too"
+propose "${second_problem}" "https://${NEW_REPOSITORY}"
+expect_location "^${second_problem}/${STEP_TWO}\$"
+follow
+expect_page '>Ya es una Solución del sitio</h2>' 'heading "Ya es una Solución del sitio"'
+expect_page "href=\"${solution_page}\">${solution_name}</a>" "name of the Solution"
+expect_page '<p class="solution-excerpt">Dice qué farmacia está de turno esta noche.</p>' "excerpt of the Solution"
+expect_page '>Enlazar con este Problema</button>' '"Enlazar con este Problema"'
+[[ "${E2E_BODY}" != *'name="description"'* ]] || fail "${E2E_PAGE} asks for what the Solution has already"
+look_within '<section class="existing-solution"' '</section>' "row of the existing Solution"
+read_form
+press
+expect_location "^${second_problem}\\?aviso=solucion-enlazada\$"
+follow
+expect_page 'role="status">La Solución fue enlazada.</p>' 'notice "La Solución fue enlazada."'
+look_within_new_solution
+expect_page "${WITHDRAW}" '"Quitar de este Problema"'
+pass
+
+check "nobody else sees \"Quitar de este Problema\""
+put_session_aside
+open_page "${second_problem}"
+look_within_new_solution
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "${second_problem} offers nobody \"Quitar de este Problema\""
+browse_as other
+open_page "${second_problem}"
+look_within_new_solution
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "${second_problem} offers another Member \"Quitar de este Problema\""
+take_session_back
+pass
+
+check "the Member who said it presses \"Quitar de este Problema\" and lands on the Problem, which says so and no longer lists the Solution"
+open_page "${second_problem}"
+look_within_new_solution
+read_form
+press
+expect_location "^${second_problem}\\?aviso=solucion-desenlazada\$"
+follow
+expect_page 'role="status">La Solución ya no está enlazada con este Problema.</p>' 'notice that the Solution no longer addresses it'
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${second_problem} still lists the Solution"
+open_page "${first_problem}"
+look_within_new_solution
+[[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
+pass
+
+# Having posted and said so within the minute, the Member can do neither: the statement undone
+# still counts.
+check "the second step, while the limits refuse both a post and a confirmation, comes back to the block, which says the limit in place of the field"
+open_page "${second_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
+[[ "${E2E_PAGE}" == "${second_problem}#proponer" ]] || fail "the second step landed on ${E2E_PAGE}"
+look_within "${PROPOSING[@]}"
+expect_page 'Espera un minuto antes de ' "sentence of the limit"
+expect_no_proposing_field "a Member who reached both limits"
 pass
 
 # Narrows the page fetched last to the card of the Problem this run posted, and checks its pill

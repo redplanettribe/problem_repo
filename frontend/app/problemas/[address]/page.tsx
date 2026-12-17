@@ -31,6 +31,33 @@ import { imageAlt, ProblemImages } from "./_components/problem-images";
 import { ProblemSolutions } from "./_components/problem-solutions";
 import { ProposingBlock } from "./_components/proposing-block";
 
+// What the API's 303 says in `aviso` once something was done, and the line the page says it with.
+// `reporte` is sent once it received a Report, stored or not, so a script cannot tell which;
+// `editado` once its poster saved the edit form, changed or not; `foto-agregada` and
+// `foto-eliminada` once an Image was added or deleted; and the last three once a Member posted a
+// Solution for the Problem, said that one addresses it, or undid that. `publicado` is the page's
+// own to word.
+const NOTICES = {
+  reporte: "reported",
+  editado: "edited",
+  "foto-agregada": "imageAdded",
+  "foto-eliminada": "imageDeleted",
+  "solucion-publicada": "solutionPosted",
+  "solucion-enlazada": "solutionAddresses",
+  "solucion-desenlazada": "solutionWithdrawn",
+} as const;
+
+// Why "Quitar de este Problema" was refused, on a page left open since: the button is beside no
+// Solution the Member may not take off.
+const WITHDRAWAL_ERRORS = {
+  "desenlazar-ajena": "withdrawNotTheirs",
+  "desenlazar-ultima": "withdrawLast",
+} as const;
+
+function isKeyOf<T extends object>(codes: T, value: unknown): value is keyof T {
+  return typeof value === "string" && Object.hasOwn(codes, value);
+}
+
 export async function generateMetadata({
   params,
 }: PageProps<"/problemas/[address]">): Promise<Metadata> {
@@ -78,7 +105,8 @@ export async function generateMetadata({
 // count again with a line inviting the reader to vote, the Solutions that address it with the
 // block that proposes another, and the way to report it, with "Editar", "Agregar una foto" and
 // "Eliminar" beside it for its poster, and above them the notice that it was just posted, its
-// changes saved or an Image added or deleted. A Hidden one, which only its poster reads, says so
+// changes saved, an Image added or deleted, or a Solution posted, said to address it or taken
+// off it. A Hidden one, which only its poster reads, says so
 // instead of offering a Vote, the block, the Report or an edit: nobody else could see a Vote
 // counted, and what a maintainer is reviewing must not change under them. Its poster may still
 // remove it, and delete its Images, so "Eliminar" and "Eliminar esta foto" stay.
@@ -105,21 +133,17 @@ export default async function ProblemPage({
   // Hidden or Removed since it was read a moment ago.
   if (!problemSolutions) notFound();
   const { solutions, proposing } = problemSolutions;
-  // The API sends the browser here with `aviso=reporte` once it received a Report, stored or
-  // not, so a script cannot tell which, and with `aviso=publicado` once the Member posted it,
-  // or posted the same one moments before.
-  const reported = query.aviso === "reporte";
-  const posted = query.aviso === "publicado";
-  // And with `aviso=editado` once its poster saved the edit form, changed or not, and with
-  // `error=edicion-oculto` when the edit was refused because the Problem is Hidden, which only
-  // its poster reads.
-  const edited = query.aviso === "editado";
-  // And with `aviso=foto-agregada` once the form at /foto added an Image, so the poster knows
-  // the upload worked.
-  const imageAdded = query.aviso === "foto-agregada";
-  // And with `aviso=foto-eliminada` once its poster confirmed deleting one of its Images.
-  const imageDeleted = query.aviso === "foto-eliminada";
-  const editHidden = problem.hidden && query.error === "edicion-oculto";
+  const { aviso, error } = query;
+  const notice = isKeyOf(NOTICES, aviso) ? t(NOTICES[aviso]) : null;
+  const withdrawalError = isKeyOf(WITHDRAWAL_ERRORS, error)
+    ? t(WITHDRAWAL_ERRORS[error])
+    : null;
+  // The API sends the browser here with `aviso=publicado` once the Member posted the Problem, or
+  // posted the same one moments before.
+  const posted = aviso === "publicado";
+  // And with `error=edicion-oculto` when the edit was refused because the Problem is Hidden,
+  // which only its poster reads.
+  const editHidden = problem.hidden && error === "edicion-oculto";
   // Only to the Member who posted it, as long as it is not Hidden: the API takes no other edit.
   const editable = problem.postedByMe && !problem.hidden;
   // Removing is theirs whether Hidden or not, so a Hidden one keeps "Eliminar" alone.
@@ -139,7 +163,7 @@ export default async function ProblemPage({
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
   // no notice: both pills and the line under the description say it.
-  const voteBlocked = member !== null && query.error === "voto-bloqueado";
+  const voteBlocked = member !== null && error === "voto-bloqueado";
   // Pressed here, the pill sends no `desde`, so the API answers back on this page. Logged out, it
   // leads to the login page, which then lands on this Problem; logging in casts nothing.
   const pill = (
@@ -160,9 +184,9 @@ export default async function ProblemPage({
   }
   return (
     <main className="page">
-      {reported && (
+      {notice !== null && (
         <p className="form-status" role="status">
-          {t("reported")}
+          {notice}
         </p>
       )}
       {/* Its poster is asked straight away whether to add Images, at the moment they would
@@ -178,19 +202,9 @@ export default async function ProblemPage({
             : t("postedNoImages")}
         </p>
       )}
-      {edited && (
+      {withdrawalError !== null && (
         <p className="form-status" role="status">
-          {t("edited")}
-        </p>
-      )}
-      {imageAdded && (
-        <p className="form-status" role="status">
-          {t("imageAdded")}
-        </p>
-      )}
-      {imageDeleted && (
-        <p className="form-status" role="status">
-          {t("imageDeleted")}
+          {withdrawalError}
         </p>
       )}
       {editHidden && (
@@ -271,7 +285,7 @@ export default async function ProblemPage({
           <p>{invitation}</p>
         </div>
       )}
-      <ProblemSolutions solutions={solutions}>
+      <ProblemSolutions problemNumber={problem.number} solutions={solutions}>
         {!problem.hidden && (
           <ProposingBlock
             problemNumber={problem.number}
