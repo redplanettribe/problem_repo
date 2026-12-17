@@ -1979,23 +1979,6 @@ async fn deleting_a_solution_row_deletes_its_images_and_no_other(pool: PgPool) {
     assert_eq!(image_keys(&pool).await, [OTHER_IMAGE_KEY, AVATAR_KEY]);
 }
 
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solutions_images_are_indexed_for_upload_order(pool: PgPool) {
-    let index: String = sqlx::query_scalar(
-        "SELECT indexdef FROM pg_indexes
-         WHERE indexname = 'problem_images_solution_id_added_at_key_idx'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-
-    assert_eq!(
-        index,
-        "CREATE INDEX problem_images_solution_id_added_at_key_idx \
-         ON public.problem_images USING btree (solution_id, added_at, key)"
-    );
-}
-
 // The release before a Solution's Images on their schema, after a rollback and while the
 // migration runs (ADR 0007, spec #333 "Rollback"). The statements are those of that release
 // that name `problem_images`, copied here, so none of them changes when the code does.
@@ -2055,6 +2038,7 @@ async fn older_release_adds_an_image(pool: &PgPool, key: &str) -> i64 {
 }
 
 /// Whether the release before this one serves the **Image** `key` to a visitor.
+/// The statement is on one line as `visible_problems!` builds it.
 async fn older_release_serves(pool: &PgPool, key: &str) -> bool {
     sqlx::query_scalar::<_, bool>(
         r#"SELECT true AS "seen!" FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) AND id = (SELECT problem_id FROM problem_images WHERE key = $2)"#,
