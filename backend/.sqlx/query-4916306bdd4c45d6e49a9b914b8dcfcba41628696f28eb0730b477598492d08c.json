@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT true AS \"seen!\" FROM solutions WHERE (hidden_at IS NULL OR posted_by = $1) AND id = (SELECT solution_id FROM problem_images WHERE key = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seen!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4916306bdd4c45d6e49a9b914b8dcfcba41628696f28eb0730b477598492d08c"
+}

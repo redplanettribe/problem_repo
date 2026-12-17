@@ -31,10 +31,10 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, and `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`; and, from its `application`, `CountedPosts`.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, and `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`; and, from its `application`, `CountedPosts`.
 The Solutions feature takes those from the two surfaces and nothing behind them, as Images already takes the caps, and Members the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
-Images is the fourth: a **Member** adding and deleting an **Image**, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
+Images is the fourth: a **Member** adding an **Image** to a **Problem** or a **Solution** they posted, through one use case for both kinds, and deleting one, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
 Solutions is the fifth: a **Member** checking a **Repository** with its host, the first step of proposing a **Solution**, and posting the **Solution**, the second, or saying that the one the **Repository** already is addresses the **Problem** too; undoing that; its poster editing one and removing it; the commands a maintainer runs to hide, show and remove one and to delete any statement; and the hourly cleanup of those checks, of the log of statements and of who posted the **Removed** ones.
 
 Two paths cross these layers:
@@ -92,7 +92,8 @@ crates/domain/src/
     limits.rs              the limits on a file and on what is kept of it, as constants:
                            FILE_BYTES_MAX (8 MB), PIXELS_MAX (50 megapixels), IMAGE_LARGE_SIDE
                            (1600), IMAGE_SMALL_SIDE (400), AVATAR_SIDE (256),
-                           IMAGES_PER_PROBLEM_MAX (3) and DESCRIPTION_CHARS_MAX (200);
+                           IMAGES_PER_POST_MAX (3, for a Problem and for a Solution alike) and
+                           DESCRIPTION_CHARS_MAX (200);
                            IMAGE_UPLOAD_CAPS, the caps on adding Images, in the shape of
                            problems/posting_cap.rs (PostingCaps::daily: 10 a day, 3 on the
                            first day, the whole site 100 an hour and 300 a day);
@@ -108,19 +109,23 @@ crates/domain/src/
                            image_description, what a Member typed read as one line, None when
                            blank, refused past 200 characters (ImageError); ImageKey::parse,
                            the key an address names, if it is one; judge_adding, the one
-                           place the rule is written that a Problem takes one more Image while it
-                           is not Hidden and holds fewer than three (NotAdded: NoProblem, Hidden,
-                           Full, or CapReached, which the repository answers); NewImage, the
-                           row an Image is added as; and their unit tests
+                           place the rule is written that a post of either kind takes one more
+                           Image while it is not Hidden and holds fewer than three (NotAdded:
+                           NoPost, Hidden, Full, or CapReached, which the repository answers);
+                           NewImage, the row an Image is added as; and their unit tests
     application/
-      add_image.rs         add_image: the poster adds an Image to their Problem, refused unless
+      add_image.rs         add_image: the poster adds an Image to their Problem or their
+                           Solution, the one use case for both kinds, which the request names
+                           by its PostNumber, refused unless
                            their consent is current, may_write lets them, it is theirs, not
                            Hidden and holds fewer than three, the description keeps its rule and
                            the cleaner keeps the file; then the objects are put and the row
-                           added, judged again with IMAGE_UPLOAD_CAPS, and an add the repository
+                           added, judged again with IMAGE_UPLOAD_CAPS, which count the uploads
+                           to both kinds together, and an add the repository
                            refuses deletes the objects again; the upload that fills a site-wide
                            cap emails the Operator; and its unit tests
-      delete_image.rs      delete_image: the poster deletes an Image of their Problem, Blocked
+      delete_image.rs      delete_image: the poster deletes an Image of their Problem or their
+                           Solution, Blocked
                            or not, Hidden or not, asking neither consent nor may_write; the row
                            and the edit mark go first, then the objects; and delete_objects,
                            which deletes an Image's two objects and never fails, the adapter
@@ -149,17 +154,19 @@ crates/domain/src/
                            StoreError means the store failed; Cleaner, which turns a file into
                            what is kept of it, a CleanedImage of two CleanedJpegs or an
                            Avatar's one, or a CleaningRefusal that names its reason: TooHeavy,
-                           Unreadable or Busy; ImageRepository, which judges whether a Member may
-                           add an Image to a Problem and
+                           Unreadable or Busy; ImageRepository, which names a post by its
+                           PostNumber, judges whether a Member may add an Image to it and
                            adds its row, a line of the upload log and the edit mark in one step,
                            and deletes an Image's row with the edit mark, keeping the log's line;
-                           erases one by its key for a maintainer, with no edit mark; and, for
+                           erases a Problem's by its key for a maintainer, with no edit mark;
+                           and, for
                            the cleanup, the HeldPictures every row points at and the
                            pruning of the upload log; and, for reconciling, drop_pictures,
                            which deletes the given Images' rows and clears the given Avatar
                            keys in one step
       fakes.rs             FakeCleaner, which decodes nothing and answers fixed versions or the
-                           refusal it was told to, and the in-memory fakes of ImageRepository
+                           refusal it was told to, and the in-memory fakes of ImageRepository,
+                           which keeps the posts of both kinds and the one log of uploads,
                            and ObjectStore, compiled for tests only
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, and what every kind of
@@ -171,8 +178,9 @@ crates/domain/src/
                            Place that posting and editing both build under the same rules
                            (ProblemError), and their unit tests
     post_kind.rs           PostKind, a Problem or a Solution, and the name it is stored by, and
-                           PostId, which names one post by its kind and id, as a Report does; and
-                           its unit test
+                           PostId, which names one post by its kind and id, as a Report does,
+                           and PostNumber, which names one by its kind and public number, as
+                           the address of an Image's form does; and its unit test
     removal.rs             RemovalRecord, the record with no content a Removed post of either
                            kind leaves (ADR 0022): its PostKind and number, when it was posted
                            and removed, its poster only while it was posted within
@@ -423,9 +431,11 @@ crates/domain/src/
                            NoSolution or NoMember), and never touches its Repository;
                            state, whether one is Shown or Hidden (SolutionState), and hide and
                            unhide, which record a Hiding and clear it;
-                           remove, which erases a Solution with its statements and Reports and
+                           remove, which erases a Solution with its statements, its Reports and
+                           the rows of its Images and
                            stores its record in one step and answers SolutionRemoving (Removed
-                           with the RemovedSolution's counts, AlreadyRemoved, NoSolution or
+                           with the RemovedSolution's counts and its Images' keys,
+                           AlreadyRemoved, NoSolution or
                            NoMember); remove_again and keep_numbers_taken_through, which apply
                            a removal again after a restore; forget_posters_before, which the
                            cleanup clears the records' posters with;
@@ -468,7 +478,8 @@ crates/domain/src/
                            hide recorded; and its unit tests
       remove_solution.rs   remove_solution: its poster, or a maintainer with a reason, erases a
                            Solution (SolutionRemoved, RemoveSolutionError); it asks neither
-                           consent nor may_write; and its unit tests
+                           consent nor may_write, and deletes the objects of its Images from
+                           the store once the removal is stored; and its unit tests
       reapply_removals.rs  reapply_removals: after a backup restore, what the Problems' use case
                            of that name does, for Solutions; and its unit tests
       say_it_addresses.rs  say_it_addresses: a Member says that a Solution already on the site
@@ -522,9 +533,14 @@ crates/api/src/
   images/                  the Images feature: the store pictures are kept in, the cleaner, a
                            Member adding and deleting an Image, a maintainer erasing one, and
                            the addresses an Image is fetched from; the upload's and the
-                           deletion's routes are merged into the Problems' in app.rs, since an
-                           Image hangs from one, and the addresses sit under /api/v1/images
-    mod.rs                 re-exports routes(), serving_routes(), the store's adapters, for
+                           deletion's routes are merged into the Problems' and into the
+                           Solutions' in app.rs, since an
+                           Image hangs from a post of either kind, and the addresses sit under
+                           /api/v1/images
+    mod.rs                 re-exports routes(), solution_routes(), serving_routes(), and for
+                           the reads of a Problem and of a Solution, images_of,
+                           ImageReadModel, ImageResponse and ImageAddingResponse; the store's
+                           adapters, for
                            `server` and the tests, and the cleaner, for `server` and the tests;
                            and for the Members feature's Avatar, MeasuredCleaner, the upload
                            log's judge_upload and log_upload, and avatar_change_cap_reached;
@@ -544,34 +560,51 @@ crates/api/src/
                            written to the store under fixed keys, then their rows through
                            sample_rows.rs; objects whose row is not there are deleted again
     http/
-      routes.rs            the handler (add_image), which reads the whole body before it judges
-                           anything, logs one line per upload (its outcome, the bytes in and
-                           out and the decode time, never the file's name nor the description),
-                           and its #[utoipa::path] annotation; the route's own body limit; and
+      routes.rs            the handlers add_image and add_solution_image, POST
+                           /api/v1/problems/{number}/images and
+                           /api/v1/solutions/{number}/images, which both hand the request to
+                           add_to(): it reads the whole body before it judges
+                           anything, runs the one use case and logs one line per upload (the
+                           kind of post, its outcome, the bytes in and
+                           out and the decode time, never the file's name nor the description);
+                           their #[utoipa::path] annotations; the routes' own body limit;
                            serving_routes(), GET /api/v1/images/{key}/1600.jpg and 400.jpg, a
-                           read that goes straight to image_seen_by, so a key with no row and an
-                           Image of a Hidden Problem to anyone but its poster are the same 404,
-                           then answers with the shared picture.rs; and the handler
-                           delete_image, POST /api/v1/problems/{number}/images/{key}/delete
+                           read that goes straight to the image_seen_by of the Problems feature
+                           and then of the Solutions', so a key with no row and an
+                           Image of a Hidden post to anyone but its poster are the same 404,
+                           then answers with the shared picture.rs; and the handlers
+                           delete_image and delete_solution_image, POST
+                           .../{number}/images/{key}/delete under each kind, which hand to
+                           delete_from()
       requests.rs          ImageForm, which only describes the multipart body in the contract
-      image_outcome.rs     where the browser is sent after an upload or a deletion: the
-                           Problem's page with its `aviso`, the
+      responses.rs         the response DTOs the reads of a Problem and of a Solution both
+                           carry (ImageResponse, named `Image` in the contract, and
+                           ImageAddingResponse, whether its poster may add one more and if not
+                           why, with its ImageAddingRefusalResponse)
+      image_outcome.rs     where the browser is sent after an upload or a deletion, by the
+                           PostPage of the post: its page with its `aviso`, the
                            form at /problemas/<number>-<slug>/foto with or without an `error`
                            (a cap's code carries its wait, as posting's does), and as the edit
-                           route answers a Blocked Member, a Hidden Problem or
-                           one that is not theirs
+                           route answers a Blocked Member, a Hidden post or
+                           one that is not theirs; a Solution's addresses and codes say
+                           `imagen` where a Problem's say `foto`
     infrastructure/
-      image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository: the
-                           add locks the Member's row, then the Problem's, so two uploads at once
+      image_repository.rs  PgImageRepository, the sqlx implementation of ImageRepository, over
+                           the one table problem_images, whose row names a Problem or a
+                           Solution: the
+                           add locks the Member's row, then the post's, so two uploads at once
                            cannot make four nor step over the Member's cap; a maintainer's erase
                            deletes the row by its key alone, in one statement; the cleanup reads
-                           the keys of problem_images and members.avatar_key
+                           the keys of problem_images, of both kinds, and members.avatar_key
       upload_log.rs        picture_uploads as the caps count it, the whole site's rows and one
                            Member's of one UploadKind (Image or Avatar): judge_upload and
                            log_upload, in the transaction that adds an Image or sets an Avatar,
                            and by queries.rs
-      queries.rs           image_upload_cap_reached, the read query the poster's Problem asks,
+      queries.rs           images_of, the Images of a post of either kind in upload order,
+                           which only its own read carries; image_upload_cap_reached, the read
+                           query the poster's Problem or Solution asks,
                            and avatar_change_cap_reached, which the Member's own read asks
+      read_models.rs       the struct images_of fills (ImageReadModel)
       image_key.rs         new_image_key(), 128 bits from the shared randomness.rs
       sample_rows.rs       the dev seed's rows, local only: add_sample_image and
                            set_sample_avatar, written straight to the tables as dev.sql writes
@@ -768,8 +801,8 @@ crates/api/src/
                            Solution, spelled as ADR 0018 says; and a Problem's address:
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full, with
-                           its ProblemImageResponses and, for its poster, ImageAddingResponse,
-                           whether one more may be added and if not why, its CategoryResponses
+                           the Images feature's ImageResponses and, for its poster, its
+                           ImageAddingResponse, its CategoryResponses
                            and its Tags, ProblemSummaryResponse, what every list shows of a
                            Problem, with the excerpt and no description,
                            ProblemListItemResponse for the list and search, a summary with its
@@ -804,8 +837,7 @@ crates/api/src/
                            fallback compares, which the search of Solutions takes too;
                            by_number, sitemap,
                            posted_by_member for a Public page, and count_posted_by_member, its
-                           total and whether any of it is Hidden; images_of, the Images of one
-                           Problem in upload order, which only its read carries;
+                           total and whether any of it is Hidden;
                            image_seen_by, whether a reader sees the Problem an Image hangs
                            from, which the Image's addresses answer by;
                            categories, the list in order; category_by_slug, the one a list
@@ -848,7 +880,7 @@ crates/api/src/
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem
       read_models.rs       the structs the read queries fill (ProblemReadModel,
-                           AddressedProblemReadModel, ProblemImageReadModel,
+                           AddressedProblemReadModel,
                            ProblemSitemapEntryReadModel, PostedByMemberCountReadModel,
                            ProblemSearchReadModel, CategoryReadModel,
                            FiledCategoryReadModel)
@@ -879,7 +911,9 @@ crates/api/src/
                            proposing_block_path, where a login on the way to proposing a Solution
                            lands, and solution_number_path, where one on the way to a Solution's
                            page does; solution_path and by_number, for a Report about
-                           a Solution; count_of_problem, how many Solutions a Problem's own read
+                           a Solution and for an Image of one; image_seen_by, whether an Image
+                           hangs from a Solution the reader sees; count_of_problem, how many
+                           Solutions a Problem's own read
                            says it has, and count_posted_by_member, how many a Member posted,
                            for the read of their Problems and their own; clean_up(); and, for
                            `server`, the commands of operator.rs
@@ -889,7 +923,8 @@ crates/api/src/
     operator.rs            what the `backend solution` commands run: SolutionToHide,
                            SolutionToRemove, AddressingToStop and solution_number_given(), which
                            read what the command was given; hide_solution_by_number(),
-                           unhide_solution_by_number(), remove_solution_by_number() and
+                           unhide_solution_by_number(), remove_solution_by_number(), which takes
+                           the store its Images' objects are deleted from, and
                            stop_addressing(), which run the use cases and log their own lines;
                            solution_removals_since(), list_solution_removals() and
                            reapply_solution_removals(), which write and read the list of
@@ -910,7 +945,8 @@ crates/api/src/
                            GET /api/v1/solutions, every visible one newest first, narrowed by
                            the `category` its Problems are filed under, which it finds through
                            the Problems feature's category_by_slug, read,
-                           one Solution by its number, search, GET /api/v1/solutions/search,
+                           one Solution by its number, with its Images and whether its poster
+                           may add one more, search, GET /api/v1/solutions/search,
                            which cleans the words and logs only that it ran, how many it
                            matched and whether it fell back, sitemap, the address and last
                            change of every visible one and the Categories whose list holds
@@ -935,7 +971,8 @@ crates/api/src/
                            the Member back to the first step;
                            RepositoryResponse; SolutionSummaryResponse, what a list shows of a
                            Solution, with the excerpt and no description; SolutionResponse for
-                           one in full, a summary and the AddressedProblemResponses;
+                           one in full, a summary, the AddressedProblemResponses and the Images
+                           feature's ImageResponses and ImageAddingResponse;
                            ProblemSolutionsResponse for a Problem's, each a
                            ProblemSolutionResponse, with the ProposingStateResponse of the Member
                            asking; PublicPageSolutionsResponse and PublicPageSolutionResponse
@@ -969,14 +1006,16 @@ crates/api/src/
                            for the Solution the Repository already is, judges the posting caps
                            against the Solutions and the records of Removed ones, and inserts
                            the Solution, unless the unique host and numeric id refuse it, and
-                           the statement; saying it, undoing it, and editing and removing the
+                           the statement; a removal deletes the rows of its Images too,
+                           answering their keys; saying it, undoing it, and editing and removing the
                            Solution lock its row too, and a hide and an unhide are one UPDATE; a
                            maintainer's removal locks its poster's row before it, as their
                            leaving does
       storage.rs           what both adapters share: lock_member() and failed()
       queries.rs           latest_public_check, the Member's latest check that found the Repository
                            public, by either path of a renamed one, which the second step shows
-                           and posts with; by_number, one Solution; list, every visible one
+                           and posts with; by_number, one Solution; image_seen_by, whether a
+                           reader sees the Solution an Image hangs from; list, every visible one
                            newest first, or those that address a visible Problem filed under a
                            Category, each once, and count, how many; categories_holding_a_solution,
                            the Categories whose list holds one, the sitemap's; sitemap, the

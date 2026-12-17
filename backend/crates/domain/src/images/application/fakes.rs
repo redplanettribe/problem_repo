@@ -14,7 +14,7 @@ use crate::images::{
 };
 use crate::members::application::RepositoryError;
 use crate::members::{AvatarKey, MemberId};
-use crate::problems::{CapsInForce, PostingCap, StoredPosts};
+use crate::problems::{CapsInForce, PostKind, PostNumber, PostingCap, StoredPosts};
 
 /// A cleaner that decodes nothing: it answers fixed versions, or the refusal it was told to,
 /// and counts the files it was handed.
@@ -66,9 +66,9 @@ impl Cleaner for FakeCleaner {
     }
 }
 
-/// A **Problem** as the fake of the repository keeps it.
+/// A post of either kind as the fake of the repository keeps it.
 #[derive(Debug, Clone, Default)]
-pub struct KeptProblem {
+pub struct KeptPost {
     pub posted_by: Option<MemberId>,
     pub hidden: bool,
     /// Its **Images**, in the order they were added.
@@ -77,11 +77,20 @@ pub struct KeptProblem {
     pub edited_at: Option<OffsetDateTime>,
 }
 
-/// The **Problems** and their **Images**, by number, and the log of uploads, kept in memory. It
-/// can be told to fail, to fail only when adding, and that another upload lands first.
+/// What the fake keys a post by: whether it is a **Solution**, then its number, so the
+/// **Problems** come first, in number order.
+type PostKey = (bool, i64);
+
+fn key_of(post: PostNumber) -> PostKey {
+    (post.kind == PostKind::Solution, post.number)
+}
+
+/// The posts of both kinds and their **Images**, each kind by number, and the one log of
+/// uploads, kept in memory. It can be told to fail, to fail only when adding, and that another
+/// upload lands first.
 #[derive(Default)]
 pub struct InMemoryImages {
-    problems: RefCell<BTreeMap<i64, KeptProblem>>,
+    posts: RefCell<BTreeMap<PostKey, KeptPost>>,
     /// Who uploaded each picture, `None` once they left, and when.
     uploads: RefCell<Vec<(Option<MemberId>, OffsetDateTime)>>,
     /// The **Avatars** **Members** have, which the cleanup asks for beside the **Images**.
@@ -94,13 +103,31 @@ pub struct InMemoryImages {
 impl InMemoryImages {
     /// Keeps a **Problem** numbered `number` posted by `posted_by`, holding `images`.
     pub fn with_problem(self, number: i64, posted_by: Option<MemberId>, images: usize) -> Self {
-        let images = (0..images).map(|seed| image(1000 + seed as u128)).collect();
-        let problem = KeptProblem {
+        self.with_post(PostNumber::problem(number), posted_by, 1000, images)
+    }
+
+    /// Keeps a **Solution** numbered `number` posted by `posted_by`, holding `images`, keyed
+    /// apart from those [`Self::with_problem`] gives a **Problem**.
+    pub fn with_solution(self, number: i64, posted_by: Option<MemberId>, images: usize) -> Self {
+        self.with_post(PostNumber::solution(number), posted_by, 2000, images)
+    }
+
+    fn with_post(
+        self,
+        post: PostNumber,
+        posted_by: Option<MemberId>,
+        first_key: u128,
+        images: usize,
+    ) -> Self {
+        let images = (0..images)
+            .map(|seed| image(first_key + seed as u128))
+            .collect();
+        let kept = KeptPost {
             posted_by,
             images,
-            ..KeptProblem::default()
+            ..KeptPost::default()
         };
-        self.problems.borrow_mut().insert(number, problem);
+        self.posts.borrow_mut().insert(key_of(post), kept);
         self
     }
 
@@ -118,8 +145,13 @@ impl InMemoryImages {
 
     /// Gives the **Problem** numbered `number` one more **Image**, keyed `key`.
     pub fn with_held_image(self, number: i64, key: ImageKey) -> Self {
-        if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
-            problem.images.push(NewImage { key, ..image(0) });
+        self.with_image_held_by(PostNumber::problem(number), key)
+    }
+
+    /// Gives `post` one more **Image**, keyed `key`.
+    pub fn with_image_held_by(self, post: PostNumber, key: ImageKey) -> Self {
+        if let Some(kept) = self.posts.borrow_mut().get_mut(&key_of(post)) {
+            kept.images.push(NewImage { key, ..image(0) });
         }
         self
     }
@@ -135,17 +167,23 @@ impl InMemoryImages {
         self.avatars.borrow().clone()
     }
 
-    /// The key of every **Image**, **Problem** by **Problem** in number order.
+    /// The key of every **Image**, the **Problems'** first, each kind post by post in number
+    /// order.
     pub fn image_keys(&self) -> Vec<ImageKey> {
-        let problems = self.problems.borrow();
-        let images = problems.values().flat_map(|problem| &problem.images);
+        let posts = self.posts.borrow();
+        let images = posts.values().flat_map(|kept| &kept.images);
         images.map(|image| image.key.clone()).collect()
     }
 
     /// Hides the **Problem** numbered `number`.
     pub fn hide(&self, number: i64) {
-        if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
-            problem.hidden = true;
+        self.hide_post(PostNumber::problem(number));
+    }
+
+    /// Hides `post`.
+    pub fn hide_post(&self, post: PostNumber) {
+        if let Some(kept) = self.posts.borrow_mut().get_mut(&key_of(post)) {
+            kept.hidden = true;
         }
     }
 
@@ -159,15 +197,20 @@ impl InMemoryImages {
         self.failing_to_add.set(true);
     }
 
-    /// Lets `image` land on the **Problem** between the check and the add, as another upload
-    /// at the same moment does.
+    /// Lets `image` land on the post between the check and the add, as another upload at the
+    /// same moment does.
     pub fn let_another_upload_land_first(&self, image: NewImage) {
         *self.landing_first.borrow_mut() = Some(image);
     }
 
     /// The **Problem** numbered `number`, as kept now.
-    pub fn problem(&self, number: i64) -> KeptProblem {
-        self.problems.borrow()[&number].clone()
+    pub fn problem(&self, number: i64) -> KeptPost {
+        self.post(PostNumber::problem(number))
+    }
+
+    /// `post`, as kept now.
+    pub fn post(&self, post: PostNumber) -> KeptPost {
+        self.posts.borrow()[&key_of(post)].clone()
     }
 
     /// Who uploaded each picture the log holds, and when.
@@ -196,31 +239,31 @@ impl InMemoryImages {
         .map_err(NotAdded::CapReached)
     }
 
-    fn judge(&self, number: i64, member_id: MemberId) -> Result<(), NotAdded> {
-        let problems = self.problems.borrow();
-        let problem = problems
-            .get(&number)
-            .filter(|problem| problem.posted_by == Some(member_id))
-            .ok_or(NotAdded::NoProblem)?;
-        judge_adding(problem.hidden, problem.images.len())
+    fn judge(&self, post: PostNumber, member_id: MemberId) -> Result<(), NotAdded> {
+        let posts = self.posts.borrow();
+        let kept = posts
+            .get(&key_of(post))
+            .filter(|kept| kept.posted_by == Some(member_id))
+            .ok_or(NotAdded::NoPost)?;
+        judge_adding(kept.hidden, kept.images.len())
     }
 }
 
 impl ImageRepository for InMemoryImages {
     async fn may_add(
         &self,
-        number: i64,
+        post: PostNumber,
         member_id: MemberId,
     ) -> Result<Result<(), NotAdded>, RepositoryError> {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        Ok(self.judge(number, member_id))
+        Ok(self.judge(post, member_id))
     }
 
     async fn add(
         &self,
-        number: i64,
+        post: PostNumber,
         added_by: MemberId,
         image: &NewImage,
         added_at: OffsetDateTime,
@@ -230,20 +273,20 @@ impl ImageRepository for InMemoryImages {
             return Err(RepositoryError);
         }
         if let Some(first) = self.landing_first.borrow_mut().take()
-            && let Some(problem) = self.problems.borrow_mut().get_mut(&number)
+            && let Some(kept) = self.posts.borrow_mut().get_mut(&key_of(post))
         {
-            problem.images.push(first);
+            kept.images.push(first);
         }
-        if let Err(refused) = self.judge(number, added_by) {
+        if let Err(refused) = self.judge(post, added_by) {
             return Ok(Err(refused));
         }
         let fills_site_cap = match self.judge_caps(added_by, caps) {
             Ok(fills_site_cap) => fills_site_cap,
             Err(refused) => return Ok(Err(refused)),
         };
-        if let Some(problem) = self.problems.borrow_mut().get_mut(&number) {
-            problem.images.push(image.clone());
-            problem.edited_at = Some(added_at);
+        if let Some(kept) = self.posts.borrow_mut().get_mut(&key_of(post)) {
+            kept.images.push(image.clone());
+            kept.edited_at = Some(added_at);
         }
         self.uploads.borrow_mut().push((Some(added_by), added_at));
         Ok(Ok(fills_site_cap))
@@ -251,7 +294,7 @@ impl ImageRepository for InMemoryImages {
 
     async fn delete(
         &self,
-        number: i64,
+        post: PostNumber,
         key: &ImageKey,
         member_id: MemberId,
         deleted_at: OffsetDateTime,
@@ -259,18 +302,18 @@ impl ImageRepository for InMemoryImages {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        let mut problems = self.problems.borrow_mut();
-        let Some(problem) = problems
-            .get_mut(&number)
-            .filter(|problem| problem.posted_by == Some(member_id))
+        let mut posts = self.posts.borrow_mut();
+        let Some(kept) = posts
+            .get_mut(&key_of(post))
+            .filter(|kept| kept.posted_by == Some(member_id))
         else {
             return Ok(false);
         };
-        let Some(at) = problem.images.iter().position(|image| image.key == *key) else {
+        let Some(at) = kept.images.iter().position(|image| image.key == *key) else {
             return Ok(false);
         };
-        problem.images.remove(at);
-        problem.edited_at = Some(deleted_at);
+        kept.images.remove(at);
+        kept.edited_at = Some(deleted_at);
         Ok(true)
     }
 
@@ -278,9 +321,13 @@ impl ImageRepository for InMemoryImages {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        for (number, problem) in self.problems.borrow_mut().iter_mut() {
-            if let Some(at) = problem.images.iter().position(|image| image.key == *key) {
-                problem.images.remove(at);
+        // Only a Problem's, as the port says until a maintainer's erase reaches both kinds.
+        for ((is_solution, number), kept) in self.posts.borrow_mut().iter_mut() {
+            if *is_solution {
+                continue;
+            }
+            if let Some(at) = kept.images.iter().position(|image| image.key == *key) {
+                kept.images.remove(at);
                 return Ok(Some(*number));
             }
         }
@@ -305,12 +352,11 @@ impl ImageRepository for InMemoryImages {
             return Err(RepositoryError);
         }
         let mut dropped = DroppedPictures::default();
-        for problem in self.problems.borrow_mut().values_mut() {
-            let held = problem.images.len();
-            problem
-                .images
+        for kept in self.posts.borrow_mut().values_mut() {
+            let held = kept.images.len();
+            kept.images
                 .retain(|image| !missing.images.contains(&image.key));
-            dropped.images += held - problem.images.len();
+            dropped.images += held - kept.images.len();
         }
         let mut avatars = self.avatars.borrow_mut();
         let held = avatars.len();

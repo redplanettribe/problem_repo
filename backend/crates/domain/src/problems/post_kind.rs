@@ -51,6 +51,36 @@ impl PostId {
     }
 }
 
+/// Which post an address names, of whichever kind: its kind and the public number that kind
+/// gave it (ADR 0018), as a feature that hangs from a post by its address, as an **Image** does,
+/// is asked for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PostNumber {
+    pub kind: PostKind,
+    /// Its public number among the posts of its kind.
+    pub number: i64,
+}
+
+impl PostNumber {
+    /// The **Problem** numbered `number`.
+    #[must_use]
+    pub const fn problem(number: i64) -> Self {
+        Self {
+            kind: PostKind::Problem,
+            number,
+        }
+    }
+
+    /// The **Solution** numbered `number`.
+    #[must_use]
+    pub const fn solution(number: i64) -> Self {
+        Self {
+            kind: PostKind::Solution,
+            number,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

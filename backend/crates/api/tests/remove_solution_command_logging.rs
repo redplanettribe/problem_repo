@@ -60,7 +60,9 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
     let addressing = AddressingToStop::read("1", "2").unwrap();
     stop_addressing(&pool, &addressing).await.unwrap();
     let solution = SolutionToRemove::read("1", "personal-data").unwrap();
-    remove_solution_by_number(&pool, &solution).await.unwrap();
+    remove_solution_by_number(&pool, &common::empty_store(), &solution)
+        .await
+        .unwrap();
     let since = solution_removals_since("2000-01-01").unwrap();
     let list = list_solution_removals(&pool, since).await.unwrap();
     let both = format!("{list}solution 2 2026-12-02T11:30:00Z\n");
@@ -102,6 +104,7 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
                 "reason": "personal-data",
                 "statements": 1,
                 "reports": 1,
+                "images": 0,
             }),
             json!({
                 "message": "the removals of Solutions are applied again",

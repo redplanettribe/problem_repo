@@ -405,7 +405,9 @@ async fn a_removed_solution_is_in_no_list(pool: PgPool) {
     store_a_catalogue(&pool).await;
 
     let solution = SolutionToRemove::read("3", "spam").unwrap();
-    remove_solution_by_number(&pool, &solution).await.unwrap();
+    remove_solution_by_number(&pool, &common::empty_store(), &solution)
+        .await
+        .unwrap();
 
     let whole = list(&pool, "").await;
     assert!(!names(&whole).contains(&"Quito a pie"));

@@ -1,11 +1,12 @@
 use time::OffsetDateTime;
 
 use super::ports::{RemovedSolution, SolutionRemoving, SolutionRepository};
+use crate::images::application::{ObjectStore, delete_objects};
 use crate::members::application::RepositoryError;
 use crate::problems::Remover;
 
 /// What became of a removal that was not refused.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionRemoved {
     /// The **Solution** was erased, and this went with it.
     Removed(RemovedSolution),
@@ -36,6 +37,10 @@ pub enum RemoveSolutionError {
 /// a number never assigned from then on (ADR 0018), and its **Repository** may be posted again at
 /// once, as a new **Solution**.
 ///
+/// Its **Images** go with it, as a **Problem's** do with theirs: their rows in the same step,
+/// then, once it is done, their objects, as [`delete_objects`] deletes them, so a store that
+/// fails fails nothing and leaves them to the hourly cleanup.
+///
 /// The **Member** it is **posted by** removes it whatever it addresses, **Hidden** or not. As for
 /// a **Problem**, neither their consent to the **Privacy notice** in force nor `may_write` is
 /// asked: removing only takes content off the site, so a **Blocked** Member and one on an older
@@ -45,14 +50,20 @@ pub enum RemoveSolutionError {
 ///
 /// [`RemoveSolutionError`]: no **Solution** this remover may remove has the number, the Member
 /// left the site meanwhile, or storage failed.
-pub async fn remove_solution<S: SolutionRepository>(
+pub async fn remove_solution<S: SolutionRepository, O: ObjectStore>(
     solutions: &S,
+    store: &O,
     number: i64,
     remover: Remover,
     now: OffsetDateTime,
 ) -> Result<SolutionRemoved, RemoveSolutionError> {
     match solutions.remove(number, remover, now).await? {
-        SolutionRemoving::Removed(removed) => Ok(SolutionRemoved::Removed(removed)),
+        SolutionRemoving::Removed(removed) => {
+            for key in &removed.images {
+                delete_objects(store, key).await;
+            }
+            Ok(SolutionRemoved::Removed(removed))
+        }
         SolutionRemoving::AlreadyRemoved => Ok(SolutionRemoved::AlreadyRemoved),
         SolutionRemoving::NoSolution => Err(RemoveSolutionError::NoSolution),
         SolutionRemoving::NoMember => Err(RemoveSolutionError::NoMember),
@@ -73,6 +84,8 @@ mod tests {
     use super::super::fakes::{InMemorySolutions, a_solution_by};
     use super::super::ports::SolutionPosting;
     use super::*;
+    use crate::images::ImageKey;
+    use crate::images::application::fakes::InMemoryStore;
     use crate::members::MemberId;
     use crate::members::application::fakes::{NOW, member};
     use crate::problems::{PostKind, PostingCaps, RemovalRecord};
@@ -97,14 +110,87 @@ mod tests {
         solutions: &InMemorySolutions,
         remover: Remover,
     ) -> Result<SolutionRemoved, RemoveSolutionError> {
-        block_on(remove_solution(solutions, 1, remover, NOW))
+        remove_with(solutions, &InMemoryStore::default(), remover)
+    }
+
+    fn remove_with(
+        solutions: &InMemorySolutions,
+        store: &InMemoryStore,
+        remover: Remover,
+    ) -> Result<SolutionRemoved, RemoveSolutionError> {
+        block_on(remove_solution(solutions, store, 1, remover, NOW))
+    }
+
+    /// The key of an **Image**, written from `bits`.
+    fn key(bits: u128) -> ImageKey {
+        ImageKey::from_bits(bits)
+    }
+
+    /// Ana's **Solution** with the **Images** keyed 1 and 2, and a store holding the two objects
+    /// of each and those of the **Image** keyed 3, which is another post's.
+    fn solution_with_images() -> (InMemorySolutions, InMemoryStore) {
+        let solutions = anas_solution().with_image(key(1)).with_image(key(2));
+        let store = InMemoryStore::default();
+        for bits in 1..=3 {
+            block_on(store.put(&key(bits).large_object(), b"large".to_vec())).unwrap();
+            block_on(store.put(&key(bits).small_object(), b"small".to_vec())).unwrap();
+        }
+        (solutions, store)
+    }
+
+    /// The two objects of the **Image** keyed 3, in the store's order.
+    fn objects_of_the_other() -> Vec<String> {
+        vec![key(3).large_object(), key(3).small_object()]
     }
 
     fn removed(statements: u64, reports: u64) -> Result<SolutionRemoved, RemoveSolutionError> {
         Ok(SolutionRemoved::Removed(RemovedSolution {
             statements,
             reports,
+            images: vec![],
         }))
+    }
+
+    #[test]
+    fn removing_a_solution_deletes_the_objects_of_its_images_and_no_other() {
+        for remover in [
+            Remover::Poster(ana()),
+            Remover::Maintainer(ReportReason::Other),
+        ] {
+            let (solutions, store) = solution_with_images();
+
+            let removal = remove_with(&solutions, &store, remover);
+
+            let Ok(SolutionRemoved::Removed(removed)) = removal else {
+                panic!("{removal:?}");
+            };
+            assert_eq!(removed.images, [key(1), key(2)]);
+            assert_eq!(store.keys(), objects_of_the_other());
+        }
+    }
+
+    #[test]
+    fn a_removal_that_is_refused_leaves_the_objects() {
+        let (solutions, store) = solution_with_images();
+
+        let refused = remove_with(&solutions, &store, Remover::Poster(beto()));
+
+        assert_eq!(refused, Err(RemoveSolutionError::NoSolution));
+        assert_eq!(store.keys().len(), 6);
+    }
+
+    #[test]
+    fn a_store_that_fails_does_not_fail_the_removal() {
+        let (solutions, store) = solution_with_images();
+        store.fail();
+
+        let removal = remove_with(&solutions, &store, Remover::Poster(ana()));
+
+        assert!(
+            matches!(removal, Ok(SolutionRemoved::Removed(_))),
+            "{removal:?}"
+        );
+        assert_eq!(solutions.solutions(), []);
     }
 
     /// The record of Ana's **Solution**, removed by `remover` at [`NOW`], not **Hidden**.

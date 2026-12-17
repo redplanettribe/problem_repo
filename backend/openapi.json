@@ -197,8 +197,8 @@
         "tags": [
           "images"
         ],
-        "summary": "An Image of a Problem, at most 1600 pixels on its longest side: the version a Problem's page\nshows.",
-        "description": "Anyone may fetch it whose eyes the Problem is for: an Image of a Hidden Problem answers only\nto the Member who posted it, logged in. A key no Image has (it never had one, or the Image\nwas deleted, its Problem Removed) and an Image someone may not see answer the same `404`,\nas an address the API does not have does. Every Image is answered as `image/jpeg`,\n`nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks\nagain on each use, so an Image whose Problem is Hidden, or that is deleted, stops showing at once, and a copy it still\nholds is answered `304` once the Problem is found visible. A store that fails, or lacks the\nobject its row names, is the site's failure, `503`.",
+        "summary": "An Image of a Problem or of a Solution, at most 1600 pixels on its longest side: the version\nits post's page shows.",
+        "description": "Anyone may fetch it whose eyes the post is for: an Image of a Hidden Problem or Solution\nanswers only to the Member who posted it, logged in. A key no Image has (it never had one,\nor the Image was deleted, its post Removed) and an Image someone may not see answer the same\n`404`, as an address the API does not have does. Every Image is answered as `image/jpeg`,\n`nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks\nagain on each use, so an Image whose post is Hidden, or that is deleted, stops showing at\nonce, and a copy it still holds is answered `304` once the post is found visible. A store\nthat fails, or lacks the object its row names, is the site's failure, `503`.",
         "operationId": "getLargeImage",
         "parameters": [
           {
@@ -333,7 +333,7 @@
         "tags": [
           "images"
         ],
-        "summary": "An Image of a Problem, at most 400 pixels on its longest side.",
+        "summary": "An Image of a Problem or of a Solution, at most 400 pixels on its longest side.",
         "description": "Answered as the 1600 pixel version is, to the same readers, with an `ETag` of its own.",
         "operationId": "getSmallImage",
         "parameters": [
@@ -1819,7 +1819,7 @@
           "images"
         ],
         "summary": "The logged-in Member who posted a Problem adds an Image to it, then the browser is sent to\nits page.",
-        "description": "The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so\nevery answer but a malformed or cross-site request is a `303`. The whole body is read before\nanything is judged. The file is told from its bytes, never from its name or declared type: a\nJPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a\nJPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks\nrun in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the\nnumber: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.\nIt already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.\nThe description is over 200 characters: the form with `error=descripcion-larga`. The file\nweighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):\n`error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being\ncleaned at once: `error=ocupado`. An Image added marks the Problem edited and is answered\nwith its page, `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload\nholds its outcome, the sizes in and out and the time the decode took, never the file's name\nnor the description.",
+        "description": "The form at `/problemas/<number>-<slug>/foto` posts here, as a plain HTML multipart form, so\nevery answer but a malformed or cross-site request is a `303`. The whole body is read before\nanything is judged. The file is told from its bytes, never from its name or declared type: a\nJPEG, a PNG or a WebP of at most 8 MB and 50 megapixels, kept only as a copy re-drawn as a\nJPEG at most 1600 and at most 400 pixels on its longest side, with no metadata. The checks\nrun in this order, and the first that fails answers; nothing is stored on any refusal.\nNobody is logged in: `Location` is `/entrar?destino=problema-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/problemas/<number>-<slug>/editar?error=bloqueado`. No Problem this Member posted has the\nnumber: `/problemas/<number>`. The Problem is Hidden: its page with `error=edicion-oculto`.\nIt already holds three Images: the form, `/problemas/<number>-<slug>/foto`, which says so.\nThe description is over 200 characters: the form with `error=descripcion-larga`. The file\nweighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):\n`error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being\ncleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added\nto Problems and to Solutions together: the form with `error=limite-sitio`, or\n`error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the\nProblem edited and is answered with its page,\n`/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its\noutcome, the sizes in and out and the time the decode took, never the file's name nor the\ndescription.",
         "operationId": "addImage",
         "parameters": [
           {
@@ -3063,7 +3063,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One Solution in full, with the Problems it addresses that anyone can see, each with its count\nof Votes, in the order it was said of each, and how many they are. Who said it is never sent.",
+        "summary": "One Solution in full, with the Problems it addresses that anyone can see, each with its count\nof Votes, in the order it was said of each, and how many they are. Who said it is never sent.\nIts Images come in upload order, and, for the Member it was posted by, whether they may add\none more and if not why, as the read of a Problem says it: it is Hidden, it already holds\nthree, or an upload cap is reached, the whole site's or theirs, which counts the Images they\nadded to Problems and to Solutions together.",
         "description": "A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to\nanyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left\nout, for the Member who posted it too.",
         "operationId": "readSolution",
         "parameters": [
@@ -3182,6 +3182,177 @@
           },
           "404": {
             "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/{number}/images": {
+      "post": {
+        "tags": [
+          "images"
+        ],
+        "summary": "The logged-in Member who posted a Solution adds an Image to it, then the browser is sent to\nits page.",
+        "description": "The form at `/soluciones/<number>-<slug>/imagen` posts here, as a plain HTML multipart form,\nand it is read, judged and kept exactly as an Image added to a Problem is: the same file\nrules, the same checks in the same order, at most three Images, and the same caps, which\ncount the Images a Member adds to Problems and to Solutions together. Only the pages differ.\nNobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent\nis to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,\n`/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the\nnumber: `/soluciones/<number>`. The Solution is Hidden: its page with\n`error=edicion-oculto`. It already holds three Images: the form,\n`/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the\n`error` an Image added to a Problem is refused with. An Image added marks the Solution\nedited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.",
+        "operationId": "addSolutionImage",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "303": {
+            "description": "The Image was added, and `Location` is the Solution's page with `aviso=imagen-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Solution's page with an `error`, the form with or without an `error`, or `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not a multipart form, breaks before its file, or has no file",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/solutions/{number}/images/{key}/delete": {
+      "post": {
+        "tags": [
+          "images"
+        ],
+        "summary": "The logged-in Member who posted a Solution deletes one of its Images, then the browser is\nsent to its page.",
+        "description": "The confirmation page at `/soluciones/<number>-<slug>/imagen/<key>/eliminar` posts here, and\nit is answered as the deletion of a Problem's Image is: the Member deletes whether they are\nBlocked or not, and whether the Solution is Hidden or not; the Image is gone from the\nSolution's read, both its addresses answer `404` at once, its two objects are deleted from\nthe store, and the Solution is marked edited. Answers\n`/soluciones/<number>-<slug>?aviso=imagen-eliminada`. Nobody is logged in:\n`/entrar?destino=solucion-<number>`. No Image of a Solution this Member posted has the key,\nas when the button is pressed twice, or when the key is an Image of a Problem:\n`/soluciones/<number>`.",
+        "operationId": "deleteSolutionImage",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "description": "The Solution's public number, from 1",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The Image's key: 32 lowercase hexadecimal digits",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "The Image was deleted, and `Location` is the Solution's page with `aviso=imagen-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The page of the site to show next"
+              }
+            }
+          },
+          "403": {
+            "description": "The request did not come from the site itself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The number is not one a Solution could have, or the key not one an Image could have",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3538,9 +3709,46 @@
           }
         }
       },
+      "Image": {
+        "type": "object",
+        "description": "An **Image** of a Problem or of a Solution: a picture its poster added, kept as a JPEG at most\n1600 pixels on its longest side, and at most 400 for lists.",
+        "required": [
+          "key",
+          "description",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What its poster said it shows, for whoever cannot see it: one line of at most 200\ncharacters; null when they said nothing, and the page gives its own alt text."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its height, in pixels.",
+            "maximum": 1600,
+            "minimum": 1
+          },
+          "key": {
+            "type": "string",
+            "description": "32 lowercase hexadecimal digits, which its address carries; never changed."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The width of the 1600 px version, in pixels, so the page keeps its place as it loads.",
+            "maximum": 1600,
+            "minimum": 1
+          }
+        }
+      },
       "ImageAdding": {
         "type": "object",
-        "description": "Whether the **Member** a Problem was posted by may add one more **Image** to it now. The\nrefusal is null when they may.",
+        "description": "Whether the **Member** a Problem or a Solution was posted by may add one more **Image** to it\nnow. The refusal is null when they may.",
         "required": [
           "refusal",
           "wait"
@@ -3572,7 +3780,7 @@
       },
       "ImageAddingRefusal": {
         "type": "string",
-        "description": "Why one more **Image** would be refused now. The Problem's own reasons come before the\ncaps, and the whole site's cap before the Member's.",
+        "description": "Why one more **Image** would be refused now. The post's own reasons come before the caps,\nand the whole site's cap before the Member's.",
         "enum": [
           "hidden",
           "three",
@@ -4084,7 +4292,7 @@
           "images": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ProblemImage"
+              "$ref": "#/components/schemas/Image"
             },
             "description": "Its **Images**, at most 3, in upload order: the time each was added, then its key."
           },
@@ -4207,43 +4415,6 @@
           "title": {
             "type": "string",
             "description": "\"¿Cuál es el Problema?\": required, at most 120 characters once cleaned."
-          }
-        }
-      },
-      "ProblemImage": {
-        "type": "object",
-        "description": "An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels\non its longest side, and at most 400 for lists.",
-        "required": [
-          "key",
-          "description",
-          "width",
-          "height"
-        ],
-        "properties": {
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "What its poster said it shows, for whoever cannot see it: one line of at most 200\ncharacters; null when they said nothing, and the page gives its own alt text."
-          },
-          "height": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Its height, in pixels.",
-            "maximum": 1600,
-            "minimum": 1
-          },
-          "key": {
-            "type": "string",
-            "description": "32 lowercase hexadecimal digits, which its address carries; never changed."
-          },
-          "width": {
-            "type": "integer",
-            "format": "int64",
-            "description": "The width of the 1600 px version, in pixels, so the page keeps its place as it loads.",
-            "maximum": 1600,
-            "minimum": 1
           }
         }
       },
@@ -4819,7 +4990,9 @@
               "hidden",
               "editedAt",
               "problems",
-              "problemCount"
+              "problemCount",
+              "images",
+              "imageAdding"
             ],
             "properties": {
               "description": {
@@ -4837,6 +5010,24 @@
               "hidden": {
                 "type": "boolean",
                 "description": "Whether a maintainer hid it. Only the Member it was posted by reads a **Hidden**\nSolution, so only they are ever sent `true`; why it was hidden is never sent."
+              },
+              "imageAdding": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ImageAdding",
+                    "description": "Whether the logged-in **Member** asking may add one more **Image**, and if not why; null\nfor anyone but the Member it was posted by."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "images": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Image"
+                },
+                "description": "Its **Images**, at most 3, in upload order: the time each was added, then its key."
               },
               "postedByMe": {
                 "type": "boolean",

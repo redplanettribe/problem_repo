@@ -4,29 +4,30 @@ use super::ports::{ImageRepository, ObjectStore};
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::problems::PostNumber;
 
 /// Why an **Image** was not deleted. Nothing changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DeleteImageError {
-    /// No **Image** has the key on a **Problem** with the number that the **Member** posted:
-    /// someone else's, one posted by nobody, or one already deleted, as when "Sí, eliminar" is
-    /// pressed twice.
-    #[error("no Image of a Problem the Member posted has that key")]
+    /// No **Image** has the key on a post of the kind with the number that the **Member**
+    /// posted: someone else's, one posted by nobody, or one already deleted, as when
+    /// "Sí, eliminar" is pressed twice.
+    #[error("no Image of a post the Member posted has that key")]
     NoImage,
     /// Storage of the rows failed.
     #[error(transparent)]
     Repository(#[from] RepositoryError),
 }
 
-/// The **Member** `member_id` deletes the **Image** keyed `key` from the **Problem** numbered
-/// `number`, at `now` (spec #281, "Who may do what"). There is no undo.
+/// The **Member** `member_id` deletes the **Image** keyed `key` from `post`, a **Problem** or a
+/// **Solution**, at `now` (spec #281, "Who may do what"). There is no undo.
 ///
-/// Only the **Member** the **Problem** is posted by may, **Hidden** or not. Neither their
+/// Only the **Member** the post is posted by may, **Hidden** or not. Neither their
 /// consent to the **Privacy notice** in force nor `may_write` is asked: deleting only takes
 /// content off the site, so a **Blocked** Member deletes too (ADR 0020), as they remove a
-/// Problem. A Problem posted by nobody keeps its **Images**.
+/// post. A post that is posted by nobody keeps its **Images**.
 ///
-/// In the order ADR 0024 fixed: the row goes first, with the **Problem's** edit mark set in the
+/// In the order ADR 0024 fixed: the row goes first, with the post's edit mark set in the
 /// same step, then the two objects, as [`delete_objects`] deletes them. The upload log keeps the
 /// upload, so a deleted **Image** still counts toward the caps.
 ///
@@ -37,7 +38,7 @@ pub enum DeleteImageError {
 pub async fn delete_image<I, S>(
     images: &I,
     store: &S,
-    number: i64,
+    post: PostNumber,
     key: &ImageKey,
     member_id: MemberId,
     now: OffsetDateTime,
@@ -46,7 +47,7 @@ where
     I: ImageRepository,
     S: ObjectStore,
 {
-    if !images.delete(number, key, member_id, now).await? {
+    if !images.delete(post, key, member_id, now).await? {
         return Err(DeleteImageError::NoImage);
     }
     delete_objects(store, key).await;
@@ -112,7 +113,14 @@ mod tests {
         member_id: MemberId,
         key: &ImageKey,
     ) -> Result<(), DeleteImageError> {
-        block_on(delete_image(images, store, 1, key, member_id, later()))
+        block_on(delete_image(
+            images,
+            store,
+            PostNumber::problem(1),
+            key,
+            member_id,
+            later(),
+        ))
     }
 
     fn keys_held(images: &InMemoryImages) -> Vec<ImageKey> {
@@ -202,6 +210,50 @@ mod tests {
 
         assert_eq!(refused, Err(DeleteImageError::NoImage));
         assert_eq!(images.problem(1).edited_at, None);
+    }
+
+    #[test]
+    fn the_poster_deletes_an_image_of_their_solution_and_the_problem_of_its_number_keeps_its_own() {
+        let (images, store) = problem_of(Some(beto()));
+        let images = images.with_solution(1, Some(beto()), 1);
+        let of_the_solution = images.post(PostNumber::solution(1)).images[0].key.clone();
+        block_on(store.put(&of_the_solution.large_object(), b"large".to_vec())).unwrap();
+        block_on(store.put(&of_the_solution.small_object(), b"small".to_vec())).unwrap();
+        let solution = PostNumber::solution(1);
+
+        let someone_elses = block_on(delete_image(
+            &images,
+            &store,
+            solution,
+            &of_the_solution,
+            ana(),
+            later(),
+        ));
+        let a_problems_key = block_on(delete_image(
+            &images,
+            &store,
+            solution,
+            &first_key(),
+            beto(),
+            later(),
+        ));
+        let deleted = block_on(delete_image(
+            &images,
+            &store,
+            solution,
+            &of_the_solution,
+            beto(),
+            later(),
+        ));
+
+        assert_eq!(someone_elses, Err(DeleteImageError::NoImage));
+        assert_eq!(a_problems_key, Err(DeleteImageError::NoImage));
+        assert_eq!(deleted, Ok(()));
+        assert_eq!(images.post(solution).images, []);
+        assert_eq!(images.post(solution).edited_at, Some(later()));
+        assert_eq!(keys_held(&images), [first_key(), second_key()]);
+        assert_eq!(images.problem(1).edited_at, None);
+        assert_eq!(store.keys().len(), 4);
     }
 
     #[test]

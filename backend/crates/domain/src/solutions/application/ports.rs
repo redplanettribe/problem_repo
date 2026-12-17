@@ -1,6 +1,7 @@
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
@@ -273,17 +274,20 @@ pub enum SolutionState {
 }
 
 /// What went with a **Solution** that was removed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedSolution {
     /// How many statements said that it addresses a **Problem**, a **Hidden** one included,
     /// deleted with it whoever made them.
     pub statements: u64,
     /// How many **Reports** were about it, deleted with it.
     pub reports: u64,
+    /// The keys of the **Images** it held, whose rows were deleted with it and whose objects
+    /// are deleted next.
+    pub images: Vec<ImageKey>,
 }
 
 /// What became of a removal handed to [`SolutionRepository::remove`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionRemoving {
     /// The **Solution** was deleted with its statements and **Reports**, and its record stored.
     Removed(RemovedSolution),
@@ -356,8 +360,9 @@ pub trait SolutionRepository {
     async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 
     /// Erases the **Solution** numbered `number`, if `remover` may remove it, at `removed_at` (ADR
-    /// 0022): its row, every statement that it addresses a **Problem**, whoever made it, and its
-    /// **Reports** are deleted and its record, as
+    /// 0022): its row, every statement that it addresses a **Problem**, whoever made it, its
+    /// **Reports** and the rows of its **Images**, whose keys it answers, are deleted and its
+    /// record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one step,
     /// so the number is never reused and nothing of its content is left. The record does not hold
     /// its **Repository**, which may be posted again at once.

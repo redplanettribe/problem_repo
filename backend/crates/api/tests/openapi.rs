@@ -116,6 +116,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/edit",
+            "/api/v1/solutions/{number}/images",
+            "/api/v1/solutions/{number}/images/{key}/delete",
             "/api/v1/solutions/{number}/remove",
             "/api/v1/solutions/{number}/reports",
         ]
@@ -490,6 +492,20 @@ fn editing_a_solution_takes_its_text_without_the_repository_and_answers_with_a_r
 }
 
 #[test]
+fn adding_an_image_to_a_solution_is_described_as_adding_one_to_a_problem_is() {
+    let document = document();
+    let to_a_problem = &document["paths"]["/api/v1/problems/{number}/images"]["post"];
+    let to_a_solution = &document["paths"]["/api/v1/solutions/{number}/images"]["post"];
+
+    assert_eq!(to_a_solution["operationId"], "addSolutionImage");
+    assert_eq!(to_a_solution["requestBody"], to_a_problem["requestBody"]);
+    assert_eq!(to_a_solution["security"], to_a_problem["security"]);
+    for status in ["303", "400", "403", "404", "500"] {
+        assert!(to_a_solution["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
 fn adding_an_image_takes_a_multipart_form_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let add = &document["paths"]["/api/v1/problems/{number}/images"]["post"];
@@ -575,19 +591,30 @@ fn the_image_form_is_an_optional_description_of_200_characters_then_a_required_f
 }
 
 #[test]
-fn the_read_of_one_problem_carries_its_images_and_whether_its_poster_may_add_one() {
+fn the_read_of_one_post_of_either_kind_carries_its_images_and_whether_its_poster_may_add_one() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    let problem = &schemas["Problem"];
-    let required = problem["required"].as_array().unwrap();
+    // The Solution's is an `allOf` of its summary and what its own page adds.
+    for (kind, post) in [
+        ("Problem", &schemas["Problem"]),
+        ("Solution", &schemas["Solution"]["allOf"][1]),
+    ] {
+        let required = post["required"].as_array().unwrap();
 
-    assert_eq!(
-        problem["properties"]["images"]["items"],
-        json!({ "$ref": "#/components/schemas/ProblemImage" })
-    );
-    assert!(required.contains(&json!("images")));
-    assert!(required.contains(&json!("imageAdding")));
-    let image = &schemas["ProblemImage"];
+        assert_eq!(
+            post["properties"]["images"]["items"],
+            json!({ "$ref": "#/components/schemas/Image" }),
+            "{kind}"
+        );
+        assert!(required.contains(&json!("images")), "{kind}");
+        assert!(required.contains(&json!("imageAdding")), "{kind}");
+        assert_eq!(
+            post["properties"]["imageAdding"]["oneOf"][0]["$ref"],
+            "#/components/schemas/ImageAdding",
+            "{kind}"
+        );
+    }
+    let image = &schemas["Image"];
     assert_eq!(
         image["required"],
         json!(["key", "description", "width", "height"])
@@ -655,26 +682,33 @@ fn the_read_of_one_post_counts_those_of_the_other_kind_and_no_list_does() {
 #[test]
 fn deleting_an_image_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
-    let delete = &document["paths"]["/api/v1/problems/{number}/images/{key}/delete"]["post"];
+    for (kind, operation) in [
+        ("problems", "deleteImage"),
+        ("solutions", "deleteSolutionImage"),
+    ] {
+        let path = format!("/api/v1/{kind}/{{number}}/images/{{key}}/delete");
+        let delete = &document["paths"][&path]["post"];
 
-    // "Sí, eliminar" posts a form with no fields, so no body is read, as for removing.
-    assert!(delete["requestBody"].is_null());
-    // A logged-out browser is sent to log in, so the cookie is not required.
-    assert_eq!(delete["security"], json!([{}, { "sessionCookie": [] }]));
-    let parameters: Vec<(&str, &str)> = delete["parameters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|parameter| {
-            (
-                parameter["name"].as_str().unwrap(),
-                parameter["in"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(parameters, [("number", "path"), ("key", "path")]);
-    for status in ["303", "403", "404", "500"] {
-        assert!(delete["responses"][status].is_object(), "{status}");
+        assert_eq!(delete["operationId"], operation);
+        // "Sí, eliminar" posts a form with no fields, so no body is read, as for removing.
+        assert!(delete["requestBody"].is_null(), "{kind}");
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(delete["security"], json!([{}, { "sessionCookie": [] }]));
+        let parameters: Vec<(&str, &str)> = delete["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter["name"].as_str().unwrap(),
+                    parameter["in"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(parameters, [("number", "path"), ("key", "path")], "{kind}");
+        for status in ["303", "403", "404", "500"] {
+            assert!(delete["responses"][status].is_object(), "{kind}: {status}");
+        }
     }
 }
 

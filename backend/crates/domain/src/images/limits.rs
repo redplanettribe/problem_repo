@@ -24,8 +24,8 @@ pub const IMAGE_SMALL_SIDE: u32 = 400;
 /// The side of the square an **Avatar** is kept as.
 pub const AVATAR_SIDE: u32 = 256;
 
-/// The most **Images** a **Problem** holds at once; a fourth waits until one is deleted.
-pub const IMAGES_PER_PROBLEM_MAX: usize = 3;
+/// The most **Images** a post of either kind holds at once; a fourth waits until one is deleted.
+pub const IMAGES_PER_POST_MAX: usize = 3;
 
 /// The caps on adding **Images** (spec #281, "Caps"; ADR 0019): a **Member** adds 10 a day,
 /// or 3 on their first day; the whole site takes 100 uploads an hour and 300 a day, **Images**

@@ -430,7 +430,9 @@ async fn a_removed_solution_is_found_by_nobody(pool: PgPool) {
         .await;
 
     let solution = SolutionToRemove::read("1", "spam").unwrap();
-    remove_solution_by_number(&pool, &solution).await.unwrap();
+    remove_solution_by_number(&pool, &common::empty_store(), &solution)
+        .await
+        .unwrap();
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         for words in ["basura", "basurra"] {

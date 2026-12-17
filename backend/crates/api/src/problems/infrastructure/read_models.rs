@@ -62,19 +62,6 @@ pub struct FiledCategoryReadModel {
     pub name: String,
 }
 
-/// An **Image** of a Problem as its read shows it.
-#[derive(Debug)]
-pub struct ProblemImageReadModel {
-    /// The key its objects are kept under, which its address carries.
-    pub key: String,
-    /// What its poster said it shows; `None` when they said nothing.
-    pub description: Option<String>,
-    /// The width of the version the page shows, in pixels.
-    pub width: i64,
-    /// Its height, in pixels.
-    pub height: i64,
-}
-
 /// A Problem as the sitemap needs it: what its address is built from and when it last changed.
 #[derive(Debug)]
 pub struct ProblemSitemapEntryReadModel {

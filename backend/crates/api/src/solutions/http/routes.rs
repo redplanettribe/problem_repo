@@ -3,7 +3,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId};
-use domain::problems::{CapReached, PostingCap, Remover};
+use domain::problems::{CapReached, PostId, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
     EditSolutionRequest, PostSolutionError, PostSolutionRequest, RemoveSolutionError,
@@ -31,6 +31,7 @@ use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::{self, CategoryResponse, SearchParams, post_number};
 use crate::solutions::infrastructure::{
@@ -999,6 +1000,10 @@ async fn search(
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count
 /// of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
+/// Its Images come in upload order, and, for the Member it was posted by, whether they may add
+/// one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
+/// three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
+/// added to Problems and to Solutions together.
 ///
 /// A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
 /// anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
@@ -1033,12 +1038,21 @@ async fn read(
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<SolutionResponse>, AppError> {
     let number = number_in_path(number).ok_or(AppError::NoSolution)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let member = member.map(|CurrentMember(member)| member);
+    let reader = member.as_ref().map(Member::id);
     let solution = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
-    Ok(Json(SolutionResponse::new(solution, problems)))
+    let images = images_of(&state.pool, PostId::solution(solution.id)).await?;
+    // Only the poster is told whether they may add one more, so only theirs reads the caps.
+    let cap = match member.filter(|_| solution.posted_by_me) {
+        Some(poster) => {
+            image_upload_cap_reached(&state.pool, &poster, OffsetDateTime::now_utc()).await?
+        }
+        None => None,
+    };
+    Ok(Json(SolutionResponse::new(solution, problems, images, cap)))
 }
 
 /// What the site's sitemap lists from the Solutions: the address and last change of every one
@@ -1288,7 +1302,9 @@ async fn remove_solution(
     let solutions = PgSolutionRepository::new(&state.pool);
     let remover = Remover::Poster(member_id);
     let now = OffsetDateTime::now_utc();
-    match application::remove_solution(&solutions, number, remover, now).await {
+    let removal =
+        application::remove_solution(&solutions, &state.image_store, number, remover, now).await;
+    match removal {
         Ok(SolutionRemoved::Removed(removed)) => {
             // The number and the counts, never the name, the text or the Repository: the log is
             // not a copy of what was erased (ADR 0022).
@@ -1297,6 +1313,7 @@ async fn remove_solution(
                 number,
                 statements = removed.statements,
                 reports = removed.reports,
+                images = removed.images.len(),
                 "a Member removed a Solution"
             );
             Ok(removal_outcome::removed())

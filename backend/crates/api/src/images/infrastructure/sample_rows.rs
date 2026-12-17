@@ -1,4 +1,4 @@
-use domain::images::{IMAGES_PER_PROBLEM_MAX, ImageKey};
+use domain::images::{IMAGES_PER_POST_MAX, ImageKey};
 use domain::members::AvatarKey;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -18,7 +18,7 @@ pub struct SampleImageRow<'a> {
 }
 
 /// Adds `image`'s row unless it is there already, or its **Problem** is gone or holds
-/// `IMAGES_PER_PROBLEM_MAX` **Images**, the local stack's own included. Answers whether the
+/// `IMAGES_PER_POST_MAX` **Images**, the local stack's own included. Answers whether the
 /// row is there now.
 ///
 /// Written straight to the table, as `dev.sql` writes its rows: the seed is sample data, not a
@@ -37,7 +37,7 @@ pub async fn add_sample_image(pool: &PgPool, image: &SampleImageRow<'_>) -> sqlx
         i64::from(image.width),
         i64::from(image.height),
         image.minutes_after,
-        i64::try_from(IMAGES_PER_PROBLEM_MAX).unwrap_or(i64::MAX),
+        i64::try_from(IMAGES_PER_POST_MAX).unwrap_or(i64::MAX),
     )
     .execute(pool)
     .await?;

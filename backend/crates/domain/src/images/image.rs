@@ -1,7 +1,7 @@
-//! An **Image** of a **Problem**: the key its objects are kept under and what the **Member**
-//! said it shows.
+//! An **Image** of a **Problem** or of a **Solution**: the key its objects are kept under and
+//! what the **Member** said it shows.
 
-use crate::images::{DESCRIPTION_CHARS_MAX, IMAGES_PER_PROBLEM_MAX};
+use crate::images::{DESCRIPTION_CHARS_MAX, IMAGES_PER_POST_MAX};
 use crate::problems::CapReached;
 use crate::text::one_line;
 
@@ -35,7 +35,7 @@ impl ImageKey {
         &self.0
     }
 
-    /// The name of the object that holds the version a **Problem's** page shows:
+    /// The name of the object that holds the version its post's page shows:
     /// `images/<key>/1600.jpg`.
     #[must_use]
     pub fn large_object(&self) -> String {
@@ -80,14 +80,15 @@ pub fn image_description(typed: &str) -> Result<Option<String>, ImageError> {
     Ok(Some(description).filter(|description| !description.is_empty()))
 }
 
-/// Why an **Image** is not added to a **Problem**.
+/// Why an **Image** is not added to a post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotAdded {
-    /// No **Problem** the **Member** posted has the number, whoever else can see one there.
-    NoProblem,
-    /// The **Problem** is **Hidden**, so what a maintainer reviews does not grow under them.
+    /// No post of the kind that the **Member** posted has the number, whoever else can see one
+    /// there.
+    NoPost,
+    /// The post is **Hidden**, so what a maintainer reviews does not grow under them.
     Hidden,
-    /// The **Problem** already holds `IMAGES_PER_PROBLEM_MAX` **Images**.
+    /// The post already holds `IMAGES_PER_POST_MAX` **Images**.
     Full,
     /// A cap of the whole site or of the **Member** on uploads is reached
     /// ([`IMAGE_UPLOAD_CAPS`](crate::images::IMAGE_UPLOAD_CAPS)), with the wait until one more
@@ -95,9 +96,10 @@ pub enum NotAdded {
     CapReached(CapReached),
 }
 
-/// Whether one more **Image** may be added to a **Problem** of its **Member's**, as stored: it
-/// is not **Hidden**, and it holds fewer than [`IMAGES_PER_PROBLEM_MAX`]. The one place the rule
-/// is written, for the adapters that read the **Problem** and for its read.
+/// Whether one more **Image** may be added to a post of its **Member's**, a **Problem** or a
+/// **Solution**, as stored: it is not **Hidden**, and it holds fewer than
+/// [`IMAGES_PER_POST_MAX`]. The one place the rule is written, for the adapters that read the
+/// post and for its read.
 ///
 /// # Errors
 ///
@@ -105,15 +107,15 @@ pub enum NotAdded {
 pub const fn judge_adding(hidden: bool, held: usize) -> Result<(), NotAdded> {
     if hidden {
         Err(NotAdded::Hidden)
-    } else if held >= IMAGES_PER_PROBLEM_MAX {
+    } else if held >= IMAGES_PER_POST_MAX {
         Err(NotAdded::Full)
     } else {
         Ok(())
     }
 }
 
-/// An **Image** as it is added to a **Problem**: its key, its description and the size of the
-/// version its page shows.
+/// An **Image** as it is added to a post: its key, its description and the size of the version
+/// its page shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewImage {
     pub key: ImageKey,
@@ -176,20 +178,20 @@ mod tests {
     }
 
     #[test]
-    fn a_problem_takes_an_image_until_it_holds_three() {
+    fn a_post_takes_an_image_until_it_holds_three() {
         assert_eq!(judge_adding(false, 0), Ok(()));
-        assert_eq!(judge_adding(false, IMAGES_PER_PROBLEM_MAX - 1), Ok(()));
+        assert_eq!(judge_adding(false, IMAGES_PER_POST_MAX - 1), Ok(()));
         assert_eq!(
-            judge_adding(false, IMAGES_PER_PROBLEM_MAX),
+            judge_adding(false, IMAGES_PER_POST_MAX),
             Err(NotAdded::Full)
         );
     }
 
     #[test]
-    fn a_hidden_problem_takes_no_image_whatever_it_holds() {
+    fn a_hidden_post_takes_no_image_whatever_it_holds() {
         assert_eq!(judge_adding(true, 0), Err(NotAdded::Hidden));
         assert_eq!(
-            judge_adding(true, IMAGES_PER_PROBLEM_MAX),
+            judge_adding(true, IMAGES_PER_POST_MAX),
             Err(NotAdded::Hidden)
         );
     }

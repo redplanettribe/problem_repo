@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::read_models::{
     AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
-    PostedByMemberCountReadModel, ProblemImageReadModel, ProblemReadModel, ProblemSearchReadModel,
+    PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
     ProblemSitemapEntryReadModel,
 };
 
@@ -496,23 +496,6 @@ pub async fn tags_of(pool: &PgPool, problem_id: Uuid) -> Result<Vec<String>, sql
         "SELECT display FROM problem_tags JOIN tags ON id = tag_id
          WHERE problem_id = $1
          ORDER BY folded",
-        problem_id,
-    )
-    .fetch_all(pool)
-    .await
-}
-
-/// The **Images** of the Problem `problem_id`, in upload order: the time each was added, then
-/// its key. Whoever may read the Problem may see them; the caller has already read it.
-pub async fn images_of(
-    pool: &PgPool,
-    problem_id: Uuid,
-) -> Result<Vec<ProblemImageReadModel>, sqlx::Error> {
-    sqlx::query_as!(
-        ProblemImageReadModel,
-        "SELECT key, description, width, height FROM problem_images
-         WHERE problem_id = $1
-         ORDER BY added_at, key",
         problem_id,
     )
     .fetch_all(pool)

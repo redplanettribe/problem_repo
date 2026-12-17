@@ -2,7 +2,7 @@ import type { components, paths } from "../api-types";
 import { problemPath } from "./problems";
 
 /** An Image of a Problem as its read carries it. */
-export type ProblemImage = components["schemas"]["ProblemImage"];
+export type ProblemImage = components["schemas"]["Image"];
 
 // An Image's 1600 px file. The browser itself fetches it, at a path of the site which Next
 // forwards to the API (ADR 0003) with the browser's cookies, so the poster of a Hidden Problem

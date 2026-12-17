@@ -1,3 +1,4 @@
+use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::solutions::RepositoryAddress;
 use sqlx::{PgConnection, PgPool};
@@ -26,6 +27,13 @@ macro_rules! visible_solutions {
     };
     (query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::query_as!($out, $select + " FROM solutions WHERE hidden_at IS NULL " + $rest $(, $arg)*)
+    };
+    (to $reader:expr, query_scalar!($select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
+        sqlx::query_scalar!(
+            $select + " FROM solutions WHERE (hidden_at IS NULL OR posted_by = $1) " + $rest,
+            $reader
+            $(, $arg)*
+        )
     };
     (to $reader:expr, query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::query_as!(
@@ -56,6 +64,26 @@ pub async fn by_number(
     ))
     .fetch_optional(pool)
     .await
+}
+
+/// Whether `reader` may see the **Image** `key`: it hangs from a Solution `reader` sees. Its
+/// address answers by this, as by the Problems feature's read of the same name for an Image of a
+/// **Problem**, so an Image of a **Hidden** Solution is seen by its poster alone, and a key with
+/// no row, deleted or gone with its **Removed** Solution, by nobody.
+pub async fn image_seen_by(
+    pool: &PgPool,
+    key: &ImageKey,
+    reader: Option<MemberId>,
+) -> Result<bool, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    let seen = visible_solutions!(to reader, query_scalar!(
+        r#"SELECT true AS "seen!""#,
+        "AND id = (SELECT solution_id FROM problem_images WHERE key = $2)",
+        key.as_str(),
+    ))
+    .fetch_optional(pool)
+    .await?;
+    Ok(seen.is_some())
 }
 
 /// The address and last change of every Solution anyone can see, in order of number, all at once.

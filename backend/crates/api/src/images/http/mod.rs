@@ -1,5 +1,6 @@
-//! The HTTP adapter: the route that adds an **Image**, the route that deletes one, and where
-//! the browser is sent after each; and the addresses an **Image** is fetched from. The
+//! The HTTP adapter: the routes that add an **Image** to a post of each kind, the routes that
+//! delete one, and where the browser is sent after each; the DTOs of an **Image** in the read of
+//! its post; and the addresses an **Image** is fetched from. The
 //! multipart body an upload reads is the shared `http::upload_form`, which an **Avatar's**
 //! upload reads too.
 //!
@@ -8,6 +9,8 @@
 
 mod image_outcome;
 mod requests;
+mod responses;
 mod routes;
 
-pub use routes::{routes, serving_routes};
+pub use responses::{ImageAddingResponse, ImageResponse};
+pub use routes::{routes, serving_routes, solution_routes};

@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
+use crate::images::{ImageAddingResponse, ImageReadModel, ImageResponse};
 use crate::problems::{AddressedProblemReadModel, CategoryResponse};
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
@@ -168,12 +169,30 @@ pub struct SolutionResponse {
     /// How many `problems` there are, from 0, which the page that confirms its removal says.
     #[schema(minimum = 0)]
     pub problem_count: usize,
+    /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
+    pub images: Vec<ImageResponse>,
+    /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
+    /// for anyone but the Member it was posted by.
+    #[schema(required = true)]
+    pub image_adding: Option<ImageAddingResponse>,
 }
 
 impl SolutionResponse {
-    /// The Solution `solution`, which addresses `problems`, in their order.
-    pub fn new(solution: SolutionReadModel, problems: Vec<AddressedProblemReadModel>) -> Self {
+    /// The Solution `solution`, which addresses `problems`, in their order, and holds `images`
+    /// in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
+    /// one does.
+    pub fn new(
+        solution: SolutionReadModel,
+        problems: Vec<AddressedProblemReadModel>,
+        images: Vec<ImageReadModel>,
+        cap: Option<CapReached>,
+    ) -> Self {
+        let image_adding = solution
+            .posted_by_me
+            .then(|| ImageAddingResponse::new(solution.hidden, images.len(), cap));
         Self {
+            images: images.into_iter().map(ImageResponse::from).collect(),
+            image_adding,
             description: solution.description.clone(),
             posted_by_me: solution.posted_by_me,
             hidden: solution.hidden,
