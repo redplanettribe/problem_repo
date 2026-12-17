@@ -96,7 +96,7 @@ fn to_the_page(problem: &ProposalProblem, outcome: &str) -> Response {
     see_other(format!("{page}?{outcome}"))
 }
 
-/// The code of a **Hidden** **Solution**, which says no more than that it is not available.
+/// The block's code of a **Hidden** **Solution**, which says no more than that it is not available.
 const UNAVAILABLE: &str = "solucion-no-disponible";
 
 /// The code of the **Solution** numbered `number` already addressing the **Problem**.

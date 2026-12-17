@@ -688,7 +688,7 @@ async fn a_blocked_member_and_one_on_an_older_notice_undo_their_own(pool: PgPool
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn undoing_one_hidden_or_removed_since_has_a_code_of_its_own_for_a_blocked_member_too(
+async fn undoing_what_a_hidden_or_removed_solution_addresses_is_not_available_to_a_blocked_member_too(
     pool: PgPool,
 ) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;

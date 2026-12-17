@@ -39,8 +39,8 @@
 # backend answers for without a network (CONTRIBUTING.md lists them), and, once they are needed
 # for nothing else, spends the rest of their 20 checks of the day. The first Member posts one sample
 # Repository as a Solution for the seed's Problem 5, says that it addresses 6 too and undoes that,
-# once in vain while the Solution is Hidden with `backend solution hide`, and once it is shown again,
-# which leaves the block closed to them for a minute, so it is not the one who spends checks; the run
+# after one press in vain while `backend solution hide` has the Solution Hidden. Posting and saying so
+# leaves the block closed to them for a minute, so it is not the one who spends checks; the run
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
 # an earlier run that failed on the same stack left it.
 #

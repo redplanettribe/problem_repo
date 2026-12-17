@@ -922,7 +922,7 @@ crates/api/src/
                            `aviso=solucion-publicada` or `aviso=solucion-enlazada`, and after
                            undoing it `aviso=solucion-desenlazada`, or an `error` at the top of
                            the page (`desenlazar-no-disponible` for a Solution Hidden or
-                           removed since); and on a refusal of a step the login page, the
+                           Removed since); and on a refusal of a step the login page, the
                            re-consent page, the block `#proponer` of the Problem's page with an
                            `error` (a cap's code carries its wait, `ya-atiende` the Solution's
                            number), or the second step with the code of the text rule broken

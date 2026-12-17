@@ -50,7 +50,7 @@ const NOTICES = {
 } as const;
 
 // Why "Quitar de este Problema" was refused, on a page left open since: the button is beside no
-// Solution the Member may not take off. One Hidden or removed since has a code of its own, as
+// Solution the Member may not take off. One Hidden or Removed since has a code of its own, as
 // `solucion-no-disponible` is the block's, about an address just sent.
 const WITHDRAWAL_ERRORS = {
   "desenlazar-ajena": "withdrawNotTheirs",
