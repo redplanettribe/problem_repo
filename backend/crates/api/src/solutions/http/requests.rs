@@ -56,3 +56,12 @@ pub struct ProposalParams {
     #[serde(default)]
     pub repository: String,
 }
+
+/// What narrows the list of every **Solution**, beside its page: at most one **Category**.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SolutionListParams {
+    /// The slug of a **Category**: only the Solutions that address at least one Problem anyone
+    /// can see that is filed under it. A slug the list of Categories does not hold is a `404`.
+    pub category: Option<String>,
+}

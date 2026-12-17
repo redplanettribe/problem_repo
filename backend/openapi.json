@@ -2867,6 +2867,91 @@
         ]
       }
     },
+    "/api/v1/solutions": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "One page of the list of every Solution anyone can see, newest first, each as a **Public\npage** shows it, whether or not it still addresses a Problem.",
+        "description": "The list is narrowed by a **Category**, given by its slug, to the Solutions that address at\nleast one Problem anyone can see that is filed under it, and the answer names the Category by\nits slug and name. A Solution whose Problems are filed under two Categories is in the list of\neach, once. One that addresses no such Problem, as when its only Problem there is Hidden, is\nin the full list only. A Category the list of them does not hold is a `404`; one that holds\nno Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):\nthere is no narrowing by a Tag and no other order.\n\nA **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts\nfor nobody, so the answer is the same for everyone. Paging is the list of Problems', by\noffset, so a Solution may move between pages while someone pages.",
+        "operationId": "listSolutions",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "The 1-based page number; defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "description": "Items per page; defaults to 20, and values above 100 are capped to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "The slug of a **Category**: only the Solutions that address at least one Problem anyone\ncan see that is filed under it. A slug the list of Categories does not hold is a `404`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of Solutions, and what narrowed it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolutionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No Category has the slug asked for",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/solutions/search": {
       "get": {
         "tags": [
@@ -2947,7 +3032,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "What the site's sitemap lists from the Solutions: the address and last change of every one\nanyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one\nis left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000\naddresses.",
+        "summary": "What the site's sitemap lists from the Solutions: the address and last change of every one\nanyone can see, in order of number, whether or not it still addresses a Problem, and the slug\nof each **Category** whose list of Solutions holds at least one, in the list of Categories'\norder. A Hidden one is left out, for the Member who posted it too. Not paged: one sitemap\nfile holds 50,000 addresses.",
         "operationId": "readSolutionSitemap",
         "responses": {
           "200": {
@@ -4814,6 +4899,33 @@
           }
         }
       },
+      "SolutionList": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Page_SolutionSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "category"
+            ],
+            "properties": {
+              "category": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Category",
+                    "description": "The **Category** the list was narrowed by; null when it was not."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One page of the list of every **Solution**, and what narrowed it."
+      },
       "SolutionSearchResults": {
         "allOf": [
           {
@@ -4844,9 +4956,17 @@
         "type": "object",
         "description": "What the site's sitemap lists from the **Solutions**.",
         "required": [
-          "solutions"
+          "solutions",
+          "categories"
         ],
         "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The slug of each **Category** whose list of Solutions holds at least one: a Solution\nanyone can see addresses a Problem anyone can see that is filed under it. In the order\nof the list of Categories. A Category not among them has an empty list."
+          },
           "solutions": {
             "type": "array",
             "items": {

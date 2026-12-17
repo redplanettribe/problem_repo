@@ -18,8 +18,9 @@ mod storage;
 pub use check_repository::PgRepositoryCheckRepository;
 pub use hosts::HostsAdapter;
 pub use queries::{
-    SIMILAR_SOLUTIONS_MAX, by_number, count_of_problem, count_posted_by_member,
-    latest_public_check, of_problem, posted_by_member, proposed_solution, search, sitemap,
+    SIMILAR_SOLUTIONS_MAX, by_number, categories_holding_a_solution, count, count_of_problem,
+    count_posted_by_member, latest_public_check, list, of_problem, posted_by_member,
+    proposed_solution, search, sitemap,
 };
 pub use read_models::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,

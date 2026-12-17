@@ -18,18 +18,21 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
+use super::requests::{
+    ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm, SolutionListParams,
+};
 use super::responses::{
     ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
-    PublicPageSolutionsResponse, SolutionResponse, SolutionSearchResultsResponse,
-    SolutionSitemapEntryResponse, SolutionSitemapResponse,
+    PublicPageSolutionsResponse, SolutionListResponse, SolutionResponse,
+    SolutionSearchResultsResponse, SolutionSitemapEntryResponse, SolutionSitemapResponse,
+    SolutionSummaryResponse,
 };
 use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{self, SearchParams, post_number};
+use crate::problems::{self, CategoryResponse, SearchParams, post_number};
 use crate::solutions::infrastructure::{
     self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
 };
@@ -48,6 +51,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// The routes of a **Solution** on its own, relative to where `app` nests them.
 pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(list))
         .routes(routes!(read))
         .routes(routes!(search))
         .routes(routes!(sitemap))
@@ -851,6 +855,77 @@ async fn public_page_solutions(
     )))
 }
 
+/// One page of the list of every Solution anyone can see, newest first, each as a **Public
+/// page** shows it, whether or not it still addresses a Problem.
+///
+/// The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
+/// least one Problem anyone can see that is filed under it, and the answer names the Category by
+/// its slug and name. A Solution whose Problems are filed under two Categories is in the list of
+/// each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
+/// in the full list only. A Category the list of them does not hold is a `404`; one that holds
+/// no Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):
+/// there is no narrowing by a Tag and no other order.
+///
+/// A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
+/// for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
+/// offset, so a Solution may move between pages while someone pages.
+#[utoipa::path(
+    get,
+    path = "",
+    tag = "solutions",
+    operation_id = "listSolutions",
+    params(PageParams, SolutionListParams),
+    responses(
+        (status = OK, description = "A page of Solutions, and what narrowed it", body = SolutionListResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Category has the slug asked for",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn list(
+    State(state): State<AppState>,
+    params: Result<Query<PageParams>, QueryRejection>,
+    narrowing: Result<Query<SolutionListParams>, QueryRejection>,
+) -> Result<Json<SolutionListResponse>, AppError> {
+    let Query(params) = params?;
+    let Query(narrowing) = narrowing?;
+    let page = PageRequest::try_from(params)?;
+    let category = match narrowing.category {
+        Some(slug) => Some(
+            problems::category_by_slug(&state.pool, &slug)
+                .await?
+                .ok_or(AppError::NoCategory)?,
+        ),
+        None => None,
+    };
+    let slug = category.as_ref().map(|category| category.slug.as_str());
+    let solutions = infrastructure::list(&state.pool, slug, page.limit(), page.offset()).await?;
+    let total = infrastructure::count(&state.pool, slug).await?;
+    let items = solutions
+        .into_iter()
+        .map(SolutionSummaryResponse::from)
+        .collect();
+    Ok(Json(SolutionListResponse {
+        page: Page::new(page, items, total),
+        category: category.map(CategoryResponse::from),
+    }))
+}
+
 /// One page of the Solutions that hold every word searched, in their name, their
 /// **Repository's** path or their description, best match first, each as a **Public page** shows
 /// it, with the words as they were searched.
@@ -967,9 +1042,10 @@ async fn read(
 }
 
 /// What the site's sitemap lists from the Solutions: the address and last change of every one
-/// anyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one
-/// is left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000
-/// addresses.
+/// anyone can see, in order of number, whether or not it still addresses a Problem, and the slug
+/// of each **Category** whose list of Solutions holds at least one, in the list of Categories'
+/// order. A Hidden one is left out, for the Member who posted it too. Not paged: one sitemap
+/// file holds 50,000 addresses.
 // The router matches this static path before `/{number}`, so "sitemap" is never read as a
 // number.
 #[utoipa::path(
@@ -989,11 +1065,13 @@ async fn read(
 )]
 async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapResponse>, AppError> {
     let solutions = infrastructure::sitemap(&state.pool).await?;
+    let categories = infrastructure::categories_holding_a_solution(&state.pool).await?;
     Ok(Json(SolutionSitemapResponse {
         solutions: solutions
             .into_iter()
             .map(SolutionSitemapEntryResponse::from)
             .collect(),
+        categories,
     }))
 }
 

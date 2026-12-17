@@ -111,6 +111,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
+            "/api/v1/solutions",
             "/api/v1/solutions/search",
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
@@ -1261,6 +1262,60 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
 }
 
 #[test]
+fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_everyone() {
+    let document = document();
+    let list = &document["paths"]["/api/v1/solutions"]["get"];
+    let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+                parameter["required"].as_bool().unwrap(),
+                parameter["schema"]["type"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    // No `tag` and no `order`: the list narrows by a Category alone, newest first.
+    assert_eq!(
+        parameters,
+        [
+            ("page", "query", false, "integer"),
+            ("perPage", "query", false, "integer"),
+            ("category", "query", false, "string"),
+        ]
+    );
+    assert_eq!(list["operationId"], "listSolutions");
+    // No Hidden Solution is listed for its poster, so the session changes nothing.
+    assert!(list["security"].is_null());
+    assert!(list["responses"]["400"].is_object());
+    assert!(list["responses"]["404"].is_object());
+    assert_eq!(
+        list["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SolutionList"
+    );
+}
+
+#[test]
+fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_that_narrowed_it() {
+    let document = document();
+    let answer = &document["components"]["schemas"]["SolutionList"]["allOf"];
+
+    assert_eq!(
+        answer[0]["$ref"],
+        "#/components/schemas/Page_SolutionSummary"
+    );
+    assert_eq!(
+        answer[1]["properties"]["category"]["oneOf"][0]["$ref"],
+        "#/components/schemas/Category"
+    );
+    assert_eq!(answer[1]["required"], json!(["category"]));
+}
+
+#[test]
 fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_everyone() {
     let document = document();
     let search = &document["paths"]["/api/v1/solutions/search"]["get"];
@@ -1333,7 +1388,7 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
 }
 
 #[test]
-fn the_solutions_sitemap_read_carries_each_ones_number_slug_and_last_change() {
+fn the_solutions_sitemap_read_carries_each_ones_address_and_the_categories_holding_one() {
     let document = document();
     let read = &document["paths"]["/api/v1/solutions/sitemap"]["get"];
     let schemas = &document["components"]["schemas"];
@@ -1343,7 +1398,14 @@ fn the_solutions_sitemap_read_carries_each_ones_number_slug_and_last_change() {
         read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/SolutionSitemap"
     );
-    assert_eq!(schemas["SolutionSitemap"]["required"], json!(["solutions"]));
+    assert_eq!(
+        schemas["SolutionSitemap"]["required"],
+        json!(["solutions", "categories"])
+    );
+    assert_eq!(
+        schemas["SolutionSitemap"]["properties"]["categories"]["items"],
+        json!({ "type": "string" })
+    );
     assert_eq!(
         schemas["SolutionSitemap"]["properties"]["solutions"]["items"]["$ref"],
         "#/components/schemas/SolutionSitemapEntry"

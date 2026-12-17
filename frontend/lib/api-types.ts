@@ -1138,6 +1138,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the list of every Solution anyone can see, newest first, each as a **Public
+         *     page** shows it, whether or not it still addresses a Problem.
+         * @description The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
+         *     least one Problem anyone can see that is filed under it, and the answer names the Category by
+         *     its slug and name. A Solution whose Problems are filed under two Categories is in the list of
+         *     each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
+         *     in the full list only. A Category the list of them does not hold is a `404`; one that holds
+         *     no Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):
+         *     there is no narrowing by a Tag and no other order.
+         *
+         *     A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
+         *     for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
+         *     offset, so a Solution may move between pages while someone pages.
+         */
+        get: operations["listSolutions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/solutions/search": {
         parameters: {
             query?: never;
@@ -1184,9 +1215,10 @@ export interface paths {
         };
         /**
          * What the site's sitemap lists from the Solutions: the address and last change of every one
-         *     anyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one
-         *     is left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000
-         *     addresses.
+         *     anyone can see, in order of number, whether or not it still addresses a Problem, and the slug
+         *     of each **Category** whose list of Solutions holds at least one, in the list of Categories'
+         *     order. A Hidden one is left out, for the Member who posted it too. Not paged: one sitemap
+         *     file holds 50,000 addresses.
          */
         get: operations["readSolutionSitemap"];
         put?: never;
@@ -2178,6 +2210,10 @@ export interface components {
              */
             where_to_use?: string;
         };
+        /** @description One page of the list of every **Solution**, and what narrowed it. */
+        SolutionList: components["schemas"]["Page_SolutionSummary"] & {
+            category: components["schemas"]["Category"] | null;
+        };
         /**
          * @description What a search found: one page of **Solutions** as a **Public page** shows them, best match
          *     first, with the words searched.
@@ -2198,6 +2234,12 @@ export interface components {
         };
         /** @description What the site's sitemap lists from the **Solutions**. */
         SolutionSitemap: {
+            /**
+             * @description The slug of each **Category** whose list of Solutions holds at least one: a Solution
+             *     anyone can see addresses a Problem anyone can see that is filed under it. In the order
+             *     of the list of Categories. A Category not among them has an empty list.
+             */
+            categories: string[];
             /** @description Every Solution anyone can see, in order of number. */
             solutions: components["schemas"]["SolutionSitemapEntry"][];
         };
@@ -4257,6 +4299,63 @@ export interface operations {
             };
             /** @description The request did not come from the site itself */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    listSolutions: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+                /**
+                 * @description The slug of a **Category**: only the Solutions that address at least one Problem anyone
+                 *     can see that is filed under it. A slug the list of Categories does not hold is a `404`.
+                 */
+                category?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of Solutions, and what narrowed it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolutionList"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Category has the slug asked for */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

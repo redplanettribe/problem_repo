@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
-use crate::problems::AddressedProblemReadModel;
+use crate::problems::{AddressedProblemReadModel, CategoryResponse};
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
     SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
@@ -223,6 +223,10 @@ impl From<SolutionSitemapEntryReadModel> for SolutionSitemapEntryResponse {
 pub struct SolutionSitemapResponse {
     /// Every Solution anyone can see, in order of number.
     pub solutions: Vec<SolutionSitemapEntryResponse>,
+    /// The slug of each **Category** whose list of Solutions holds at least one: a Solution
+    /// anyone can see addresses a Problem anyone can see that is filed under it. In the order
+    /// of the list of Categories. A Category not among them has an empty list.
+    pub categories: Vec<String>,
 }
 
 /// A **Problem** a **Solution** addresses.
@@ -516,6 +520,20 @@ impl From<SolutionReadModel> for SolutionSummaryResponse {
             updated_at: solution.updated_at,
         }
     }
+}
+
+/// One page of the list of every **Solution**, and what narrowed it.
+// Named `SolutionList` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionList)]
+pub struct SolutionListResponse {
+    #[serde(flatten)]
+    pub page: Page<SolutionSummaryResponse>,
+    /// The **Category** the list was narrowed by; null when it was not.
+    // Sent as null rather than left out, so the contract marks it required.
+    #[schema(required = true)]
+    pub category: Option<CategoryResponse>,
 }
 
 /// What a search found: one page of **Solutions** as a **Public page** shows them, best match

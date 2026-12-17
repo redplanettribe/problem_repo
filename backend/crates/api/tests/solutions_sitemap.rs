@@ -19,7 +19,7 @@ async fn with_no_solutions_the_sitemap_read_lists_none(pool: PgPool) {
     let response = send(&pool, Method::GET, SITEMAP, None).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.body, json!({ "solutions": [] }));
+    assert_eq!(response.body, json!({ "solutions": [], "categories": [] }));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

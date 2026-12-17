@@ -158,6 +158,79 @@ pub async fn count_posted_by_member(
     .await
 }
 
+/// At most `limit` of the Solutions anyone sees, after skipping `offset`, newest first, the id
+/// breaking ties between equal timestamps: the list of every Solution. A **Hidden** one is
+/// listed for nobody, its poster included, so the answer is the same for every reader.
+///
+/// With `category` the slug of a **Category**, only those that address at least one **Problem**
+/// anyone sees that is filed under it, each once however many of its Problems are (ADR 0026).
+/// One whose only Problem there is **Hidden** is left out, for that Problem's poster too.
+pub async fn list(
+    pool: &PgPool,
+    category: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
+    // A null `category` keeps every row, as a narrowing left out does in the Problems' list.
+    // The Problems are those anyone sees, by the rule of the Problems' `visible_problems!`
+    // written out, since it cannot be spliced into a query that `visible_solutions!` already
+    // builds: a change to that rule changes this query, `count` and
+    // `categories_holding_a_solution` with it (ARCHITECTURE.md).
+    visible_solutions!(query_as!(
+        SolutionReadModel,
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at"#,
+        "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
+                JOIN problems ON problems.id = statement.problem_id
+                JOIN problem_categories ON problem_categories.problem_id = problems.id
+                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
+                  AND category_slug = $3))
+         ORDER BY created_at DESC, id DESC
+         LIMIT $1 OFFSET $2",
+        limit,
+        offset,
+        category,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// How many Solutions [`list`] answers for `category`, across every page.
+pub async fn count(pool: &PgPool, category: Option<&str>) -> Result<i64, sqlx::Error> {
+    // The narrowing repeats `list`'s, since sqlx checks only literals and cannot share one.
+    visible_solutions!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
+                JOIN problems ON problems.id = statement.problem_id
+                JOIN problem_categories ON problem_categories.problem_id = problems.id
+                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
+                  AND category_slug = $1))",
+        category,
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// The slugs of the **Categories** whose narrowed [`list`] holds at least one Solution, in the
+/// list of Categories' order: those under which a **Problem** anyone sees is filed that a
+/// Solution anyone sees addresses.
+pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    // visible_solutions! closes the subquery the first literal opens, as the Problems'
+    // `categories_holding_a_problem` has its macro do. The Problems are narrowed as in `list`.
+    visible_solutions!(query_scalar!(
+        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
+            JOIN problems ON problems.id = problem_categories.problem_id
+            JOIN solution_addresses_problem AS statement ON statement.problem_id = problems.id
+            WHERE category_slug = slug AND problems.hidden_at IS NULL
+              AND statement.solution_id IN (SELECT id",
+        ")) ORDER BY position",
+    ))
+    .fetch_all(pool)
+    .await
+}
+
 /// How similar the words must be to a Solution's name or to the last part of its
 /// **Repository's** path for the Solution to be offered when nothing matched exactly: what
 /// **Problems** use (spec #333, "Search, in the second pull request").
