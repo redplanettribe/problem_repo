@@ -39,6 +39,10 @@
     "categories": "Categorías:",
     "tags": "Etiquetas:"
   },
+  "Solution": {
+    "postedBy": "Publicada por <member>{username}</member> el <time>{date}</time>",
+    "postedByNobody": "Publicada por alguien que dejó el sitio el <time>{date}</time>"
+  },
   "Vote": {
     "cast": "Votar",
     "withdraw": "Quitar mi voto",
@@ -67,6 +71,36 @@
     "imageAlt": "Foto del Problema: {title}",
     "imagePosition": "Foto {position} de {count}",
     "deleteImage": "Eliminar esta foto"
+  },
+  "ProblemSolutions": {
+    "title": "Soluciones",
+    "empty": "Todavía nadie propuso una Solución para este Problema.",
+    "whereToUse": "Úsala en {host}"
+  },
+  "ProposingBlock": {
+    "title": "Proponer una Solución",
+    "hint": "Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.",
+    "placeholder": "github.com/quito-recicla/puntos-de-acopio",
+    "submit": "Continuar",
+    "logIn": "Entra para proponer una Solución",
+    "errors": {
+      "otherHost": "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg.",
+      "notFound": "No encontramos un repositorio público en esa dirección.",
+      "noAnswer": "No pudimos comprobar el repositorio. Inténtalo en unos minutos.",
+      "lapsed": "Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.",
+      "alreadyAddresses": "Esa Solución ya atiende este Problema: <solution>{name}</solution>.",
+      "unavailable": "Esa Solución no está disponible en el sitio."
+    },
+    "limits": {
+      "checksUsedUp": "Hoy ya comprobaste 20 repositorios, que es el límite diario. Podrás comprobar otro en {wait}.",
+      "siteWide": "En este momento no se pueden publicar soluciones. Inténtalo más tarde.",
+      "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otra.",
+      "firstDay": "En tu primer día puedes publicar 2 soluciones. Podrás publicar otra en {wait}.",
+      "perDay": "Ya publicaste varias soluciones hoy. Podrás publicar otra en {wait}.",
+      "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
+      "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
+      "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
+    }
   },
   "ReportPage": {
     "title": "Reportar «{title}»",

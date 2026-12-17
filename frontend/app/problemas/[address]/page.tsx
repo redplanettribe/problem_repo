@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
@@ -20,12 +21,15 @@ import {
 } from "@/lib/api/problems";
 import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
+import { readProblemSolutions } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemDescription } from "./_components/problem-description";
 import { imageAlt, ProblemImages } from "./_components/problem-images";
+import { ProblemSolutions } from "./_components/problem-solutions";
+import { ProposingBlock } from "./_components/proposing-block";
 
 export async function generateMetadata({
   params,
@@ -71,13 +75,13 @@ export async function generateMetadata({
 // One Problem's page: a title with its count of Votes, its Place, who it was posted by and when,
 // and when it was last edited if it ever was, the Categories and Tags it is filed under, its
 // Images if it has any, with "Eliminar esta foto" under each for its poster, a description, the
-// count again with a line inviting the reader to vote, and the way to report it, with "Editar",
-// "Agregar una foto" and "Eliminar" beside it for its poster, and above them the notice that it
-// was just posted, its changes saved or an Image added or deleted. A Hidden one, which only its
-// poster reads, says so instead of offering a Vote, the Report or an edit: nobody else could see
-// a Vote counted, and what a maintainer is reviewing must not change under them. Its poster may
-// still remove it, and delete its Images, so "Eliminar" and "Eliminar esta foto" stay.
-// What later specs add (Solutions) has no placeholder here.
+// count again with a line inviting the reader to vote, the Solutions that address it with the
+// block that proposes another, and the way to report it, with "Editar", "Agregar una foto" and
+// "Eliminar" beside it for its poster, and above them the notice that it was just posted, its
+// changes saved or an Image added or deleted. A Hidden one, which only its poster reads, says so
+// instead of offering a Vote, the block, the Report or an edit: nobody else could see a Vote
+// counted, and what a maintainer is reviewing must not change under them. Its poster may still
+// remove it, and delete its Images, so "Eliminar" and "Eliminar esta foto" stay.
 //
 // The count is not in the metadata: the description and the Open Graph tags are the excerpt,
 // which a shared link keeps however the count moves.
@@ -97,6 +101,10 @@ export default async function ProblemPage({
   // A Member who declines a new Privacy notice still reads a Problem they posted, to reach its
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, problem.postedByMe);
+  const answered = await readProblemSolutions(problem.number);
+  // Hidden or Removed since it was read a moment ago.
+  if (!answered) notFound();
+  const { solutions, proposing } = answered;
   // The API sends the browser here with `aviso=reporte` once it received a Report, stored or
   // not, so a script cannot tell which, and with `aviso=publicado` once the Member posted it,
   // or posted the same one moments before.
@@ -263,6 +271,16 @@ export default async function ProblemPage({
           <p>{invitation}</p>
         </div>
       )}
+      <ProblemSolutions solutions={solutions}>
+        {!problem.hidden && (
+          <ProposingBlock
+            problemNumber={problem.number}
+            solutions={solutions}
+            proposing={proposing}
+            query={query}
+          />
+        )}
+      </ProblemSolutions>
       {(!problem.hidden || removable) && (
         <p className="problem-actions">
           {!problem.hidden && (

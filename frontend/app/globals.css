@@ -945,6 +945,135 @@ a {
   margin-top: 0.5rem;
 }
 
+/* The Solutions of a Problem: dense rows in one bordered block, then the block that proposes
+   another. */
+.problem-solutions {
+  margin-top: 2.5rem;
+}
+
+.problem-solutions h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+
+.problem-solutions ul {
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.problem-solutions li {
+  padding: 0.6rem 0.9rem;
+}
+
+.problem-solutions li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* The Repository at the right of the name, and under it on a phone, where both do not fit. */
+.solution-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.6rem;
+}
+
+.solution-name {
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.solution-repository {
+  min-width: 0;
+  margin-left: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.licence-badge {
+  padding: 0 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+}
+
+.solution-excerpt {
+  display: -webkit-box;
+  margin: 0.2rem 0 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.solution-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 1.25rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet. */
+.proposing {
+  padding: 0.9rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.5rem;
+}
+
+.proposing h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.proposing p {
+  margin: 0.25rem 0 0;
+}
+
+.proposing-field {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.proposing-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.proposing-field input[aria-invalid="true"] {
+  border-color: var(--accent);
+}
+
+.proposing-field button {
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--surface);
+  background: var(--accent);
+  border: 0;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
 /* At the foot of a Problem's page, small: few readers need them. The Report, and for its poster
    the edit and the removal, side by side while they fit. */
 .problem-actions {

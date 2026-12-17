@@ -175,9 +175,10 @@ location_path() {
 }
 
 # Opens a page as a browser does: GET, following the page's own redirects, and it must end in a
-# 200. Sets E2E_PAGE to the path it landed on and E2E_BODY to the page.
+# 200. A fragment is kept across a redirect that names none, as a browser keeps it. Sets E2E_PAGE
+# to the path it landed on, its fragment included, and E2E_BODY to the page.
 open_page() {
-    local path="$1" hops
+    local path="$1" hops fragment=""
     for hops in 0 1 2 3 4 5; do
         request GET "${path}"
         case "${E2E_STATUS}" in
@@ -187,7 +188,9 @@ open_page() {
                 ;;
             30[1278])
                 [[ -n "${E2E_LOCATION}" ]] || fail "${path} answered ${E2E_STATUS} with no Location"
+                [[ "${path}" == *"#"* ]] && fragment="#${path#*#}"
                 path="$(location_path "${E2E_LOCATION}")"
+                [[ "${path}" == *"#"* ]] || path+="${fragment}"
                 ;;
             *) fail "${path} answered ${E2E_STATUS}" ;;
         esac
