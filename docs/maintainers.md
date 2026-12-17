@@ -403,11 +403,12 @@ backend solution unhide --number <n>
 
 **Solutions** are numbered apart from **Problems**, so check which command the number belongs to: the email of a **Report** and `backend report list` both say which kind it is about.
 From then on its address answers the same `404` as a number never given, except to the **Member** it is **posted by**, who sees it marked as **Hidden** and may remove it but not edit it.
-It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included.
+It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included, and so it leaves the list of every **Solution**, each **Category's** list of them, search and the sitemap.
 Its **Repository** cannot be posted again meanwhile, nor can anyone say that it addresses another **Problem**: whoever tries, its poster included, is told that the **Solution** is not available and not why.
 A **Report** sent from a form left open is not stored, and the **Reports** it already has stay in `backend report list` until it is removed.
 Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
 Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
+A **Solution** listed under a **Category** only through that **Problem** leaves that **Category's** list of **Solutions** meanwhile, and stays in the list of every **Solution**.
 
 The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
 A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
@@ -531,6 +532,7 @@ WHERE id IN (SELECT problem_id FROM problem_categories WHERE category_slug = 'mo
 Copy the expression from `classify` as it stands then, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every **Problem** filed under a **Category** that moved.
 Without it, search goes on finding those **Problems** by the old name and not by the new one, with no error.
 The addresses and links keep working through a rename, since they carry the slug.
+Nothing of a **Solution** needs rewriting: its searched words hold no **Category**, and its list narrows by the slug, through the **Categories** of the **Problems** it addresses ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
 
 ## A Member who asks by email to leave the site
 
@@ -674,7 +676,7 @@ A failure is logged at error, "the cleanup could not delete the pictures no row 
 **Unproven: nobody has done this yet.**
 Whoever does it first corrects this section with what actually happened.
 
-`IMAGE_STORE_ACCESS_KEY_ID` and `IMAGE_STORE_SECRET_ACCESS_KEY` read and write the whole bucket: whoever holds them can fetch every picture, those of **Hidden** **Problems** included, and put or delete any object.
+`IMAGE_STORE_ACCESS_KEY_ID` and `IMAGE_STORE_SECRET_ACCESS_KEY` read and write the whole bucket: whoever holds them can fetch every picture, those of **Hidden** **Problems** and **Solutions** included, and put or delete any object.
 They reach nothing else: not the database, not the application.
 Sevalla returns them only when it creates a bucket, and the Terraform provider has no way to roll them, so the only new keys Terraform can follow are a new bucket's:
 

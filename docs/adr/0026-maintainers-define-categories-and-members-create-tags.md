@@ -40,3 +40,12 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
   - **`/problemas` is the address of a narrowed list**: `/problemas?categoria=<slug>` and `/problemas?etiqueta=<tag>`, one of each at most, combined with each other and with the order by **Votes**; the API's list takes `category` and `tag` alike.
     The list of every Problem stays at `/`.
     A Tag in the address matches in any spelling, and one no Problem that can be seen carries answers `404`, as an unknown Category does.
+- Amended 2026-12-17, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333), which built the list of every **Solution** this record names:
+  - `GET /api/v1/solutions` lists every **Solution** anyone sees, newest first, paged as the list of **Problems** is; with `category=<slug>` it holds those that address at least one **Problem** anyone sees filed under that **Category**, each once however many of its **Problems** are.
+    The narrowing reads the **Problems'** **Categories** at the time of the request, so a **Solution** stores no **Category** of its own, and its poster has nothing to choose and nothing to keep up to date when a **Problem's** poster edits its **Categories**.
+  - A **Solution** whose only **Problem** under that **Category** is **Hidden** or **Removed** leaves its list, as do one whose **Problems** are filed under no **Category** and one that addresses no **Problem** anyone sees; each is still in the full list.
+    A **Hidden** **Solution** is listed for nobody, its poster included, so the list reads no session and answers the same to everyone.
+  - The list takes one **Category** at most, no **Tag** and no order: a **Solution** has no **Votes** to order by, and narrowing by the **Tags** of its **Problems** was not asked for; it can be added later without undoing this.
+    An unknown slug answers `404`, as it does for **Problems**.
+  - `GET /api/v1/solutions/sitemap` answers which **Categories** hold at least one **Solution**, in the list's order, so that a **Category's** list of **Solutions** is in the sitemap only while it is not empty, as a **Category's** list of **Problems** is.
+  - Renaming a **Category** rewrites nothing of a **Solution**: its searched words hold no **Category**, and the list narrows by the slug, which never changes.
