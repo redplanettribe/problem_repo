@@ -37,12 +37,15 @@ export function searchKindOf(
 
 /**
  * The address of page `page` of the results of kind `kind` for `words`, as the line of counts and
- * the page links write it: with no kind it is the address the box sends, and page 1 is the
- * address without `pagina`.
+ * the page links write it, always with its `tipo`, so page 2 of the kind a search opened on stays
+ * that kind; page 1 is the address without `pagina`. The box sends no `tipo`, so a new search
+ * opens by its results.
  */
-export function searchPath(words: string, kind?: SearchKind, page = 1): string {
-  const query = new URLSearchParams({ [SEARCH_FIELD]: words });
-  if (kind !== undefined) query.set(KIND_PARAMETER, KIND_VALUES[kind]);
+export function searchPath(words: string, kind: SearchKind, page = 1): string {
+  const query = new URLSearchParams({
+    [SEARCH_FIELD]: words,
+    [KIND_PARAMETER]: KIND_VALUES[kind],
+  });
   if (page > 1) query.set("pagina", String(page));
   return `${SEARCH_PATH}?${query}`;
 }
@@ -82,26 +85,26 @@ export async function searchAt(
     : { kind, results: await searchSolutionsAt(words, page) };
 }
 
-function upToTheLastPage<
-  Results extends { similar: boolean; total: number; perPage: number },
->(results: Results, page: number): Results {
+/** What the paging of either kind's results reads: whether similar, how many and how many a page. */
+type SearchPaging = Pick<
+  ProblemSearchResults & SolutionSearchResults,
+  "similar" | "total" | "perPage"
+>;
+
+function upToTheLastPage<Results extends SearchPaging>(
+  results: Results,
+  page: number,
+): Results {
   if (page > lastSearchPage(results)) notFound();
   return results;
 }
 
 /** The last page of exact matches: 1 when there are none, as with similar results. */
-export function lastSearchPage(results: {
-  similar: boolean;
-  total: number;
-  perPage: number;
-}): number {
+export function lastSearchPage(results: SearchPaging): number {
   return results.similar ? 1 : lastPageOf(results);
 }
 
 /** How many of a kind match exactly: similar results are not matches, so 0. */
-export function exactMatches(results: {
-  similar: boolean;
-  total: number;
-}): number {
+export function exactMatches(results: SearchPaging): number {
   return results.similar ? 0 : results.total;
 }

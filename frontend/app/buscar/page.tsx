@@ -102,7 +102,8 @@ export async function generateMetadata({
       ? t("resultsTitle", { query: found.shown.results.query })
       : t("emptyTitle"),
     // Every search is a page of its own, endlessly many: search engines index none of them and
-    // follow their links to the Problems (ADR 0018), with the canonical at the home list.
+    // follow their links to the Problems and the Solutions (ADR 0018), with the canonical at the
+    // home list.
     robots: { index: false, follow: true },
     alternates: { canonical: "/" },
   };
@@ -233,9 +234,10 @@ export default async function SearchPage({
           {similar && (
             <p className="search-similar">{t("similar", { query })}</p>
           )}
-          {/* Pressed here, a pill sends no `desde`, so the API lands on the Problem's page:
-              returning to /buscar would put the words searched among the places a Vote returns
-              to. Logged out, it leads to the login that comes back to that Problem. */}
+          {/* A Problem's pill, pressed here, sends no `desde`, so the API lands on the Problem's
+              page: returning to /buscar would put the words searched among the places a Vote
+              returns to. Logged out, it leads to the login that comes back to that Problem. A
+              Solution's card has no pill. */}
           {shown.kind === "problems" ? (
             <ProblemList
               problems={shown.results.items}

@@ -153,10 +153,9 @@ expect_field() {
 # typed without its accent, `semafaro` for "Semáforo", a word nothing holds, and `barrio`, which
 # more than 20 Problems hold; and of Solutions, `mercado`, held by one of each kind, `decibeles`,
 # held by a Solution alone, `brújula` typed without its accent, `yachay`, the name of a Repository
-# alone, `virtal` for "Fila virtual", and
-# `minka`, which more than 20 Solutions hold and no Problem. None of them is in an address the run
-# opens otherwise but a Solution's slug, so the check of the log below can tell they were never
-# logged.
+# alone, `virtal` for "Fila virtual", and `minka`, which more than 20 Solutions hold and no
+# Problem. None of them is in an address the run opens otherwise but a Solution's slug, so the
+# check of the log below can tell they were never logged.
 SEARCHED=(arboles semafaro xilofono barrio mercado decibeles brujula yachay virtal minka)
 NOINDEX='<meta name="robots" content="noindex, follow"/>'
 NO_WORDS_BOX='<form class="search-page-form"'
@@ -316,12 +315,16 @@ expect_search_counts yachay 0 1 solutions
 look_within_solution_card /soluciones/8-tareas-sin-conexion "Tareas sin conexión"
 pass
 
-check "a mistyped Solution's name offers similar Solutions, with a count of 0 and no page links"
+check "a mistyped Solution's name offers similar Solutions, with a count of 0 and no page links, and with no tipo the Problems' side links to them"
 open_page "/buscar?q=virtal&tipo=soluciones"
 expect_search_counts virtal 0 0 solutions
 expect_page '<p class="search-similar">No encontramos «virtal». Resultados parecidos:</p>' 'line "Resultados parecidos"'
 look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Solutions"
+open_page "/buscar?q=virtal"
+expect_search_counts virtal 0 0 problems
+look_within '<div class="search-nothing">' '</div>' 'side of the Problems with none'
+expect_page 'Ningún Problema coincide con «virtal». <a href="/buscar?q=virtal&amp;tipo=soluciones">Ver Soluciones parecidas</a>' 'sentence that no Problem matches, linking to the similar Solutions'
 pass
 
 check "/buscar with no words answers 200 with the wide box, which searches both kinds"
