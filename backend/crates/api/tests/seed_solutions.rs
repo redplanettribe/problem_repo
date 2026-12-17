@@ -1,8 +1,8 @@
 //! The dev seed's sample **Solutions** (spec #333, "Locally"; story 56), on a freshly migrated
 //! Postgres per test with the sample **Repositories** in the hosts' place: each state of a
 //! **Solution** as the reads answer it, the seeded **Repositories** held to the ones the sample
-//! adapter knows, what proposing each sample leads to, what the lists and the words named in the seed's comments
-//! find, and that seeding again changes nothing.
+//! adapter knows, what proposing each sample leads to, what the lists and the words named in the
+//! seed's comments find, and that seeding again changes nothing.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -485,6 +485,7 @@ async fn each_word_the_seed_names_finds_what_its_comment_says(pool: PgPool) {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn each_word_the_seed_names_is_held_only_where_its_comment_says(pool: PgPool) {
+    // Read from the rows: a search answers what it found, not in which part.
     for (word, name, path, description) in [
         ("verde", 1, 0, 0),
         ("yachay", 0, 1, 0),

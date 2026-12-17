@@ -680,7 +680,7 @@ WHERE NOT EXISTS (
 )
 ON CONFLICT DO NOTHING;
 
--- 7 to 22 give /soluciones a second page and hold the words the site checks of search look for
+-- 7 to 22 give the list of Solutions a second page and hold the words the site checks of search look for
 -- (spec #333, "Search, in the second pull request"), each held where it is said to be:
 -- - `verde`: 17's name, "Punto verde", and neither its Repository's path nor any description.
 -- - `yachay`: the name of 8's Repository alone; its own name is "Tareas sin conexión".

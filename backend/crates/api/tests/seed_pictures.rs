@@ -1,6 +1,7 @@
-//! The dev seed's sample pictures (spec #281, "Locally"; story 62), put by `seed-pictures`
-//! (and those of a sample **Solution**, spec #333) after `backend/seeds/dev.sql`, on a freshly migrated Postgres per test with the memory
-//! store: what the reads of the sample **Problems** and of vecina's **Public page** then show,
+//! The dev seed's sample pictures (spec #281, "Locally"; story 62; spec #333, "Locally"), put
+//! by `seed-pictures` after `backend/seeds/dev.sql`, on a freshly migrated Postgres per test with
+//! the memory store: what the reads of the sample **Problems**, of a sample **Solution** and of
+//! vecina's **Public page** then show,
 //! what each address answers, that seeding again changes nothing, and that the store holds no
 //! object no row points at.
 
