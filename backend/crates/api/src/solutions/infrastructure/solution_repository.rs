@@ -5,11 +5,11 @@ use domain::problems::{
     CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
 };
 use domain::solutions::application::{
-    AddressStatement, Addressing, ExistingSolution, NewAddressStatement, NewSolution,
-    PublicRepository, RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving,
-    SolutionRepository, SolutionState, Withdrawal,
+    Addressing, ExistingSolution, NewAddressStatement, NewSolution, PublicRepository,
+    RemovedSolution, SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository,
+    SolutionState, Withdrawal,
 };
-use domain::solutions::{SolutionText, WhereToUse};
+use domain::solutions::{AddressStatement, SolutionText, WhereToUse};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;

@@ -282,7 +282,6 @@ mod tests {
     use time::Duration;
 
     use super::super::fakes::{InMemoryChecks, InMemorySolutions};
-    use super::super::ports::AddressStatement;
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{
@@ -290,7 +289,7 @@ mod tests {
     };
     use crate::problems::Wait;
     use crate::reports::ReportReason;
-    use crate::solutions::RepositoryHost;
+    use crate::solutions::{AddressStatement, RepositoryHost};
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;

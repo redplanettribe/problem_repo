@@ -12,9 +12,9 @@ use axum::response::Response;
 use domain::problems::CapReached;
 use domain::solutions::application::{
     CheckRefusal, CheckedRepository, ProposalProblem, PublicRepository, SolutionRefusal,
-    StatementRefusal, WithdrawalRefusal,
+    StatementRefusal,
 };
-use domain::solutions::{SolutionError, WhereToUseError};
+use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;

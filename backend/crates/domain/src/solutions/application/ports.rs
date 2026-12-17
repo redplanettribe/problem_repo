@@ -3,9 +3,11 @@ use uuid::Uuid;
 
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::{CountedPosts, REPEAT_WINDOW};
+use crate::problems::application::CountedPosts;
 use crate::problems::{CapReached, CapsInForce, Hiding, ListedRemoval, PostingCap, Remover};
-use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
+use crate::solutions::{
+    AddressStatement, RepositoryAddress, RepositoryHost, SolutionText, WithdrawalRefusal,
+};
 
 /// A public **Repository**, as its host describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,54 +179,6 @@ pub struct ExistingSolution {
     pub hidden: bool,
     /// The statement that it addresses the **Problem**, if somebody made it.
     pub statement: Option<AddressStatement>,
-}
-
-/// That a **Solution** addresses a **Problem**, as a **Member** said it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AddressStatement {
-    /// The **Member** who said it, or `None` once they left the site. Never shown.
-    pub said_by: Option<MemberId>,
-    /// When they said it.
-    pub said_at: OffsetDateTime,
-}
-
-impl AddressStatement {
-    /// Whether `member_id` saying it again at `now` is the same form sent twice: they said it
-    /// themselves within the [`REPEAT_WINDOW`].
-    pub(super) fn is_repeated_by(&self, member_id: MemberId, now: OffsetDateTime) -> bool {
-        self.said_by == Some(member_id) && now - self.said_at < REPEAT_WINDOW
-    }
-
-    /// Whether `member_id` may withdraw it, when `standing` statements about its **Solution**
-    /// are stored, itself and those about a **Hidden** **Problem** included.
-    ///
-    /// # Errors
-    ///
-    /// [`WithdrawalRefusal`], that it is not theirs before that it is the last.
-    pub fn may_be_withdrawn_by(
-        &self,
-        member_id: MemberId,
-        standing: i64,
-    ) -> Result<(), WithdrawalRefusal> {
-        if self.said_by != Some(member_id) {
-            Err(WithdrawalRefusal::NotTheirs)
-        } else if standing <= 1 {
-            Err(WithdrawalRefusal::Last)
-        } else {
-            Ok(())
-        }
-    }
-}
-
-/// Why a statement that a **Solution** addresses a **Problem** is not withdrawn.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum WithdrawalRefusal {
-    /// Another **Member** said it, or one who left the site.
-    #[error("another Member said it")]
-    NotTheirs,
-    /// It is the **Solution's** last one.
-    #[error("it is the Solution's last statement")]
-    Last,
 }
 
 /// A **Member** saying that a **Solution** already on the site addresses a **Problem**.

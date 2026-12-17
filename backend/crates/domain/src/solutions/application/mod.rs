@@ -33,11 +33,10 @@ pub use forget_old_posters::forget_old_posters;
 pub use forget_old_statements::forget_old_statements;
 pub use hide_solution::{HideSolutionError, hide_solution};
 pub use ports::{
-    AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
-    NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
-    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
-    WithdrawalRefusal,
+    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NewAddressStatement,
+    NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
+    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
+    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,

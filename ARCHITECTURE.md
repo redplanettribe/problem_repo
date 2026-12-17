@@ -389,6 +389,11 @@ crates/domain/src/
     solution.rs            SolutionText, the cleaned name, description and Where to use it that
                            posting and editing both build under the same rules (SolutionError);
                            and its unit tests
+    address_statement.rs   AddressStatement, that a Solution addresses a Problem, as a Member
+                           said it, with its two rules: is_repeated_by, the same Member saying
+                           it again within REPEAT_WINDOW, and may_be_withdrawn_by, only who said
+                           it and never the Solution's last one (WithdrawalRefusal); and its
+                           unit tests
     application/
       ports.rs             RepositoryHosts, which asks a Repository's host about it: HostAnswer
                            is Public, with the PublicRepository (its host, the host's numeric
@@ -425,8 +430,8 @@ crates/domain/src/
                            NewAddressStatement and its row of the log in one step (Addressing);
                            counted_statements, when each one in the log was made;
                            withdraw_statement, which deletes one when
-                           AddressStatement::may_be_withdrawn_by lets the Member (Withdrawal,
-                           WithdrawalRefusal), and delete_statement, which deletes any, for a
+                           AddressStatement::may_be_withdrawn_by lets the Member
+                           (Withdrawal), and delete_statement, which deletes any, for a
                            maintainer; and delete_logged_statements
       caps.rs              whether one more Solution, or one more statement, fits a Member's
                            caps, which check_repository and proposing_state ask; private to

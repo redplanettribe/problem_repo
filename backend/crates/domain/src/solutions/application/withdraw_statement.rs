@@ -1,8 +1,7 @@
-use super::ports::{
-    ProposalProblem, RepositoryCheckRepository, SolutionRepository, Withdrawal, WithdrawalRefusal,
-};
+use super::ports::{ProposalProblem, RepositoryCheckRepository, SolutionRepository, Withdrawal};
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
+use crate::solutions::WithdrawalRefusal;
 
 /// A **Member** undoing their statement that a **Solution** addresses a **Problem**.
 #[derive(Debug, Clone, Copy)]

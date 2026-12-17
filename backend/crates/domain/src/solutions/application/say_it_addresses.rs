@@ -146,13 +146,13 @@ mod tests {
     use time::Duration;
 
     use super::super::fakes::{InMemoryChecks, InMemorySolutions, a_solution_by};
-    use super::super::ports::AddressStatement;
     use super::super::withdraw_statement::{WithdrawStatementRequest, withdraw_statement};
     use super::*;
     use crate::members::Block;
     use crate::members::application::fakes::{InMemoryMembers, NOW, address, member};
     use crate::problems::Wait;
     use crate::reports::ReportReason;
+    use crate::solutions::AddressStatement;
 
     /// The version of the **Privacy notice** the fake **Members** consented to.
     const IN_FORCE: u32 = 1;

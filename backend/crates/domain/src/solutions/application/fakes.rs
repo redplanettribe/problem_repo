@@ -9,10 +9,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    AddressStatement, Addressing, CheckBeginning, ExistingSolution, HostAnswer,
-    NewAddressStatement, NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck,
-    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    Addressing, CheckBeginning, ExistingSolution, HostAnswer, NewAddressStatement,
+    NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
+    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
+    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
@@ -21,7 +21,7 @@ use crate::problems::{
     CapsInForce, Hiding, ListedRemoval, PostKind, RemovalRecord, Remover, StoredPosts,
 };
 use crate::reports::ReportReason;
-use crate::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
+use crate::solutions::{AddressStatement, RepositoryAddress, RepositoryHost, SolutionText};
 
 /// A check as the fake keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
