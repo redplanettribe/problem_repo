@@ -19,7 +19,7 @@ pub struct CheckRequest<'a> {
     pub member: &'a Member,
     /// The version of the **Privacy notice** in force.
     pub consent_version: u32,
-    /// The id the check gets if its host is asked.
+    /// The id the check gets if it is stored.
     pub id: Uuid,
     /// The public number of the **Problem** (ADR 0018).
     pub number: i64,

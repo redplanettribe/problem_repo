@@ -106,7 +106,7 @@ const PUBLIC: [SampleRepository; 11] = [
 const NEVER_ANSWERED: &str = "minka-ec/sin-respuesta";
 
 /// The path that is answered as if its host's limit were spent, on any of the hosts.
-const NEVER_ASKED: &str = "minka-ec/limite-agotado";
+const LIMIT_SPENT: &str = "minka-ec/limite-agotado";
 
 /// What the host of `address` answers about it. An address that is none of the samples' has no
 /// public **Repository**, `github.com/minka-ec/no-existe` among them.
@@ -117,7 +117,7 @@ pub fn answer(address: &RepositoryAddress) -> HostAnswer {
     if asked(NEVER_ANSWERED) {
         return HostAnswer::CouldNotAnswer;
     }
-    if asked(NEVER_ASKED) {
+    if asked(LIMIT_SPENT) {
         return HostAnswer::NotAsked;
     }
     PUBLIC

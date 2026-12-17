@@ -30,7 +30,8 @@ pub enum HostAnswer {
     /// There is no public **Repository** there. A missing one and a private one are alike,
     /// since a host does not tell them apart to a stranger.
     NoPublicRepository,
-    /// The host was asked and could not answer, which says nothing of the **Repository**.
+    /// The host was asked, or the attempt to reach it failed, and it could not answer, which
+    /// says nothing of the **Repository**.
     CouldNotAnswer,
     /// The host was not asked, as while its limit is spent: no request left the site.
     NotAsked,

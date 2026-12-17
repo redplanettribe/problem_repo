@@ -142,7 +142,9 @@ struct Check<'a> {
     state: &'a HostState,
     asked_at: OffsetDateTime,
     started: Instant,
-    /// Whether a request was sent, however it ended.
+    /// Whether a request was attempted, however it ended: one that never reached the host counts
+    /// too. Kept here because a check that runs out of time is dropped with whatever it would
+    /// have returned.
     host_asked: bool,
     /// The requests the host last said it still allows.
     allowance_left: Option<u64>,

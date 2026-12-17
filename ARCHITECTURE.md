@@ -972,7 +972,8 @@ crates/api/src/
       sample_hosts.rs      the invented Repositories Sample answers from, with no network, which
                            CONTRIBUTING.md lists: one per host at least, with and without a
                            licence, a renamed one, a path never answered, one whose host is
-                           not asked, and those of the dev seed's Solutions; any other address has none; and its unit tests
+                           not asked, and those of the dev seed's Solutions; any other
+                           address has none; and its unit tests
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page
