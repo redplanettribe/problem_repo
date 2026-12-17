@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, the posting caps (`PostingCaps` and what judges with it), `Hiding`, `Remover`, and `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`; and, from its `application`, `CountedPosts` and `REPEAT_WINDOW`.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, and `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`; and, from its `application`, `CountedPosts`.
 The Solutions feature takes those from the two surfaces and nothing behind them, as Images already takes the caps, and Members the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
 Images is the fourth: a **Member** adding and deleting an **Image**, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
@@ -163,9 +163,10 @@ crates/domain/src/
                            and ObjectStore, compiled for tests only
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, and what every kind of
-                           post shares, PostKind, PostId, Hiding and what posting_cap.rs and
-                           removal.rs hold, which other features take from here; and what tag.rs,
-                           tag_rulings.rs, category_choice.rs and new_tag_cap.rs hold
+                           post shares, PostKind, PostId, Hiding, REPEAT_WINDOW and what
+                           posting_cap.rs and removal.rs hold, which other features take from
+                           here; and what tag.rs, tag_rulings.rs, category_choice.rs and
+                           new_tag_cap.rs hold
     problem.rs             the Problem entity, ProblemText, the cleaned title, description and
                            Place that posting and editing both build under the same rules
                            (ProblemError), and their unit tests
@@ -199,6 +200,9 @@ crates/domain/src/
                            CapsInForce, which judges one more post against the StoredPosts and
                            answers the site-wide cap it fills or the CapReached and its Wait,
                            rounded up as the copy says it; and their unit tests
+    repeat_window.rs       REPEAT_WINDOW (10 minutes), how long the same thing sent again is
+                           taken for the same form sent twice, which Solutions and their
+                           statements take too
     new_tag_cap.rs         NewTagCap: NEW_TAGS_PER_DAY (20) new Tags a Member creates in a
                            rolling day, judged whole for a form's new Tags against when each
                            Tag they created was logged, answering TagCapReached and its hours;

@@ -36,7 +36,7 @@ pub use ports::{
     RemovedProblem, Removing, Revision, VoteRepository, VotedProblem, Voting,
 };
 pub use post_problem::{
-    PostProblemError, PostedProblem, PostingRequest, ProblemPosted, REPEAT_WINDOW, post_problem,
+    PostProblemError, PostedProblem, PostingRequest, ProblemPosted, post_problem,
 };
 pub use posting_state::{PostingState, posting_state};
 pub use reapply_removals::reapply_removals;

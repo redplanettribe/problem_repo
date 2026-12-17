@@ -28,7 +28,7 @@ pub enum StatementMade {
     /// It was stored, about this **Problem**.
     Stored(ProposalProblem),
     /// The **Member** said the same of this **Problem** within the
-    /// [`REPEAT_WINDOW`](crate::problems::application::REPEAT_WINDOW); nothing was stored.
+    /// [`REPEAT_WINDOW`](crate::problems::REPEAT_WINDOW); nothing was stored.
     Repeat(ProposalProblem),
 }
 

@@ -9,8 +9,7 @@ use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
 use crate::members::{Member, MemberId};
-use crate::problems::application::REPEAT_WINDOW;
-use crate::problems::{CapReached, PostKind, PostingCap, PostingCaps};
+use crate::problems::{CapReached, PostKind, PostingCap, PostingCaps, REPEAT_WINDOW};
 use crate::solutions::{CHECK_USABLE_FOR, RepositoryAddress, SolutionError, SolutionText};
 
 /// A **Member** posting a **Solution** for a **Problem**, the second step of proposing it.

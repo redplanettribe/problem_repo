@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
 use crate::members::MemberId;
-use crate::problems::application::REPEAT_WINDOW;
+use crate::problems::REPEAT_WINDOW;
 
 /// That a **Solution** addresses a **Problem**, as a **Member** said it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

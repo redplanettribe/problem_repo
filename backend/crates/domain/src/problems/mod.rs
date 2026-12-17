@@ -1,7 +1,8 @@
 //! **Problems**: concrete needs someone in the community has (GLOSSARY.md).
 //!
 //! What every kind of post shares lives here too, and other features take it from this surface:
-//! [`PostKind`], [`PostId`], the posting caps, [`Hiding`], [`Remover`] and [`RemovalRecord`].
+//! [`PostKind`], [`PostId`], the posting caps, [`REPEAT_WINDOW`], [`Hiding`],
+//! [`Remover`] and [`RemovalRecord`].
 
 pub mod application;
 mod category_choice;
@@ -11,6 +12,7 @@ mod post_kind;
 mod posting_cap;
 mod problem;
 mod removal;
+mod repeat_window;
 mod tag;
 mod tag_rulings;
 
@@ -23,5 +25,6 @@ pub use posting_cap::{
 };
 pub use problem::{Problem, ProblemError, ProblemText};
 pub use removal::{ListedRemoval, POSTER_KEPT_FOR, RecordedHide, RemovalRecord, Remover};
+pub use repeat_window::REPEAT_WINDOW;
 pub use tag::{MAX_TAGS, Tag, TagError, Tags};
 pub use tag_rulings::TagRulings;
