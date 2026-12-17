@@ -26,7 +26,7 @@ export async function publicPageAt(
   segment: string,
   page: number,
 ): Promise<PublicPage> {
-  return readProblemsOnce(decoded(segment), page);
+  return publicPageOnce(decoded(segment), page);
 }
 
 /** The Solutions of the Public page an address segment names, by the rules of `publicPageAt`. */
@@ -34,22 +34,24 @@ export async function publicPageSolutionsAt(
   segment: string,
   page: number,
 ): Promise<PublicPageSolutions> {
-  return readSolutionsOnce(decoded(segment), page);
+  return publicPageSolutionsOnce(decoded(segment), page);
 }
 
-const readProblemsOnce = readOnce(
+const publicPageOnce = atItsAddressOnce(
   readPublicPage,
   publicPagePath,
   ({ problems }) => problems,
 );
 
-const readSolutionsOnce = readOnce(
+const publicPageSolutionsOnce = atItsAddressOnce(
   readPublicPageSolutions,
   publicPageSolutionsPath,
   ({ solutions }) => solutions,
 );
 
-function readOnce<Page extends { usernameFolded: string }>(
+// Reads a list of a Public page once per request, and answers it only at its one address: otherwise
+// the 308 or the 404 page of `publicPageAt`.
+function atItsAddressOnce<Page extends { usernameFolded: string }>(
   read: (username: string, page: number) => Promise<Page | null>,
   pathOf: (usernameFolded: string, page: number) => string,
   listOf: (publicPage: Page) => { total: number; perPage: number },

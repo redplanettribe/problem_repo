@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/avatar";
-import { publicPagePath } from "@/lib/api/problems";
+import { type PublicPage, publicPagePath } from "@/lib/api/problems";
 import { publicPageSolutionsPath } from "@/lib/api/solutions";
 
 // What the two lists of a Member's Public page share: their Avatar as a small circle at the left
@@ -21,13 +21,10 @@ export async function PublicPageFrame({
   children,
 }: {
   shown: "problems" | "solutions";
-  publicPage: {
-    username: string;
-    usernameFolded: string;
-    avatarKey?: string | null;
-    isMe: boolean;
-    anyHidden: boolean;
-  };
+  publicPage: Pick<
+    PublicPage,
+    "username" | "usernameFolded" | "avatarKey" | "isMe" | "anyHidden"
+  >;
   problemCount: number;
   solutionCount: number;
   children: ReactNode;

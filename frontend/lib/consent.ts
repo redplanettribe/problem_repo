@@ -15,8 +15,8 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  * an older consent must still reach: the re-consent page itself, the Privacy notice they are
  * asked to accept, and the leave confirmation, which is how they decline; the confirmation of
  * removing a Problem or a Solution, since erasing what they posted never depends on consenting to
- * more; and their own Public page, both its lists, and the page of a Problem or a Solution they posted, which ask through
- * `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
+ * more; and their own Public page, both its lists, and the page of a Problem or a Solution they
+ * posted, which ask through `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
  * removal; and the home list with `aviso=problema-eliminado` or `aviso=solucion-eliminada`, where
  * the API lands them once the removal is done, so they are told that it worked rather than sent on
  * to accept the new notice; without that outcome the list still sends them to the re-consent page. A
@@ -36,8 +36,8 @@ export async function currentMemberWithCurrentConsent(): Promise<CurrentMember |
  *
  * Declining the new notice must still let a Member remove what they posted before leaving
  * (spec #249): the leave confirmation links to both lists of their Public page, whose cards lead
- * to the page of each Problem and each Solution and its "Eliminar". Only reading those pages is let through; a Vote or an edit
- * pressed from them still lands on the re-consent page, sent there by the API or the edit page.
+ * to the page of each Problem and each Solution and its "Eliminar". Only reading those pages is let
+ * through; a Vote or an edit pressed from them still lands on the re-consent page, sent there by the API or the edit page.
  */
 export function requireCurrentConsentUnlessTheirs(
   member: CurrentMember | null,

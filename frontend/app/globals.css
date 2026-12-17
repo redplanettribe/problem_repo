@@ -174,6 +174,7 @@ a {
   font-size: 0.875rem;
 }
 
+.list-counts a[aria-current],
 .list-order a[aria-current] {
   font-weight: 700;
   color: var(--text);
@@ -1015,7 +1016,8 @@ a {
 }
 
 /* A Solution's card on a list, the shape of a Problem's, with its badges beside its name. */
-.solution-card h2 {
+.solution-card h2,
+.solution-card .solution-posted-by {
   overflow-wrap: anywhere;
 }
 
@@ -1028,10 +1030,6 @@ a {
 
 .solution-card .solution-repository {
   margin-bottom: 0.5rem;
-}
-
-.solution-card .solution-posted-by {
-  overflow-wrap: anywhere;
 }
 
 .solution-excerpt {
@@ -1327,13 +1325,6 @@ a {
 /* The line of counts of a Public page and of /buscar. */
 .list-counts {
   margin: 0 0 1.5rem;
-}
-
-/* The two lists of a Public page: the one shown is marked as the current order of a list is. */
-.list-counts a[aria-current] {
-  font-weight: 700;
-  color: var(--text);
-  text-decoration: none;
 }
 
 .public-page-empty {

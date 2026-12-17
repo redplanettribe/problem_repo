@@ -1037,8 +1037,9 @@ expect_leaving_counts() {
     [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
 }
 
-# /perfil does too, and the leave confirmation with it.
-expect_counted() {
+# /perfil and the leave confirmation both count what the Member logged in posted, with the
+# arguments of expect_leaving_counts.
+expect_profile_and_leaving_counts() {
     open_page /perfil
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
     expect_page "<p><a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</p>" "\"$2 y $3.\", each a link"
@@ -1062,7 +1063,7 @@ expect_nothing_counted() {
 }
 
 check "/perfil and the leave confirmation count the one Problem its Member posted and no Solution, each count a link"
-expect_counted "${public_page}" "1 problema" "0 soluciones"
+expect_profile_and_leaving_counts "${public_page}" "1 problema" "0 soluciones"
 pass
 
 check "another spelling of the Username answers 308 to the Public page, and no Member's address answers 404"
@@ -1755,7 +1756,7 @@ open_page "${public_page}/soluciones"
 expect_public_page_counts "${public_page}" 1 1 solutions
 look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
-expect_counted "${public_page}" "1 problema" "1 solución"
+expect_profile_and_leaving_counts "${public_page}" "1 problema" "1 solución"
 pass
 
 check "nobody else sees \"Editar\" or \"Eliminar\" on the Solution's page"
@@ -2208,7 +2209,7 @@ expect_no_edit_link "its poster once Hidden"
 pass
 
 check "/perfil and the leave confirmation still count the Hidden Problem to its poster"
-expect_counted "${public_page}" "1 problema" "1 solución"
+expect_profile_and_leaving_counts "${public_page}" "1 problema" "1 solución"
 pass
 
 # The confirmation page's form, which has no field, apart from the header's "Salir".
