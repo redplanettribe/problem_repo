@@ -1024,8 +1024,10 @@ crates/api/tests/          one file per feature or contract, driving the router
                            was asked to send and the MemoryStore its pictures are kept in, and
                            restore_rows(), which puts a backup's rows
                            back as pg_restore does, leaving generated columns to the database,
-                           and the pictures' helpers: stored_keys(), upload_in_pieces() and
-                           hide_the_first()
+                           the pictures' helpers: stored_keys(), upload_in_pieces() and
+                           hide_the_first(), assert_sent_to(), which checks where a 303 sends
+                           the browser, and said(), which stores that a Member said a Solution
+                           addresses a Problem
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.

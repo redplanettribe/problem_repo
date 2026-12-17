@@ -27,7 +27,8 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, said, send, until_a_statement_waits,
+    LoggedIn, NODE_PEER, Site, assert_sent_to, from_the_site, logged_in_member, said, send,
+    until_a_statement_waits,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -88,8 +89,7 @@ async fn press(pool: &PgPool, member: &LoggedIn, path: &str, location: &str) {
         .body(Body::empty())
         .unwrap();
     let response = Site::new(pool).send_from(NODE_PEER, request).await;
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
+    assert_sent_to(&response, location);
 }
 
 /// The poster presses "Sí, eliminar" on the **Solution** numbered `number`.
