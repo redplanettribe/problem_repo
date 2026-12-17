@@ -42,7 +42,9 @@
   },
   "Solution": {
     "postedBy": "Publicada por <member>{username}</member> el <time>{date}</time>",
-    "postedByNobody": "Publicada por alguien que dejó el sitio el <time>{date}</time>"
+    "postedByNobody": "Publicada por alguien que dejó el sitio el <time>{date}</time>",
+    "hidden": "Oculto",
+    "whereToUse": "Úsala en {host}"
   },
   "Vote": {
     "cast": "Votar",
@@ -81,7 +83,6 @@
   "ProblemSolutions": {
     "title": "Soluciones",
     "empty": "Todavía nadie propuso una Solución para este Problema.",
-    "whereToUse": "Úsala en {host}",
     "withdraw": "Quitar de este Problema",
     "withdrawLabel": "Quitar de este Problema: {name}"
   },
@@ -345,8 +346,18 @@
     "own": "Esta es tu página pública. <profile>Tu perfil</profile>",
     "ownHidden": "Las publicaciones marcadas «Oculto» solo las ves tú.",
     "problems": "Problemas ({count})",
-    "empty": "Todavía no ha publicado nada.",
-    "emptyOwn": "Todavía no has publicado nada.",
+    "solutions": "Soluciones ({count})",
+    "solutionsTitle": "Soluciones de {username}",
+    "empty": {
+      "nothing": "Todavía no ha publicado nada.",
+      "problems": "Todavía no ha publicado ningún Problema.",
+      "solutions": "Todavía no ha propuesto ninguna Solución."
+    },
+    "emptyOwn": {
+      "nothing": "Todavía no has publicado nada.",
+      "problems": "Todavía no has publicado ningún Problema.",
+      "solutions": "Todavía no has propuesto ninguna Solución."
+    },
     "post": "Publicar un Problema"
   },
   "SearchPage": {
@@ -480,7 +491,7 @@
     "dataRequests": "Si quieres una copia de tus datos o corregir algo, escríbenos a <contact>{email}</contact> desde el correo con el que entras. Respondemos en 10 días hábiles como máximo.",
     "posted": {
       "title": "Lo que publicaste",
-      "problems": "<page>{count, plural, one {# problema} other {# problemas}}</page>.",
+      "counts": "<toProblems>{problems, plural, one {# problema} other {# problemas}}</toProblems> y <toSolutions>{solutions, plural, one {# solución} other {# soluciones}}</toSolutions>.",
       "hint": "Para editar o eliminar algo, ábrelo desde tu página pública.",
       "nothing": "Todavía no has publicado nada.",
       "link": "Ver mi página pública"
@@ -500,7 +511,7 @@
       "sessions": "Cerramos tu sesión en todos tus dispositivos.",
       "username": "Nadie podrá volver a usar el nombre {username}, tampoco tú. Lo conservamos, sin ningún vínculo contigo, para que nadie más lo use.",
       "posts": "Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.",
-      "postsToRemove": "Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. <page>Publicaste {count, plural, one {# problema} other {# problemas}}</page>.",
+      "postsToRemove": "Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. Publicaste <toProblems>{problems, plural, one {# problema} other {# problemas}}</toProblems> y <toSolutions>{solutions, plural, one {# solución} other {# soluciones}}</toSolutions>.",
       "comingBack": "Si vuelves a entrar con el mismo correo, serás alguien nuevo: elegirás otro nombre de usuario y aceptarás el aviso otra vez."
     },
     "confirm": "Sí, dejar el sitio",

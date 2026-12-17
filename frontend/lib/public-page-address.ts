@@ -6,10 +6,15 @@ import {
   publicPagePath,
   readPublicPage,
 } from "@/lib/api/problems";
+import {
+  type PublicPageSolutions,
+  publicPageSolutionsPath,
+  readPublicPageSolutions,
+} from "@/lib/api/solutions";
 
 /**
- * The Public page an address segment names, at page `page`, read once per request for the
- * metadata and the page.
+ * The Public page an address segment names, at page `page` of its Problems, read once per request
+ * for the metadata and the page.
  *
  * The API takes the Username in any spelling and answers its folded form, which is the page's
  * one address (ADR 0013, 0021): any other spelling redirects there with a 308, keeping the page
@@ -21,20 +26,44 @@ export async function publicPageAt(
   segment: string,
   page: number,
 ): Promise<PublicPage> {
-  return readPublicPageOnce(decoded(segment), page);
+  return readProblemsOnce(decoded(segment), page);
 }
 
-const readPublicPageOnce = cache(
-  async (username: string, page: number): Promise<PublicPage> => {
-    const publicPage = await readPublicPage(username, page);
+/** The Solutions of the Public page an address segment names, by the rules of `publicPageAt`. */
+export async function publicPageSolutionsAt(
+  segment: string,
+  page: number,
+): Promise<PublicPageSolutions> {
+  return readSolutionsOnce(decoded(segment), page);
+}
+
+const readProblemsOnce = readOnce(
+  readPublicPage,
+  publicPagePath,
+  ({ problems }) => problems,
+);
+
+const readSolutionsOnce = readOnce(
+  readPublicPageSolutions,
+  publicPageSolutionsPath,
+  ({ solutions }) => solutions,
+);
+
+function readOnce<Page extends { usernameFolded: string }>(
+  read: (username: string, page: number) => Promise<Page | null>,
+  pathOf: (usernameFolded: string, page: number) => string,
+  listOf: (publicPage: Page) => { total: number; perPage: number },
+) {
+  return cache(async (username: string, page: number): Promise<Page> => {
+    const publicPage = await read(username, page);
     if (!publicPage) notFound();
     if (username !== publicPage.usernameFolded) {
-      permanentRedirect(publicPagePath(publicPage.usernameFolded, page));
+      permanentRedirect(pathOf(publicPage.usernameFolded, page));
     }
-    if (page > lastPage(publicPage)) notFound();
+    if (page > lastPageOf(listOf(publicPage))) notFound();
     return publicPage;
-  },
-);
+  });
+}
 
 // Next.js hands a segment holding a character outside ASCII to the page still percent-encoded,
 // and the same segment to `generateMetadata` decoded, so both are decoded here, which leaves a
@@ -46,9 +75,4 @@ function decoded(segment: string): string {
   } catch {
     notFound();
   }
-}
-
-/** The last page of a Public page's list: 1 when it is empty, which still has its one page. */
-export function lastPage({ problems }: PublicPage): number {
-  return lastPageOf(problems);
 }

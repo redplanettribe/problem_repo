@@ -107,7 +107,8 @@ a {
   color: var(--muted);
 }
 
-.problem-list {
+.problem-list,
+.solution-list {
   display: grid;
   gap: 1rem;
   margin: 0;
@@ -115,14 +116,16 @@ a {
   list-style: none;
 }
 
-.problem {
+.problem,
+.solution-card {
   padding: 1.25rem 1.5rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 0.75rem;
 }
 
-.problem h2 {
+.problem h2,
+.solution-card h2 {
   margin: 0 0 0.5rem;
   font-size: 1.25rem;
   line-height: 1.3;
@@ -307,11 +310,13 @@ a {
 }
 
 /* The title is the card's link; the accent colour would make every heading in the list red. */
-.problem h2 a {
+.problem h2 a,
+.solution-card h2 a {
   color: inherit;
 }
 
-.problem p {
+.problem p,
+.solution-card p {
   margin: 0;
 }
 
@@ -321,7 +326,8 @@ a {
   color: var(--muted);
 }
 
-.problem .problem-posted-by {
+.problem .problem-posted-by,
+.solution-card .solution-posted-by {
   margin-top: 0.75rem;
   font-size: 0.875rem;
   color: var(--muted);
@@ -1008,6 +1014,26 @@ a {
   border-radius: 1rem;
 }
 
+/* A Solution's card on a list, the shape of a Problem's, with its badges beside its name. */
+.solution-card h2 {
+  overflow-wrap: anywhere;
+}
+
+.solution-card .licence-badge {
+  display: inline-block;
+  margin-left: 0.6rem;
+  line-height: 1.5;
+  vertical-align: middle;
+}
+
+.solution-card .solution-repository {
+  margin-bottom: 0.5rem;
+}
+
+.solution-card .solution-posted-by {
+  overflow-wrap: anywhere;
+}
+
 .solution-excerpt {
   display: -webkit-box;
   margin: 0.2rem 0 0;
@@ -1301,6 +1327,13 @@ a {
 /* The line of counts of a Public page and of /buscar. */
 .list-counts {
   margin: 0 0 1.5rem;
+}
+
+/* The two lists of a Public page: the one shown is marked as the current order of a list is. */
+.list-counts a[aria-current] {
+  font-weight: 700;
+  color: var(--text);
+  text-decoration: none;
 }
 
 .public-page-empty {

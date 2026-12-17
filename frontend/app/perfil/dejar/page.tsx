@@ -5,6 +5,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { LEAVE_THE_SITE_PATH, currentMember } from "@/lib/api/members";
 import { countOwnProblems, publicPagePath } from "@/lib/api/problems";
+import { publicPageSolutionsPath } from "@/lib/api/solutions";
 import { RECONSENT_PAGE } from "@/lib/consent";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -48,14 +49,21 @@ export default async function LeavePage() {
       <ul className="consequences">
         {CONSEQUENCES.map((consequence) => (
           <li key={consequence}>
-            {consequence === "posts" && problemsPosted > 0
+            {consequence === "posts" &&
+            problemsPosted + member.solutionCount > 0
               ? // Once gone, nobody but a maintainer can remove what they posted, so a Member
                 // with something still on the site, Hidden or not, is told so and how much,
-                // with a link to where they can remove it first (spec #249).
+                // with links to where they can remove it first (spec #249).
                 t.rich("consequences.postsToRemove", {
-                  count: problemsPosted,
-                  page: (chunks: ReactNode) => (
+                  problems: problemsPosted,
+                  solutions: member.solutionCount,
+                  toProblems: (chunks: ReactNode) => (
                     <Link href={publicPagePath(member.usernameFolded)}>
+                      {chunks}
+                    </Link>
+                  ),
+                  toSolutions: (chunks: ReactNode) => (
+                    <Link href={publicPageSolutionsPath(member.usernameFolded)}>
                       {chunks}
                     </Link>
                   ),

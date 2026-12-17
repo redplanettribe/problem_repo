@@ -20,7 +20,8 @@
 # Member this run logs in is Blocked near its end, with `backend member block` run in the `prod`
 # container, and the Problem it posted is then Hidden with `backend problem hide`, then removed by
 # its poster from its confirmation page, which is the run's last use of it, with its consent moved
-# back to an older Privacy notice in the `prod-db` container for that removal.
+# back to an older Privacy notice in the `prod-db` container for that removal and its Solution's,
+# which comes after it, so that its Public page is read with a Solution and no Problem in between.
 #
 # The Problem the run posts gets its Images from the form its page links to: a text file and a
 # file over 8 MB come back refused, then a JPEG of the repository is added, which its page then
@@ -172,9 +173,30 @@ open_page /
 home_canonical="$(canonical)"
 [[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
 
-# The page fetched last, /buscar or a Public page, shows the count "Problemas ($1)" in its line of counts.
+# The page fetched last, /buscar, shows the count "Problemas ($1)" in its line of counts.
 expect_problems_count() {
     expect_page "<strong>Problemas ($1)</strong>" "count \"Problemas ($1)\""
+}
+
+# The page fetched last is the Public page at $1: its line of counts links to both its lists, with
+# $2 Problems and $3 Solutions, and marks the one it shows, $4, `problems` or `solutions`.
+expect_public_page_counts() {
+    local problems="href=\"$1\">Problemas ($2)</a>" solutions="href=\"$1/soluciones\">Soluciones ($3)</a>"
+    case "$4" in
+        problems) problems="aria-current=\"page\" ${problems}" ;;
+        solutions) solutions="aria-current=\"page\" ${solutions}" ;;
+    esac
+    expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
+}
+
+# A Public page fetched last shows the sentence $1 in place of a list.
+expect_empty_list() {
+    expect_page "<div class=\"public-page-empty\"><p>$1</p>" "sentence \"$1\" in place of a list"
+}
+
+# Narrows a list of Solutions fetched last to the card of the one at the address $1, named $2.
+look_within_solution_card() {
+    look_within "<article class=\"solution-card\"><h2><a href=\"$1\">$2</a>" '</article>' "card of the Solution at $1"
 }
 
 # The numbers of the Problems whose cards the page fetched last shows, one per line, in order.
@@ -561,6 +583,54 @@ pass
 
 HIDDEN_SOLUTION=/soluciones/6-baches-a-la-vista
 
+# vecina posted the sample Solutions 1, 2 and the Hidden 6, and five Problems, one of them Hidden;
+# ciclista posted nothing.
+VECINA=/miembros/vecina
+
+check "a sample Member's Public page counts their Solutions, and the count leads to the list of them, noindex, without the Hidden one"
+open_page "${VECINA}"
+expect_public_page_counts "${VECINA}" 4 2 problems
+open_page "${VECINA}/soluciones"
+[[ "${E2E_PAGE}" == "${VECINA}/soluciones" ]] || fail "${VECINA}/soluciones redirected to ${E2E_PAGE}"
+expect_public_page_counts "${VECINA}" 4 2 solutions
+expect_page '<h1 class="public-page-username">vecina</h1>' '<h1> with the Username'
+expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
+[[ "${E2E_BODY}" != *"${HIDDEN_SOLUTION}"* && "${E2E_BODY}" != *'hidden-badge'* ]] || fail "${E2E_PAGE} shows nobody a Hidden Solution"
+names="$(grep -oE '<article class="solution-card"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
+[[ "${names}" == "Buses en vivo|Cuaderno de la feria" ]] || fail "${E2E_PAGE} lists \"${names}\", not the newest first"
+pass
+
+check "a Solution's card shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+expect_page '>Buses en vivo</a><span class="licence-badge">AGPL-3.0</span></h2>' 'licence AGPL-3.0 beside the name'
+expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
+expect_page '<p>Muestra en un mapa por dónde va cada bus,' 'excerpt'
+expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
+expect_page 'Publicada por <a href="/miembros/vecina">vecina</a> el <time' 'line "Publicada por vecina"'
+open_page /miembros/tendera/soluciones
+look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
+[[ "${E2E_BODY}" != *'licence-badge'* && "${E2E_BODY}" != *'Úsala en'* ]] || fail "the card of Solution 5 shows a licence or where to use it"
+pass
+
+check "another spelling of the Username answers 308 to the list of Solutions, and no Member's and a pagina past the last answer 404"
+request GET /miembros/VECINA/soluciones
+[[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${VECINA}/soluciones" ]] ||
+    fail "/miembros/VECINA/soluciones answered ${E2E_STATUS} to ${E2E_LOCATION}, not 308 to ${VECINA}/soluciones"
+for page in "/miembros/nadie-${run}/soluciones" "${VECINA}/soluciones?pagina=2" "${VECINA}/soluciones?pagina=0"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+done
+pass
+
+check "both lists of a Member who posted nothing say so in one sentence"
+open_page /miembros/ciclista
+expect_public_page_counts /miembros/ciclista 0 0 problems
+expect_empty_list "Todavía no ha publicado nada."
+open_page /miembros/ciclista/soluciones
+expect_public_page_counts /miembros/ciclista 0 0 solutions
+expect_empty_list "Todavía no ha publicado nada."
+pass
+
 check "a Hidden Solution answers 404 logged out, and its poster, logging in on the way to it, reads the notice with \"Eliminar\" and no \"Editar\""
 request GET "${HIDDEN_SOLUTION}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${HIDDEN_SOLUTION}, Hidden, answered ${E2E_STATUS} logged out, not 404"
@@ -573,6 +643,17 @@ expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
+pass
+
+check "the poster of a Hidden Solution finds it on their own Public page, counted and marked \"Oculto\""
+open_page "${VECINA}/soluciones"
+expect_public_page_counts "${VECINA}" 5 3 solutions
+expect_page '<p>Las publicaciones marcadas «Oculto» solo las ves tú.</p>' 'line explaining the mark "Oculto"'
+look_within_solution_card "${HIDDEN_SOLUTION}" "Baches a la vista"
+expect_page '<span class="licence-badge">Apache-2.0</span><span class="hidden-badge">Oculto</span></h2>' 'licence and badge "Oculto" beside the name'
+open_page "${VECINA}/soluciones"
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+[[ "${E2E_BODY}" != *'hidden-badge'* ]] || fail "the card of Solution 2, which anyone sees, says \"Oculto\""
 pass
 
 # The page at $1 confirms a removal with the question $2, and offers the way back to the post.
@@ -913,7 +994,7 @@ check "a Public page lists its Member's Problem with no Categories, and its coun
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
 expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
-expect_problems_count 1
+expect_public_page_counts "${public_page}" 1 0 problems
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 expect_page "${OWN_NOTICE}" "notice to its own Member"
 [[ "${E2E_BODY}" != *"${OWN_HIDDEN}"* ]] || fail "${public_page} explains the mark \"Oculto\" with nothing Hidden"
@@ -923,9 +1004,22 @@ expect_page "<a href=\"${public_page}\">${username}</a>" "Username linking to th
 [[ "${E2E_BODY}" != *'category-links'* ]] || fail "the card of Problem ${number} on ${public_page} shows its Categories"
 pass
 
+check "the list of Solutions of a Member who posted a Problem alone says they proposed none, in the second person to its own Member"
+open_page "${public_page}/soluciones"
+expect_public_page_counts "${public_page}" 1 0 solutions
+expect_page "${OWN_NOTICE}" "notice to its own Member"
+expect_empty_list "Todavía no has propuesto ninguna Solución."
+[[ "${E2E_BODY}" != *'href="/publicar">Publicar un Problema</a></p></div>'* ]] || fail "${E2E_PAGE} offers to post a Problem under its empty list"
+put_session_aside
+open_page "${public_page}/soluciones"
+[[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${E2E_PAGE} shows nobody the notice to its own Member"
+expect_empty_list "Todavía no ha propuesto ninguna Solución."
+take_session_back
+pass
+
 # "Lo que publicaste" on /perfil and the paragraph of the leave confirmation, each counting the
-# Problems still on the site of the Member logged in, Hidden ones included, as their own Public
-# page does.
+# Problems and the Solutions still on the site of the Member logged in, Hidden ones included, as
+# their own Public page does.
 POSTS_STAY='<li>Lo que hayas publicado se queda en el sitio, con sus fotos, sin tu nombre.</li>'
 POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin tu nombre, y ya no podrás editarlo ni eliminarlo. Si quieres eliminar algo, o una de sus fotos, hazlo antes de dejar el sitio. '
 # What /perfil and the leave confirmation say leaving does to the Avatar and to the Images on
@@ -933,18 +1027,24 @@ POSTS_TO_REMOVE='<li>Lo que publicaste seguirá en el sitio, con sus fotos, sin 
 LEAVE_SECTION='<p>Puedes dejar de ser Miembro cuando quieras. Borramos tus datos en el momento y tu foto de perfil se borra. Lo que publicaste se queda en el sitio, con sus fotos, sin tu nombre.</p>'
 AVATAR_ERASED='<li>Tu foto de perfil se borra.</li>'
 
-# /perfil and the leave confirmation count the one Problem the Member logged in posted, with a
-# link to their Public page at $1.
-expect_one_problem_counted() {
+# The leave confirmation counts what the Member logged in posted, $2 such as "1 problema" and $3
+# such as "0 soluciones", each a link to its list on their Public page at $1.
+expect_leaving_counts() {
+    open_page /perfil/dejar
+    [[ "${E2E_PAGE}" == /perfil/dejar ]] || fail "/perfil/dejar led to ${E2E_PAGE}"
+    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
+    expect_page "${POSTS_TO_REMOVE}Publicaste <a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</li>" "paragraph with \"Publicaste $2 y $3.\", each a link"
+    [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
+}
+
+# /perfil does too, and the leave confirmation with it.
+expect_counted() {
     open_page /perfil
     expect_page '<h2>Lo que publicaste</h2>' 'section "Lo que publicaste"'
-    expect_page "<p><a href=\"$1\">1 problema</a>.</p>" "\"1 problema.\" linking to $1"
+    expect_page "<p><a href=\"$1\">$2</a> y <a href=\"$1/soluciones\">$3</a>.</p>" "\"$2 y $3.\", each a link"
     expect_page '<p class="form-hint">Para editar o eliminar algo, ábrelo desde tu página pública.</p>' 'line about where to edit or remove'
     expect_page "${LEAVE_SECTION}" 'section "Dejar el sitio" saying the Avatar is erased and the Images stay'
-    open_page /perfil/dejar
-    expect_page "${AVATAR_ERASED}" 'consequence "Tu foto de perfil se borra."'
-    expect_page "${POSTS_TO_REMOVE}<a href=\"$1\">Publicaste 1 problema</a>.</li>" "paragraph with \"Publicaste 1 problema\" linking to $1"
-    [[ "${E2E_BODY}" != *"${POSTS_STAY}"* ]] || fail "/perfil/dejar still says only that what was posted stays"
+    expect_leaving_counts "$@"
 }
 
 # /perfil says the Member logged in posted nothing, with a link to their Public page at $1, and
@@ -961,8 +1061,8 @@ expect_nothing_counted() {
     [[ "${E2E_BODY}" != *"${POSTS_TO_REMOVE}"* ]] || fail "/perfil/dejar tells a Member who has nothing on the site to remove it"
 }
 
-check "/perfil and the leave confirmation count the one Problem its Member posted, linking to their Public page"
-expect_one_problem_counted "${public_page}"
+check "/perfil and the leave confirmation count the one Problem its Member posted and no Solution, each count a link"
+expect_counted "${public_page}" "1 problema" "0 soluciones"
 pass
 
 check "another spelling of the Username answers 308 to the Public page, and no Member's address answers 404"
@@ -1434,7 +1534,7 @@ pass
 check "nobody logged in sees the Public page without the notice to its own Member, and its pill links to /entrar?destino=problema-${number}"
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${OWN_NOTICE}"* ]] || fail "${public_page} shows nobody the notice to its own Member"
-expect_problems_count 1
+expect_public_page_counts "${public_page}" 1 0 problems
 look_within "${CARD[@]}"
 every_pill_links_to "/entrar?destino=problema-${number}"
 pass
@@ -1646,6 +1746,16 @@ expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${usernam
 expect_addressed "${first_problem}" "${first_problem_votes}"
 solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
 expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar" and "Eliminar" for its poster'
+pass
+
+check "the posted Solution is counted and listed on its poster's Public page, and counted on /perfil and the leave confirmation"
+open_page "${public_page}"
+expect_public_page_counts "${public_page}" 1 1 problems
+open_page "${public_page}/soluciones"
+expect_public_page_counts "${public_page}" 1 1 solutions
+look_within_solution_card "${solution_page}" "${solution_name}"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_counted "${public_page}" "1 problema" "1 solución"
 pass
 
 check "nobody else sees \"Editar\" or \"Eliminar\" on the Solution's page"
@@ -2065,7 +2175,7 @@ pass
 check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"
 open_page "${public_page}"
 expect_page "${OWN_HIDDEN}" "line explaining the mark \"Oculto\""
-expect_page '<strong>Problemas (1)</strong>' 'count "Problemas (1)" to its own Member'
+expect_public_page_counts "${public_page}" 1 1 problems
 look_within "${CARD[@]}"
 expect_page '<span class="hidden-badge">Oculto</span>' 'badge "Oculto"'
 count_pills
@@ -2074,8 +2184,8 @@ put_session_aside
 browse_as other
 open_page "${public_page}"
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "${public_page} lists the Hidden Problem ${number} to another Member"
-expect_page '<strong>Problemas (0)</strong>' 'count "Problemas (0)" to another Member'
-expect_page '<p>Todavía no ha publicado nada.</p>' 'sentence "Todavía no ha publicado nada."'
+expect_public_page_counts "${public_page}" 0 1 problems
+expect_empty_list "Todavía no ha publicado ningún Problema."
 take_session_back
 pass
 
@@ -2098,7 +2208,7 @@ expect_no_edit_link "its poster once Hidden"
 pass
 
 check "/perfil and the leave confirmation still count the Hidden Problem to its poster"
-expect_one_problem_counted "${public_page}"
+expect_counted "${public_page}" "1 problema" "1 solución"
 pass
 
 # The confirmation page's form, which has no field, apart from the header's "Salir".
@@ -2149,6 +2259,34 @@ for page in / "/?aviso=bienvenida"; do
 done
 pass
 
+check "its Blocked poster, on an older consent, presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"
+open_page "${removal_page}"
+look_within "${CONFIRMATION[@]}"
+read_form
+press
+expect_location "^/\\?aviso=problema-eliminado\$"
+follow
+[[ "${E2E_PAGE}" == "/?aviso=problema-eliminado" ]] || fail "the removal sent a Member on an older consent on to ${E2E_PAGE}"
+expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema fue eliminado."'
+[[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
+request GET "${problem}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
+pass
+
+check "a Member on an older consent, with a Solution and no Problem, reaches both lists of their own Public page from the leave confirmation"
+expect_leaving_counts "${public_page}" "0 problemas" "1 solución"
+open_page "${public_page}"
+[[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} sent its own Member, on an older consent, to ${E2E_PAGE}"
+expect_public_page_counts "${public_page}" 0 1 problems
+expect_empty_list "Todavía no has publicado ningún Problema."
+expect_page '<p><a href="/publicar">Publicar un Problema</a></p>' 'link "Publicar un Problema" under the sentence'
+open_page "${public_page}/soluciones"
+[[ "${E2E_PAGE}" == "${public_page}/soluciones" ]] || fail "${public_page}/soluciones sent its own Member, on an older consent, to ${E2E_PAGE}"
+look_within_solution_card "${solution_page}" "${solution_name}"
+open_page "${VECINA}/soluciones"
+[[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${VECINA}/soluciones sent a Member on an older consent to ${E2E_PAGE}"
+pass
+
 check "its Blocked poster, on an older consent, reaches the Solution's confirmation page but not its edit page"
 open_page "${solution_page}/editar"
 [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${solution_page}/editar sent a Member on an older consent to ${E2E_PAGE}"
@@ -2176,24 +2314,10 @@ put_session_aside
 open_page "${first_problem}"
 [[ "${E2E_BODY}" != *"/soluciones/${solution_number}-"* ]] || fail "${first_problem} still lists the Solution"
 take_session_back
-pass
-
-check "its Blocked poster, on an older consent, presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"
-open_page "${removal_page}"
-look_within "${CONFIRMATION[@]}"
-read_form
-press
-expect_location "^/\\?aviso=problema-eliminado\$"
-follow
-[[ "${E2E_PAGE}" == "/?aviso=problema-eliminado" ]] || fail "the removal sent a Member on an older consent on to ${E2E_PAGE}"
-expect_page 'role="status">Tu problema fue eliminado.</p>' 'notice "Tu problema fue eliminado."'
-[[ "${E2E_BODY}" != *"${card}"* ]] || fail "the list still shows Problem ${number}"
-request GET "${problem}"
-[[ "${E2E_STATUS}" == 404 ]] || fail "${problem}, removed, answered ${E2E_STATUS}, not 404"
 move_consent 1
 pass
 
-check "once its one Problem is removed, /perfil says its poster posted nothing, and the leave confirmation is as before"
+check "once its one Problem and its one Solution are removed, /perfil says their poster posted nothing, and the leave confirmation is as before"
 expect_nothing_counted "${public_page}"
 pass
 

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { OutsideLink } from "@/components/outside-link";
 import { PostedBy } from "@/components/posted-by";
 import { RepositoryLink } from "@/components/repository-link";
+import { WhereToUseLink } from "@/components/where-to-use-link";
 import {
   type ProblemSolution,
   solutionPath,
@@ -44,13 +44,6 @@ export async function ProblemSolutions({
   );
 }
 
-// The host of Where to use it, which the API answers as `https://<host>` and what follows. Cut
-// from the text, since `new URL` throws in some versions of Node on names the API takes, such as
-// `xn--a.org`, and one row would then fail the whole page.
-function hostOf(address: string): string {
-  return address.replace(/^https:\/\/([^/?#]*).*$/, "$1");
-}
-
 async function SolutionRow({
   problemNumber,
   solution,
@@ -74,11 +67,7 @@ async function SolutionRow({
       <p className="solution-excerpt">{solution.excerpt}</p>
       {/* Not a paragraph, which could not hold the form. */}
       <div className="solution-meta">
-        {whereToUse !== null && (
-          <OutsideLink href={whereToUse}>
-            {t("whereToUse", { host: hostOf(whereToUse) })}
-          </OutsideLink>
-        )}
+        {whereToUse !== null && <WhereToUseLink whereToUse={whereToUse} />}
         <span>
           <PostedBy
             post="Solution"

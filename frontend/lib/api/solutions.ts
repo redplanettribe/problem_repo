@@ -1,7 +1,12 @@
 import type { components, paths } from "../api-types";
 import { api } from "./client";
-import { problemPath } from "./problems";
+import { problemPath, publicPagePath } from "./problems";
 
+/** A Solution as every list shows it: its excerpt, not its whole description. */
+export type SolutionSummary = components["schemas"]["SolutionSummary"];
+/** The second list of a Member's Public page: their Username, their Avatar, one page of the
+ * Solutions they posted and how many Problems they did. */
+export type PublicPageSolutions = components["schemas"]["PublicPageSolutions"];
 /** One Solution in full, with the Problems it addresses that anyone can see. */
 export type Solution = components["schemas"]["Solution"];
 /** A Problem a Solution addresses, as the Solution's page lists it. */
@@ -230,6 +235,44 @@ export async function readSolution(number: number): Promise<Solution | null> {
   if (data) return data;
   if (response.status === 404) return null;
   throw new Error(`Reading Solution ${number} answered ${response.status}`);
+}
+
+/**
+ * The address of the Solutions on a Member's Public page (ADR 0021), below the page's own and
+ * paged as it is: page 1 is the bare address, any later one adds `?pagina=N`.
+ */
+export function publicPageSolutionsPath(
+  usernameFolded: string,
+  page = 1,
+): string {
+  const path = `${publicPagePath(usernameFolded)}/soluciones`;
+  return page === 1 ? path : `${path}?pagina=${page}`;
+}
+
+/**
+ * Page `page` of the Solutions posted by the Member whose Username is `username` in any spelling,
+ * 20 to a page, newest first, or null when no Member has that Username, as `readPublicPage`
+ * answers it. The API lists and counts their Hidden Solutions only to themselves.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than
+ * a 404 that would claim the Member does not exist.
+ */
+export async function readPublicPageSolutions(
+  username: string,
+  page: number,
+): Promise<PublicPageSolutions | null> {
+  const { data, response } = await api.GET(
+    "/api/v1/members/{username}/solutions",
+    {
+      params: { path: { username }, query: { page } },
+      cache: "no-store",
+    },
+  );
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(
+    `Reading the Solutions of a Public page answered ${response.status}`,
+  );
 }
 
 /**
