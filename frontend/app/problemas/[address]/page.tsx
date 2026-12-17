@@ -23,6 +23,7 @@ import { currentMember } from "@/lib/api/members";
 import { reportFormPath } from "@/lib/api/reports";
 import { readProblemSolutions } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
+import { isKeyOf } from "@/lib/is-key-of";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
@@ -34,8 +35,9 @@ import { ProposingBlock } from "./_components/proposing-block";
 // What the API's 303 says in `aviso` once something was done, and the line the page says it with.
 // `reporte` is sent once it received a Report, stored or not, so a script cannot tell which;
 // `editado` once its poster saved the edit form, changed or not; `foto-agregada` and
-// `foto-eliminada` once an Image was added or deleted; and the last three once a Member posted a
-// Solution for the Problem, said that one addresses it, or undid that. `publicado` is the page's
+// `foto-eliminada` once an Image was added or deleted; and `solucion-publicada`, `solucion-enlazada`
+// and `solucion-desenlazada` once a Member posted a Solution for the Problem, said that one
+// addresses it, or undid that. `publicado` is the page's
 // own to word.
 const NOTICES = {
   reporte: "reported",
@@ -53,10 +55,6 @@ const WITHDRAWAL_ERRORS = {
   "desenlazar-ajena": "withdrawNotTheirs",
   "desenlazar-ultima": "withdrawLast",
 } as const;
-
-function isKeyOf<T extends object>(codes: T, value: unknown): value is keyof T {
-  return typeof value === "string" && Object.hasOwn(codes, value);
-}
 
 export async function generateMetadata({
   params,

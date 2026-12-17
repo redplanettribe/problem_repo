@@ -5,8 +5,9 @@ import { type Problem, problemPath } from "@/lib/api/problems";
 import {
   postSolutionPath,
   type Repository,
-  repositoryAddress,
+  repositoryUrl,
 } from "@/lib/api/solutions";
+import { isKeyOf } from "@/lib/is-key-of";
 
 // The codes the API sends a refused post back with, one for each rule a field breaks, and the
 // field it is about. Any other code shows nothing.
@@ -34,10 +35,6 @@ const ERRORS = {
 
 type Field = (typeof ERRORS)[keyof typeof ERRORS]["field"];
 
-function isKnownError(value: unknown): value is keyof typeof ERRORS {
-  return typeof value === "string" && Object.hasOwn(ERRORS, value);
-}
-
 // The form that posts a Solution: a plain one the browser itself posts to the Rust API, which
 // answers 303 to the Problem's page or back here with why, so it works without JavaScript.
 // `required` and `maxLength` let the browser stop a blank or long answer first, as the posting
@@ -56,7 +53,7 @@ export async function SolutionForm({
     getTranslations("ProposalPage"),
     getTranslations("PostingPage"),
   ]);
-  const refused = isKnownError(code) ? ERRORS[code] : undefined;
+  const refused = isKeyOf(ERRORS, code) ? ERRORS[code] : undefined;
   const errorOn = (field: Field) =>
     refused?.field === field ? t(refused.copy) : null;
   const nameError = errorOn("name");
@@ -72,7 +69,7 @@ export async function SolutionForm({
       <input
         type="hidden"
         name="repository"
-        value={`https://${repositoryAddress(repository)}`}
+        value={repositoryUrl(repository)}
       />
       {refused && (
         <p className="proposal-recover">{tPosting("refused.recover")}</p>

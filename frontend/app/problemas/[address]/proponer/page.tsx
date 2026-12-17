@@ -32,9 +32,10 @@ type Step = {
 // A Problem nobody can see, a Hidden one to its poster too, is the 404 page, and nobody logged in
 // is sent to log in and come back to the block. Whatever leaves nothing to do here leads back to
 // the block, which says why: no check from the last hour, a Solution that is Hidden or already
-// addresses the Problem, and a block or the limits that would refuse both a post and a
-// confirmation, so nobody writes a text only to have it refused. Checks used up refuse neither,
-// since this step needs the one already made. All of it is thrown before anything renders.
+// addresses the Problem, and a block or the limits when they refuse both a post and a
+// confirmation. One limit alone is the first step's to refuse, as the API does not name it here;
+// reached since, it refuses what this step sends. Checks used up refuse neither, since this step
+// needs the one already made. All of it is thrown before anything renders.
 const stepAt = cache(
   async (segment: string, repository: string): Promise<Step> => {
     const [problem, member] = await Promise.all([

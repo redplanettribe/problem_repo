@@ -90,6 +90,11 @@ export function repositoryAddress({ host, path }: Repository): string {
   return `${host}/${path}`;
 }
 
+/** A Repository's whole address, which a link leads to and the second step's form sends. */
+export function repositoryUrl(repository: Repository): string {
+  return `https://${repositoryAddress(repository)}`;
+}
+
 /**
  * The address of a Solution's page (ADR 0018): its number and the slug of its current name, or
  * the bare number when the slug is empty, as `problemPath` builds a Problem's. Every link to a

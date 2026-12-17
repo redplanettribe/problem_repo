@@ -1089,8 +1089,9 @@ frontend/
                            this Problem too (_components/existing-solution.tsx); its address
                            answers 308, keeping `repositorio`, and 404 as the Problem's page
                            does, and 404 for a Hidden one; nobody logged in is sent to the login
-                           page, and whatever leaves nothing to do here leads back to the block
-                           with its `error`
+                           page, and whatever leaves nothing to do here leads back to the block,
+                           with its `error` unless it is a block or a limit, which the block
+                           reads for itself
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -1223,7 +1224,8 @@ frontend/
                            step shows, and proposalPath(), its address; postSolutionPath(),
                            sayItAddressesPath() and withdrawStatementPath(), where the
                            step's two forms and "Quitar de este Problema" post;
-                           repositoryAddress(), a Repository's address as the site shows it; and
+                           repositoryAddress(), a Repository's address as the site shows it,
+                           and repositoryUrl(), the whole of it; and
                            solutionPath(), the one function that builds a Solution's address
       images.ts            the Images API module: largeImagePath() and smallImagePath(), the
                            addresses of an Image's 1600 px and 400 px files, which the browser
@@ -1256,7 +1258,8 @@ frontend/
                            display form, encoded, which the row, the order and page links
                            build, and its page or its 404 (list-address.ts),
                            the Member a page renders for once their consent is current
-                           (consent.ts), the Open Graph fields every page spreads into its own
+                           (consent.ts), whether a code of the query string is one a page knows
+                           (is-key-of.ts), the Open Graph fields every page spreads into its own
                            (open-graph.ts)
   i18n/                    next-intl wiring
   messages/es.json         the Spanish copy

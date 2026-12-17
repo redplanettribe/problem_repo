@@ -1372,6 +1372,19 @@ look_within_new_solution() {
         '</li>' "row of the Solution at ${solution_page}"
 }
 
+# The second step fetched last says $2 right under the field named $1, where its hint was.
+expect_error_under() {
+    local after="${E2E_BODY#*" name=\"$1\""}" note='^(</textarea>)?<p id="[^"]*" class="form-error" role="alert">([^<]*)</p></div>'
+    [[ "${after#*>}" =~ ${note} && "${BASH_REMATCH[2]}" == "$2" ]] ||
+        fail "${E2E_PAGE} does not say \"$2\" right under the field $1"
+}
+
+# The Problem's page fetched last says $1 above its back link.
+expect_notice() {
+    [[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"role=\"status\">$1</p>"* ]] ||
+        fail "${E2E_PAGE} does not say \"$1\" at its top"
+}
+
 check "opening the second step with no check of the Repository comes back to the block, which says it lapsed"
 open_page "${first_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no check landed on ${E2E_PAGE}"
@@ -1406,7 +1419,7 @@ fill description "Dice qué farmacia está de turno esta noche."
 press
 expect_location "^${second_step//\?/\\?}&error=nombre\$"
 follow
-expect_page 'class="form-error" role="alert">Escribe el nombre de la Solución.</p>' "error of the name"
+expect_error_under name "Escribe el nombre de la Solución."
 [[ "${E2E_BODY}" != *'class="form-hint">Máximo 120'* ]] || fail "${E2E_PAGE} shows the name's hint beside its error"
 expect_page 'Máximo 5000 caracteres.</p>' "hint of the description"
 expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
@@ -1422,8 +1435,13 @@ fill where_to_use "http://farmacias.example.org"
 press
 expect_location "&error=uso-https\$"
 follow
-expect_page 'role="alert">La dirección tiene que empezar con https://.</p>' "error of Where to use it"
+expect_error_under where_to_use "Solo aceptamos direcciones https."
 expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
+read_form name
+expect_field repository "https://${NEW_REPOSITORY}"
+expect_field name ""
+expect_field description ""
+expect_field where_to_use ""
 pass
 
 check "a Member posts the Solution and lands on the Problem, which says so and lists it, with no \"Quitar de este Problema\" on its one Problem"
@@ -1434,8 +1452,7 @@ fill where_to_use "farmacias.example.org"
 press
 expect_location "^${first_problem}\\?aviso=solucion-publicada\$"
 follow
-[[ "${E2E_BODY%%<p class=\"back-link\">*}" == *'role="status">Tu Solución fue publicada.</p>'* ]] ||
-    fail "${E2E_PAGE} shows no \"Tu Solución fue publicada.\" at its top"
+expect_notice "Tu Solución fue publicada."
 [[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"(/soluciones/[0-9]+-[^\"]*)\"\>${solution_name}\</a\> ]] ||
     fail "${E2E_PAGE} does not list \"${solution_name}\""
 solution_page="${BASH_REMATCH[1]}"
@@ -1464,7 +1481,7 @@ read_form
 press
 expect_location "^${second_problem}\\?aviso=solucion-enlazada\$"
 follow
-expect_page 'role="status">La Solución fue enlazada.</p>' 'notice "La Solución fue enlazada."'
+expect_notice "La Solución fue enlazada."
 look_within_new_solution
 expect_page "${WITHDRAW}" '"Quitar de este Problema"'
 pass
@@ -1488,7 +1505,7 @@ read_form
 press
 expect_location "^${second_problem}\\?aviso=solucion-desenlazada\$"
 follow
-expect_page 'role="status">La Solución ya no está enlazada con este Problema.</p>' 'notice that the Solution no longer addresses it'
+expect_notice "La Solución ya no está enlazada con este Problema."
 [[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${second_problem} still lists the Solution"
 open_page "${first_problem}"
 look_within_new_solution

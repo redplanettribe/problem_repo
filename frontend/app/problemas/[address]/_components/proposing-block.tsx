@@ -11,6 +11,7 @@ import {
   type ProposingState,
   solutionPath,
 } from "@/lib/api/solutions";
+import { isKeyOf } from "@/lib/is-key-of";
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -38,10 +39,6 @@ const LIMIT_ERRORS = {
   "limite-enlazar-primer-dia": "statementsFirstDay",
   "limite-enlazar-diario": "statementsPerDay",
 } as const satisfies Record<string, Exclude<ProposingRefusal, "blocked">>;
-
-function isKeyOf<T extends object>(codes: T, value: unknown): value is keyof T {
-  return typeof value === "string" && Object.hasOwn(codes, value);
-}
 
 // The wait a refusal carries as `minutos` or `horas`; null when the address names none, as one
 // written by hand may not.

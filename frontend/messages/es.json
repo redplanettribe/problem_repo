@@ -145,7 +145,7 @@
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "whereToUse": {
         "spaces": "La dirección no puede tener espacios.",
-        "notHttps": "La dirección tiene que empezar con https://.",
+        "notHttps": "Solo aceptamos direcciones https.",
         "credentials": "La dirección no puede llevar un nombre de usuario ni una contraseña.",
         "ipAddress": "Escribe la dirección con un nombre de dominio, no con una dirección IP.",
         "notADomainName": "Escribe una dirección web completa, por ejemplo https://ejemplo.org.",
