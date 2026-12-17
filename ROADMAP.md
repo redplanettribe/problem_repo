@@ -32,7 +32,7 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
   A **Member** files a **Problem** under one to three **Categories** and may give it up to six **Tags**; the list narrows by either, and keyword search finds a **Problem** by them ([spec #311](https://github.com/redplanettribe/problem_repo/issues/311)).
 - **A Member posts a Solution.**
   A **Solution** has a public source **Repository** and **addresses** at least one **Problem** on the site, and each **Problem's** page lists its **Solutions**; its poster edits and removes it, and adds up to three **Images** to it, and a **Member's** **Public page** lists the **Solutions** they posted.
-  Search finds **Solutions** apart from **Problems**, by their name, their **Repository** and their description, and a list of every **Solution** narrows by the **Categories** of the **Problems** each addresses.
+  Search finds **Solutions** apart from **Problems**, by their name, their **Repository's** path and their description, and a list of every **Solution** narrows by the **Categories** of the **Problems** each addresses.
   With it the site is open for posting, ready to be announced in Quito ([spec #333](https://github.com/redplanettribe/problem_repo/issues/333)).
 
 ## Now
@@ -41,7 +41,7 @@ Nothing is being built: the next entry becomes work when a maintainer writes its
 
 ## Next
 
-Committed, and built in this order now that the site is open for posting.
+Committed, and built once the site is open for posting, when the catalogue has content for them to organise.
 
 - **The state of a Solution**: whether it is an idea, in progress or usable today.
 - **Comments** on **Problems** and **Solutions**.
