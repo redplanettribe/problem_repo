@@ -7,8 +7,8 @@ import {
   publicPagePath,
 } from "@/lib/api/problems";
 
-// One component, so the list, a Problem's page and a Public page never word the line
-// differently; `post` is the kind of post, with which the words agree in gender. The Username
+// One component, so the list, the page of a Problem or a Solution and a Public page never
+// word the line differently; `post` is the kind of post, with which the words agree in gender. The Username
 // links to its Member's Public page, at the folded form the API answers; "alguien que dejó el
 // sitio" names nobody, so it stays plain text.
 export async function PostedBy({

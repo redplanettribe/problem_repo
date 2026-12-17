@@ -36,7 +36,7 @@ export async function currentMemberWithCurrentConsent(): Promise<CurrentMember |
  *
  * Declining the new notice must still let a Member remove what they posted before leaving
  * (spec #249): the leave confirmation links to their Public page, whose cards lead to each
- * Problem's page and its "Eliminar". Only reading those pages is let through; a Vote or an edit
+ * Problem's page and its "Eliminar", and a Solution's page has one too. Only reading those pages is let through; a Vote or an edit
  * pressed from them still lands on the re-consent page, sent there by the API or the edit page.
  */
 export function requireCurrentConsentUnlessTheirs(

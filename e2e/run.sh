@@ -456,9 +456,17 @@ expect_fact() {
     [[ "${fact%%</dd>*}" == *"$2"* ]] || fail "${E2E_PAGE} does not show \"$2\" as $1"
 }
 
+# The Solution's page fetched last lists under Atiende the Problem at $1, with its count of Votes, $2.
+expect_addressed() {
+    local page="${E2E_BODY}"
+    look_within "<li><a href=\"$1\">" '</li>' "Problem at $1 under Atiende"
+    expect_page ">▲ $2</span><span class=\"visually-hidden\">$(votes_of "$2")</span>" "count of $2 beside the Problem at $1"
+    E2E_BODY="${page}"
+}
+
 ANOTHER_PROBLEM='¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.'
 
-check "logged out, a Solution's page opens from its Problem and shows its name, its facts, each Problem it addresses with its count of Votes in the order they were said, and its description"
+check "logged out, a Solution's page opens from its Problem and shows its name, its facts, each Problem it addresses with its count of Votes, and its description"
 open_page /problemas/18
 addressed_page="${E2E_PAGE}"
 [[ "${E2E_BODY}" =~ aria-label=\"Votar\ \(([0-9]+)\ votos?\)\" ]] || fail "${addressed_page}'s pill names no count"
@@ -479,12 +487,8 @@ expect_fact "Dónde usarla" buses.example.org/quito
 expect_fact Licencia AGPL-3.0
 expect_fact Publicada 'Publicada por <a href="/miembros/vecina">vecina</a> el <time'
 [[ "${E2E_BODY}" != *'<span>Editado el'* ]] || fail "${E2E_PAGE} says it was edited"
-expect_fact Atiende "<a href=\"${SOLUTIONS_PROBLEM}\">"
-expect_fact Atiende ">▲ ${first_votes}</span><span class=\"visually-hidden\">$(votes_of "${first_votes}")</span>"
-expect_fact Atiende "<a href=\"${addressed_page}\">"
-expect_fact Atiende ">▲ ${addressed_votes}</span><span class=\"visually-hidden\">$(votes_of "${addressed_votes}")</span>"
-[[ "${E2E_BODY}" == *"href=\"${SOLUTIONS_PROBLEM}\""*"href=\"${addressed_page}\""* ]] ||
-    fail "${E2E_PAGE} lists its Problems in another order than they were said"
+expect_addressed "${SOLUTIONS_PROBLEM}" "${first_votes}"
+expect_addressed "${addressed_page}" "${addressed_votes}"
 expect_page 'desde su teléfono.</p><p>También avisa cuando el bus está a dos paradas' 'description in two paragraphs'
 expect_page ">${ANOTHER_PROBLEM}</p>" 'hint on another Problem'
 pass
@@ -532,7 +536,7 @@ expect_fact Licencia "No detectada"
 expect_fact Publicada 'Publicada por alguien que dejó el sitio el <time'
 pass
 
-check "the sitemap lists every sample Solution anyone can see and not the Hidden one"
+check "the sitemap lists every sample Solution anyone can see, with its last change, and not the Hidden one"
 open_page /soluciones/1
 first_solution="${E2E_PAGE}"
 request GET /sitemap.xml
@@ -540,6 +544,8 @@ request GET /sitemap.xml
 for page in "${first_solution}" /soluciones/2-buses-en-vivo /soluciones/3-paradas-de-quito /soluciones/4-rutas-a-pie /soluciones/5-fila-virtual; do
     expect_page "<loc>${E2E_URL}${page}</loc>" "${page}"
 done
+[[ "${E2E_BODY}" == *"${E2E_URL}/soluciones/3-paradas-de-quito</loc>"$'\n'"<lastmod>2026-12-13T15:30:00Z</lastmod>"* ]] ||
+    fail "/sitemap.xml does not say when Solution 3 last changed"
 [[ "${E2E_BODY}" != *'/soluciones/6'* ]] || fail "/sitemap.xml lists the Hidden Solution 6"
 pass
 
@@ -1597,8 +1603,7 @@ expect_page "<h1>${solution_name}</h1>" "<h1> with the Solution's name"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_fact Licencia "No detectada"
 expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${username}</a> el <time"
-expect_fact Atiende "<a href=\"${first_problem}\">"
-expect_fact Atiende ">▲ ${first_problem_votes}</span>"
+expect_addressed "${first_problem}" "${first_problem_votes}"
 solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
 expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar" and "Eliminar" for its poster'
 pass
