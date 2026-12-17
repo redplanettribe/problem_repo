@@ -761,7 +761,7 @@ crates/api/src/
                            never from an address in the request, a return to the list ending
                            in the card's id; `error=voto-bloqueado` for a Blocked Member
       address.rs           post_number(), how a request writes the number of a Problem or of a
-                           Solution, as the frontend's postNumberIn(); and a Problem's address:
+                           Solution, spelled as ADR 0018 says; and a Problem's address:
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full, with
                            its ProblemImageResponses and, for its poster, ImageAddingResponse,
