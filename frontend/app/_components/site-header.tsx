@@ -2,14 +2,15 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { LOG_OUT_PATH, currentMember } from "@/lib/api/members";
 import { currentSearchedWords } from "@/lib/request-context";
+import { solutionListPath } from "@/lib/solution-list-address";
 import {
   SEARCHED_WORDS_MAX,
   SEARCH_FIELD,
   SEARCH_PATH,
 } from "@/lib/searched-words";
 
-// The site's name leads home and "Publicar un Problema" to the form from every page, logged in
-// or not: logged out, /publicar itself sends the person to log in first. Logged out, the header
+// The site's name leads home, "Soluciones" to the list of every Solution and "Publicar un
+// Problema" to the form from every page, logged in or not: logged out, /publicar itself sends the person to log in first. Logged out, the header
 // then leads to the login page; logged in, it shows who the Member is, leads to their private
 // profile page and lets them log out. Between the name and the links, a search box: a GET form
 // that works without JavaScript (ADR 0001), holding the words searched on /buscar.
@@ -43,6 +44,7 @@ export async function SiteHeader() {
         />
         <button type="submit">{t("Header.search")}</button>
       </form>
+      <Link href={solutionListPath()}>{t("Header.solutions")}</Link>
       <Link className="site-header-post" href="/publicar">
         {t("Header.post")}
       </Link>

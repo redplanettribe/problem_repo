@@ -368,6 +368,11 @@ a {
   color: var(--muted);
 }
 
+/* The way on from an empty list whose header has no call to action, such as the Solutions'. */
+.empty-state .empty-state-action {
+  margin-top: 1.25rem;
+}
+
 .server-error-status {
   margin: 0;
   font-weight: 600;
@@ -383,11 +388,13 @@ a {
   color: var(--text);
 }
 
+/* Its gaps and the box's width let the name, the box and four links share one row on a desktop,
+   logged in with a short Username; a longer one wraps the links onto a second row. */
 .site-header {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.5rem 1rem;
+  gap: 0.5rem 0.75rem;
   max-width: 44rem;
   margin: 0 auto;
   padding: 1rem 1.25rem;
@@ -428,7 +435,7 @@ a {
 }
 
 .site-header-search input {
-  width: 9.5rem;
+  width: 7rem;
   min-width: 0;
   padding: 0.25rem 0.6rem;
   font: inherit;

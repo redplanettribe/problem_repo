@@ -18,6 +18,7 @@ import { isKeyOf } from "@/lib/is-key-of";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { solutionAt } from "@/lib/solution-address";
+import { solutionListPath } from "@/lib/solution-list-address";
 import { AddressedProblems } from "./_components/addressed-problems";
 
 // What the API's 303 says in `aviso` once something was done, and the line the page says it with,
@@ -102,7 +103,7 @@ export default async function SolutionPage({
         </p>
       )}
       <p className="back-link">
-        <Link href="/">{t("back")}</Link>
+        <Link href={solutionListPath()}>{t("back")}</Link>
       </p>
       <header className="page-header">
         <h1>{solution.name}</h1>

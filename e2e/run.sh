@@ -614,7 +614,7 @@ look_within_solution /soluciones/2-buses-en-vivo
 [[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"([^\"]*)\" ]] || fail "the row of Solution 2 links nowhere"
 open_page "${BASH_REMATCH[1]}"
 [[ "${E2E_PAGE}" == /soluciones/2-buses-en-vivo ]] || fail "the row of Solution 2 led to ${E2E_PAGE}"
-expect_page '<a href="/">← Problemas</a>' 'link back to the Problems'
+expect_page '<a href="/soluciones">← Soluciones</a>' 'link back to the list of Solutions'
 expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
 expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
 expect_fact Repositorio github.com/minka-ec/buses-en-vivo
@@ -1076,6 +1076,125 @@ for page in "/problemas?categoria=nada" "/problemas?etiqueta=mercados+populares"
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
     # The page's body may come in its React payload; its title is always in the HTML.
+    [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||
+        fail "${page} is not the site's 404 page"
+done
+pass
+
+# The row of Categories on a list of Solutions fetched last links "Todas" to /soluciones, then the
+# twelve Categories in the list's order, each to its list within /soluciones, and marks the one
+# whose slug is $1 ("" for "Todas") as current.
+expect_solution_category_row() {
+    local slug expected
+    expected="$(current_if "" "$1")/soluciones"
+    for slug in ${CATEGORIES}; do
+        expected+=$'\n'"$(current_if "${slug}" "$1")/soluciones?categoria=${slug}"
+    done
+    [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
+        fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
+    [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
+}
+
+# When each Solution on the list fetched last was posted, one per line, in the order of its cards.
+posting_times() {
+    grep -oE 'Publicada por [^<]*(<a [^>]*>[^<]*</a>)?[^<]* el <time dateTime="[^"]*"' <<<"${E2E_BODY}" |
+        grep -oE 'dateTime="[^"]*"' | cut -d '"' -f 2 || true
+}
+
+# The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
+check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
+put_session_aside
+open_page /
+look_within '<header class="site-header">' '</header>' "site header"
+expect_page '<a href="/soluciones">Soluciones</a><a class="site-header-post" href="/publicar">Publicar un Problema</a><a href="/entrar">Entrar</a>' '"Soluciones" before "Publicar un Problema" and "Entrar"'
+open_page /soluciones
+take_session_back
+expect_page '<title>Soluciones | Problem Repository</title>' 'title "Soluciones"'
+expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p>' 'heading "Soluciones" with its intro'
+expect_solution_category_row ""
+first_page="$(solution_cards)"
+[[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") Solutions, not 20; seed the stack with 'just prod-local --seed'"
+[[ "$(posting_times | wc -l)" == 20 ]] || fail "${E2E_PAGE} shows $(posting_times | wc -l) posting dates for 20 cards"
+[[ "$(posting_times)" == "$(posting_times | sort -r)" ]] || fail "${E2E_PAGE} does not list the newest first: $(posting_times | paste -sd ' ' -)"
+expect_page '<span aria-current="page">Página 1 de 2</span>' '"Página 1 de 2"'
+expect_page '<a class="page-links-next" href="/soluciones?pagina=2">' '"Siguiente" linking to /soluciones?pagina=2'
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
+expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
+open_page "/soluciones?pagina=2"
+second_page="$(solution_cards)"
+[[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no Solution"
+[[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
+    fail "${E2E_PAGE} repeats Solutions of the first page"
+expect_page '<a class="page-links-previous" href="/soluciones">' '"Anterior" linking to /soluciones'
+# The seed's 1 addresses only a Hidden Problem, so it is in the full list and in no Category's.
+grep -qx 1 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists no Solution 1, whose only Problem is Hidden"
+! grep -qx 6 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists the Hidden Solution 6"
+pass
+
+check "/soluciones is indexable, canonical to itself without pagina, and in the sitemap"
+for page in /soluciones "/soluciones?pagina=2"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${page} is not indexable"
+    [[ "$(canonical)" == "${site_origin}/soluciones" ]] ||
+        fail "${page}'s canonical link is \"$(canonical)\", not ${site_origin}/soluciones"
+done
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+expect_page "<loc>${site_origin}/soluciones</loc>" "address of the list of Solutions"
+pass
+
+# "Movilidad y transporte" holds six of the seed's Solutions, 2 among them.
+check "following a Category from the row of /soluciones shows its Solutions under its name, the row's links kept within /soluciones"
+open_page /soluciones
+movilidad="$(category_row | sed -n 's#^\(/soluciones?categoria=movilidad\) .*#\1#p')"
+open_page "${movilidad}"
+[[ "${E2E_PAGE}" == "/soluciones?categoria=movilidad" ]] || fail "the row's link opened ${E2E_PAGE}"
+expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
+expect_page '<title>Movilidad y transporte · Soluciones | Problem Repository</title>' 'title "Movilidad y transporte · Soluciones"'
+[[ "${E2E_BODY}" != *'<p>Lo que la comunidad propone para sus Problemas.</p>'* ]] || fail "${E2E_PAGE} shows the full list's intro"
+expect_solution_category_row movilidad
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+open_page "${movilidad}"
+[[ "$(solution_cards | wc -l)" -lt 20 ]] || fail "${E2E_PAGE} shows 20 Solutions or more, not those of one Category"
+! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, whose only Problem is Hidden"
+[[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links for one page"
+pass
+
+check "a Category's list of Solutions that holds one is indexable, canonical to itself without pagina, and in the sitemap"
+for page in "/soluciones?categoria=movilidad" "/soluciones?categoria=movilidad&pagina=1"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${page} is not indexable"
+    [[ "$(canonical)" == "${site_origin}/soluciones?categoria=movilidad" ]] ||
+        fail "${page}'s canonical link is \"$(canonical)\", not ${site_origin}/soluciones?categoria=movilidad"
+done
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+expect_page "<loc>${site_origin}/soluciones?categoria=movilidad</loc>" "address of the list of Solutions of Movilidad y transporte"
+pass
+
+# No Solution addresses a visible Problem under "Economía y empleo", whose one Problem is the
+# Hidden 3, nor under "Otro", whose Problem 12 has none.
+check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
+for slug in economia otro; do
+    open_page "/soluciones?categoria=${slug}"
+    expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Se proponen desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Se proponen desde la página de un Problema." with a link to the Problems'
+    expect_page "${NOINDEX}" 'noindex, follow'
+    [[ "$(canonical)" == "${site_origin}/soluciones?categoria=${slug}" ]] ||
+        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+    expect_solution_category_row "${slug}"
+done
+request GET /sitemap.xml
+[[ "${E2E_BODY}" != *'/soluciones?categoria=economia<'* && "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
+    fail "/sitemap.xml lists an empty list of Solutions"
+pass
+
+check "an unknown Category, a categoria twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
+for page in "/soluciones?categoria=nada" "/soluciones?categoria=" "/soluciones?categoria=movilidad&categoria=salud" \
+    "/soluciones?pagina=0" "/soluciones?pagina=abc" "/soluciones?pagina=3" "/soluciones?categoria=movilidad&pagina=2" \
+    "/soluciones?categoria=economia&pagina=2"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
     [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||
         fail "${page} is not the site's 404 page"
 done
@@ -1881,6 +2000,23 @@ open_page "/buscar?q=${run}&tipo=soluciones"
 expect_search_counts "${run}" 1 1 solutions
 look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+pass
+
+# The seed files the Problem 5, which the run's Solution addresses, under "Comunidad".
+check "the posted Solution leads /soluciones and is found under its Problem's Category, with the header's link for a Member logged in"
+open_page /soluciones
+[[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
+look_within '<header class="site-header">' '</header>' "site header"
+expect_page "<a href=\"/soluciones\">Soluciones</a><a class=\"site-header-post\" href=\"/publicar\">Publicar un Problema</a><a href=\"/perfil\">${username}</a>" '"Soluciones" before "Publicar un Problema" and the Username'
+open_page "/soluciones?categoria=comunidad"
+expect_page '<h1>Comunidad y cultura</h1>' 'heading "Comunidad y cultura"'
+look_within_solution_card "${solution_page}" "${solution_name}"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
+open_page "/soluciones?categoria=movilidad"
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${E2E_PAGE} lists the run's Solution, whose Problem is under another Category"
+open_page "${solution_page}"
+expect_page '<a href="/soluciones">← Soluciones</a>' 'link back to the list of Solutions'
 pass
 
 check "nobody else sees \"Editar\" or \"Eliminar\" on the Solution's page"

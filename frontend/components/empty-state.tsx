@@ -1,6 +1,17 @@
-// An empty list: the whole site with no Problem yet, or a Category's list with none in it. Its
-// call to action is the list header's "Publicar un Problema", so it needs no button of its own.
-export function EmptyState({ title, body }: { title: string; body?: string }) {
+import type { ReactNode } from "react";
+
+// An empty list: the whole site with no Problem yet, or a Category's list with none in it. A
+// list of Problems has its call to action in its header, "Publicar un Problema"; one with none
+// there, such as the list of Solutions, passes its own as `action`, under the body.
+export function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body?: string;
+  action?: ReactNode;
+}) {
   return (
     <section className="empty-state" aria-labelledby="empty-state-title">
       <svg
@@ -14,6 +25,7 @@ export function EmptyState({ title, body }: { title: string; body?: string }) {
       </svg>
       <h2 id="empty-state-title">{title}</h2>
       {body && <p>{body}</p>}
+      {action && <p className="empty-state-action">{action}</p>}
     </section>
   );
 }

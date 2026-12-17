@@ -33,6 +33,20 @@
       "solutionRemoved": "Tu Solución fue eliminada."
     }
   },
+  "SolutionList": {
+    "title": "Soluciones",
+    "description": "Las Soluciones de código abierto que la comunidad de Quito propone para sus Problemas.",
+    "heading": "Soluciones",
+    "intro": "Lo que la comunidad propone para sus Problemas.",
+    "categoryTitle": "{name} · Soluciones",
+    "categoryDescription": "Las Soluciones de código abierto para los Problemas de la comunidad de Quito en la categoría «{name}».",
+    "empty": {
+      "site": "Todavía no hay Soluciones en el sitio.",
+      "category": "Todavía no hay Soluciones en esta categoría.",
+      "body": "Se proponen desde la página de un Problema.",
+      "toProblems": "Ver los Problemas"
+    }
+  },
   "Problem": {
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
@@ -159,7 +173,7 @@
     }
   },
   "SolutionPage": {
-    "back": "← Problemas",
+    "back": "← Soluciones",
     "reported": "Gracias. Recibimos tu reporte.",
     "edited": "Tus cambios fueron guardados.",
     "editHidden": "Una Solución oculta no se puede editar.",
@@ -408,6 +422,7 @@
     "searchLabel": "Buscar Problemas y Soluciones",
     "searchPlaceholder": "Buscar…",
     "search": "Buscar",
+    "solutions": "Soluciones",
     "post": "Publicar un Problema",
     "logIn": "Entrar",
     "logOut": "Salir"
