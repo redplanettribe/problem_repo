@@ -2,6 +2,7 @@ use domain::images::ImageKey;
 use domain::images::application::{
     DroppedPictures, EraseImageError, ReconcilePicturesError, erase_image, reconcile_pictures,
 };
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
 use super::infrastructure::{PgImageRepository, StoreAdapter};
@@ -53,12 +54,12 @@ pub enum ImageCommandError {
 }
 
 /// Erases `image` now, for a maintainer answering a **Report** about it without removing its
-/// **Problem** (spec #281): whoever posted the Problem, **Hidden** or posted by nobody, and
-/// without setting its edit mark. Its row goes, then its objects, from `store`; a store that
-/// fails leaves them to the hourly cleanup.
+/// **Problem** or its **Solution** (specs #281 and #333): whoever posted it, **Hidden** or
+/// posted by nobody, and without setting its edit mark. Its row goes, then its objects, from
+/// `store`; a store that fails leaves them to the hourly cleanup.
 ///
-/// Logs the **Problem's** number and the key, which is what a **Report** or a maintainer's
-/// browser shows, and nothing the **Image** shows. Answers the number.
+/// Logs the kind and the number of the post, and the key, which is what a **Report** or a
+/// maintainer's browser shows, and nothing the **Image** shows. Answers the post.
 ///
 /// # Errors
 ///
@@ -67,15 +68,20 @@ pub async fn remove_image_by_key(
     pool: &PgPool,
     store: &StoreAdapter,
     image: &ImageToRemove,
-) -> Result<i64, ImageCommandError> {
-    let number = erase_image(&PgImageRepository::new(pool), store, &image.0)
+) -> Result<PostNumber, ImageCommandError> {
+    let post = erase_image(&PgImageRepository::new(pool), store, &image.0)
         .await
         .map_err(|error| match error {
             EraseImageError::NoImage => ImageCommandError::NoImage,
             EraseImageError::Repository(_) => ImageCommandError::Failed,
         })?;
-    tracing::info!(number, key = image.key(), "a maintainer erased an Image");
-    Ok(number)
+    tracing::info!(
+        kind = post.kind.name(),
+        number = post.number,
+        key = image.key(),
+        "a maintainer erased an Image"
+    );
+    Ok(post)
 }
 
 /// Why `backend image reconcile` dropped nothing.
@@ -102,7 +108,8 @@ pub enum ReconcileCommandError {
 /// objects is deleted, and an **Avatar** key whose object is missing is cleared, so the site
 /// never shows a broken picture. No edit mark is set, and the upload log keeps its rows.
 ///
-/// Logs how many of each it dropped, and nothing of whose they were. Answers the same.
+/// Logs how many of each it dropped, the **Images** of **Problems** and of **Solutions** also
+/// apart, and nothing of whose they were. Answers the same.
 ///
 /// # Errors
 ///
@@ -120,7 +127,9 @@ pub async fn reconcile_images(
             ReconcilePicturesError::Repository(_) => ReconcileCommandError::Failed,
         })?;
     tracing::info!(
-        images_dropped = dropped.images,
+        images_dropped = dropped.images_of_problems + dropped.images_of_solutions,
+        images_of_problems = dropped.images_of_problems,
+        images_of_solutions = dropped.images_of_solutions,
         avatars_cleared = dropped.avatars,
         "the rows whose picture is missing are dropped"
     );

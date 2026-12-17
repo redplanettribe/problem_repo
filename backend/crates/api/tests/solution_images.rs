@@ -2,8 +2,8 @@
 //! store and the sample **Repositories** in the hosts' place: its poster adding one and deleting
 //! one through the routes under `/api/v1/solutions`, where each outcome sends the browser, what
 //! the read of the **Solution** then lists, who its addresses answer, the caps it shares with a
-//! **Problem's** **Images**, and what removing the **Solution** and the hourly cleanup leave in
-//! the store.
+//! **Problem's** **Images**, a maintainer erasing one with `backend image remove`, and what
+//! removing the **Solution** and the hourly cleanup leave in the store.
 //!
 //! The rules themselves are a **Problem's**, proved in `images.rs`, `image_deleting.rs` and
 //! `image_serving.rs`; here is that a **Solution** is held to them, and what is its own.
@@ -13,12 +13,13 @@
 mod common;
 
 use api::{
-    MemberToBlock, SolutionToHide, SolutionToRemove, StoreAdapter, block_by_username,
-    hide_solution_by_number, remove_solution_by_number,
+    ImageToRemove, MemberToBlock, SolutionToHide, SolutionToRemove, StoreAdapter,
+    block_by_username, hide_solution_by_number, remove_image_by_key, remove_solution_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
@@ -599,6 +600,55 @@ async fn a_blocked_poster_still_deletes_an_image_of_their_solution(pool: PgPool)
     assert_sent_to(&deleted, DELETED);
     assert_eq!(rows(&pool).await, (0, 1));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+/// What `backend image remove --key <key>` runs, with `site`'s store.
+async fn maintainer_removes(site: &Site, key: &str) -> PostNumber {
+    let image = ImageToRemove::read(key).unwrap();
+    let store = StoreAdapter::Memory(site.images.clone());
+    remove_image_by_key(&site.pool, &store, &image)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_and_the_store(
+    pool: PgPool,
+) {
+    let People { jose, .. } = joses_solution(&pool).await;
+    let site = Site::new(&pool);
+    let of_the_problem = images_on_both(&site, &jose).await;
+    let held = keys(&pool, &jose).await;
+    sqlx::query("UPDATE solutions SET edited_at = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let first = maintainer_removes(&site, &held[0]).await;
+
+    assert_eq!(first, PostNumber::solution(1));
+    let solution = read(&pool, None).await;
+    assert_eq!(solution["images"].as_array().unwrap().len(), 1);
+    assert_eq!(solution["images"][0]["key"], held[1]);
+    // The poster did not edit.
+    assert_eq!(solution["editedAt"], Value::Null);
+    assert_eq!(
+        fetch(&site, &held[0], Some(&jose.cookie)).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(fetch(&site, &held[1], None).await, StatusCode::OK);
+
+    // Hidden, and posted by nobody, as once its poster left.
+    hide_the_solution(&pool).await;
+    sqlx::query("UPDATE solutions SET posted_by = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let second = maintainer_removes(&site, &held[1]).await;
+
+    assert_eq!(second, PostNumber::solution(1));
+    assert_only_left(&site, &of_the_problem).await;
 }
 
 /// `site` with two **Images** on José's **Solution** and one on his **Problem**, and the key of

@@ -18,6 +18,9 @@ use common::{Buffer, logged_in_member};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
+const SOLUTION_IMAGE_KEY: &str = "11111111111111111111111111111111";
+const PATH: &str = "minka-ec/mapa-basura";
+const NAME: &str = "Mapa de la basura";
 const AVATAR_KEY: &str = "fedcba9876543210fedcba9876543210";
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -40,12 +43,29 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query(
+        "WITH solution AS (
+             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
+                                    created_at, updated_at)
+             VALUES ('github.com', 1, $2, $3, 'Así.', $4, now(), now())
+             RETURNING id
+         )
+         INSERT INTO problem_images (key, solution_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM solution",
+    )
+    .bind(SOLUTION_IMAGE_KEY)
+    .bind(PATH)
+    .bind(NAME)
+    .bind(ana.member.id().as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("UPDATE members SET avatar_key = $1")
         .bind(AVATAR_KEY)
         .execute(&pool)
         .await
         .unwrap();
-    // One object of no row's, so the store is not empty and both rows are dropped.
+    // One object of no row's, so the store is not empty and every row is dropped.
     let store = StoreAdapter::Memory(MemoryStore::default());
     store
         .put(
@@ -71,7 +91,10 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
         TITLE,
         "Ana",
         "\"ana\"",
+        PATH,
+        NAME,
         IMAGE_KEY,
+        SOLUTION_IMAGE_KEY,
         AVATAR_KEY,
         &ana.member.id().to_string(),
     ] {
@@ -83,6 +106,8 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
         .find(|line| line["message"] == "the rows whose picture is missing are dropped")
         .unwrap_or_else(|| panic!("the line is logged: {logs}"));
     assert_eq!(line["level"], "info");
-    assert_eq!(line["images_dropped"], 1);
+    assert_eq!(line["images_dropped"], 2);
+    assert_eq!(line["images_of_problems"], 1);
+    assert_eq!(line["images_of_solutions"], 1);
     assert_eq!(line["avatars_cleared"], 1);
 }

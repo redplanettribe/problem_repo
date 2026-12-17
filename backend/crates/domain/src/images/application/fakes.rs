@@ -85,6 +85,14 @@ fn key_of(post: PostNumber) -> PostKey {
     (post.kind == PostKind::Solution, post.number)
 }
 
+fn number_of((is_solution, number): PostKey) -> PostNumber {
+    if is_solution {
+        PostNumber::solution(number)
+    } else {
+        PostNumber::problem(number)
+    }
+}
+
 /// The posts of both kinds and their **Images**, each kind by number, and the one log of
 /// uploads, kept in memory. It can be told to fail, to fail only when adding, and that another
 /// upload lands first.
@@ -317,18 +325,14 @@ impl ImageRepository for InMemoryImages {
         Ok(true)
     }
 
-    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError> {
+    async fn erase(&self, key: &ImageKey) -> Result<Option<PostNumber>, RepositoryError> {
         if self.failing.get() {
             return Err(RepositoryError);
         }
-        // Only a Problem's, as the port says until a maintainer's erase reaches both kinds.
-        for ((is_solution, number), kept) in self.posts.borrow_mut().iter_mut() {
-            if *is_solution {
-                continue;
-            }
+        for (post, kept) in self.posts.borrow_mut().iter_mut() {
             if let Some(at) = kept.images.iter().position(|image| image.key == *key) {
                 kept.images.remove(at);
-                return Ok(Some(*number));
+                return Ok(Some(number_of(*post)));
             }
         }
         Ok(None)
@@ -352,11 +356,16 @@ impl ImageRepository for InMemoryImages {
             return Err(RepositoryError);
         }
         let mut dropped = DroppedPictures::default();
-        for kept in self.posts.borrow_mut().values_mut() {
+        for ((is_solution, _), kept) in self.posts.borrow_mut().iter_mut() {
             let held = kept.images.len();
             kept.images
                 .retain(|image| !missing.images.contains(&image.key));
-            dropped.images += held - kept.images.len();
+            let gone = held - kept.images.len();
+            if *is_solution {
+                dropped.images_of_solutions += gone;
+            } else {
+                dropped.images_of_problems += gone;
+            }
         }
         let mut avatars = self.avatars.borrow_mut();
         let held = avatars.len();

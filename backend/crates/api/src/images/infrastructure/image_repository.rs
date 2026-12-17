@@ -147,23 +147,32 @@ impl ImageRepository for PgImageRepository<'_> {
         })
     }
 
-    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError> {
-        // One statement, and no lock on the Problem: nothing about it changes, as the edit mark
+    async fn erase(&self, key: &ImageKey) -> Result<Option<PostNumber>, RepositoryError> {
+        // One statement, and no lock on the post: nothing about it changes, as the edit mark
         // is not set, and one Image fewer can never step over a limit an add judges under it.
-        // The join finds a Problem's Image only, as the port says.
-        sqlx::query_scalar!(
-            "DELETE FROM problem_images
-              USING problems
-              WHERE problem_images.key = $1 AND problems.id = problem_images.problem_id
-          RETURNING problems.number",
+        let erased = sqlx::query!(
+            r#"DELETE FROM problem_images
+                WHERE key = $1
+            RETURNING (SELECT number FROM problems
+                        WHERE problems.id = problem_images.problem_id) AS "problem?",
+                      (SELECT number FROM solutions
+                        WHERE solutions.id = problem_images.solution_id) AS "solution?""#,
             key.as_str(),
         )
         .fetch_optional(self.pool)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "cannot erase the Image");
-            RepositoryError
-        })
+        .await;
+        // Exactly one of the two is there, as the table's check asks.
+        erased
+            .map(|row| {
+                row.and_then(|row| {
+                    let problem = row.problem.map(PostNumber::problem);
+                    problem.or(row.solution.map(PostNumber::solution))
+                })
+            })
+            .map_err(|error| {
+                tracing::error!(%error, "cannot erase the Image");
+                RepositoryError
+            })
     }
 
     async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError> {
@@ -203,13 +212,19 @@ impl ImageRepository for PgImageRepository<'_> {
         let dropped = async {
             // Both or neither, so a refusal halfway leaves the rows as they were.
             let mut transaction = self.pool.begin().await?;
+            // Each row names one post, so the count of each column is the Images of its kind.
             let images = sqlx::query!(
-                "DELETE FROM problem_images WHERE key = ANY($1::text[])",
+                r#"WITH dropped AS (
+                       DELETE FROM problem_images WHERE key = ANY($1::text[])
+                       RETURNING problem_id, solution_id
+                   )
+                   SELECT count(problem_id) AS "of_problems!",
+                          count(solution_id) AS "of_solutions!"
+                     FROM dropped"#,
                 &images as &[&str],
             )
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected();
+            .fetch_one(&mut *transaction)
+            .await?;
             let avatars = sqlx::query!(
                 "UPDATE members SET avatar_key = NULL WHERE avatar_key = ANY($1::text[])",
                 &avatars as &[&str],
@@ -219,7 +234,8 @@ impl ImageRepository for PgImageRepository<'_> {
             .rows_affected();
             transaction.commit().await?;
             Ok(DroppedPictures {
-                images: usize::try_from(images).unwrap_or(usize::MAX),
+                images_of_problems: usize::try_from(images.of_problems).unwrap_or(usize::MAX),
+                images_of_solutions: usize::try_from(images.of_solutions).unwrap_or(usize::MAX),
                 avatars: usize::try_from(avatars).unwrap_or(usize::MAX),
             })
         };

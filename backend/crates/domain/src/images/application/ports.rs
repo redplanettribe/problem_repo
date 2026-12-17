@@ -33,8 +33,10 @@ pub struct HeldPictures {
 /// How many rows [`ImageRepository::drop_pictures`] dropped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DroppedPictures {
-    /// How many **Images** were deleted.
-    pub images: usize,
+    /// How many **Images** of **Problems** were deleted.
+    pub images_of_problems: usize,
+    /// How many **Images** of **Solutions** were deleted.
+    pub images_of_solutions: usize,
     /// How many **Avatar** keys were cleared.
     pub avatars: usize,
 }
@@ -176,20 +178,21 @@ pub trait ImageRepository {
         deleted_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError>;
 
-    /// Deletes the **Image** keyed `key` from whichever **Problem** holds it, whoever posted
-    /// it, **Hidden** or posted by nobody, for a maintainer. The edit mark is left as it was,
-    /// and the upload log keeps its row. Answers the number of the **Problem** it was on; with
-    /// none, nothing changed. An **Image** of a **Solution** is none to it.
-    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError>;
+    /// Deletes the **Image** keyed `key` from whichever post holds it, of either kind, whoever
+    /// posted it, **Hidden** or posted by nobody, for a maintainer. The edit mark is left as it
+    /// was, and the upload log keeps its row. Answers the post it was on; with none, nothing
+    /// changed.
+    async fn erase(&self, key: &ImageKey) -> Result<Option<PostNumber>, RepositoryError>;
 
     /// Every picture a row points at now.
     async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError>;
 
-    /// Deletes the row of every **Image** keyed one of `missing.images`, whichever **Problem**
+    /// Deletes the row of every **Image** keyed one of `missing.images`, whichever post
     /// holds it, and clears every **Avatar** key that is one of `missing.avatars`, in one step:
     /// both or neither. As [`Self::erase`], no edit mark is set and the upload log keeps its
     /// rows. A key no row holds any more is skipped, so a picture deleted or replaced since
-    /// it was read is not counted. Answers how many of each were dropped.
+    /// it was read is not counted. Answers how many of each were dropped, the **Images** of each
+    /// kind of post apart.
     async fn drop_pictures(
         &self,
         missing: &HeldPictures,

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM problem_images\n                WHERE key = $1\n            RETURNING (SELECT number FROM problems\n                        WHERE problems.id = problem_images.problem_id) AS \"problem?\",\n                      (SELECT number FROM solutions\n                        WHERE solutions.id = problem_images.solution_id) AS \"solution?\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "problem?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "solution?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6576d1f1da077ddc8135a4e3e2e886bea9bb7478292185d473f1b8d81dd79764"
+}
