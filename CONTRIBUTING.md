@@ -135,13 +135,16 @@ Run `just db-reset` once: it erases the local database server with all its data,
 ### Logging in locally
 
 The seed also creates three **Members**, `vecina`, `tendera` and `ciclista`, whose **Logins** are `<username>@example.test`, and some **Votes** by each.
-Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el", and three **Solutions**, one of them **Hidden** too; `tendera` posted two **Solutions** and the rest of the **Problems**, more than a page of them; `ciclista` posted nothing.
+Their **Public pages**, at `/miembros/<username>`, show each state the page has: `vecina` posted five **Problems**, one of them **Hidden**, which only she sees, marked "Oculto", and one edited, marked "Editado el", and three **Solutions**, one of them **Hidden** too; `tendera` posted 18 **Solutions** and the rest of the **Problems**, more than a page of them; `ciclista` posted nothing.
 `vecina` has an **Avatar**, which her **Public page** and her `/perfil` show, and `tendera` and `ciclista` have none.
 Three of her **Problems** have **Images**: 1 has three, one tall and one wide, so it takes no more; 4 has one with a description, and the **Hidden** 3 has one, whose address answers 404 to anyone but her.
 They are cleaned from the files in `backend/seeds/pictures/` as an upload is, and written to the image store's volume; the seed logs no upload, so the API still lets her add an **Image** to 2, 4 or 5.
+Her **Solution** 2 has two **Images**, the second with a description, and takes one more; no other **Solution** has any.
 The sample **Problems** are filed under **Categories** and carry **Tags**: 4 is under three **Categories** and carries six **Tags**, 12 is under "Otro", 16 under none, as a **Problem** from before **Categories** is; "sin respuesta" and "niñez" are carried by several, the **Hidden** 3 carries one of its own, `groseria` is a refused **Tag** and `huecos` is merged into `baches`.
 The sample **Solutions** are in every state too: 1 addresses only the **Hidden** **Problem** 3; 2 addresses two **Problems**, with a licence and **Where to use it**; 3 was edited; 4 was posted by nobody; 5 has neither a licence nor **Where to use it**; and 6 is **Hidden**, so only `vecina`, who posted it, sees it.
-**Problem** 1 has three **Solutions** and 5 has none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
+7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, "Movilidad y transporte" holds several **Solutions**, "Otro" and "Economía y empleo" hold none, and 7 addresses two **Problems** in two **Categories**.
+The comments of `backend/seeds/dev.sql` name the words to search for and what each finds.
+**Problem** 1 has three **Solutions**, and 4, 5, 6 and 12 show none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
 A database seeded before these states were added keeps its old rows, since the seed updates none but the sample **Problems'** searched words, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.
 To log in as `vecina`, press "Entrar", type that address, and read the **Login code** in the backend's logs with `just logs backend`: locally the API writes the code there instead of emailing it, so you need no AWS credentials.
 Any other address gets a code the same way and, the first time, goes on to pick a **Username** and become a new **Member**.
@@ -182,6 +185,22 @@ These are the sample **Solutions**' own, so giving one on a **Problem** it does 
 | `https://codeberg.org/minka-ec/rutas-a-pie` | 4, with no licence |
 | `https://github.com/minka-ec/fila-virtual` | 5, with no licence |
 | `https://github.com/minka-ec/baches-a-la-vista` | 6, licence `Apache-2.0`; it is **Hidden**, so it is refused as not available on the site |
+| `https://github.com/minka-ec/tablon-de-avisos` | 7, licence `MIT` |
+| `https://github.com/minka-ec/yachay` | 8, licence `GPL-3.0` |
+| `https://codeberg.org/minka-ec/goteras` | 9, with no licence |
+| `https://gitlab.com/minka-ec/clima/lluvia-segura` | 10, in a subgroup, licence `AGPL-3.0` |
+| `https://github.com/minka-ec/nombres-de-calles` | 11, licence `Apache-2.0` |
+| `https://github.com/minka-ec/hora-de-dormir` | 12, with no licence |
+| `https://gitlab.com/minka-ec/huertos/riego-por-turnos` | 13, in a subgroup, licence `GPL-3.0` |
+| `https://codeberg.org/minka-ec/camino-sin-gradas` | 14, with no licence |
+| `https://github.com/minka-ec/cancha-libre` | 15, licence `MIT` |
+| `https://github.com/minka-ec/dia-de-recoleccion` | 16, licence `AGPL-3.0` |
+| `https://github.com/minka-ec/acopio` | 17, with no licence |
+| `https://codeberg.org/minka-ec/sombra-para-todos` | 18, with no licence |
+| `https://gitlab.com/minka-ec/espacios/puertas-abiertas` | 19, in a subgroup, licence `MIT` |
+| `https://github.com/minka-ec/llaves-del-mercado` | 20, licence `Apache-2.0` |
+| `https://github.com/minka-ec/ramas-caidas` | 21, licence `MIT` |
+| `https://github.com/minka-ec/cruce-seguro` | 22, with no licence |
 
 The other value is `live`, for the real hosts; it is the default, so production does not set the variable, and any value but these two stops the backend at start.
 No check asks a real host: the tests of `live` ask a server on your machine, which plays back the answers recorded in `backend/crates/api/tests/hosts/`.

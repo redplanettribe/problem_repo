@@ -20,7 +20,7 @@ struct SampleRepository {
 }
 
 /// Codeberg's have no licence because Codeberg reports none.
-const PUBLIC: [SampleRepository; 11] = [
+const PUBLIC: [SampleRepository; 27] = [
     // No Solution of the dev seed, so each can be posted locally.
     SampleRepository {
         host: RepositoryHost::GitHub,
@@ -99,6 +99,118 @@ const PUBLIC: [SampleRepository; 11] = [
         path: "minka-ec/baches-a-la-vista",
         old_path: None,
         licence: Some("Apache-2.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_105,
+        path: "minka-ec/tablon-de-avisos",
+        old_path: None,
+        licence: Some("MIT"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_106,
+        path: "minka-ec/yachay",
+        old_path: None,
+        licence: Some("GPL-3.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::Codeberg,
+        host_repository_id: 9_000_102,
+        path: "minka-ec/goteras",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitLab,
+        host_repository_id: 90_000_102,
+        path: "minka-ec/clima/lluvia-segura",
+        old_path: None,
+        licence: Some("AGPL-3.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_107,
+        path: "minka-ec/nombres-de-calles",
+        old_path: None,
+        licence: Some("Apache-2.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_108,
+        path: "minka-ec/hora-de-dormir",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitLab,
+        host_repository_id: 90_000_103,
+        path: "minka-ec/huertos/riego-por-turnos",
+        old_path: None,
+        licence: Some("GPL-3.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::Codeberg,
+        host_repository_id: 9_000_103,
+        path: "minka-ec/camino-sin-gradas",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_109,
+        path: "minka-ec/cancha-libre",
+        old_path: None,
+        licence: Some("MIT"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_110,
+        path: "minka-ec/dia-de-recoleccion",
+        old_path: None,
+        licence: Some("AGPL-3.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_111,
+        path: "minka-ec/acopio",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::Codeberg,
+        host_repository_id: 9_000_104,
+        path: "minka-ec/sombra-para-todos",
+        old_path: None,
+        licence: None,
+    },
+    SampleRepository {
+        host: RepositoryHost::GitLab,
+        host_repository_id: 90_000_104,
+        path: "minka-ec/espacios/puertas-abiertas",
+        old_path: None,
+        licence: Some("MIT"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_112,
+        path: "minka-ec/llaves-del-mercado",
+        old_path: None,
+        licence: Some("Apache-2.0"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_113,
+        path: "minka-ec/ramas-caidas",
+        old_path: None,
+        licence: Some("MIT"),
+    },
+    SampleRepository {
+        host: RepositoryHost::GitHub,
+        host_repository_id: 900_000_114,
+        path: "minka-ec/cruce-seguro",
+        old_path: None,
+        licence: None,
     },
 ];
 

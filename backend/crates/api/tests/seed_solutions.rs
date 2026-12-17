@@ -1,7 +1,8 @@
 //! The dev seed's sample **Solutions** (spec #333, "Locally"; story 56), on a freshly migrated
 //! Postgres per test with the sample **Repositories** in the hosts' place: each state of a
 //! **Solution** as the reads answer it, the seeded **Repositories** held to the ones the sample
-//! adapter knows, what proposing each sample leads to, and that seeding again changes nothing.
+//! adapter knows, what proposing each sample leads to, what the lists and the words named in the seed's comments
+//! find, and that seeding again changes nothing.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -62,6 +63,16 @@ fn problems_of(solution: &Value) -> Vec<i64> {
         .unwrap()
         .iter()
         .map(|problem| problem["number"].as_i64().unwrap())
+        .collect()
+}
+
+/// The numbers of the posts on a page of a list or of a search, in order.
+fn numbers(page: &Value) -> Vec<i64> {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["number"].as_i64().unwrap())
         .collect()
 }
 
@@ -227,7 +238,7 @@ async fn a_sample_member_may_undo_a_statement_about_a_solution_another_posted(po
 async fn every_seeded_repository_is_one_the_sample_adapter_answers_as_public(pool: PgPool) {
     let seeded = seeded_repositories(&pool).await;
 
-    assert_eq!(seeded.len(), 6);
+    assert_eq!(seeded.len(), 22);
     for repository in seeded {
         let address = RepositoryAddress::new(&repository.address()).unwrap();
         assert_eq!(address.host().domain_name(), repository.host);
@@ -268,18 +279,26 @@ async fn every_seeded_solution_is_stored_as_the_site_would_store_it(pool: PgPool
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn a_seeded_repository_given_on_another_problem_leads_to_the_confirmation(pool: PgPool) {
-    let ciclista = seeded_member(&pool, "ciclista").await;
+    // In turns, since they are more than one Member may have checked in a day.
+    let askers = [
+        seeded_member(&pool, "ciclista").await,
+        seeded_member(&pool, "tendera").await,
+    ];
 
-    for repository in seeded_repositories(&pool).await {
+    for (repository, asker) in seeded_repositories(&pool)
+        .await
+        .into_iter()
+        .zip(askers.iter().cycle())
+    {
         let address = repository.address();
-        let sent_to = propose_for_5(&pool, &ciclista, &address).await;
+        let sent_to = propose_for_5(&pool, asker, &address).await;
         if repository.hidden {
             let refused = format!("{PAGE_OF_5}?error=solucion-no-disponible#proponer");
             assert_eq!(sent_to, refused);
             continue;
         }
         assert_eq!(sent_to, second_step(&address));
-        let shown = proposal_for_5(&pool, &ciclista, &address).await;
+        let shown = proposal_for_5(&pool, asker, &address).await;
         assert_eq!(shown["refusal"], Value::Null, "{address}");
         assert_eq!(shown["solution"]["number"], repository.number, "{address}");
     }
@@ -363,8 +382,129 @@ async fn the_public_pages_of_the_sample_members_list_their_solutions(pool: PgPoo
 
     assert_eq!(
         listed,
-        [json!([6, 2, 1]), json!([2, 1]), json!([5, 3]), json!([])]
+        [
+            json!([6, 2, 1]),
+            json!([2, 1]),
+            json!([
+                22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 5, 3
+            ]),
+            json!([])
+        ]
     );
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_list_of_the_sample_solutions_has_a_second_page(pool: PgPool) {
+    let first = read(&pool, "/api/v1/solutions", None).await;
+    let second = read(&pool, "/api/v1/solutions?page=2", None).await;
+
+    assert_eq!(first["total"], 21);
+    assert_eq!(
+        numbers(&first),
+        [
+            22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 5, 4, 3, 2
+        ]
+    );
+    assert_eq!(numbers(&second), [1]);
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn a_category_lists_several_sample_solutions_one_none_and_one_solution_is_in_two(
+    pool: PgPool,
+) {
+    let under = async |category: &str| {
+        let uri = format!("/api/v1/solutions?category={category}");
+        numbers(&read(&pool, &uri, None).await)
+    };
+
+    assert_eq!(under("movilidad").await, [22, 14, 11, 4, 3, 2]);
+
+    // "Otro" holds a Problem anyone sees and no Solution; "Economía" only the Hidden Problem.
+    let other = read(&pool, "/api/v1/problems?category=otro", None).await;
+    assert_eq!(numbers(&other), [12]);
+    assert_eq!(under("otro").await, Vec::<i64>::new());
+    assert_eq!(under("economia").await, Vec::<i64>::new());
+
+    // 7 addresses two Problems, each under one Category and not the same.
+    assert_eq!(problems_of(&solution(&pool, 7, None).await), [23, 14]);
+    for (category, holds) in [("comunidad", 23), ("educacion", 14)] {
+        let uri = format!("/api/v1/problems/{holds}");
+        let filed = read(&pool, &uri, None).await["categories"].clone();
+        assert_eq!(filed.as_array().unwrap().len(), 1, "{filed}");
+        assert_eq!(filed[0]["slug"], category);
+        assert!(under(category).await.contains(&7), "{category}");
+    }
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn each_word_the_seed_names_finds_what_its_comment_says(pool: PgPool) {
+    for (word, problems, solutions) in [
+        // A name alone, a Repository's name alone, and a description's with its accent and without.
+        ("verde", vec![], vec![17]),
+        ("yachay", vec![], vec![8]),
+        ("brújula", vec![], vec![11]),
+        ("brujula", vec![], vec![11]),
+        // Both kinds, and only Solutions.
+        ("mercado", vec![8], vec![20]),
+        ("decibeles", vec![], vec![12]),
+        // Only Problems, and neither.
+        ("arboles", vec![7], vec![]),
+        ("madrugada", vec![2], vec![]),
+        ("inventario", vec![], vec![]),
+    ] {
+        for (kind, expected) in [("problems", problems), ("solutions", solutions)] {
+            let uri = format!("/api/v1/{kind}/search?q={}", percent_encoded(word));
+            let found = read(&pool, &uri, None).await;
+            assert_eq!(found["similar"], false, "{kind}, {word}: {found}");
+            assert_eq!(numbers(&found), expected, "{kind}, {word}");
+        }
+    }
+
+    // More than a page of Solutions, and no Problem; and the other way round.
+    for (word, problems, solutions) in [("minka", 0, 21), ("barrio", 22, 0)] {
+        for (kind, expected) in [("problems", problems), ("solutions", solutions)] {
+            let uri = format!("/api/v1/{kind}/search?q={word}");
+            let found = read(&pool, &uri, None).await;
+            assert_eq!(found["similar"], false, "{kind}, {word}: {found}");
+            assert_eq!(found["total"], expected, "{kind}, {word}");
+        }
+    }
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn each_word_the_seed_names_is_held_only_where_its_comment_says(pool: PgPool) {
+    for (word, name, path, description) in [
+        ("verde", 1, 0, 0),
+        ("yachay", 0, 1, 0),
+        ("brújula", 0, 0, 1),
+        ("decibeles", 0, 0, 1),
+    ] {
+        let held: (i64, i64, i64) = sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE search_fold(name) LIKE '%' || search_fold($1) || '%'),
+                    count(*) FILTER (WHERE path LIKE '%' || search_fold($1) || '%'),
+                    count(*) FILTER (
+                        WHERE search_fold(description) LIKE '%' || search_fold($1) || '%'
+                    )
+             FROM solutions",
+        )
+        .bind(word)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(held, (name, path, description), "{word}");
+    }
 }
 
 #[sqlx::test(
@@ -389,7 +529,7 @@ async fn seeding_again_changes_no_solution_and_brings_back_no_statement(pool: Pg
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(next, 7, "a new Solution takes the next number");
+    assert_eq!(next, 23, "a new Solution takes the next number");
 }
 
 #[sqlx::test(
@@ -429,5 +569,5 @@ async fn the_dev_seed_loads_onto_a_database_where_solution_2_was_posted_locally(
     let posted_locally = solution(&pool, 2, None).await;
     assert_eq!(posted_locally["name"], "Posted locally");
     assert_eq!(problems_of(&posted_locally), Vec::<i64>::new());
-    assert_eq!(seeded_repositories(&pool).await.len(), 6);
+    assert_eq!(seeded_repositories(&pool).await.len(), 22);
 }

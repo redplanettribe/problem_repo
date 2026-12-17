@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (\n               SELECT 1 FROM problem_images WHERE key = $1 AND problem_id = $2\n           ) AS \"held!\"",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM problem_images WHERE key = $1 AND (problem_id = $2 OR solution_id = $2)\n           ) AS \"held!\"",
   "describe": {
     "columns": [
       {
@@ -20,5 +20,5 @@
       null
     ]
   },
-  "hash": "bde4202dd861c4ac4bee6aad1c5b21d1f93fc0237862b3413001ff5cd11a4a99"
+  "hash": "c0fff8502d2ce9ceaf3d39ab341f56b31d37f33bfcbd5353d00b67876e2d53d2"
 }
