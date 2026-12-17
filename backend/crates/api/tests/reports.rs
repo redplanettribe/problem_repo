@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use api::EmailToOperator;
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member};
 
 /// The visitor's address, as Cloudflare names it to Node.
 const VISITOR: &str = "203.0.113.7";
@@ -119,11 +119,6 @@ async fn report_count(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The browser is sent to the Problem's page, which thanks the person.

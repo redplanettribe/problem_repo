@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, empty_store, from_the_site, hide_the_first,
-    logged_in_member, percent_encoded, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, empty_store, from_the_site,
+    hide_the_first, logged_in_member, percent_encoded, send,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -131,11 +131,6 @@ async fn let_checks_age(pool: &PgPool, interval: &str) {
         .execute(pool)
         .await
         .unwrap();
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The browser is back at the block of the **Problem's** page with `error`.

@@ -15,10 +15,11 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, pending_login, send,
-    session_cookie_from, until_a_statement_waits,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+    pending_login, said, send, session_cookie_from, until_a_statement_waits,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -49,7 +50,7 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
             .unwrap();
     }
     a_solution_by(pool, &ana, "Alertas").await;
-    said(pool, &ana, 1, 1).await;
+    said(pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
     for step in ["problems/1/solutions/check", "problems/1/solutions"] {
         press(pool, &jose.cookie, step, PROPOSED).await;
     }
@@ -80,22 +81,6 @@ async fn a_solution_by(pool: &PgPool, poster: &LoggedIn, name: &str) {
     .unwrap();
 }
 
-/// Stores that `member` said that the **Solution** numbered `solution` addresses the **Problem**
-/// numbered `problem`, and logs nothing.
-async fn said(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
-    sqlx::query(
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT solutions.id, problems.id, $1, now()
-         FROM solutions, problems WHERE solutions.number = $2 AND problems.number = $3",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(solution)
-    .bind(problem)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 /// The browser whose cookies are `cookie` posts the form `body` to `path` under the API.
 async fn press(pool: &PgPool, cookie: &str, path: &str, body: &'static str) -> TestResponse {
     let request = from_the_site(Method::POST, &format!("/api/v1/{path}"))
@@ -120,11 +105,6 @@ async fn come_back(pool: &PgPool, member: &LoggedIn) -> String {
     let back = press(pool, &pending, "members", form).await;
     assert_sent_to(&back, "/?aviso=bienvenida");
     session_cookie_from(&back)
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// What the read at `path` under the API answers the browser whose cookies are `cookie`.
@@ -267,7 +247,7 @@ async fn jose_said(pool: &PgPool, statements: [(i64, i64); 3]) -> People {
         a_solution_by(pool, &ana, name).await;
     }
     for (solution, problem) in statements {
-        said(pool, &jose, solution, problem).await;
+        said(pool, &jose, solution, problem, OffsetDateTime::now_utc()).await;
     }
     People { ana, jose }
 }

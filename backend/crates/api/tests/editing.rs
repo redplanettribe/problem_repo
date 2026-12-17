@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, logged_in_member, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
+    logged_in_member, send,
 };
 
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -89,11 +90,6 @@ fn saving(number: &str, body: &str, cookie: Option<&str>) -> Request<Body> {
 async fn edit(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
     let request = saving("1", body, Some(&member.cookie));
     Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The **Problem** numbered 1 as stored: its texts, edit date and both timestamps.

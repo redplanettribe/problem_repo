@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, logged_in_member,
-    percent_encoded, send, until_a_statement_waits,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
+    logged_in_member, percent_encoded, send, until_a_statement_waits,
 };
 
 const FORM: &str = "application/x-www-form-urlencoded";
@@ -150,11 +150,6 @@ async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64
         .map(|problem| problem["number"].as_i64().unwrap())
         .collect();
     (numbers, solution.body["problemCount"].as_i64().unwrap())
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// Every record of a removal, each as one JSON object of its columns, in order of number.

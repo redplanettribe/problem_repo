@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, logged_in_member,
-    percent_encoded, post_problem_as, send, until_a_statement_waits,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
+    logged_in_member, percent_encoded, post_problem_as, send, until_a_statement_waits,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -130,11 +130,6 @@ async fn listed(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
         .iter()
         .map(|solution| solution["number"].as_i64().unwrap())
         .collect()
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 fn assert_posted(response: &TestResponse) {

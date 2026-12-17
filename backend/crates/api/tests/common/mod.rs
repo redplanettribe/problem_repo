@@ -54,6 +54,12 @@ impl TestResponse {
     }
 }
 
+/// Asserts that `response` sends the browser to `location`.
+pub fn assert_sent_to(response: &TestResponse, location: &str) {
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.header(header::LOCATION), location);
+}
+
 /// Node's address as Rust sees it in the production container: every request arrives from
 /// loopback, and Cloudflare's header names the visitor (ADR 0015).
 pub const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
@@ -508,4 +514,27 @@ pub async fn edit_problem_as(
         .body(Body::from(body.to_owned()))
         .unwrap();
     Site::new(pool).send_from(NODE_PEER, request).await
+}
+
+/// Stores that `member` said at `said_at` that the **Solution** numbered `solution` addresses the
+/// **Problem** numbered `problem`, and logs nothing.
+pub async fn said(
+    pool: &PgPool,
+    member: &LoggedIn,
+    solution: i64,
+    problem: i64,
+    said_at: OffsetDateTime,
+) {
+    sqlx::query(
+        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+         SELECT solutions.id, problems.id, $1, $4
+         FROM solutions, problems WHERE solutions.number = $2 AND problems.number = $3",
+    )
+    .bind(member.member.id().as_uuid())
+    .bind(solution)
+    .bind(problem)
+    .bind(said_at)
+    .execute(pool)
+    .await
+    .unwrap();
 }

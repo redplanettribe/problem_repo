@@ -24,9 +24,10 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, send, until_a_statement_waits,
+    LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, said, send, until_a_statement_waits,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -53,9 +54,9 @@ async fn three_of_each(pool: &PgPool) -> People {
     }
     for _ in 1..=3 {
         let number = next_solution(pool, &jose).await;
-        said(pool, &jose, number, 1).await;
+        said(pool, &jose, number, 1, OffsetDateTime::now_utc()).await;
     }
-    said(pool, &ana, 1, 2).await;
+    said(pool, &ana, 1, 2, OffsetDateTime::now_utc()).await;
     People { ana, jose }
 }
 
@@ -73,22 +74,6 @@ async fn next_solution(pool: &PgPool, poster: &LoggedIn) -> i64 {
     .fetch_one(pool)
     .await
     .unwrap()
-}
-
-/// Stores that `member` said that the **Solution** numbered `solution` addresses the **Problem**
-/// numbered `problem`.
-async fn said(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
-    sqlx::query(
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT solutions.id, problems.id, $1, now()
-         FROM solutions, problems WHERE solutions.number = $2 AND problems.number = $3",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(solution)
-    .bind(problem)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 async fn run(pool: &PgPool, statement: &'static str) {

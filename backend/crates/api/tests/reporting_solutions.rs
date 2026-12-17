@@ -14,7 +14,9 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use sqlx::PgPool;
 
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+};
 
 const FORM: &str = "application/x-www-form-urlencoded";
 
@@ -77,11 +79,6 @@ async fn report_solution(site: &Site, number: &str, body: &str) -> TestResponse 
 async fn report_problem(site: &Site, number: &str, body: &str) -> TestResponse {
     let uri = format!("/api/v1/problems/{number}/reports");
     post(site, &uri, body, VISITOR, None).await
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 fn assert_received(response: &TestResponse) {

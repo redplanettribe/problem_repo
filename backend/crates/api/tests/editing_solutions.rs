@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, send,
     until_a_statement_waits,
 };
 
@@ -81,11 +81,6 @@ async fn block(pool: &PgPool, username: &str) {
     block_by_username(pool, &common::block_list_key(), &block)
         .await
         .unwrap();
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The whole row of the **Solution**, so a test sees any column that moved.

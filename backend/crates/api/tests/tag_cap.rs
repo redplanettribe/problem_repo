@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, edit_problem_as, from_the_site, hide_the_first,
+    LoggedIn, NODE_PEER, Site, assert_sent_to, edit_problem_as, from_the_site, hide_the_first,
     logged_in_member, post_problem_as,
 };
 
@@ -41,11 +41,6 @@ fn new_tags(prefix: &str, count: usize) -> String {
         .map(|n| format!("{prefix}{n}"))
         .collect::<Vec<_>>()
         .join("%2C+")
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 async fn count(pool: &PgPool, table: &str) -> i64 {

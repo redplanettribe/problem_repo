@@ -18,8 +18,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, empty_store, from_the_site, hide_the_first,
-    logged_in_member, percent_encoded, send, until_a_statement_waits,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, empty_store, from_the_site,
+    hide_the_first, logged_in_member, percent_encoded, send, until_a_statement_waits,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -201,11 +201,6 @@ async fn block_jose(pool: &PgPool) {
     block_by_username(pool, &common::block_list_key(), &block)
         .await
         .unwrap();
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 fn assert_said(response: &TestResponse) {

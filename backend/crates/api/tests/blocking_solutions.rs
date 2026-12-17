@@ -16,9 +16,12 @@ use axum::http::{Method, StatusCode, header};
 use domain::members::application::PostsHidden;
 use serde_json::Value;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
+use common::{
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, said,
+    send,
+};
 
 /// The page of the **Problem** numbered 1.
 const PROBLEM_PAGE: &str = "/problemas/1-falta-alumbrado";
@@ -71,27 +74,16 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         .execute(pool)
         .await
         .unwrap();
-        said(pool, poster, number, 1).await;
+        said(pool, poster, number, 1, long_ago(number)).await;
     }
-    said(pool, &jose, 1, 2).await;
+    said(pool, &jose, 1, 2, long_ago(1)).await;
     People { ana, jose }
 }
 
-/// Stores that `member` said long ago that the **Solution** numbered `solution` addresses the
-/// **Problem** numbered `problem`.
-async fn said(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
-    sqlx::query(
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT solutions.id, problems.id, $1,
-                now() - interval '9 days' + solutions.number * interval '1 minute'
-         FROM solutions, problems WHERE solutions.number = $2 AND problems.number = $3",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(solution)
-    .bind(problem)
-    .execute(pool)
-    .await
-    .unwrap();
+/// When the statements about the **Solution** numbered `solution` were said: nine days ago, a
+/// minute later for each number.
+fn long_ago(solution: i64) -> OffsetDateTime {
+    OffsetDateTime::now_utc() - Duration::days(9) + Duration::minutes(solution)
 }
 
 /// What `backend member block --username jose --reason spam [--hide-posts]` runs; answers how
@@ -115,11 +107,6 @@ async fn press(pool: &PgPool, member: &LoggedIn, path: &str, body: &'static str)
         .body(Body::from(body))
         .unwrap();
     Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// The numbers of the **Solutions** the **Problem** numbered `problem` lists for `reader`.
