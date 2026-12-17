@@ -1554,8 +1554,8 @@ export interface components {
          */
         ImageAddingRefusal: "hidden" | "three" | "siteWide" | "firstDay" | "perDay";
         /**
-         * @description The form that adds an **Image** to a **Problem**: a multipart body whose parts come in this
-         *     order, so that a body Next.js cut short loses nothing but the end of the file.
+         * @description The form that adds an **Image** to a post, of either kind: a multipart body whose parts come
+         *     in this order, so that a body Next.js cut short loses nothing but the end of the file.
          */
         ImageForm: {
             /**

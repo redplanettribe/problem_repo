@@ -17,7 +17,7 @@ export function largeImagePath(key: string): string {
 /** Whether the poster may add one more Image to a Problem, and if not why, as its read says. */
 export type ImageAdding = components["schemas"]["ImageAdding"];
 
-/** The most Images a Problem holds: the API's `domain::images::IMAGES_PER_PROBLEM_MAX`. */
+/** The most Images a Problem holds: the API's `domain::images::IMAGES_PER_POST_MAX`. */
 export const IMAGES_PER_PROBLEM_MAX = 3;
 
 /**

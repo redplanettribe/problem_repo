@@ -289,7 +289,8 @@ pub struct RemovedSolution {
 /// What became of a removal handed to [`SolutionRepository::remove`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionRemoving {
-    /// The **Solution** was deleted with its statements and **Reports**, and its record stored.
+    /// The **Solution** was deleted with its statements, **Reports** and **Images**, and its record
+    /// stored.
     Removed(RemovedSolution),
     /// Nothing changed: the **Member** removing already removed it, and its record still names
     /// them, as when "Sí, eliminar" is pressed twice.

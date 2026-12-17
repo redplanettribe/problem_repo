@@ -15,7 +15,7 @@ pub const FILE_BYTES_MAX: usize = 8_000_000;
 /// decoded, since a small file can claim a picture far too large to decode.
 pub const PIXELS_MAX: u64 = 50_000_000;
 
-/// The longest side of the version of an **Image** its **Problem's** page shows.
+/// The longest side of the version of an **Image** its post's page shows.
 pub const IMAGE_LARGE_SIDE: u32 = 1600;
 
 /// The longest side of the small version of an **Image**, kept so that lists can show it later.

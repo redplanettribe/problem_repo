@@ -111,12 +111,12 @@ A **Solution** is removed as [a **Problem**](#a-request-to-remove-a-problem) is,
 backend solution remove --number <n> --reason <reason>
 ```
 
-It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, and its **Reports**.
+It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, its **Reports** and its **Images**, whose objects are deleted from the store right after.
 The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
 
-The log line holds the number, the reason and how many statements and **Reports** went with it, never the **Repository**, the name or the description.
+The log line holds the number, the reason and how many statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -322,7 +322,7 @@ Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so not
 
 Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
 The upload that reaches either is kept, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de fotos"; then nobody can add an **Image** or set an **Avatar** until the window rolls over, while posting, reading and removing an **Avatar** or deleting an **Image** stay open.
-If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide the Problems](#hiding-a-problem) they are on, and block who uploaded them.
+If the flood is abuse, [erase the Images](#a-report-about-one-image) or hide the [**Problems**](#hiding-a-problem) and [**Solutions**](#hiding-a-solution) they are on, and block who uploaded them.
 
 ### When the hosts of Repositories stop answering
 

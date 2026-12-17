@@ -295,6 +295,25 @@ async fn a_fourth_image_is_refused_and_the_read_says_three(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn two_uploads_at_once_to_a_solution_with_two_images_leave_three(pool: PgPool) {
+    let People { jose, .. } = joses_solution(&pool).await;
+    let site = Site::new(&pool);
+    images_already_there(&pool, 2).await;
+
+    let (first, second) = tokio::join!(add(&site, &jose), add(&site, &jose));
+
+    let mut locations = [
+        first.header(header::LOCATION).to_owned(),
+        second.header(header::LOCATION).to_owned(),
+    ];
+    locations.sort();
+    assert_eq!(locations, [FORM_PAGE, ADDED]);
+    assert_eq!(rows(&pool).await, (3, 1));
+    // Only the Image added keeps its objects; the two before had none in this test.
+    assert_eq!(stored_keys(&site).await.len(), 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn another_member_and_a_logged_out_browser_add_nothing(pool: PgPool) {
     let People { ana, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
@@ -556,6 +575,24 @@ async fn the_poster_deletes_an_image_of_their_hidden_solution(pool: PgPool) {
     add(&site, &jose).await;
     let key = keys(&pool, &jose).await.remove(0);
     hide_the_solution(&pool).await;
+
+    let deleted = delete(&site, Some(&jose.cookie), &key).await;
+
+    assert_sent_to(&deleted, DELETED);
+    assert_eq!(rows(&pool).await, (0, 1));
+    assert_eq!(stored_keys(&site).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_poster_still_deletes_an_image_of_their_solution(pool: PgPool) {
+    let People { jose, .. } = joses_solution(&pool).await;
+    let site = Site::new(&pool);
+    add(&site, &jose).await;
+    let key = keys(&pool, &jose).await.remove(0);
+    let block = MemberToBlock::read("José", "spam", None).unwrap();
+    block_by_username(&pool, &common::block_list_key(), &block)
+        .await
+        .unwrap();
 
     let deleted = delete(&site, Some(&jose.cookie), &key).await;
 

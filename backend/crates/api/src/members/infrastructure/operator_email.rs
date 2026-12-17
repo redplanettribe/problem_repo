@@ -62,8 +62,8 @@ pub(super) fn write(email: &OperatorEmail) -> Written {
 fn upload_cap_warning(cap: PostingCap) -> String {
     format!(
         "AVISO: el sitio llegó a su límite de {limit} fotos subidas {window}, contando las \
-         fotos de los problemas y las fotos de perfil. Nadie puede subir otra foto hasta que \
-         pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+         fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. Nadie \
+         puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
          \n\
          Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n",
         limit = cap.limit(),
@@ -426,8 +426,8 @@ mod tests {
         assert_eq!(
             written.body,
             "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
-             fotos de los problemas y las fotos de perfil. Nadie puede subir otra foto hasta que \
-             pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+             fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. Nadie \
+             puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
              \n\
              Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
         );
