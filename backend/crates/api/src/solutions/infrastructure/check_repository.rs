@@ -119,6 +119,14 @@ impl RepositoryCheckRepository for PgRepositoryCheckRepository<'_> {
         Ok(kept.rows_affected() > 0)
     }
 
+    async fn delete_check(&self, check_id: Uuid) -> Result<(), RepositoryError> {
+        sqlx::query!("DELETE FROM repository_checks WHERE id = $1", check_id)
+            .execute(self.pool)
+            .await
+            .map_err(failed("delete a check whose host was not asked"))?;
+        Ok(())
+    }
+
     async fn latest_public(
         &self,
         member_id: MemberId,

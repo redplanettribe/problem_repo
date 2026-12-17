@@ -31,13 +31,15 @@ When the host does not answer within 5 seconds, or its anonymous limit is spent,
     Saying that a **Solution** already on the site addresses a **Problem** stores nothing the host said, so that step needs no check.
   - **Checks are stored, and a Member has 20 a day**, in a rolling 24 hours, on their first day too, so that one person cannot spend the allowance everybody's posts depend on.
     A check is a row of `repository_checks`: the Member, the time, the host, the path asked for and what the host answered.
-    It is stored before the host is asked, so it counts whatever the answer; an address on no accepted host is refused before that and counts nothing.
+    It is stored before the host is asked, so it counts whatever the answer, a timeout and an error included; an address on no accepted host is refused before that and counts nothing.
+    A check refused without a request, because the host's limit is spent, spends nothing: its row is deleted again.
+    One that sent a request counts, even when that request spent the limit.
     The hourly cleanup deletes the rows a day old, and leaving the site deletes the Member's at once.
     There is no cap on checks across the site.
   - **The redirect rule.** A check follows one redirect, and only to the same scheme and host it asked; a second one, or one to anywhere else, is a host that could not answer.
     The 5 seconds cover both requests, and an answer past 1 MB is not read.
     A **Repository** is recognised by the host and its numeric id, so its old name and its new one lead to the same **Solution**.
-  - **A spent limit is respected.** A host that says its limit is spent is not asked again before the time it names, or for a minute when it names none, since going on can get the site banned; the checks meanwhile are refused as a host that could not answer.
+  - **A spent limit is respected.** A host that says its limit is spent is not asked again before the time it names, or for a minute when it names none, since going on can get the site banned; the checks meanwhile are refused as a host that could not answer, and spend none of the Member's 20.
     This is kept in the process's memory, so a restart forgets it.
     Each check logs the host, the outcome, how long it took and the allowance left, never the path, which is how we learn whether production's outgoing address is shared; [the maintainer notes](../maintainers.md#when-the-hosts-of-repositories-stop-answering) say how to read it.
   - **The sample adapter.** `REPOSITORY_HOSTS` selects what answers: `live`, the default, asks the hosts, and `sample` answers from a fixed set of invented **Repositories** with no network, for the local stack and the tests, so neither depends on a host nor spends its allowance.

@@ -314,7 +314,8 @@ Two more limits are each **Member's** alone, so neither closes the site nor emai
 
 - Saying that a **Solution** already on the site addresses another **Problem**: once a minute and 10 times a day, or 5 on their first day.
   It is counted from the log `address_statements`, so one they undid still counts.
-- Checking a **Repository**: 20 a day, counted from `repository_checks` whatever the host answered.
+- Checking a **Repository**: 20 a day, counted from `repository_checks` whatever the host answered, or if it could not.
+  A check refused without a request, while the host's limit is spent, spends nothing.
 
 A **Member** may also create 20 **Tags** a day that nobody has used before, in a rolling 24 hours, counted from the log `tag_creations`, which holds who and when and never the **Tag** ([ADR 0019](adr/0019-posting-limits-are-counted-from-the-posts-and-have-no-per-client-cap.md)).
 Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so nothing about them closes the site or emails the **Operator**; a form that would pass a **Member's** cap is refused whole, `limite-etiquetas`, and creates nothing.
@@ -341,6 +342,7 @@ Every check logs "the check of a Repository ended", in Sevalla's runtime logs, w
 One whose `outcome` is "could not answer" is a warning, with the `reason`:
 
 - **"its limit is spent"**: the host is not asked again before the time it names, or for a minute when it names none, and the checks meanwhile are refused without a request.
+  Those spend none of a **Member's** 20 checks a day; the one whose own request spent the limit does.
   Wait: it opens by itself.
   Do not restart the application to hurry it, since a restart forgets the wait, and GitHub bans who goes on asking.
 - **"it did not answer in time"**, **"it cannot be reached"** or a status: the host is slow or down.

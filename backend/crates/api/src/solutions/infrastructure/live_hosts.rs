@@ -99,7 +99,7 @@ impl LiveHosts {
     }
 
     /// Asks the host of `address` for the **Repository** there, unless it has said that its
-    /// limit is spent, and logs how the check went.
+    /// limit is spent, which is [`HostAnswer::NotAsked`], and logs how the check went.
     pub async fn ask(&self, address: &RepositoryAddress) -> HostAnswer {
         self.ask_at(address, OffsetDateTime::now_utc()).await
     }
@@ -111,6 +111,7 @@ impl LiveHosts {
             state: self.state(address.host()),
             asked_at: now,
             started: Instant::now(),
+            host_asked: false,
             allowance_left: None,
         };
         let outcome = tokio::time::timeout(self.timeout, check.run(address))
@@ -120,7 +121,8 @@ impl LiveHosts {
         match outcome {
             Ok(Description::Public(repository)) => HostAnswer::Public(repository),
             Ok(Description::NotPublic) => HostAnswer::NoPublicRepository,
-            Err(_) => HostAnswer::CouldNotAnswer,
+            Err(_) if check.host_asked => HostAnswer::CouldNotAnswer,
+            Err(_) => HostAnswer::NotAsked,
         }
     }
 
@@ -140,6 +142,8 @@ struct Check<'a> {
     state: &'a HostState,
     asked_at: OffsetDateTime,
     started: Instant,
+    /// Whether a request was sent, however it ended.
+    host_asked: bool,
     /// The requests the host last said it still allows.
     allowance_left: Option<u64>,
 }
@@ -165,6 +169,7 @@ impl Check<'_> {
             .header(header::ACCEPT, "application/json")
             .body(Empty::new())
             .map_err(|_| Failure::Unbuildable)?;
+        self.host_asked = true;
         let response = self
             .client
             .request(request)
@@ -868,10 +873,15 @@ mod tests {
             let hosts = stand_in.hosts();
             let address = address(typed);
 
-            for now in [NOW, NOW, datetime!(2026-12-16 12:59:50 UTC)] {
+            for (now, expected) in [
+                // The request that spends the limit was sent.
+                (NOW, HostAnswer::CouldNotAnswer),
+                (NOW, HostAnswer::NotAsked),
+                (datetime!(2026-12-16 12:59:50 UTC), HostAnswer::NotAsked),
+            ] {
                 let answer = hosts.ask_at(&address, now).await;
 
-                assert_eq!(answer, HostAnswer::CouldNotAnswer, "{typed} {now}");
+                assert_eq!(answer, expected, "{typed} {now}");
                 assert_eq!(stand_in.asked().len(), 1, "{typed} {now}");
             }
 
@@ -891,11 +901,11 @@ mod tests {
         let hosts = stand_in.hosts();
         let address = address("github.com/rust-lang/rust");
 
-        for now in [NOW, datetime!(2026-12-16 12:00:50 UTC)] {
-            assert_eq!(
-                hosts.ask_at(&address, now).await,
-                HostAnswer::CouldNotAnswer
-            );
+        for (now, expected) in [
+            (NOW, HostAnswer::CouldNotAnswer),
+            (datetime!(2026-12-16 12:00:50 UTC), HostAnswer::NotAsked),
+        ] {
+            assert_eq!(hosts.ask_at(&address, now).await, expected, "{now}");
         }
         assert_eq!(stand_in.asked().len(), 1);
 
@@ -929,7 +939,7 @@ mod tests {
         let next = hosts.ask_at(&address, NOW).await;
 
         assert!(matches!(last, HostAnswer::Public(_)), "{last:?}");
-        assert_eq!(next, HostAnswer::CouldNotAnswer);
+        assert_eq!(next, HostAnswer::NotAsked);
         assert_eq!(stand_in.asked().len(), 1);
     }
 

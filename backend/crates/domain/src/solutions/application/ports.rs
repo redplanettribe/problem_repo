@@ -30,8 +30,10 @@ pub enum HostAnswer {
     /// There is no public **Repository** there. A missing one and a private one are alike,
     /// since a host does not tell them apart to a stranger.
     NoPublicRepository,
-    /// The host could not answer, which says nothing of the **Repository**.
+    /// The host was asked and could not answer, which says nothing of the **Repository**.
     CouldNotAnswer,
+    /// The host was not asked, as while its limit is spent: no request left the site.
+    NotAsked,
 }
 
 /// The hosts **Repositories** are on, each asked for what it knows of one (ADR 0025).
@@ -126,6 +128,10 @@ pub trait RepositoryCheckRepository {
         check_id: Uuid,
         repository: &PublicRepository,
     ) -> Result<bool, RepositoryError>;
+
+    /// Deletes the check `check_id`, whose host was not asked after all, so no cap counts it. One
+    /// that went with its **Member** meanwhile is no error.
+    async fn delete_check(&self, check_id: Uuid) -> Result<(), RepositoryError>;
 
     /// The latest check of `member_id` asked for after `after` that found the **Repository** at
     /// `address` public, if there is one. A renamed **Repository** is found by the path it was

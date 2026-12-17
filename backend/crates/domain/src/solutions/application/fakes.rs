@@ -199,6 +199,14 @@ impl RepositoryCheckRepository for InMemoryChecks {
         Ok(true)
     }
 
+    async fn delete_check(&self, check_id: Uuid) -> Result<(), RepositoryError> {
+        self.check()?;
+        self.checks
+            .borrow_mut()
+            .retain(|check| check.id != check_id);
+        Ok(())
+    }
+
     /// By the path the host gave alone: the fake keeps no other.
     async fn latest_public(
         &self,
@@ -238,7 +246,7 @@ impl RepositoryCheckRepository for InMemoryChecks {
 }
 
 /// Hosts that give every **Repository** the one answer they were told to, and remember what
-/// they were asked.
+/// they were asked, which is nothing when that answer is [`HostAnswer::NotAsked`].
 pub struct FakeHosts {
     answer: HostAnswer,
     asked: RefCell<Vec<RepositoryAddress>>,
@@ -265,7 +273,9 @@ impl FakeHosts {
 
 impl RepositoryHosts for FakeHosts {
     async fn ask(&self, address: &RepositoryAddress) -> HostAnswer {
-        self.asked.borrow_mut().push(address.clone());
+        if self.answer != HostAnswer::NotAsked {
+            self.asked.borrow_mut().push(address.clone());
+        }
         self.answer.clone()
     }
 }

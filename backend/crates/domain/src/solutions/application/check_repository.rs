@@ -48,7 +48,7 @@ pub enum CheckRefusal {
     /// There is no public **Repository** at the address.
     #[error("there is no public Repository at the address")]
     NoPublicRepository,
-    /// The host could not answer.
+    /// The host could not answer, or was not asked, as while its limit is spent.
     #[error("the host could not answer")]
     HostCouldNotAnswer,
     /// The **Repository** is a **Hidden** **Solution**, its poster told no more than anyone.
@@ -116,8 +116,9 @@ pub enum CheckRepositoryError {
 /// **Problems**), so that the Member is told before they write or confirm anything.
 ///
 /// The check is stored before its host is asked, so it counts whatever the host answers, and
-/// even when nobody waits for the answer. A refusal before that stores nothing, and one after it
-/// nothing more.
+/// even when nobody waits for the answer. One whose host was not asked after all, as while its
+/// limit is spent, is deleted again, so it counts for nothing. A refusal before the check is stored
+/// stores nothing, and one after the host is asked nothing more.
 ///
 /// # Errors
 ///
@@ -173,6 +174,10 @@ where
             return refused(problem, CheckRefusal::NoPublicRepository);
         }
         HostAnswer::CouldNotAnswer => return refused(problem, CheckRefusal::HostCouldNotAnswer),
+        HostAnswer::NotAsked => {
+            checks.delete_check(check.id).await?;
+            return refused(problem, CheckRefusal::HostCouldNotAnswer);
+        }
     };
     if !checks.keep_answer(check.id, &repository).await? {
         return Err(CheckRepositoryError::NoMember);
@@ -206,6 +211,8 @@ where
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    use std::cell::Cell;
 
     use pollster::block_on;
     use time::Duration;
@@ -357,6 +364,61 @@ mod tests {
             let answers: Vec<_> = checks.checks().into_iter().map(|c| c.answer).collect();
             assert_eq!(answers, [None]);
         }
+    }
+
+    #[test]
+    fn a_check_whose_host_was_not_asked_is_refused_alike_and_leaves_the_members_count_as_it_was() {
+        let ana = ana();
+        let hosts = FakeHosts::answering(HostAnswer::NotAsked);
+        let checks = with_the_problem().with_checks_at(ana.id(), by_the_minute(19));
+        let before = checks.checks();
+
+        for _ in 0..2 {
+            let checked = check(&site(), &checks, &hosts, request(&ana, 1, TYPED));
+
+            assert_eq!(checked, refused(CheckRefusal::HostCouldNotAnswer));
+            assert_eq!(checks.checks(), before);
+        }
+        assert_eq!(hosts.asked(), [""; 0]);
+
+        // The place is still there for a host that may be asked.
+        let twentieth = check(&site(), &checks, &public(), request(&ana, 1, TYPED));
+        assert!(twentieth.is_ok(), "{twentieth:?}");
+    }
+
+    /// A host that sees how many checks are stored at the moment it is asked.
+    struct Onlooker<'a> {
+        checks: &'a InMemoryChecks,
+        stored_when_asked: Cell<Option<usize>>,
+    }
+
+    impl RepositoryHosts for Onlooker<'_> {
+        async fn ask(&self, _: &RepositoryAddress) -> HostAnswer {
+            self.stored_when_asked.set(Some(self.checks.checks().len()));
+            HostAnswer::CouldNotAnswer
+        }
+    }
+
+    #[test]
+    fn a_check_is_stored_before_its_host_is_asked() {
+        let ana = ana();
+        let checks = with_the_problem();
+        let host = Onlooker {
+            checks: &checks,
+            stored_when_asked: Cell::new(None),
+        };
+
+        let checked = block_on(check_repository(
+            &site(),
+            &checks,
+            &InMemorySolutions::default(),
+            &host,
+            request(&ana, 1, TYPED),
+            NOW,
+        ));
+
+        assert_eq!(checked, refused(CheckRefusal::HostCouldNotAnswer));
+        assert_eq!(host.stored_when_asked.get(), Some(1));
     }
 
     /// Everything is wrong at first, and each step puts right what the one before was refused

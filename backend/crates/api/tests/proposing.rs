@@ -28,11 +28,12 @@ const CHECK: &str = "/api/v1/problems/1/solutions/check";
 const ITS_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
 
 /// Sample **Repositories** (CONTRIBUTING.md): one with a licence, one renamed, one that is
-/// missing and one whose host never answers.
+/// missing, one whose host never answers and one whose host is not asked, its limit spent.
 const PUBLIC: &str = "https://github.com/minka-ec/mapa-basura";
 const RENAMED: &str = "https://github.com/minka-ec/lluvia-quito";
 const MISSING: &str = "https://github.com/minka-ec/no-existe";
 const UNANSWERED: &str = "https://github.com/minka-ec/sin-respuesta";
+const NOT_ASKED: &str = "https://github.com/minka-ec/limite-agotado";
 
 /// José, logged in, and the **Problem** numbered 1, posted by Ana.
 async fn jose_and_anas_problem(pool: &PgPool) -> LoggedIn {
@@ -323,6 +324,23 @@ async fn the_20th_check_of_a_day_is_allowed_and_the_21st_is_refused_with_its_wai
     assert!(twentieth.header(header::LOCATION).contains("/proponer?"));
     assert_refused(&next, "limite-comprobaciones&minutos=30");
     assert_eq!(checks_kept(&pool).await, 25, "the 21st asked no host");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_check_whose_host_was_not_asked_spends_none_of_the_20(pool: PgPool) {
+    let jose = jose_and_anas_problem(&pool).await;
+    with_checks(&pool, &jose, 19, "1 hour").await;
+
+    for _ in 0..2 {
+        let not_asked = check(&pool, &jose, NOT_ASKED).await;
+
+        assert_refused(&not_asked, "repositorio-sin-respuesta");
+        assert_eq!(checks_kept(&pool).await, 19);
+    }
+    let unanswered = check(&pool, &jose, UNANSWERED).await;
+
+    assert_refused(&unanswered, "repositorio-sin-respuesta");
+    assert_eq!(checks_kept(&pool).await, 20);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

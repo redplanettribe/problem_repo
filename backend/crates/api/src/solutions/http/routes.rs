@@ -78,9 +78,10 @@ fn post_number(number: Result<Path<String>, PathRejection>) -> Option<i64> {
 /// Repositories in the last 24 hours: `limite-comprobaciones`, with the wait until one more
 /// fits, rounded up, as `minutos=<n>` under an hour and `horas=<n>` otherwise. Then the
 /// check is counted and the host asked, so it counts whatever the host answers, or if it cannot;
-/// a refusal before it counts for nothing. There is no
-/// public Repository there, a missing one and a private one alike: `repositorio-no-encontrado`.
-/// The host could not answer: `repositorio-sin-respuesta`.
+/// a refusal before it counts for nothing, and so does a check that sends the host no request
+/// because its limit is spent. There is no public Repository there, a missing one and a private
+/// one alike: `repositorio-no-encontrado`. The host could not answer, or was sent no request:
+/// `repositorio-sin-respuesta`.
 ///
 /// Then what the Repository is on the site, by its host and the host's numeric id, so a renamed one
 /// is recognised by either name. It is a Hidden Solution: `solucion-no-disponible`, its poster told

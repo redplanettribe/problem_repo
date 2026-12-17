@@ -57,7 +57,7 @@ The `images` feature has two that reach outside the database ([ADR 0024](docs/ad
 
 The `solutions` feature has one too ([ADR 0025](docs/adr/0025-posting-a-solution-asks-the-repositorys-host-and-is-refused-when-it-cannot-answer.md)), in its own `application/ports.rs`:
 
-- **`RepositoryHosts`**, which asks a **Repository's** host about it and answers that it is public, with what the host says of it, that no public one is there, or that the host could not answer.
+- **`RepositoryHosts`**, which asks a **Repository's** host about it and answers that it is public, with what the host says of it, that no public one is there, that the host could not answer, or that it was not asked, as while its limit is spent.
   Its adapters are behind one enum, `HostsAdapter`, in `api`'s `solutions/infrastructure/`, which `REPOSITORY_HOSTS` selects: `Live`, the default and production's, which asks the hosts' own APIs over the HTTP client the SES sender uses; and `Sample`, invented **Repositories** that answer with no network, for `just dev`, `just prod-local` and the tests.
   A request goes to the constant address of the host's API, never to an address a **Member** typed: of that it carries only the path, which `RepositoryAddress` has held to its pattern.
   The one redirect it follows must stay at that same address.
@@ -393,11 +393,13 @@ crates/domain/src/
       ports.rs             RepositoryHosts, which asks a Repository's host about it: HostAnswer
                            is Public, with the PublicRepository (its host, the host's numeric
                            id, its canonical path and its licence), NoPublicRepository, for a
-                           missing and a private one alike, or CouldNotAnswer; and
+                           missing and a private one alike, CouldNotAnswer, or NotAsked, when
+                           no request left the site; and
                            RepositoryCheckRepository, which finds the Problem a Solution is
                            proposed for (ProposalProblem), counts and stores a check in one
                            step before its host is asked (NewRepositoryCheck, CheckBeginning),
-                           keeps the host's answer, reads when the ones the cap counts were
+                           keeps the host's answer, deletes a check whose host was not asked
+                           (delete_check), reads when the ones the cap counts were
                            asked for, finds the latest that found a Repository public
                            (PublicCheck) and deletes the old ones; and
                            SolutionRepository, where Solutions are kept: with_repository, the
@@ -436,7 +438,8 @@ crates/domain/src/
                            Repository is public. One that is a Solution already is also refused
                            when it is Hidden, addresses the Problem already or the cap on
                            statements is reached, and one that is none when a posting cap is
-                           (CheckRepositoryError, CheckRefusal); and its unit tests
+                           (CheckRepositoryError, CheckRefusal). A check whose host was not
+                           asked is deleted again, so it does not count; and its unit tests
       post_solution.rs     post_solution: the second step, a Member posts the Solution, refused
                            unless their consent is current, may_write lets them, anyone can see
                            the Problem, their own check of the Repository is less than an hour
@@ -958,7 +961,8 @@ crates/api/src/
                            REPOSITORY_HOSTS selects: Live and Sample; and its unit test
       live_hosts.rs        LiveHosts, which Live asks: one anonymous request, and one more for a
                            renamed Repository, within 5 seconds and 1 MB; it leaves a host whose
-                           limit is spent alone and logs each check without the path; and its
+                           limit is spent alone, which it answers as NotAsked unless the check
+                           had sent a request, and logs each check without the path; and its
                            unit tests, against a server on loopback that plays the hosts with
                            the answers recorded in crates/api/tests/hosts/
       host_api.rs          what differs between the three APIs: where each answers, the path it
@@ -967,8 +971,8 @@ crates/api/src/
                            until when its limit is spent; and its unit tests
       sample_hosts.rs      the invented Repositories Sample answers from, with no network, which
                            CONTRIBUTING.md lists: one per host at least, with and without a
-                           licence, a renamed one and a path never answered, and those of the
-                           dev seed's Solutions; any other address has none; and its unit tests
+                           licence, a renamed one, a path never answered, one whose host is
+                           not asked, and those of the dev seed's Solutions; any other address has none; and its unit tests
   http/                    HTTP pieces every feature shares
     error.rs               AppError and the RFC 9457 Problem Details response
     pagination.rs          PageParams, PageRequest, Page

@@ -168,6 +168,7 @@ In `compose.yaml` the backend's `REPOSITORY_HOSTS` is `sample`, for `just dev` a
 | `https://gitlab.com/minka-ec/salud/turnos-medicos` | A public **Repository** in a subgroup, licence `Apache-2.0` |
 | `https://codeberg.org/minka-ec/cortes-de-agua` | A public **Repository** with no licence, as Codeberg reports none |
 | `https://github.com/minka-ec/sin-respuesta`, and the same path on the other two hosts | The host could not answer |
+| `https://github.com/minka-ec/limite-agotado`, and the same path on the other two hosts | The host is not asked, as while its limit is spent: the **Member** reads the same, and the check does not count |
 | `https://github.com/minka-ec/no-existe`, and any other address | There is no public **Repository** there |
 
 The public ones above are no **Solution** of the seed, so each can be posted.

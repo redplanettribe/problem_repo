@@ -105,6 +105,9 @@ const PUBLIC: [SampleRepository; 11] = [
 /// The path that is never answered, on any of the hosts.
 const NEVER_ANSWERED: &str = "minka-ec/sin-respuesta";
 
+/// The path that is answered as if its host's limit were spent, on any of the hosts.
+const NEVER_ASKED: &str = "minka-ec/limite-agotado";
+
 /// What the host of `address` answers about it. An address that is none of the samples' has no
 /// public **Repository**, `github.com/minka-ec/no-existe` among them.
 ///
@@ -113,6 +116,9 @@ pub fn answer(address: &RepositoryAddress) -> HostAnswer {
     let asked = |path: &str| path.eq_ignore_ascii_case(address.path());
     if asked(NEVER_ANSWERED) {
         return HostAnswer::CouldNotAnswer;
+    }
+    if asked(NEVER_ASKED) {
+        return HostAnswer::NotAsked;
     }
     PUBLIC
         .iter()
@@ -229,13 +235,14 @@ mod tests {
     }
 
     #[test]
-    fn one_path_is_never_answered_whichever_the_host() {
+    fn one_path_is_never_answered_and_one_never_asked_for_whichever_the_host() {
         for host in ["github.com", "gitlab.com", "codeberg.org"] {
-            assert_eq!(
-                ask(&format!("{host}/minka-ec/sin-respuesta")),
-                HostAnswer::CouldNotAnswer,
-                "{host}"
-            );
+            for (path, answered) in [
+                ("minka-ec/sin-respuesta", HostAnswer::CouldNotAnswer),
+                ("minka-ec/limite-agotado", HostAnswer::NotAsked),
+            ] {
+                assert_eq!(ask(&format!("{host}/{path}")), answered, "{host}/{path}");
+            }
         }
     }
 }
