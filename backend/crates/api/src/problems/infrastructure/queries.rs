@@ -185,14 +185,7 @@ pub async fn search(
     reader: Option<MemberId>,
 ) -> Result<ProblemSearchReadModel, sqlx::Error> {
     let reader = reader.map(|member| member.as_uuid());
-    let mut transaction = pool.begin().await?;
-    // `set_config` with `true` is `SET LOCAL`, which takes no parameter.
-    sqlx::query_scalar!(
-        r#"SELECT set_config('statement_timeout', $1, true) AS "set!""#,
-        SEARCH_STATEMENT_TIMEOUT
-    )
-    .fetch_one(&mut *transaction)
-    .await?;
+    let mut transaction = begin_search(pool).await?;
     let problems = visible_problems!(query_as!(
         ProblemReadModel,
         r#"SELECT id, number, title, description, place,
@@ -227,15 +220,44 @@ pub async fn search(
     let found = if total > 0 {
         ProblemSearchReadModel::Matched { problems, total }
     } else {
-        let kept = without_words_left_out(words);
-        if kept.is_empty() || all_filler(&mut transaction, &kept).await? {
-            ProblemSearchReadModel::Matched { problems, total }
-        } else {
-            ProblemSearchReadModel::Similar(similar(&mut transaction, &kept, reader).await?)
+        match words_to_compare(&mut transaction, words).await? {
+            Some(kept) => {
+                ProblemSearchReadModel::Similar(similar(&mut transaction, &kept, reader).await?)
+            }
+            None => ProblemSearchReadModel::Matched { problems, total },
         }
     };
     transaction.commit().await?;
     Ok(found)
+}
+
+/// A transaction every statement of which is cancelled past [`SEARCH_STATEMENT_TIMEOUT`]: what
+/// a search of either kind of post runs in, its count and its fallback included.
+pub async fn begin_search(pool: &PgPool) -> Result<sqlx::PgTransaction<'static>, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    // `set_config` with `true` is `SET LOCAL`, which takes no parameter.
+    sqlx::query_scalar!(
+        r#"SELECT set_config('statement_timeout', $1, true) AS "set!""#,
+        SEARCH_STATEMENT_TIMEOUT
+    )
+    .fetch_one(&mut *transaction)
+    .await?;
+    Ok(transaction)
+}
+
+/// What a search that matched nothing compares for similar posts, of either kind: `words`
+/// without those left out by a minus, or `None` when that leaves nothing or only filler words,
+/// and the search does not fall back.
+pub async fn words_to_compare(
+    transaction: &mut sqlx::PgTransaction<'_>,
+    words: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let kept = without_words_left_out(words);
+    if kept.is_empty() || all_filler(transaction, &kept).await? {
+        Ok(None)
+    } else {
+        Ok(Some(kept))
+    }
 }
 
 /// `words` without those `websearch_to_tsquery` reads as left out: a word or a quoted phrase

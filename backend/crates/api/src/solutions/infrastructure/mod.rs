@@ -18,11 +18,11 @@ mod storage;
 pub use check_repository::PgRepositoryCheckRepository;
 pub use hosts::HostsAdapter;
 pub use queries::{
-    by_number, count_of_problem, count_posted_by_member, latest_public_check, of_problem,
-    posted_by_member, proposed_solution, sitemap,
+    SIMILAR_SOLUTIONS_MAX, by_number, count_of_problem, count_posted_by_member,
+    latest_public_check, of_problem, posted_by_member, proposed_solution, search, sitemap,
 };
 pub use read_models::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
-    SolutionSitemapEntryReadModel,
+    SolutionSearchReadModel, SolutionSitemapEntryReadModel,
 };
 pub use solution_repository::PgSolutionRepository;

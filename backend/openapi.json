@@ -2867,6 +2867,81 @@
         ]
       }
     },
+    "/api/v1/solutions/search": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "One page of the Solutions that hold every word searched, in their name, their\n**Repository's** path or their description, best match first, each as a **Public page** shows\nit, with the words as they were searched.",
+        "description": "A name match ranks above a path match, and a path match above a description match; equal\nmatches go newest first. Capitals, accents and ñ do not matter, and a plural finds its\nsingular. The owner, the **Repository's** name alone, one word of that name and any stretch\nof whole parts of the path each find the Solution. **Where to use it**, the **Member** it was\nposted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found\nby nobody, its poster included: the answer is the same for everyone. Missing, empty or only\nfiller words, and words nothing holds nor resembles, answer no items and a `total` of 0,\nnever an error.\n\n`total` counts the exact matches across every page. When nothing matches exactly, the answer\nis instead at most 20 Solutions whose name, or the last part of whose path, is similar to the\nwords, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with\n`similar` true and `total` how many are listed.\n\nThe words are never stored nor logged; the log says only that a search for Solutions ran, how\nmany it matched exactly and whether it fell back to similar ones.",
+        "operationId": "searchSolutions",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The words searched, read as a person types them: a quoted phrase must appear as it is,\nand a word after `-` must not appear. Cleaned before searching, and cut to 100\ncharacters without an error; missing, empty or only filler words find nothing.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "The 1-based page number; defaults to 1.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "perPage",
+            "in": "query",
+            "description": "Items per page; defaults to 20, and values above 100 are capped to 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the Solutions found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolutionSearchResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query parameters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request, as when the search ran out of time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/solutions/sitemap": {
       "get": {
         "tags": [
@@ -3656,6 +3731,107 @@
                 }
               ],
               "description": "A **Solution** as a **Public page** lists it: as every list shows it, and whether a maintainer\nhid it."
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "perPage": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The page size actually used, after the cap.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The number of items across every page."
+          }
+        }
+      },
+      "Page_SolutionSummary": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "perPage",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A **Solution** as a list shows it: the excerpt instead of the whole description, which only\nits own page carries.",
+              "required": [
+                "id",
+                "number",
+                "name",
+                "slug",
+                "excerpt",
+                "repository",
+                "whereToUse",
+                "postedBy",
+                "createdAt",
+                "updatedAt"
+              ],
+              "properties": {
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "RFC 3339."
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "A UUIDv7, so ids sort by creation time."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "number": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The public number its address carries, from 1, counted apart from the Problems' numbers;\nnever changed and never given to another Solution (ADR 0018)."
+                },
+                "postedBy": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PostedBy",
+                      "description": "The **Member** it was posted by; null once they left the site (ADR 0017)."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "repository": {
+                  "$ref": "#/components/schemas/Repository",
+                  "description": "Its **Repository**, as its host described it when the Solution was posted."
+                },
+                "slug": {
+                  "type": "string",
+                  "description": "The decorative part of its address, `/soluciones/<number>-<slug>`, derived from the\ncurrent name: lowercase `a` to `z`, `0` to `9` and hyphens, at most 60 characters, and\nempty when the name leaves nothing usable (ADR 0018)."
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "RFC 3339."
+                },
+                "whereToUse": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "**Where to use it**: an `https` address the site never fetched; null when its poster gave\nnowhere."
+                }
+              }
             }
           },
           "page": {
@@ -4637,6 +4813,32 @@
             "description": "Where to use it: blank or missing for nowhere, or an address on a domain name, `https`\nor with no scheme, of at most 200 characters."
           }
         }
+      },
+      "SolutionSearchResults": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Page_SolutionSummary",
+            "description": "`total` counts the exact matches across every page, unless `similar`."
+          },
+          {
+            "type": "object",
+            "required": [
+              "query",
+              "similar"
+            ],
+            "properties": {
+              "query": {
+                "type": "string",
+                "description": "The words searched, as cleaned: control characters and line breaks made spaces, runs of\nspaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left\nto search."
+              },
+              "similar": {
+                "type": "boolean",
+                "description": "Whether `items` are similar Solutions rather than exact matches, offered when nothing\nmatched exactly; then `total` is how many are listed, and the count of exact matches\nis 0."
+              }
+            }
+          }
+        ],
+        "description": "What a search found: one page of **Solutions** as a **Public page** shows them, best match\nfirst, with the words searched."
       },
       "SolutionSitemap": {
         "type": "object",

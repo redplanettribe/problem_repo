@@ -1138,6 +1138,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Solutions that hold every word searched, in their name, their
+         *     **Repository's** path or their description, best match first, each as a **Public page** shows
+         *     it, with the words as they were searched.
+         * @description A name match ranks above a path match, and a path match above a description match; equal
+         *     matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+         *     singular. The owner, the **Repository's** name alone, one word of that name and any stretch
+         *     of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
+         *     posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found
+         *     by nobody, its poster included: the answer is the same for everyone. Missing, empty or only
+         *     filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
+         *     never an error.
+         *
+         *     `total` counts the exact matches across every page. When nothing matches exactly, the answer
+         *     is instead at most 20 Solutions whose name, or the last part of whose path, is similar to the
+         *     words, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with
+         *     `similar` true and `total` how many are listed.
+         *
+         *     The words are never stored nor logged; the log says only that a search for Solutions ran, how
+         *     many it matched exactly and whether it fell back to similar ones.
+         */
+        get: operations["searchSolutions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/solutions/sitemap": {
         parameters: {
             query?: never;
@@ -1517,6 +1554,63 @@ export interface components {
                  */
                 hidden: boolean;
             })[];
+            /** Format: int32 */
+            page: number;
+            /**
+             * Format: int32
+             * @description The page size actually used, after the cap.
+             */
+            perPage: number;
+            /**
+             * Format: int64
+             * @description The number of items across every page.
+             */
+            total: number;
+        };
+        Page_SolutionSummary: {
+            items: {
+                /**
+                 * Format: date-time
+                 * @description RFC 3339.
+                 */
+                createdAt: string;
+                /**
+                 * @description The start of the description read as one line: at most 280 characters, ending in "…"
+                 *     when anything was cut.
+                 */
+                excerpt: string;
+                /**
+                 * Format: uuid
+                 * @description A UUIDv7, so ids sort by creation time.
+                 */
+                id: string;
+                name: string;
+                /**
+                 * Format: int64
+                 * @description The public number its address carries, from 1, counted apart from the Problems' numbers;
+                 *     never changed and never given to another Solution (ADR 0018).
+                 */
+                number: number;
+                postedBy: components["schemas"]["PostedBy"] | null;
+                /** @description Its **Repository**, as its host described it when the Solution was posted. */
+                repository: components["schemas"]["Repository"];
+                /**
+                 * @description The decorative part of its address, `/soluciones/<number>-<slug>`, derived from the
+                 *     current name: lowercase `a` to `z`, `0` to `9` and hyphens, at most 60 characters, and
+                 *     empty when the name leaves nothing usable (ADR 0018).
+                 */
+                slug: string;
+                /**
+                 * Format: date-time
+                 * @description RFC 3339.
+                 */
+                updatedAt: string;
+                /**
+                 * @description **Where to use it**: an `https` address the site never fetched; null when its poster gave
+                 *     nowhere.
+                 */
+                whereToUse: string | null;
+            }[];
             /** Format: int32 */
             page: number;
             /**
@@ -2083,6 +2177,24 @@ export interface components {
              *     or with no scheme, of at most 200 characters.
              */
             where_to_use?: string;
+        };
+        /**
+         * @description What a search found: one page of **Solutions** as a **Public page** shows them, best match
+         *     first, with the words searched.
+         */
+        SolutionSearchResults: components["schemas"]["Page_SolutionSummary"] & {
+            /**
+             * @description The words searched, as cleaned: control characters and line breaks made spaces, runs of
+             *     spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+             *     to search.
+             */
+            query: string;
+            /**
+             * @description Whether `items` are similar Solutions rather than exact matches, offered when nothing
+             *     matched exactly; then `total` is how many are listed, and the count of exact matches
+             *     is 0.
+             */
+            similar: boolean;
         };
         /** @description What the site's sitemap lists from the **Solutions**. */
         SolutionSitemap: {
@@ -4153,6 +4265,55 @@ export interface operations {
                 };
             };
             /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    searchSolutions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The words searched, read as a person types them: a quoted phrase must appear as it is,
+                 *     and a word after `-` must not appear. Cleaned before searching, and cut to 100
+                 *     characters without an error; missing, empty or only filler words find nothing.
+                 */
+                q?: string;
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the Solutions found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolutionSearchResults"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request, as when the search ran out of time */
             500: {
                 headers: {
                     [name: string]: unknown;

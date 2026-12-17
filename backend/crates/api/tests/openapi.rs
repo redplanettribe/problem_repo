@@ -111,6 +111,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
+            "/api/v1/solutions/search",
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/edit",
@@ -1257,6 +1258,78 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
         json!({ "type": "string" })
     );
     assert_eq!(sitemap["required"], json!(["problems", "categories"]));
+}
+
+#[test]
+fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_everyone() {
+    let document = document();
+    let search = &document["paths"]["/api/v1/solutions/search"]["get"];
+    let parameters: Vec<(&str, &str, bool, &str)> = search["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+                parameter["required"].as_bool().unwrap(),
+                parameter["schema"]["type"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        parameters,
+        [
+            ("q", "query", false, "string"),
+            ("page", "query", false, "integer"),
+            ("perPage", "query", false, "integer"),
+        ]
+    );
+    assert_eq!(search["operationId"], "searchSolutions");
+    // No Hidden Solution is found by its poster, so the session changes nothing.
+    assert!(search["security"].is_null());
+    assert!(search["responses"]["400"].is_object());
+    assert_eq!(
+        search["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SolutionSearchResults"
+    );
+}
+
+#[test]
+fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and_whether_similar() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let results = &schemas["SolutionSearchResults"]["allOf"];
+
+    assert_eq!(
+        results[0]["$ref"],
+        "#/components/schemas/Page_SolutionSummary"
+    );
+    assert_eq!(results[1]["required"], json!(["query", "similar"]));
+    assert_eq!(results[1]["properties"]["query"]["type"], "string");
+    assert_eq!(results[1]["properties"]["similar"]["type"], "boolean");
+    let page = &schemas["Page_SolutionSummary"];
+    assert_eq!(
+        page["required"],
+        json!(["items", "page", "perPage", "total"])
+    );
+    // The card of a Public page, without `hidden`: no Hidden Solution is ever found.
+    assert_eq!(
+        page["properties"]["items"]["items"]["required"],
+        json!([
+            "id",
+            "number",
+            "name",
+            "slug",
+            "excerpt",
+            "repository",
+            "whereToUse",
+            "postedBy",
+            "createdAt",
+            "updatedAt"
+        ])
+    );
 }
 
 #[test]

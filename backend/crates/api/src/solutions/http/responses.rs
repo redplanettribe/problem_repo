@@ -7,13 +7,13 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::http::pagination::Page;
+use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::problems::AddressedProblemReadModel;
 use crate::solutions::infrastructure::{
-    CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
-    SolutionSitemapEntryReadModel,
+    CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
+    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -514,6 +514,60 @@ impl From<SolutionReadModel> for SolutionSummaryResponse {
             posted_by: solution.posted_by.map(PostedByResponse::from),
             created_at: solution.created_at,
             updated_at: solution.updated_at,
+        }
+    }
+}
+
+/// What a search found: one page of **Solutions** as a **Public page** shows them, best match
+/// first, with the words searched.
+// Named `SolutionSearchResults` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionSearchResults)]
+pub struct SolutionSearchResultsResponse {
+    /// `total` counts the exact matches across every page, unless `similar`.
+    #[serde(flatten)]
+    pub page: Page<SolutionSummaryResponse>,
+    /// The words searched, as cleaned: control characters and line breaks made spaces, runs of
+    /// spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+    /// to search.
+    pub query: String,
+    /// Whether `items` are similar Solutions rather than exact matches, offered when nothing
+    /// matched exactly; then `total` is how many are listed, and the count of exact matches
+    /// is 0.
+    pub similar: bool,
+}
+
+impl SolutionSearchResultsResponse {
+    /// What a search found, on the page asked for, for the words as cleaned. Similar Solutions
+    /// are one page whatever page was asked for, with `total` the number listed, so the answer
+    /// describes what it holds.
+    pub fn new(found: SolutionSearchReadModel, page: PageRequest, query: String) -> Self {
+        let (page, solutions, total, similar) = match found {
+            SolutionSearchReadModel::Matched { solutions, total } => {
+                (page, solutions, total, false)
+            }
+            // Similar to nothing answers as a search that matched nothing, on the page asked for.
+            SolutionSearchReadModel::Similar(solutions) if solutions.is_empty() => {
+                (page, solutions, 0, false)
+            }
+            SolutionSearchReadModel::Similar(solutions) => {
+                let listed = i64::try_from(solutions.len()).unwrap_or(i64::MAX);
+                let one_page = PageRequest {
+                    page: 1,
+                    per_page: SIMILAR_SOLUTIONS_MAX,
+                };
+                (one_page, solutions, listed, true)
+            }
+        };
+        let items = solutions
+            .into_iter()
+            .map(SolutionSummaryResponse::from)
+            .collect();
+        Self {
+            page: Page::new(page, items, total),
+            query,
+            similar,
         }
     }
 }

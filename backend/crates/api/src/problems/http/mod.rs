@@ -18,4 +18,5 @@ mod vote_outcome;
 
 pub use address::{post_number, problem_number_path, problem_path};
 pub use posting_outcome::posting_cap_code;
+pub use requests::SearchParams;
 pub use routes::{public_page_routes, routes};

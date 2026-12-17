@@ -12,6 +12,7 @@ use domain::solutions::application::{
     WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
+use domain::text;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -20,16 +21,18 @@ use uuid::Uuid;
 use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
 use super::responses::{
     ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
-    PublicPageSolutionsResponse, SolutionResponse, SolutionSitemapEntryResponse,
-    SolutionSitemapResponse,
+    PublicPageSolutionsResponse, SolutionResponse, SolutionSearchResultsResponse,
+    SolutionSitemapEntryResponse, SolutionSitemapResponse,
 };
 use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{self, post_number};
-use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository, PgSolutionRepository};
+use crate::problems::{self, SearchParams, post_number};
+use crate::solutions::infrastructure::{
+    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
+};
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
 /// OpenAPI paths: a **Solution** is proposed for a **Problem**.
@@ -46,6 +49,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read))
+        .routes(routes!(search))
         .routes(routes!(sitemap))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
@@ -845,6 +849,77 @@ async fn public_page_solutions(
         problems.total,
         Page::new(page, items, count.total),
     )))
+}
+
+/// One page of the Solutions that hold every word searched, in their name, their
+/// **Repository's** path or their description, best match first, each as a **Public page** shows
+/// it, with the words as they were searched.
+///
+/// A name match ranks above a path match, and a path match above a description match; equal
+/// matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+/// singular. The owner, the **Repository's** name alone, one word of that name and any stretch
+/// of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
+/// posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found
+/// by nobody, its poster included: the answer is the same for everyone. Missing, empty or only
+/// filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
+/// never an error.
+///
+/// `total` counts the exact matches across every page. When nothing matches exactly, the answer
+/// is instead at most 20 Solutions whose name, or the last part of whose path, is similar to the
+/// words, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with
+/// `similar` true and `total` how many are listed.
+///
+/// The words are never stored nor logged; the log says only that a search for Solutions ran, how
+/// many it matched exactly and whether it fell back to similar ones.
+// The router matches this static path before `/{number}`, so "search" is never read as a
+// number.
+#[utoipa::path(
+    get,
+    path = "/search",
+    tag = "solutions",
+    operation_id = "searchSolutions",
+    params(SearchParams, PageParams),
+    responses(
+        (status = OK, description = "A page of the Solutions found", body = SolutionSearchResultsResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request, as when the search ran \
+                           out of time",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn search(
+    State(state): State<AppState>,
+    words: Result<Query<SearchParams>, QueryRejection>,
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> Result<Json<SolutionSearchResultsResponse>, AppError> {
+    let Query(words) = words?;
+    let Query(params) = params?;
+    let page = PageRequest::try_from(params)?;
+    let query = text::searched_words(&words.q);
+    // An empty query matches nothing, so words that clean to nothing never reach the database.
+    let found = if query.is_empty() {
+        SolutionSearchReadModel::Matched {
+            solutions: Vec::new(),
+            total: 0,
+        }
+    } else {
+        infrastructure::search(&state.pool, &query, page.limit(), page.offset()).await?
+    };
+    tracing::info!(
+        matched = found.matched(),
+        fell_back = found.fell_back(),
+        "a search for Solutions ran"
+    );
+    Ok(Json(SolutionSearchResultsResponse::new(found, page, query)))
 }
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count
