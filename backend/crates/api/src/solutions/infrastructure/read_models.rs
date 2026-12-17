@@ -52,6 +52,16 @@ pub struct SolutionReadModel {
     pub edited_at: Option<OffsetDateTime>,
 }
 
+/// A **Solution** as the sitemap needs it: what its address is built from and when it last
+/// changed.
+#[derive(Debug)]
+pub struct SolutionSitemapEntryReadModel {
+    pub number: i64,
+    /// The slug is derived from it; the sitemap shows no name.
+    pub name: String,
+    pub updated_at: OffsetDateTime,
+}
+
 /// What a **Public page** counts of the **Solutions** a **Member** posted, across every page.
 #[derive(Debug)]
 pub struct PostedByMemberCountReadModel {

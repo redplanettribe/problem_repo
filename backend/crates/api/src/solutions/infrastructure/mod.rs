@@ -19,7 +19,10 @@ pub use check_repository::PgRepositoryCheckRepository;
 pub use hosts::HostsAdapter;
 pub use queries::{
     by_number, count_of_problem, count_posted_by_member, latest_public_check, of_problem,
-    posted_by_member, proposed_solution,
+    posted_by_member, proposed_solution, sitemap,
 };
-pub use read_models::{CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel};
+pub use read_models::{
+    CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
+    SolutionSitemapEntryReadModel,
+};
 pub use solution_repository::PgSolutionRepository;

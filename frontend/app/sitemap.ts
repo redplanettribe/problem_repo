@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { problemPath, readProblemSitemap } from "@/lib/api/problems";
+import { readSolutionSitemap, solutionPath } from "@/lib/api/solutions";
 import { narrowedListPath } from "@/lib/list-address";
 import { siteUrl } from "@/lib/site-url";
 
@@ -9,7 +10,10 @@ export const dynamic = "force-dynamic";
 // One file holds 50,000 addresses; split it into several only when the site nears that.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // A failed read throws, so the sitemap answers an error. Pages behind a login stay out.
-  const { problems, categories } = await readProblemSitemap();
+  const [{ problems, categories }, { solutions }] = await Promise.all([
+    readProblemSitemap(),
+    readSolutionSitemap(),
+  ]);
   return [
     { url: new URL("/", siteUrl()).href, changeFrequency: "daily" },
     { url: new URL("/privacidad", siteUrl()).href },
@@ -22,6 +26,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...problems.map((problem) => ({
       url: new URL(problemPath(problem), siteUrl()).href,
       lastModified: problem.updatedAt,
+    })),
+    ...solutions.map((solution) => ({
+      url: new URL(solutionPath(solution), siteUrl()).href,
+      lastModified: solution.updatedAt,
     })),
   ];
 }

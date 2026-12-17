@@ -104,6 +104,13 @@ async fn read(pool: &PgPool, member: &LoggedIn) -> Value {
     read.body
 }
 
+/// What the sitemap lists of the **Solution**, the only one there is.
+async fn in_the_sitemap(pool: &PgPool) -> Value {
+    let sitemap = send(pool, Method::GET, "/api/v1/solutions/sitemap", None).await;
+    assert_eq!(sitemap.status, StatusCode::OK);
+    sitemap.body["solutions"][0].clone()
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_saves_and_the_read_shows_the_new_text_and_when_it_was_edited(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
@@ -127,6 +134,20 @@ async fn the_poster_saves_and_the_read_shows_the_new_text_and_when_it_was_edited
     assert!(edited_just_now, "{}", stored(&pool).await);
     assert!(after["editedAt"].is_string(), "{after}");
     assert_eq!(after["createdAt"], before["createdAt"]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_saved_edit_moves_the_sitemaps_entry_to_the_new_address_and_last_change(pool: PgPool) {
+    let jose = jose_and_his_solution(&pool).await;
+    let before = in_the_sitemap(&pool).await;
+
+    edit(&pool, &jose, REWRITTEN).await;
+
+    let after = in_the_sitemap(&pool).await;
+    assert_eq!(before["slug"], "mapa-de-la-basura");
+    assert_eq!(after["slug"], "plano-de-la-basura");
+    assert_ne!(after["updatedAt"], before["updatedAt"]);
+    assert_eq!(after["updatedAt"], read(&pool, &jose).await["editedAt"]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

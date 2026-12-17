@@ -489,11 +489,13 @@ prod_log_lines() {
     "${E2E_COMPOSE[@]}" logs --no-log-prefix prod 2>&1 | grep -F "$1" || true
 }
 
-# The Login code the `prod` container's log holds for an address: the last one sent to it.
+# The Login code the `prod` container's log holds for the address $1: the last one sent to it, once
+# the log has more than the $2 lines about that address it had before the code was asked for, so a
+# code an earlier run was sent is never taken for it.
 login_code_for() {
-    local email="$1" line code
+    local email="$1" before="$2" line code
     for _ in $(seq 10); do
-        line="$(prod_log_lines "\"address\":\"${email}\"" | tail -n 1)"
+        line="$(prod_log_lines "\"address\":\"${email}\"" | tail -n "+$((before + 1))" | tail -n 1)"
         if [[ "${line}" =~ \"code\":\"([0-9]{6})\" ]]; then
             code="${BASH_REMATCH[1]}"
             printf '%s' "${code}"
@@ -504,13 +506,14 @@ login_code_for() {
     fail "the prod container's log has no Login code for ${email}"
 }
 
-# Logs in a new Member through the site, as a person does: opens the login page at $3 (/entrar
-# unless given, such as the address a pill links to), asks it for a Login code for $1, reads it
-# from the container's log, sends it, and picks the Username $2 with both boxes ticked. One Login
-# code per call, so a run stays under the login limits (ADR 0015). Lands on the page the login
-# returns to, in E2E_PAGE and E2E_BODY.
-log_in_new_member() {
-    local email="$1" username="$2" start="${3:-/entrar}" code
+# Logs in at the address $1 through the site, as a person does: opens the login page at $2 (/entrar
+# unless given, such as the address a pill links to), asks it for a Login code, reads it from the
+# container's log and sends it. One Login code per call, so a run stays under the login limits
+# (ADR 0015). Lands on the page the login returns to, or, for an address with no Member, on the one
+# that asks for a Username, in E2E_PAGE and E2E_BODY.
+log_in() {
+    local email="$1" start="${2:-/entrar}" before code
+    before="$(prod_log_lines "\"address\":\"${email}\"" | wc -l)"
     open_page "${start}"
     read_form email
     fill email "${email}"
@@ -519,10 +522,17 @@ log_in_new_member() {
     [[ "${E2E_PAGE}" == /entrar/codigo* ]] || fail "asking for a code landed on ${E2E_PAGE}"
     read_form code
     # On a line of its own, as in `follow`.
-    code="$(login_code_for "${email}")"
+    code="$(login_code_for "${email}" "${before}")"
     fill code "${code}"
     press
     follow
+}
+
+# Logs in a new Member with the address $1 as `log_in` does, from the login page at $3, and picks
+# the Username $2 with both boxes ticked. Lands on the page the login returns to.
+log_in_new_member() {
+    local email="$1" username="$2"
+    log_in "${email}" "${3:-/entrar}"
     [[ "${E2E_PAGE}" == /entrar/nombre* ]] || fail "a right code for a new address landed on ${E2E_PAGE}"
     read_form username
     fill username "${username}"

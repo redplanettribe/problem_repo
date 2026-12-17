@@ -13,6 +13,7 @@ use crate::http::wait::WaitResponse;
 use crate::problems::AddressedProblemReadModel;
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
+    SolutionSitemapEntryReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -185,6 +186,43 @@ impl SolutionResponse {
             summary: SolutionSummaryResponse::from(solution),
         }
     }
+}
+
+/// What the sitemap lists for a **Solution**: what its address is built from, and when it last
+/// changed.
+// Named `SolutionSitemapEntry` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionSitemapEntry)]
+pub struct SolutionSitemapEntryResponse {
+    /// The public number its address carries, from 1 (ADR 0018).
+    pub number: i64,
+    /// The decorative part of its address, as `Solution` carries it.
+    pub slug: String,
+    /// RFC 3339.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+impl From<SolutionSitemapEntryReadModel> for SolutionSitemapEntryResponse {
+    fn from(solution: SolutionSitemapEntryReadModel) -> Self {
+        Self {
+            number: solution.number,
+            slug: text::slug(&solution.name),
+            updated_at: solution.updated_at,
+        }
+    }
+}
+
+/// What the site's sitemap lists from the **Solutions**.
+// Named `SolutionSitemap` in the API contract. An object and not a bare list, as the Problems'
+// is, so that it can gain the lists of Solutions to index.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionSitemap)]
+pub struct SolutionSitemapResponse {
+    /// Every Solution anyone can see, in order of number.
+    pub solutions: Vec<SolutionSitemapEntryResponse>,
 }
 
 /// A **Problem** a **Solution** addresses.

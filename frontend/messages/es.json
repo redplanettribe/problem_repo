@@ -153,6 +153,25 @@
       }
     }
   },
+  "SolutionPage": {
+    "back": "← Problemas",
+    "hidden": "Esta Solución fue ocultada por el equipo del sitio. Escríbenos a <contact>{email}</contact> si crees que es un error.",
+    "facts": {
+      "repository": "Repositorio",
+      "whereToUse": "Dónde usarla",
+      "licence": "Licencia",
+      "noLicence": "No detectada",
+      "posted": "Publicada",
+      "addresses": "Atiende"
+    },
+    "editedOn": "Editado el <time>{date}</time>",
+    "votes": "{count, plural, one {# voto} other {# votos}}",
+    "noProblems": "Los Problemas que atendía ya no están en el sitio.",
+    "anotherProblem": "¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.",
+    "report": "Reportar esta Solución",
+    "edit": "Editar",
+    "remove": "Eliminar"
+  },
   "ReportPage": {
     "title": "Reportar «{title}»",
     "reasonLegend": "¿Por qué lo reportas?",

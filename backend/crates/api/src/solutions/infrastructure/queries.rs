@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::read_models::{
     CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProposedSolutionReadModel,
-    SolutionReadModel,
+    SolutionReadModel, SolutionSitemapEntryReadModel,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -52,6 +52,17 @@ pub async fn by_number(
         number,
     ))
     .fetch_optional(pool)
+    .await
+}
+
+/// The address and last change of every Solution anyone can see, in order of number, all at once.
+pub async fn sitemap(pool: &PgPool) -> Result<Vec<SolutionSitemapEntryReadModel>, sqlx::Error> {
+    visible_solutions!(query_as!(
+        SolutionSitemapEntryReadModel,
+        "SELECT number, name, updated_at",
+        "ORDER BY number",
+    ))
+    .fetch_all(pool)
     .await
 }
 

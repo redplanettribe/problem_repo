@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getFormatter, getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
+import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
@@ -27,7 +28,6 @@ import { isKeyOf } from "@/lib/is-key-of";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
-import { ProblemDescription } from "./_components/problem-description";
 import { imageAlt, ProblemImages } from "./_components/problem-images";
 import { ProblemSolutions } from "./_components/problem-solutions";
 import { ProposingBlock } from "./_components/proposing-block";
@@ -276,7 +276,7 @@ export default async function ProblemPage({
             : null
         }
       />
-      <ProblemDescription text={problem.description} />
+      <PostDescription text={problem.description} />
       {!problem.hidden && (
         <div className="vote-line">
           {pill}
@@ -294,7 +294,7 @@ export default async function ProblemPage({
         )}
       </ProblemSolutions>
       {(!problem.hidden || removable) && (
-        <p className="problem-actions">
+        <p className="post-actions">
           {!problem.hidden && (
             <Link href={reportFormPath(problem)}>{t("report")}</Link>
           )}

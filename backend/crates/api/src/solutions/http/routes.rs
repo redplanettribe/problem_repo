@@ -20,7 +20,8 @@ use uuid::Uuid;
 use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
 use super::responses::{
     ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
-    PublicPageSolutionsResponse, SolutionResponse,
+    PublicPageSolutionsResponse, SolutionResponse, SolutionSitemapEntryResponse,
+    SolutionSitemapResponse,
 };
 use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
@@ -45,6 +46,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
 pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(read))
+        .routes(routes!(sitemap))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
 }
@@ -885,6 +887,37 @@ async fn read(
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
     Ok(Json(SolutionResponse::new(solution, problems)))
+}
+
+/// What the site's sitemap lists from the Solutions: the address and last change of every one
+/// anyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one
+/// is left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000
+/// addresses.
+// The router matches this static path before `/{number}`, so "sitemap" is never read as a
+// number.
+#[utoipa::path(
+    get,
+    path = "/sitemap",
+    tag = "solutions",
+    operation_id = "readSolutionSitemap",
+    responses(
+        (status = OK, description = "What the sitemap lists from the Solutions", body = SolutionSitemapResponse),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapResponse>, AppError> {
+    let solutions = infrastructure::sitemap(&state.pool).await?;
+    Ok(Json(SolutionSitemapResponse {
+        solutions: solutions
+            .into_iter()
+            .map(SolutionSitemapEntryResponse::from)
+            .collect(),
+    }))
 }
 
 /// The logged-in Member who posted a Solution edits its name, its description and where to use it.

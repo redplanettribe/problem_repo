@@ -2,6 +2,13 @@ import type { components, paths } from "../api-types";
 import { api } from "./client";
 import { problemPath } from "./problems";
 
+/** One Solution in full, with the Problems it addresses that anyone can see. */
+export type Solution = components["schemas"]["Solution"];
+/** A Problem a Solution addresses, as the Solution's page lists it. */
+export type AddressedProblem = components["schemas"]["AddressedProblem"];
+/** What the sitemap lists from the Solutions: each visible one, by its address's parts and when it
+ * last changed. */
+export type SolutionSitemap = components["schemas"]["SolutionSitemap"];
 /** The Solutions of a Problem, as its page lists them, and whether the Member may propose one. */
 export type ProblemSolutions = components["schemas"]["ProblemSolutions"];
 /** A Solution as the page of a Problem it addresses lists it. */
@@ -110,6 +117,22 @@ export function solutionPath({
   return slug ? `/soluciones/${number}-${slug}` : `/soluciones/${number}`;
 }
 
+/** The address of a Solution's edit page, which hangs from the address of its page. */
+export function solutionEditFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/editar`;
+}
+
+/** The address of the page where a Solution's poster confirms removing it. */
+export function solutionRemovalFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/eliminar`;
+}
+
 /**
  * The login page, told to come back to the block that proposes a Solution for the Problem with
  * the public `number`: a destination the API keeps, and the one it sends a logged-out address to.
@@ -164,4 +187,40 @@ export async function readProposal(
   throw new Error(
     `Reading a proposal for Problem ${number} answered ${response.status}`,
   );
+}
+
+/**
+ * The Solution with the public `number`, or null when the person whose request is being rendered
+ * may see no Solution with it. A Hidden one is read only by the Member it was posted by, the API
+ * knowing who asks from the cookies the client forwards, and comes marked `hidden`.
+ *
+ * Only the API's 404 is null; any other failure throws, so the error page renders rather than
+ * a 404 that would claim the Solution does not exist.
+ */
+export async function readSolution(number: number): Promise<Solution | null> {
+  const { data, response } = await api.GET("/api/v1/solutions/{number}", {
+    params: { path: { number } },
+    cache: "no-store",
+  });
+  if (data) return data;
+  if (response.status === 404) return null;
+  throw new Error(`Reading Solution ${number} answered ${response.status}`);
+}
+
+/**
+ * What the sitemap lists from the Solutions: every visible one, in order of number.
+ *
+ * Any failure throws, so the sitemap fails rather than tell search engines that the Solutions it
+ * left out are gone.
+ */
+export async function readSolutionSitemap(): Promise<SolutionSitemap> {
+  const { data, response } = await api.GET("/api/v1/solutions/sitemap", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Listing the sitemap's Solutions answered ${response.status}`,
+    );
+  }
+  return data;
 }

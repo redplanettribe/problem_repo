@@ -885,7 +885,8 @@ crates/api/src/
                            from public_page_routes(), served under /api/v1/members, the read
                            of a Public page's second list, public_page_solutions;
                            and, from solution_routes(), served under /api/v1/solutions, read,
-                           one Solution by its number, and edit_solution and remove_solution,
+                           one Solution by its number, sitemap, the address and last change of
+                           every visible one, and edit_solution and remove_solution,
                            POST /api/v1/solutions/{number}/edit and .../remove; and their
                            #[utoipa::path] annotations
       address.rs           solution_path() and solution_number_path(), a Solution's address on
@@ -910,8 +911,9 @@ crates/api/src/
                            ProblemSolutionsResponse for a Problem's, each a
                            ProblemSolutionResponse, with the ProposingStateResponse of the Member
                            asking; PublicPageSolutionsResponse and PublicPageSolutionResponse
-                           for a Public page's, a summary and whether it is Hidden); private to
-                           http
+                           for a Public page's, a summary and whether it is Hidden;
+                           SolutionSitemapResponse and its SolutionSitemapEntryResponses);
+                           private to http
       proposing_outcome.rs where the browser is sent after each step: after the first, the
                            second; after the second, the Problem's page with
                            `aviso=solucion-publicada` or `aviso=solucion-enlazada`, and after
@@ -939,8 +941,9 @@ crates/api/src/
       storage.rs           what both adapters share: lock_member() and failed()
       queries.rs           latest_public_check, the Member's latest check that found the Repository
                            public, by either path of a renamed one, which the second step shows
-                           and posts with; by_number, one Solution; of_problem, a Problem's,
-                           oldest statement first, with whether the reader may withdraw each,
+                           and posts with; by_number, one Solution; sitemap, the address and
+                           last change of every visible one; of_problem, a Problem's, oldest
+                           statement first, with whether the reader may withdraw each,
                            and count_of_problem, how many they are; posted_by_member for a
                            Public page, and count_posted_by_member, its total and whether any
                            of it is Hidden, which a Member's own read takes too;
@@ -949,7 +952,8 @@ crates/api/src/
                            visible_solutions!, the one place that
                            decides which Solutions a read shows, by visible_problems!'s rule
       read_models.rs       the structs they fill (CheckedRepositoryReadModel, SolutionReadModel,
-                           PostedByMemberCountReadModel, ProposedSolutionReadModel)
+                           PostedByMemberCountReadModel, ProposedSolutionReadModel,
+                           SolutionSitemapEntryReadModel)
       hosts.rs             HostsAdapter, the enum that implements RepositoryHosts and that
                            REPOSITORY_HOSTS selects: Live and Sample; and its unit test
       live_hosts.rs        LiveHosts, which Live asks: one anonymous request, and one more for a
@@ -1092,6 +1096,15 @@ frontend/
                            page, and whatever leaves nothing to do here leads back to the block,
                            with its `error` unless it is a block or a limit, which the block
                            reads for itself
+    soluciones/[address]/page.tsx  a Solution's page at /soluciones/<number>-<slug>, which answers
+                           308 and 404 as a Problem's does: its name, a sheet with its
+                           Repository, where to use it, its licence, who posted it and when, with
+                           "Editado el" once edited, and the Problems it addresses with their
+                           counts of Votes (_components/addressed-problems.tsx), or that they are
+                           gone; then its description, how to say that it addresses another, and
+                           the way to report it, with "Editar" and "Eliminar" for its poster; a
+                           Hidden one, which only its poster reads, is noindex, says it was
+                           hidden and links to "Eliminar" alone
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -1172,6 +1185,8 @@ frontend/
   components/              components shared across routes: outside-link.tsx, the one link to an
                            address a Member supplied, with rel="nofollow ugc noopener";
                            repository-link.tsx, a Repository's host and path as such a link;
+                           post-description.tsx, the description of a Problem or a Solution on
+                           its page, in paragraphs;
                            posting-limits.tsx, the sentence that a Blocked Member may not post
                            and a limit's wait in words, for /publicar and the block that
                            proposes a Solution;
@@ -1179,7 +1194,7 @@ frontend/
                            home list, of a Public page and of /buscar, which carry the id `problema-<number>`
                            a Vote's 303 returns to; posted-by.tsx, who a Problem or a Solution
                            was posted by and when, in the list, on a Problem's page, its rows of
-                           Solutions included, and on a Public page, the Username
+                           Solutions included, on a Solution's and on a Public page, the Username
                            a link to that Member's Public page; filed-under.tsx, a Problem's
                            Categories as links separated by "·", on its card, its search row
                            and its page, and its Tags as quieter links on its page alone, each
@@ -1226,7 +1241,9 @@ frontend/
                            step's two forms and "Quitar de este Problema" post;
                            repositoryAddress(), a Repository's address as the site shows it,
                            and repositoryUrl(), the whole of it; and
-                           solutionPath(), the one function that builds a Solution's address
+                           solutionPath(), the one function that builds a Solution's address,
+                           with solutionEditFormPath() and solutionRemovalFormPath(), those below
+                           it; readSolution(), one in full; and readSolutionSitemap()
       images.ts            the Images API module: largeImagePath() and smallImagePath(), the
                            addresses of an Image's 1600 px and 400 px files, which the browser
                            fetches with its own cookies; addImagePath(), where the form that
@@ -1236,7 +1253,8 @@ frontend/
                            domain's limits the form shows; the ProblemImage and ImageAdding
                            types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
-                           and reportFormPath(), the form's address below the Problem's
+                           reportFormPath(), the form's address below the Problem's, and
+                           solutionReportFormPath(), the one below a Solution's
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where
                            the pill posts, and VotedFrom, the places its `desde` names
       members.ts           the Members API module: currentMember(), cached for the request being
@@ -1250,6 +1268,8 @@ frontend/
                            from proxy.ts (searched-words.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Problem
                            an address segment names, or its 308 or 404 (problem-address.ts),
+                           the Solution one does, by the same rules (solution-address.ts), the
+                           number both read in it (post-number.ts),
                            the Public page an address segment and a `pagina` name, or its 308
                            or 404 (public-page-address.ts), the page a `pagina` names and a
                            list's last page (page-number.ts), a search's address and its page,
@@ -1373,7 +1393,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
 | The store pictures are kept in | One set of tests run against the memory store and the directory store, through the `ObjectStore` port, so that what the router tests' memory store promises is true of the local stack's directory; and the directory store's refusal of a key that would leave its directory. One more test, ignored, puts, gets, lists and deletes in the real bucket; a maintainer runs it by hand as its comment says, and no check runs it | `crates/api/tests/image_store.rs` |
 | `frontend` | No test runner yet: the generated types make contract drift a type error, and ESLint, `tsc` and `next build` run in `just check` | - |
-| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. The posting form is read for its twelve **Categories** in order and its popular **Tags**, refused with no box ticked and back empty, then posts the run's **Problem** under two **Categories** with **Tags**, which its read then holds, its page links in order, its card on the list and its row in `/buscar` link on the meta line, and its **Public page** card leaves out; a seeded **Problem** with neither shows no such line, and one with **Categories** only links those, a **Tag** with an accent percent-encoded. Narrowing: the row of **Categories** on `/` keeps the order and drops the page; following a **Category's** link shows the run's **Problem** under its name and not a seeded one of another **Category**, indexable, canonical to itself and in the sitemap; following the run's **Tag** from its page shows it alone, `noindex`, with "Quitar", in any spelling; a **Category** and a **Tag** combine by Votes; an empty **Category** shows its sentence; `/problemas` bare redirects to `/`; an unknown **Category** and a **Tag** no visible **Problem** carries are the `404` page. It logs in a fresh **Member** through `/entrar` each run, and a second one to see a **Problem** it did not post, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, its title and then one of its **Categories**, the form opening with them ticked and its **Tags** in the field, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, sets an **Avatar** from `/perfil` with a text file refused first, which the **Public page** then shows, changes it, removes it and sets it again, the third of the day, so `/perfil` says the daily cap, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block`, who still removes their **Avatar** from `/perfil`, and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. **Solutions**: the seed's **Problem** 1 lists its three in order, each row read for its licence, its outside links' `rel`, **Where to use it** and who posted it, and 5 says nobody proposed one; the second **Member** logs in through the block "Proponer una Solución" and lands back on it, is refused there with the sentence of each sample **Repository** that cannot be proposed, is sent to the second step with a new one, and at the end spends the day's 20 checks, so the limit takes the field's place; the **Blocked** **Member** reads the block's sentence there, and the **Hidden** **Problem** shows its poster no block. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, tick or untick a box among those sharing a name, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
+| The running site | `just e2e` presses the forms of the production image as a browser would, with bash and `curl`, against the stack `just prod-local --seed` started: it reads a form's `action` and fields out of the rendered page, posts exactly those with the site's `Origin`, follows the `303` and checks what the page it names shows. The posting form is read for its twelve **Categories** in order and its popular **Tags**, refused with no box ticked and back empty, then posts the run's **Problem** under two **Categories** with **Tags**, which its read then holds, its page links in order, its card on the list and its row in `/buscar` link on the meta line, and its **Public page** card leaves out; a seeded **Problem** with neither shows no such line, and one with **Categories** only links those, a **Tag** with an accent percent-encoded. Narrowing: the row of **Categories** on `/` keeps the order and drops the page; following a **Category's** link shows the run's **Problem** under its name and not a seeded one of another **Category**, indexable, canonical to itself and in the sitemap; following the run's **Tag** from its page shows it alone, `noindex`, with "Quitar", in any spelling; a **Category** and a **Tag** combine by Votes; an empty **Category** shows its sentence; `/problemas` bare redirects to `/`; an unknown **Category** and a **Tag** no visible **Problem** carries are the `404` page. It logs in a fresh **Member** through `/entrar` each run, a second one to see a **Problem** it did not post, and the seed's `vecina`, each with a **Login code** read from the `prod` container's log, so it cannot run against production; the pill's checks read the seed's sample **Problems**, the login goes through the pill of the seed's most voted **Problem's** page and lands back on it, the poster edits the run's **Problem** from its page, its title and then one of its **Categories**, the form opening with them ticked and its **Tags** in the field, then adds its **Images** from the form its page links to, a text file and a file over 8 MB refused first, until it holds three, then deletes the third from its confirmation page, sets an **Avatar** from `/perfil` with a text file refused first, which the **Public page** then shows, changes it, removes it and sets it again, the third of the day, so `/perfil` says the daily cap, the **Username** on its card leads to the poster's **Public page**, which the second **Member** and nobody read too, the **Blocked** case blocks that **Member** near the end with `backend member block`, who still removes their **Avatar** from `/perfil`, and, once the second **Member** has cast the **Vote** the confirmation page counts, from the card on the **Public page**, the last checks hide the run's **Problem** with `backend problem hide`, and its poster searches for it before and after, both commands run in the `prod` container, read the **Public page** as its own **Member** and as the second **Member**, and its poster removes it from its confirmation page, its consent moved back to an older **Privacy notice** with `psql` in the `prod-db` container, so the list must send it to re-consent before the removal and show it the removal's notice after; `/perfil` and the leave confirmation are read for the count of the run's **Problem**, shown, **Hidden** and removed, and as the second **Member**, who posted nothing. **Solutions**: the seed's **Problem** 1 lists its three in order, each row read for its licence, its outside links' `rel`, **Where to use it** and who posted it, and 5 says nobody proposed one; the second **Member** logs in through the block "Proponer una Solución" and lands back on it, is refused there with the sentence of each sample **Repository** that cannot be proposed, is sent to the second step with a new one, and at the end spends the day's 20 checks, so the limit takes the field's place; the **Blocked** **Member** reads the block's sentence there, and the **Hidden** **Problem** shows its poster no block. A **Solution's** page is read from the seed's, and from the one the run posts: its facts, its **Problems** with their counts of **Votes** or that they are gone, its metadata, the redirect of an outdated slug and its line of links, which offers its poster alone the edit and the removal; the **Hidden** sample answers `404` until its poster, the seed's `vecina`, logs in on the way to it; and the sitemap lists every other. Before any **Member** logs in, it presses the header's search box, a `GET` form, and reads `/buscar` with results, similar **Problems**, a fruitless search, no words and two pages, on the words the seed's comments name, then reads the `prod` container's log for those words. The standing rule: a change that adds a form the browser posts adds at least one check to `just e2e` that presses it from the rendered page and follows the `303`. Not in `just check`; CI runs it in the `e2e` job | `e2e/run.sh`, the checks; `e2e/lib.sh`, the helpers (log in a fresh **Member**, set a session aside, keep one to browse as later, read a form, tick or untick a box among those sharing a name, attach a file, `POST` urlencoded or multipart or `GET`, narrow the page to one part such as a card, fill and press it, follow the `303`) |
 
 A sqlx adapter is not unit-tested behind mocks: a query is only right against the real schema, so it is tested through the endpoint that uses it.
 
@@ -1408,7 +1428,8 @@ A failed call throws, so the error page renders rather than an empty list.
 `app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards; whether the notice explains "Oculto" comes from the read's `anyHidden`, which is true only to the **Member** themselves while any of their **Problems** is **Hidden**, whatever page is read.
 `app/buscar/page.tsx` reads one page of a search through `searchProblems()`, which reads `GET /api/v1/problems/search`, and hands its items, exact matches or similar **Problems**, to the same cards; any failure throws, a search that ran out of time included.
 `/perfil` and the leave confirmation count the **Member's** **Problems** through `countOwnProblems()`, the total of the same read asked as its own **Member**, **Hidden** ones included, so the three numbers cannot disagree; any failure throws.
-`app/sitemap.ts` lists every visible **Problem's** address through `readProblemSitemap()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`, and the list of each **Category** that holds one through `narrowedListPath()`; a failed read fails the sitemap rather than answering a short one.
+`readSolution()` and `solutionAt()` of `lib/solution-address.ts` do the same for a **Solution's** page.
+`app/sitemap.ts` lists every visible **Problem's** address through `readProblemSitemap()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`, every visible **Solution's** through `readSolutionSitemap()`, which reads `GET /api/v1/solutions/sitemap`, and `solutionPath()`, and the list of each **Category** that holds a **Problem** through `narrowedListPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path
 

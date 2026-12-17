@@ -111,6 +111,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
+            "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/edit",
             "/api/v1/solutions/{number}/remove",
@@ -1256,4 +1257,26 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
         json!({ "type": "string" })
     );
     assert_eq!(sitemap["required"], json!(["problems", "categories"]));
+}
+
+#[test]
+fn the_solutions_sitemap_read_carries_each_ones_number_slug_and_last_change() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/solutions/sitemap"]["get"];
+    let schemas = &document["components"]["schemas"];
+
+    assert_eq!(read["operationId"], "readSolutionSitemap");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SolutionSitemap"
+    );
+    assert_eq!(schemas["SolutionSitemap"]["required"], json!(["solutions"]));
+    assert_eq!(
+        schemas["SolutionSitemap"]["properties"]["solutions"]["items"]["$ref"],
+        "#/components/schemas/SolutionSitemapEntry"
+    );
+    assert_eq!(
+        schemas["SolutionSitemapEntry"]["required"],
+        json!(["number", "slug", "updatedAt"])
+    );
 }

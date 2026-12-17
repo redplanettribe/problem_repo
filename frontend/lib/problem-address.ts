@@ -1,9 +1,7 @@
 import { notFound, permanentRedirect } from "next/navigation";
 import { cache } from "react";
 import { type Problem, problemPath, readProblem } from "@/lib/api/problems";
-
-// A number as the site writes it: digits only, no sign, no leading zero.
-const NUMBER = /^[1-9][0-9]*$/;
+import { postNumberIn } from "@/lib/post-number";
 
 /**
  * The Problem an address segment names, read once per request for the metadata and the page.
@@ -23,11 +21,8 @@ export const problemAt = cache(
     segment: string,
     currentPathOf: (problem: Problem) => string = problemPath,
   ): Promise<Problem> => {
-    const hyphen = segment.indexOf("-");
-    const digits = hyphen === -1 ? segment : segment.slice(0, hyphen);
-    const number = Number(digits);
-    // Past the largest safe integer a number would be read as a different one.
-    if (!NUMBER.test(digits) || !Number.isSafeInteger(number)) notFound();
+    const number = postNumberIn(segment);
+    if (number === null) notFound();
     const problem = await readProblem(number);
     if (!problem) notFound();
     if (`/problemas/${segment}` !== problemPath(problem)) {

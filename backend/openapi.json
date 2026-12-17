@@ -2867,6 +2867,37 @@
         ]
       }
     },
+    "/api/v1/solutions/sitemap": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "What the site's sitemap lists from the Solutions: the address and last change of every one\nanyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one\nis left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000\naddresses.",
+        "operationId": "readSolutionSitemap",
+        "responses": {
+          "200": {
+            "description": "What the sitemap lists from the Solutions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SolutionSitemap"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/solutions/{number}": {
       "get": {
         "tags": [
@@ -4604,6 +4635,47 @@
           "where_to_use": {
             "type": "string",
             "description": "Where to use it: blank or missing for nowhere, or an address on a domain name, `https`\nor with no scheme, of at most 200 characters."
+          }
+        }
+      },
+      "SolutionSitemap": {
+        "type": "object",
+        "description": "What the site's sitemap lists from the **Solutions**.",
+        "required": [
+          "solutions"
+        ],
+        "properties": {
+          "solutions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SolutionSitemapEntry"
+            },
+            "description": "Every Solution anyone can see, in order of number."
+          }
+        }
+      },
+      "SolutionSitemapEntry": {
+        "type": "object",
+        "description": "What the sitemap lists for a **Solution**: what its address is built from, and when it last\nchanged.",
+        "required": [
+          "number",
+          "slug",
+          "updatedAt"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The public number its address carries, from 1 (ADR 0018)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The decorative part of its address, as `Solution` carries it."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339."
           }
         }
       },

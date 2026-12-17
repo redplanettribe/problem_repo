@@ -190,6 +190,13 @@ async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64
     )
 }
 
+/// The numbers the **Solutions'** sitemap read gives `reader`, in order.
+async fn in_the_sitemap(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
+    let sitemap = read(pool, "/api/v1/solutions/sitemap", reader).await;
+    assert_eq!(sitemap.status, StatusCode::OK);
+    numbers(&sitemap.body["solutions"])
+}
+
 fn assert_sent_to(response: &TestResponse, location: &str) {
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(response.header(header::LOCATION), location);
@@ -369,6 +376,21 @@ async fn its_poster_is_refused_an_edit_and_removes_it(pool: PgPool) {
         unhide(&pool, "1").await,
         Err(SolutionCommandError::NoSolution(1))
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_solution_leaves_the_sitemap_for_its_poster_too_and_comes_back(pool: PgPool) {
+    let people = two_solutions(&pool).await;
+
+    hide(&pool).await;
+
+    for reader in people.every_reader() {
+        assert_eq!(in_the_sitemap(&pool, reader).await, [2]);
+    }
+
+    unhide(&pool, "1").await.unwrap();
+
+    assert_eq!(in_the_sitemap(&pool, None).await, [1, 2]);
 }
 
 // Across the kinds.

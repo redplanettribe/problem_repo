@@ -1136,6 +1136,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions/sitemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the site's sitemap lists from the Solutions: the address and last change of every one
+         *     anyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one
+         *     is left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000
+         *     addresses.
+         */
+        get: operations["readSolutionSitemap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/solutions/{number}": {
         parameters: {
             query?: never;
@@ -2059,6 +2081,29 @@ export interface components {
              *     or with no scheme, of at most 200 characters.
              */
             where_to_use?: string;
+        };
+        /** @description What the site's sitemap lists from the **Solutions**. */
+        SolutionSitemap: {
+            /** @description Every Solution anyone can see, in order of number. */
+            solutions: components["schemas"]["SolutionSitemapEntry"][];
+        };
+        /**
+         * @description What the sitemap lists for a **Solution**: what its address is built from, and when it last
+         *     changed.
+         */
+        SolutionSitemapEntry: {
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1 (ADR 0018).
+             */
+            number: number;
+            /** @description The decorative part of its address, as `Solution` carries it. */
+            slug: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339.
+             */
+            updatedAt: string;
         };
         /**
          * @description A **Solution** as a list shows it: the excerpt instead of the whole description, which only
@@ -4103,6 +4148,35 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    readSolutionSitemap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the sitemap lists from the Solutions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolutionSitemap"];
                 };
             };
             /** @description The server could not complete the request */

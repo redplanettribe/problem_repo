@@ -1,5 +1,6 @@
 import type { paths } from "../api-types";
 import { problemPath } from "./problems";
+import { solutionPath } from "./solutions";
 
 // Where the Report form posts. The browser itself makes that request, to a path of the site
 // which Next forwards to the API (ADR 0003), so it is not a call made from here; typing it as a
@@ -18,4 +19,12 @@ export function reportFormPath(problem: {
   slug: string;
 }): string {
   return `${problemPath(problem)}/reportar`;
+}
+
+/** The address of a Solution's Report form, which hangs from the address of its page. */
+export function solutionReportFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/reportar`;
 }

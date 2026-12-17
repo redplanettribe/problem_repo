@@ -1081,7 +1081,8 @@ a {
   cursor: pointer;
 }
 
-/* What the first step found, each fact beside its name, and under it on a phone. */
+/* The facts of a Solution, or those the first step of proposing one found: each beside its name,
+   and under it on a phone. */
 .fact-sheet {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -1108,6 +1109,28 @@ a {
 .fact-sheet dt {
   font-weight: 600;
   color: var(--muted);
+}
+
+/* Who posted a Solution and when, and the day it was edited, on one line while both fit. */
+.fact-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+}
+
+.addressed-problems {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.addressed-problems li + li {
+  margin-top: 0.3rem;
+}
+
+.addressed-votes {
+  color: var(--muted);
+  white-space: nowrap;
 }
 
 /* The second step's form: the labels at the left of their fields, and above them on a phone. */
@@ -1217,9 +1240,9 @@ a {
   }
 }
 
-/* At the foot of a Problem's page, small: few readers need them. The Report, and for its poster
-   the edit and the removal, side by side while they fit. */
-.problem-actions {
+/* At the foot of a Problem's or a Solution's page, small: few readers need them. The Report, and
+   for its poster the edit and the removal, side by side while they fit. */
+.post-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
