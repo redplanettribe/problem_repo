@@ -114,7 +114,7 @@ export default async function SearchPage({
   return (
     <main className="page">
       <header className="page-header">
-        <h1 className="search-heading">{t("resultsTitle", { query })}</h1>
+        <h1>{t("resultsTitle", { query })}</h1>
       </header>
       {/* One entry while only Problems can be found; "Soluciones (N)" joins it when they can,
           and the two become links to each other. Similar Problems are not matches: 0. */}

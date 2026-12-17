@@ -210,7 +210,7 @@ read_form q
 fill q arboles
 press
 [[ "${E2E_PAGE}" == "/buscar?q=arboles" ]] || fail "the header's box opened ${E2E_PAGE}, not /buscar?q=arboles"
-expect_page '<h1 class="search-heading">Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
+expect_page '<h1>Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
 [[ "${E2E_BODY}" =~ \<strong\>Problemas\ \(([1-9][0-9]*)\)\</strong\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
 expect_page '>Árboles caídos que nadie retira</a>' 'card of "Árboles caídos que nadie retira"'
 expect_search_metadata
@@ -593,7 +593,7 @@ expect_public_page_counts "${VECINA}" 4 2 problems
 open_page "${VECINA}/soluciones"
 [[ "${E2E_PAGE}" == "${VECINA}/soluciones" ]] || fail "${VECINA}/soluciones redirected to ${E2E_PAGE}"
 expect_public_page_counts "${VECINA}" 4 2 solutions
-expect_page '<h1 class="public-page-username">vecina</h1>' '<h1> with the Username'
+expect_page '<h1>vecina</h1>' '<h1> with the Username'
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 [[ "${E2E_BODY}" != *"${HIDDEN_SOLUTION}"* && "${E2E_BODY}" != *'hidden-badge'* ]] || fail "${E2E_PAGE} shows nobody a Hidden Solution"
 names="$(grep -oE '<article class="solution-card"><h2><a href="[^"]*">[^<]*' <<<"${E2E_BODY}" | sed -E 's/.*>//' | paste -sd '|' -)"
@@ -993,7 +993,7 @@ pass
 check "a Public page lists its Member's Problem with no Categories, and its count, is noindex, and shows its own Member the notice"
 open_page "${public_page}"
 [[ "${E2E_PAGE}" == "${public_page}" ]] || fail "${public_page} redirected to ${E2E_PAGE}"
-expect_page "<h1 class=\"public-page-username\">${username}</h1>" "<h1> with the Username"
+expect_page "<h1>${username}</h1>" "<h1> with the Username"
 expect_public_page_counts "${public_page}" 1 0 problems
 expect_page '<meta name="robots" content="noindex, follow"/>' 'noindex, follow'
 expect_page "${OWN_NOTICE}" "notice to its own Member"
@@ -1463,7 +1463,7 @@ check "the Public page shows the circle at the left of the Username, its alt the
 open_page "${public_page}"
 expect_page "<header class=\"page-header public-page-head\"><img class=\"avatar\" src=\"${avatar}\" alt=\"${username}\"" \
     "circle of ${avatar} at the left of the Username, its alt ${username}"
-expect_page "alt=\"${username}\" width=\"256\" height=\"256\"/><h1 class=\"public-page-username\">${username}</h1></header>" \
+expect_page "alt=\"${username}\" width=\"256\" height=\"256\"/><h1>${username}</h1></header>" \
     "Username right after its circle"
 put_session_aside
 open_page "${public_page}"

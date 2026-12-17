@@ -49,7 +49,7 @@ export async function PublicPageFrame({
       )}
       <header className="page-header public-page-head">
         {avatarKey && <Avatar avatarKey={avatarKey} username={username} />}
-        <h1 className="public-page-username">{username}</h1>
+        <h1>{username}</h1>
       </header>
       <p className="list-counts">
         <Link
