@@ -10,8 +10,8 @@ import {
 } from "@/lib/searched-words";
 
 // The site's name leads home, "Soluciones" to the list of every Solution and "Publicar un
-// Problema" to the form from every page, logged in or not: logged out, /publicar itself sends the person to log in first. Logged out, the header
-// then leads to the login page; logged in, it shows who the Member is, leads to their private
+// Problema" to the form from every page, logged in or not: logged out, /publicar itself sends
+// the person to log in first. Logged out, the header then leads to the login page; logged in, it shows who the Member is, leads to their private
 // profile page and lets them log out. Between the name and the links, a search box: a GET form
 // that works without JavaScript (ADR 0001), holding the words searched on /buscar.
 export async function SiteHeader() {

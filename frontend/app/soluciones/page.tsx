@@ -72,13 +72,13 @@ export default async function SolutionListPage({
       <header className="page-header list-header">
         <div>
           <h1>{list.category?.name ?? t("heading")}</h1>
-          {list.category === null && <p>{t("intro")}</p>}
+          {category === undefined && <p>{t("intro")}</p>}
         </div>
       </header>
       <CategoryRow
         categories={categories}
         chosen={category}
-        pathOf={(slug) => solutionListPath(slug)}
+        pathOf={solutionListPath}
       />
       {list.items.length === 0 ? (
         <EmptyState

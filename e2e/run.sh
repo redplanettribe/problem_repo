@@ -1155,6 +1155,7 @@ expect_page '<title>Movilidad y transporte · Soluciones | Problem Repository</t
 [[ "${E2E_BODY}" != *'<p>Lo que la comunidad propone para sus Problemas.</p>'* ]] || fail "${E2E_PAGE} shows the full list's intro"
 expect_solution_category_row movilidad
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+# look_within_solution_card narrowed the page to one card, so the list is read again whole.
 open_page "${movilidad}"
 [[ "$(solution_cards | wc -l)" -lt 20 ]] || fail "${E2E_PAGE} shows 20 Solutions or more, not those of one Category"
 ! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, whose only Problem is Hidden"

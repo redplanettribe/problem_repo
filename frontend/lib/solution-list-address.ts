@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { type SolutionListPage, listSolutions } from "@/lib/api/solutions";
+import { oneValue } from "@/lib/list-address";
 import { lastPageOf, pageNumber } from "@/lib/page-number";
 
 // The list of every Solution (ADR 0026), narrowed by a Category at ?categoria=<slug>. It has no
@@ -49,14 +50,7 @@ export async function solutionListOf(query: Query): Promise<{
   page: number;
   list: SolutionListPage;
 }> {
-  const { categoria } = query;
-  if (
-    categoria !== undefined &&
-    (typeof categoria !== "string" || categoria === "")
-  ) {
-    notFound();
-  }
   const page = pageNumber(query.pagina);
-  const list = await solutionListAt(page, categoria);
+  const list = await solutionListAt(page, oneValue(query.categoria));
   return { category: list.category?.slug, page, list };
 }

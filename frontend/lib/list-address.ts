@@ -122,7 +122,13 @@ export async function narrowedListOf(query: Query): Promise<ListAddressed> {
   return { view, page, list };
 }
 
-function oneValue(value: string | string[] | undefined): string | undefined {
+/**
+ * The one value of a parameter that narrows a list, or undefined when it is absent. Given twice,
+ * or empty, it names nothing a list is narrowed by, and is the 404 page.
+ */
+export function oneValue(
+  value: string | string[] | undefined,
+): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value === "") notFound();
   return value;
