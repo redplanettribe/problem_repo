@@ -18,7 +18,10 @@ use common::{Buffer, logged_in_member};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
-const SOLUTION_IMAGE_KEY: &str = "11111111111111111111111111111111";
+const SOLUTION_IMAGE_KEYS: [&str; 2] = [
+    "11111111111111111111111111111111",
+    "22222222222222222222222222222222",
+];
 const PATH: &str = "minka-ec/mapa-basura";
 const NAME: &str = "Mapa de la basura";
 const AVATAR_KEY: &str = "fedcba9876543210fedcba9876543210";
@@ -51,9 +54,9 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
              RETURNING id
          )
          INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM solution",
+         SELECT key, id, 1600, 1200, now() FROM solution, unnest($1::text[]) AS key",
     )
-    .bind(SOLUTION_IMAGE_KEY)
+    .bind(SOLUTION_IMAGE_KEYS)
     .bind(PATH)
     .bind(NAME)
     .bind(ana.member.id().as_uuid())
@@ -94,7 +97,8 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
         PATH,
         NAME,
         IMAGE_KEY,
-        SOLUTION_IMAGE_KEY,
+        SOLUTION_IMAGE_KEYS[0],
+        SOLUTION_IMAGE_KEYS[1],
         AVATAR_KEY,
         &ana.member.id().to_string(),
     ] {
@@ -106,8 +110,8 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
         .find(|line| line["message"] == "the rows whose picture is missing are dropped")
         .unwrap_or_else(|| panic!("the line is logged: {logs}"));
     assert_eq!(line["level"], "info");
-    assert_eq!(line["images_dropped"], 2);
+    assert_eq!(line["images_dropped"], 3);
     assert_eq!(line["images_of_problems"], 1);
-    assert_eq!(line["images_of_solutions"], 1);
+    assert_eq!(line["images_of_solutions"], 2);
     assert_eq!(line["avatars_cleared"], 1);
 }

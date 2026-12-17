@@ -617,16 +617,16 @@ async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_a
 ) {
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
-    let of_the_problem = images_on_both(&site, &jose).await;
+    images_on_both(&site, &jose).await;
     let held = keys(&pool, &jose).await;
     sqlx::query("UPDATE solutions SET edited_at = NULL")
         .execute(&pool)
         .await
         .unwrap();
 
-    let first = maintainer_removes(&site, &held[0]).await;
+    let removed = maintainer_removes(&site, &held[0]).await;
 
-    assert_eq!(first, PostNumber::solution(1));
+    assert_eq!(removed, PostNumber::solution(1));
     let solution = read(&pool, None).await;
     assert_eq!(solution["images"].as_array().unwrap().len(), 1);
     assert_eq!(solution["images"][0]["key"], held[1]);
@@ -637,17 +637,30 @@ async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_a
         StatusCode::NOT_FOUND
     );
     assert_eq!(fetch(&site, &held[1], None).await, StatusCode::OK);
+    let stored = stored_keys(&site).await;
+    assert!(!stored.iter().any(|object| object.contains(&held[0])));
+    // The other's two objects and the two of the Problem's.
+    assert_eq!(stored.len(), 4);
+}
 
-    // Hidden, and posted by nobody, as once its poster left.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_maintainer_erases_the_images_of_a_hidden_solution_posted_by_nobody(pool: PgPool) {
+    let People { jose, .. } = joses_solution(&pool).await;
+    let site = Site::new(&pool);
+    let of_the_problem = images_on_both(&site, &jose).await;
+    let held = keys(&pool, &jose).await;
     hide_the_solution(&pool).await;
+    // What leaving the site does to the Solutions a Member posted.
     sqlx::query("UPDATE solutions SET posted_by = NULL")
         .execute(&pool)
         .await
         .unwrap();
 
-    let second = maintainer_removes(&site, &held[1]).await;
+    for key in &held {
+        let removed = maintainer_removes(&site, key).await;
 
-    assert_eq!(second, PostNumber::solution(1));
+        assert_eq!(removed, PostNumber::solution(1));
+    }
     assert_only_left(&site, &of_the_problem).await;
 }
 

@@ -603,7 +603,9 @@ async fn a_maintainer_erases_an_image_of_a_problem_posted_by_nobody(pool: PgPool
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_maintainer_erases_only_the_image_keyed_and_answers_its_problems_number(pool: PgPool) {
+async fn a_maintainer_erases_only_the_image_keyed_and_answers_which_problem_it_was_on(
+    pool: PgPool,
+) {
     let site = Site::new(&pool);
     let (_, anas, joses) = two_problems_with_images(&site).await;
 
