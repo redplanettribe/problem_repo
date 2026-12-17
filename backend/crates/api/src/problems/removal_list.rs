@@ -12,7 +12,7 @@ use domain::reports::ReportReason;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use super::http::problem_number;
+use super::http::post_number;
 
 /// A line of a list of removals is not one that its kind's list holds. It carries the line's
 /// number, counted from 1.
@@ -74,8 +74,7 @@ fn read_removal(kind: PostKind, line: &str) -> Option<ListedRemoval> {
     {
         return None;
     }
-    // Both kinds write their number alike (ADR 0018).
-    let number = problem_number(fields.next()?)?;
+    let number = post_number(fields.next()?)?;
     let removed_at = OffsetDateTime::parse(fields.next()?, &Rfc3339).ok()?;
     let reason = match fields.next() {
         Some(reason) => Some(ReportReason::from_name(reason)?),

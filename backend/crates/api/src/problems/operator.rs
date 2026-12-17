@@ -7,7 +7,7 @@ use domain::reports::ReportReason;
 use sqlx::PgPool;
 use time::{Date, OffsetDateTime};
 
-use super::http::problem_number;
+use super::http::post_number;
 use super::infrastructure::{PgProblemRepository, removals_since, removed};
 use super::removal_list::{UnreadableRemoval, read_removals, write_removals};
 use crate::images::StoreAdapter;
@@ -34,7 +34,7 @@ pub enum UnreadableProblemCommand {
 ///
 /// [`UnreadableProblemCommand::NotANumber`] for anything else.
 pub fn problem_number_given(number: &str) -> Result<i64, UnreadableProblemCommand> {
-    problem_number(number).ok_or_else(|| UnreadableProblemCommand::NotANumber(number.to_owned()))
+    post_number(number).ok_or_else(|| UnreadableProblemCommand::NotANumber(number.to_owned()))
 }
 
 /// What `backend problem hide --number <n> --reason <category> [--note <text>]` asks for.

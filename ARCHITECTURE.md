@@ -760,7 +760,8 @@ crates/api/src/
                            pressed, built from `desde` (VotedFrom) and the Problem's number and
                            never from an address in the request, a return to the list ending
                            in the card's id; `error=voto-bloqueado` for a Blocked Member
-      address.rs           a Problem's address: problem_number(), how a request names one, and
+      address.rs           post_number(), how a request writes the number of a Problem or of a
+                           Solution, as the frontend's postNumberIn(); and a Problem's address:
                            problem_path(), the path of its page, as the frontend's problemPath()
       responses.rs         the response DTOs (ProblemResponse for one Problem in full, with
                            its ProblemImageResponses and, for its poster, ImageAddingResponse,

@@ -16,7 +16,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::address::problem_number;
+use super::address::post_number;
 use super::edit_outcome;
 use super::posting_outcome;
 use super::removal_outcome;
@@ -387,7 +387,7 @@ async fn read(
 ) -> Result<Json<ProblemResponse>, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let member = member.map(|CurrentMember(member)| member);
     let reader = member.as_ref().map(Member::id);
@@ -794,7 +794,7 @@ async fn edit_problem(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
@@ -1054,7 +1054,7 @@ async fn vote(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
@@ -1174,7 +1174,7 @@ async fn remove_problem(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let Some(CurrentMember(member)) = member else {
         return Ok(removal_outcome::log_in_first(number));

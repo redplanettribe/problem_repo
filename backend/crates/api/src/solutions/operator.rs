@@ -10,7 +10,7 @@ use time::{Date, OffsetDateTime};
 use super::infrastructure::PgSolutionRepository;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::{
-    ListRemovalsError, RemovalsReapplied, UnreadableRemoval, problem_number, read_removals,
+    ListRemovalsError, RemovalsReapplied, UnreadableRemoval, post_number, read_removals,
     removals_since, removed, write_removals,
 };
 
@@ -39,7 +39,7 @@ pub enum UnreadableSolutionCommand {
 ///
 /// [`UnreadableSolutionCommand::NotANumber`] for anything else.
 pub fn solution_number_given(number: &str) -> Result<i64, UnreadableSolutionCommand> {
-    problem_number(number).ok_or_else(|| UnreadableSolutionCommand::NotANumber(number.to_owned()))
+    post_number(number).ok_or_else(|| UnreadableSolutionCommand::NotANumber(number.to_owned()))
 }
 
 /// What `backend solution hide --number <n> --reason <category> [--note <text>]` asks for.
@@ -115,7 +115,7 @@ impl AddressingToStop {
     pub fn read(number: &str, problem: &str) -> Result<Self, UnreadableSolutionCommand> {
         Ok(Self {
             solution: solution_number_given(number)?,
-            problem: problem_number(problem)
+            problem: post_number(problem)
                 .ok_or_else(|| UnreadableSolutionCommand::NotAProblemsNumber(problem.to_owned()))?,
         })
     }

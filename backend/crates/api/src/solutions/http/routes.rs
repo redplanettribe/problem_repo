@@ -28,7 +28,7 @@ use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{self, problem_number};
+use crate::problems::{self, post_number};
 use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository, PgSolutionRepository};
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
@@ -57,9 +57,9 @@ pub fn public_page_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(public_page_solutions))
 }
 
-/// The number a path names a post by, if it is one: both kinds write theirs alike (ADR 0018).
-fn post_number(number: Result<Path<String>, PathRejection>) -> Option<i64> {
-    number.ok().and_then(|Path(number)| problem_number(&number))
+/// The number a path names a **Problem** or a **Solution** by, if it is one.
+fn number_in_path(number: Result<Path<String>, PathRejection>) -> Option<i64> {
+    number.ok().and_then(|Path(number)| post_number(&number))
 }
 
 /// A logged-in Member gives the address of a Repository on a Problem's page, the first step of
@@ -147,7 +147,7 @@ async fn check_repository(
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<RepositoryCheckForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    let number = post_number(number).ok_or(AppError::NoProblem)?;
+    let number = number_in_path(number).ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(proposing_outcome::log_in_first(number));
@@ -287,7 +287,7 @@ async fn proposal(
     number: Result<Path<String>, PathRejection>,
     params: Result<Query<ProposalParams>, QueryRejection>,
 ) -> Result<Json<ProposalResponse>, AppError> {
-    let number = post_number(number).ok_or(AppError::NoProblem)?;
+    let number = number_in_path(number).ok_or(AppError::NoProblem)?;
     let Query(params) = params?;
     let problem = problems::by_number(&state.pool, number, None)
         .await?
@@ -394,7 +394,7 @@ async fn post_solution(
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<SolutionForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    let number = post_number(number).ok_or(AppError::NoProblem)?;
+    let number = number_in_path(number).ok_or(AppError::NoProblem)?;
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(proposing_outcome::log_in_first(number));
@@ -597,8 +597,8 @@ fn problem_and_solution_numbers(
     numbers: Result<Path<(String, String)>, PathRejection>,
 ) -> Result<(i64, i64), AppError> {
     let Path((number, solution)) = numbers.map_err(|_| AppError::NoProblem)?;
-    let number = problem_number(&number).ok_or(AppError::NoProblem)?;
-    let solution = problem_number(&solution).ok_or(AppError::NoSolution)?;
+    let number = post_number(&number).ok_or(AppError::NoProblem)?;
+    let solution = post_number(&solution).ok_or(AppError::NoSolution)?;
     Ok((number, solution))
 }
 
@@ -740,7 +740,7 @@ async fn of_problem(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<ProblemSolutionsResponse>, AppError> {
-    let number = post_number(number).ok_or(AppError::NoProblem)?;
+    let number = number_in_path(number).ok_or(AppError::NoProblem)?;
     let member = member.map(|CurrentMember(member)| member);
     let reader = member.as_ref().map(Member::id);
     let problem = problems::by_number(&state.pool, number, reader)
@@ -882,7 +882,7 @@ async fn read(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<SolutionResponse>, AppError> {
-    let number = post_number(number).ok_or(AppError::NoSolution)?;
+    let number = number_in_path(number).ok_or(AppError::NoSolution)?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let solution = infrastructure::by_number(&state.pool, number, reader)
         .await?
@@ -992,7 +992,7 @@ async fn edit_solution(
     number: Result<Path<String>, PathRejection>,
     form: Result<Form<SolutionEditForm>, FormRejection>,
 ) -> Result<Response, AppError> {
-    let number = post_number(number).ok_or(AppError::NoSolution)?;
+    let number = number_in_path(number).ok_or(AppError::NoSolution)?;
     // Nobody logged in answers before the body is judged.
     let Some(CurrentMember(member)) = member else {
         return Ok(edit_outcome::log_in_first(number));
@@ -1127,7 +1127,7 @@ async fn remove_solution(
     member: Option<CurrentMember>,
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Response, AppError> {
-    let number = post_number(number).ok_or(AppError::NoSolution)?;
+    let number = number_in_path(number).ok_or(AppError::NoSolution)?;
     let Some(CurrentMember(member)) = member else {
         return Ok(removal_outcome::log_in_first(number));
     };

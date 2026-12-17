@@ -17,7 +17,7 @@ use super::requests::ReportForm;
 use crate::app::AppState;
 use crate::http::client::Client;
 use crate::http::error::{AppError, ProblemDetails};
-use crate::problems::{self, problem_number, problem_path};
+use crate::problems::{self, post_number, problem_path};
 use crate::reports::infrastructure::PgReportRepository;
 use crate::solutions::{self, solution_path};
 
@@ -102,7 +102,7 @@ async fn send_report(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
     let Form(form) = form?;
     // As nobody, so a Hidden Problem is no Problem here, even to the Member who posted it.
@@ -183,7 +183,7 @@ async fn send_solution_report(
 ) -> Result<Response, AppError> {
     let number = number
         .ok()
-        .and_then(|Path(number)| problem_number(&number))
+        .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoSolution)?;
     let Form(form) = form?;
     // As nobody, as for a Problem.
