@@ -101,10 +101,10 @@ export default async function ProblemPage({
   // A Member who declines a new Privacy notice still reads a Problem they posted, to reach its
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, problem.postedByMe);
-  const answered = await readProblemSolutions(problem.number);
+  const problemSolutions = await readProblemSolutions(problem.number);
   // Hidden or Removed since it was read a moment ago.
-  if (!answered) notFound();
-  const { solutions, proposing } = answered;
+  if (!problemSolutions) notFound();
+  const { solutions, proposing } = problemSolutions;
   // The API sends the browser here with `aviso=reporte` once it received a Report, stored or
   // not, so a script cannot tell which, and with `aviso=publicado` once the Member posted it,
   // or posted the same one moments before.

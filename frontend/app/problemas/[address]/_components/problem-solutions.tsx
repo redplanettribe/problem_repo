@@ -33,6 +33,13 @@ export async function ProblemSolutions({
   );
 }
 
+// The host of Where to use it, which the API answers as `https://<host>` and what follows. Cut
+// from the text, since `new URL` throws in some versions of Node on names the API takes, such as
+// `xn--a.org`, and one row would then fail the whole page.
+function hostOf(address: string): string {
+  return address.replace(/^https:\/\/([^/?#]*).*$/, "$1");
+}
+
 async function SolutionRow({ solution }: { solution: ProblemSolution }) {
   const t = await getTranslations("ProblemSolutions");
   const { repository, whereToUse } = solution;
@@ -57,7 +64,7 @@ async function SolutionRow({ solution }: { solution: ProblemSolution }) {
       <p className="solution-meta">
         {whereToUse !== null && (
           <OutsideLink href={whereToUse}>
-            {t("whereToUse", { host: new URL(whereToUse).host })}
+            {t("whereToUse", { host: hostOf(whereToUse) })}
           </OutsideLink>
         )}
         <span>

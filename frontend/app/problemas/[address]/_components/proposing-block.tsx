@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { PostingBlocked, waitInWords } from "@/components/posting-limits";
 import type { Wait } from "@/lib/api/problems";
 import {
   checkRepositoryPath,
@@ -10,7 +11,6 @@ import {
   type ProposingState,
   solutionPath,
 } from "@/lib/api/solutions";
-import { OPERATOR_EMAIL } from "@/lib/operator";
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -79,36 +79,32 @@ async function refusalIn(
   });
 }
 
-// What a block or a limit says, with the wait the API rounded up. Blocked says the sentence the
-// posting form does, so the two never disagree.
+// The limit that refused the address just sent, or null when none the query string names did.
+async function limitIn(query: Query): Promise<string | null> {
+  const { error } = query;
+  const wait = waitIn(query);
+  if (!isKeyOf(LIMIT_ERRORS, error) || wait === null) return null;
+  return limitSentence(LIMIT_ERRORS[error], wait);
+}
+
 async function limitSentence(
-  refusal: ProposingRefusal,
+  limit: Exclude<ProposingRefusal, "blocked">,
   wait: Wait | null,
-): Promise<ReactNode> {
-  const [t, tClosed] = await Promise.all([
-    getTranslations("ProposingBlock"),
-    getTranslations("PostingPage.closed"),
-  ]);
-  if (refusal === "blocked") {
-    return tClosed.rich("blocked", {
-      email: OPERATOR_EMAIL,
-      contact: (chunks: ReactNode) => (
-        <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
-      ),
-    });
-  }
-  const waitCopy =
-    wait === null
-      ? ""
-      : "minutes" in wait
-        ? tClosed("minutes", { count: wait.minutes })
-        : tClosed("hours", { count: wait.hours });
-  return t(`limits.${refusal}`, { wait: waitCopy });
+): Promise<string> {
+  const t = await getTranslations("ProposingBlock.limits");
+  return t(limit, { wait: await waitInWords(wait) });
 }
 
 const HEADING_ID = "proponer-titulo";
 const HINT_ID = "proponer-ayuda";
 const ERROR_ID = "proponer-error";
+
+type ProposingBlockProps = {
+  problemNumber: number;
+  solutions: ProblemSolution[];
+  proposing: ProposingState | null;
+  query: Query;
+};
 
 /**
  * "Proponer una Solución", the first step of proposing one for a Problem: a plain form with the
@@ -118,28 +114,13 @@ const ERROR_ID = "proponer-error";
  * field, so no address typed is lost on the way; and a block or a limit that refuses any address
  * takes the place of the hint and the field.
  */
-export async function ProposingBlock({
-  problemNumber,
-  solutions,
-  proposing,
-  query,
-}: {
-  problemNumber: number;
-  solutions: ProblemSolution[];
-  proposing: ProposingState | null;
-  query: Query;
-}) {
+export async function ProposingBlock(props: ProposingBlockProps) {
   const t = await getTranslations("ProposingBlock");
   return (
     // The id the API's 303 names (`proposing_outcome.rs`), which an address can point at.
     <div id="proponer" className="proposing">
       <h3 id={HEADING_ID}>{t("title")}</h3>
-      <BlockBody
-        problemNumber={problemNumber}
-        solutions={solutions}
-        proposing={proposing}
-        query={query}
-      />
+      <BlockBody {...props} />
     </div>
   );
 }
@@ -149,17 +130,12 @@ async function BlockBody({
   solutions,
   proposing,
   query,
-}: Parameters<typeof ProposingBlock>[0]) {
+}: ProposingBlockProps) {
   const t = await getTranslations("ProposingBlock");
-  const hint = (
-    <p id={HINT_ID} className="form-hint">
-      {t("hint")}
-    </p>
-  );
   if (proposing === null) {
     return (
       <>
-        {hint}
+        <p className="form-hint">{t("hint")}</p>
         <p>
           <Link href={logInToProposePath(problemNumber)}>{t("logIn")}</Link>
         </p>
@@ -167,35 +143,58 @@ async function BlockBody({
     );
   }
   if (proposing.refusal === "blocked") {
-    return <p>{await limitSentence("blocked", null)}</p>;
+    return (
+      <p>
+        <PostingBlocked />
+      </p>
+    );
   }
-
   const refused = await refusalIn(query, solutions);
-  const refusedLine = (sentence: ReactNode) => (
-    <p id={ERROR_ID} className="form-error" role="alert">
-      {sentence}
-    </p>
-  );
   if (proposing.refusal !== null) {
     // The last check of the day may itself have been refused, which its Member still reads.
     return (
       <>
-        {refused !== null && refusedLine(refused)}
+        {refused !== null && <Refused>{refused}</Refused>}
         <p>{await limitSentence(proposing.refusal, proposing.wait)}</p>
       </>
     );
   }
+  return (
+    <RepositoryForm
+      problemNumber={problemNumber}
+      refused={refused}
+      limited={await limitIn(query)}
+    />
+  );
+}
 
-  const wait = waitIn(query);
-  const limited =
-    isKeyOf(LIMIT_ERRORS, query.error) && wait !== null
-      ? await limitSentence(LIMIT_ERRORS[query.error], wait)
-      : null;
+function Refused({ children }: { children: ReactNode }) {
+  return (
+    <p id={ERROR_ID} className="form-error" role="alert">
+      {children}
+    </p>
+  );
+}
+
+// The field, under what is wrong with the address just sent, `refused`, or the limit that refused
+// it, `limited`, which says nothing against the address itself.
+async function RepositoryForm({
+  problemNumber,
+  refused,
+  limited,
+}: {
+  problemNumber: number;
+  refused: ReactNode;
+  limited: string | null;
+}) {
+  const t = await getTranslations("ProposingBlock");
   const error = refused ?? limited;
   return (
     <form method="post" action={checkRepositoryPath(problemNumber)}>
-      {hint}
-      {error !== null && refusedLine(error)}
+      <p id={HINT_ID} className="form-hint">
+        {t("hint")}
+      </p>
+      {error !== null && <Refused>{error}</Refused>}
       {/* Not `type="url"`, which would refuse an address with no scheme that the API takes. */}
       <div className="proposing-field">
         <input

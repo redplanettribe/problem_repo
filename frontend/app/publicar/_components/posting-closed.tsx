@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import { PostingBlocked, waitInWords } from "@/components/posting-limits";
 import type { PostingState, Wait } from "@/lib/api/problems";
-import { OPERATOR_EMAIL } from "@/lib/operator";
 
 type Refusal = NonNullable<PostingState["refusal"]>;
 
@@ -17,22 +17,10 @@ export async function PostingClosed({
   wait: Wait | null;
 }) {
   const t = await getTranslations("PostingPage.closed");
-  const waitCopy =
-    wait === null
-      ? ""
-      : "minutes" in wait
-        ? t("minutes", { count: wait.minutes })
-        : t("hours", { count: wait.hours });
+  const waitCopy = await waitInWords(wait);
 
   const copy: Record<Refusal, { heading?: string; message: ReactNode }> = {
-    blocked: {
-      message: t.rich("blocked", {
-        email: OPERATOR_EMAIL,
-        contact: (chunks: ReactNode) => (
-          <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
-        ),
-      }),
-    },
+    blocked: { message: <PostingBlocked /> },
     siteWide: { heading: t("siteWideHeading"), message: t("siteWide") },
     perMinute: { message: t("perMinute") },
     firstDay: {

@@ -5,8 +5,6 @@ import { api } from "./client";
 export type ProblemSolutions = components["schemas"]["ProblemSolutions"];
 /** A Solution as the page of a Problem it addresses lists it. */
 export type ProblemSolution = components["schemas"]["ProblemSolution"];
-/** A public Repository: its host, its path there and the licence the host detects, if any. */
-export type Repository = components["schemas"]["Repository"];
 /** Whether the Member asking may propose a Solution now, and if not, why and for how long. */
 export type ProposingState = components["schemas"]["ProposingState"];
 /** Why the Member asking may propose no Solution now: a block or a limit. */

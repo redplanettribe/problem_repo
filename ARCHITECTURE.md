@@ -1156,6 +1156,9 @@ frontend/
     <route>/_components/   components only that route uses
   components/              components shared across routes: outside-link.tsx, the one link to an
                            address a Member supplied, with rel="nofollow ugc noopener";
+                           posting-limits.tsx, the sentence that a Blocked Member may not post
+                           and a limit's wait in words, for /publicar and the block that
+                           proposes a Solution;
                            problem-list.tsx, the cards of the
                            home list, of a Public page and of /buscar, which carry the id `problema-<number>`
                            a Vote's 303 returns to; posted-by.tsx, who a Problem or a Solution
