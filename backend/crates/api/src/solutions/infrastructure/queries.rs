@@ -186,7 +186,7 @@ pub async fn list(
                 JOIN problems ON problems.id = statement.problem_id
                 JOIN problem_categories ON problem_categories.problem_id = problems.id
                 WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
-                  AND category_slug = $3))
+                  AND problem_categories.category_slug = $3))
          ORDER BY created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
@@ -206,7 +206,7 @@ pub async fn count(pool: &PgPool, category: Option<&str>) -> Result<i64, sqlx::E
                 JOIN problems ON problems.id = statement.problem_id
                 JOIN problem_categories ON problem_categories.problem_id = problems.id
                 WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
-                  AND category_slug = $1))",
+                  AND problem_categories.category_slug = $1))",
         category,
     ))
     .fetch_one(pool)
@@ -223,9 +223,10 @@ pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>,
         "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
             JOIN problems ON problems.id = problem_categories.problem_id
             JOIN solution_addresses_problem AS statement ON statement.problem_id = problems.id
-            WHERE category_slug = slug AND problems.hidden_at IS NULL
+            WHERE problem_categories.category_slug = categories.slug
+              AND problems.hidden_at IS NULL
               AND statement.solution_id IN (SELECT id",
-        ")) ORDER BY position",
+        ")) ORDER BY categories.position",
     ))
     .fetch_all(pool)
     .await

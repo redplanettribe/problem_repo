@@ -787,7 +787,8 @@ crates/api/src/
                            it is Hidden), built with From, or with a `new` or `each` that also
                            takes each Problem's Categories, which add the slug and the excerpt
                            of the domain crate's `text` and the folded Username;
-                           private to http
+                           private to http but for CategoryResponse, which the list of
+                           Solutions answers with too
     infrastructure/
       mod.rs
       queries.rs           the read queries (list, in its ListOrder and ListNarrowing, by a
@@ -1489,7 +1490,7 @@ The Problems list is the reference, in `crates/api/src/problems/`:
    The slug and the excerpt are rules, so that `From` calls `domain::text::slug` and `domain::text::excerpt`: with the folding of a **Tag** in step 1, the only places a read touches the `domain` crate.
 4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
 
-Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there and nowhere else.
+Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there, and written out again only where the exceptions below say.
 Today that is every **Problem** that is not **Hidden**; **Removed** is added there.
 Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, and `posted_by_member` with its count, the list of a **Public page**, show its poster a **Hidden** **Problem**, marked `hidden`, and never why.
 The list, its count, the search, its count and its similar **Problems**, and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.

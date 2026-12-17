@@ -228,18 +228,34 @@ async fn the_list_is_paged_as_the_list_of_problems_is(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn two_solutions_posted_at_the_same_instant_keep_one_order_across_pages(pool: PgPool) {
-    store_solution(&pool, "Una", 1, &[]).await;
-    store_solution(&pool, "Otra", 1, &[]).await;
+async fn two_solutions_posted_at_the_same_instant_are_ordered_by_id_on_every_page(pool: PgPool) {
+    // The one stored first has the lesser id, so the order of storing cannot pass for the
+    // order by id, greatest first.
+    for (id, name, repository) in [
+        ("00000000-0000-7000-8000-000000000001", "Otra", 1_i64),
+        ("ffffffff-ffff-7fff-bfff-ffffffffffff", "Una", 2),
+    ] {
+        sqlx::query(
+            "INSERT INTO solutions (id, host, host_repository_id, path, name, description,
+                                    created_at, updated_at)
+             VALUES ($1::uuid, 'github.com', $3, 'minka-ec/r' || $3, $2, 'Así.',
+                     '2026-01-02Z', '2026-01-02Z')",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(repository)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
 
     let whole = list(&pool, "").await;
     let first = list(&pool, "perPage=1").await;
     let second = list(&pool, "page=2&perPage=1").await;
 
-    let in_order = names(&whole);
-    assert_eq!(in_order.len(), 2);
-    assert_eq!(names(&first), in_order[..1]);
-    assert_eq!(names(&second), in_order[1..]);
+    assert_eq!(names(&whole), ["Una", "Otra"]);
+    assert_eq!(names(&first), ["Una"]);
+    assert_eq!(names(&second), ["Otra"]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
