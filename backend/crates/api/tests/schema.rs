@@ -537,7 +537,8 @@ async fn a_fully_migrated_database_has_the_picture_tables_and_the_avatar_column(
             "NO",
         ),
         ("problem_images", "key", "text", "NO"),
-        ("problem_images", "problem_id", "uuid", "NO"),
+        // Nullable since an Image may be on a Solution instead (spec #333).
+        ("problem_images", "problem_id", "uuid", "YES"),
         ("problem_images", "description", "text", "YES"),
         ("problem_images", "width", "bigint", "NO"),
         ("problem_images", "height", "bigint", "NO"),
@@ -547,6 +548,7 @@ async fn a_fully_migrated_database_has_the_picture_tables_and_the_avatar_column(
             "timestamp with time zone",
             "NO",
         ),
+        ("problem_images", "solution_id", "uuid", "YES"),
     ]
     .map(|(table, column, kind, nullable)| {
         (
@@ -580,6 +582,8 @@ async fn the_picture_tables_are_indexed_for_upload_order_and_the_caps(pool: PgPo
             "CREATE UNIQUE INDEX problem_images_pkey ON public.problem_images USING btree (key)",
             "CREATE INDEX problem_images_problem_id_added_at_key_idx \
              ON public.problem_images USING btree (problem_id, added_at, key)",
+            "CREATE INDEX problem_images_solution_id_added_at_key_idx \
+             ON public.problem_images USING btree (solution_id, added_at, key)",
         ]
     );
 }
@@ -1880,6 +1884,353 @@ async fn the_release_before_solutions_reads_a_login_on_the_way_to_proposing_or_s
         assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
         assert_eq!(row.get::<String, _>("destination"), destination);
     }
+}
+
+// A Solution's Images in the table of a Problem's (spec #333, "The tables", second pull request;
+// ADR 0024).
+
+/// The version of the migration that lets an **Image's** row name a **Solution**.
+const IMAGES_OF_SOLUTIONS: i64 = 20261217120000;
+
+/// Stores an **Image** keyed `key` on `problem`, `solution`, both or neither.
+async fn add_image_on(
+    pool: &PgPool,
+    key: &str,
+    problem: Option<&str>,
+    solution: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO problem_images
+             (key, problem_id, solution_id, description, width, height, added_at)
+         VALUES ($1, $2::uuid, $3::uuid, 'La pantalla de inicio', 1600, 1200, now())",
+    )
+    .bind(key)
+    .bind(problem)
+    .bind(solution)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+/// The key of every **Image's** row, in order.
+async fn image_keys(pool: &PgPool) -> Vec<String> {
+    sqlx::query_scalar("SELECT key FROM problem_images ORDER BY key")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_image_is_on_one_problem_or_one_solution(pool: PgPool) {
+    assert!(embedded_versions().contains(&IMAGES_OF_SOLUTIONS));
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_image_on(&pool, IMAGE_KEY, Some(PROBLEM), None)
+        .await
+        .unwrap();
+    add_image_on(&pool, OTHER_IMAGE_KEY, None, Some(SOLUTION))
+        .await
+        .unwrap();
+
+    for (problem, solution) in [(Some(PROBLEM), Some(SOLUTION)), (None, None)] {
+        let refused = add_image_on(&pool, AVATAR_KEY, problem, solution).await;
+        assert_eq!(
+            broken_rule(refused).as_deref(),
+            Some("problem_images_on_one_post"),
+            "{problem:?} {solution:?}"
+        );
+    }
+    assert_eq!(image_keys(&pool).await, [IMAGE_KEY, OTHER_IMAGE_KEY]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_image_cannot_be_on_a_solution_the_table_does_not_hold(pool: PgPool) {
+    let refused = add_image_on(&pool, IMAGE_KEY, None, Some(SOLUTION)).await;
+
+    assert_eq!(
+        broken_rule(refused).as_deref(),
+        Some("problem_images_solution_id_fkey")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_solution_row_deletes_its_images_and_no_other(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    add_solution(&pool, OTHER_SOLUTION, "github.com", 2)
+        .await
+        .unwrap();
+    add_image_on(&pool, IMAGE_KEY, None, Some(SOLUTION))
+        .await
+        .unwrap();
+    add_image_on(&pool, OTHER_IMAGE_KEY, None, Some(OTHER_SOLUTION))
+        .await
+        .unwrap();
+    add_image_on(&pool, AVATAR_KEY, Some(PROBLEM), None)
+        .await
+        .unwrap();
+
+    // As removing a Solution deletes it, and as the release before this one does after a
+    // rollback, knowing nothing of a Solution's Images.
+    sqlx::query("DELETE FROM solutions WHERE id = $1::uuid")
+        .bind(SOLUTION)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(image_keys(&pool).await, [OTHER_IMAGE_KEY, AVATAR_KEY]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solutions_images_are_indexed_for_upload_order(pool: PgPool) {
+    let index: String = sqlx::query_scalar(
+        "SELECT indexdef FROM pg_indexes
+         WHERE indexname = 'problem_images_solution_id_added_at_key_idx'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        index,
+        "CREATE INDEX problem_images_solution_id_added_at_key_idx \
+         ON public.problem_images USING btree (solution_id, added_at, key)"
+    );
+}
+
+// The release before a Solution's Images on their schema, after a rollback and while the
+// migration runs (ADR 0007, spec #333 "Rollback"). The statements are those of that release
+// that name `problem_images`, copied here, so none of them changes when the code does.
+
+/// The **Member**, the **Problem** they posted and the **Solution** above, with the **Image**
+/// keyed [`OTHER_IMAGE_KEY`] on the Solution.
+async fn a_problem_beside_a_solution_with_an_image(pool: &PgPool) {
+    a_solution_that_addresses_a_problem(pool).await;
+    sqlx::query("UPDATE problems SET posted_by = $2::uuid WHERE id = $1::uuid")
+        .bind(PROBLEM)
+        .bind(MEMBER)
+        .execute(pool)
+        .await
+        .unwrap();
+    add_image_on(pool, OTHER_IMAGE_KEY, None, Some(SOLUTION))
+        .await
+        .unwrap();
+}
+
+/// Adds the **Image** keyed `key` to the **Problem** above as the release before this one does:
+/// it counts the Problem's Images under a lock, stores the row and marks the Problem edited.
+/// Answers how many Images it counted.
+async fn older_release_adds_an_image(pool: &PgPool, key: &str) -> i64 {
+    let mut transaction = pool.begin().await.unwrap();
+    let judged = sqlx::query(
+        r#"SELECT id, hidden_at IS NOT NULL AS "hidden!",
+               (SELECT count(*) FROM problem_images WHERE problem_id = problems.id) AS "held!"
+           FROM problems
+           WHERE number = $1 AND posted_by = $2::uuid
+           FOR UPDATE"#,
+    )
+    .bind(1_i64)
+    .bind(MEMBER)
+    .fetch_one(&mut *transaction)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
+                 VALUES ($1, $2, $3, $4, $5, now())",
+    )
+    .bind(key)
+    .bind(judged.get::<uuid::Uuid, _>("id"))
+    .bind("La esquina")
+    .bind(1600_i64)
+    .bind(1200_i64)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    run(
+        &mut transaction,
+        "UPDATE problems SET edited_at = now(), updated_at = now() WHERE id = $1::uuid",
+        PROBLEM,
+    )
+    .await;
+    transaction.commit().await.unwrap();
+    judged.get("held!")
+}
+
+/// Whether the release before this one serves the **Image** `key` to a visitor.
+async fn older_release_serves(pool: &PgPool, key: &str) -> bool {
+    sqlx::query_scalar::<_, bool>(
+        r#"SELECT true AS "seen!" FROM problems WHERE (hidden_at IS NULL OR posted_by = $1) AND id = (SELECT problem_id FROM problem_images WHERE key = $2)"#,
+    )
+    .bind(None::<uuid::Uuid>)
+    .bind(key)
+    .fetch_optional(pool)
+    .await
+    .unwrap()
+    .is_some()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_images_adds_one_to_a_problem_and_counts_the_problems_alone(
+    pool: PgPool,
+) {
+    a_problem_beside_a_solution_with_an_image(&pool).await;
+
+    let held_before = older_release_adds_an_image(&pool, IMAGE_KEY).await;
+
+    assert_eq!(held_before, 0, "the Solution's Image is not the Problem's");
+    assert_eq!(image_keys(&pool).await, [IMAGE_KEY, OTHER_IMAGE_KEY]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_images_shows_and_serves_a_problems_and_never_a_solutions(
+    pool: PgPool,
+) {
+    a_problem_beside_a_solution_with_an_image(&pool).await;
+    older_release_adds_an_image(&pool, IMAGE_KEY).await;
+
+    let shown: Vec<String> = sqlx::query(
+        "SELECT key, description, width, height FROM problem_images
+         WHERE problem_id = $1::uuid
+         ORDER BY added_at, key",
+    )
+    .bind(PROBLEM)
+    .fetch_all(&pool)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get("key"))
+    .collect();
+
+    assert_eq!(shown, [IMAGE_KEY]);
+    assert!(older_release_serves(&pool, IMAGE_KEY).await);
+    // It knows no post the row hangs from, so the picture answers 404 until the rollback ends.
+    assert!(!older_release_serves(&pool, OTHER_IMAGE_KEY).await);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_images_deletes_a_problems_image_and_no_solutions(
+    pool: PgPool,
+) {
+    a_problem_beside_a_solution_with_an_image(&pool).await;
+    older_release_adds_an_image(&pool, IMAGE_KEY).await;
+    older_release_adds_an_image(&pool, AVATAR_KEY).await;
+
+    // Its poster's deletion, which names the Problem and the key.
+    let by_the_poster =
+        sqlx::query("DELETE FROM problem_images WHERE problem_id = $1::uuid AND key = $2");
+    let deleted = by_the_poster
+        .bind(PROBLEM)
+        .bind(IMAGE_KEY)
+        .execute(&pool)
+        .await
+        .unwrap()
+        .rows_affected();
+    assert_eq!(deleted, 1);
+    // `backend image remove`, which names the key alone and answers the Problem's number.
+    let by_a_maintainer = "DELETE FROM problem_images
+              USING problems
+              WHERE problem_images.key = $1 AND problems.id = problem_images.problem_id
+          RETURNING problems.number";
+    let number: Option<i64> = sqlx::query_scalar(by_a_maintainer)
+        .bind(AVATAR_KEY)
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+    assert_eq!(number, Some(1));
+    // A Solution's Image is on no Problem, so that release finds none to erase.
+    let number: Option<i64> = sqlx::query_scalar(by_a_maintainer)
+        .bind(OTHER_IMAGE_KEY)
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+    assert_eq!(number, None);
+
+    assert_eq!(image_keys(&pool).await, [OTHER_IMAGE_KEY]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_images_removes_a_problem_with_images_and_no_solutions_go(
+    pool: PgPool,
+) {
+    a_problem_beside_a_solution_with_an_image(&pool).await;
+    older_release_adds_an_image(&pool, IMAGE_KEY).await;
+    older_release_adds_an_image(&pool, AVATAR_KEY).await;
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "DELETE FROM votes WHERE problem_id = $1::uuid",
+        "DELETE FROM reports WHERE problem_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE problem_id = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "DELETE FROM solution_addresses_problem WHERE problem_id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, PROBLEM).await;
+    }
+    let keys: Vec<String> =
+        sqlx::query_scalar("DELETE FROM problem_images WHERE problem_id = $1::uuid RETURNING key")
+            .bind(PROBLEM)
+            .fetch_all(&mut *transaction)
+            .await
+            .unwrap();
+    for older_write in [
+        "DELETE FROM problem_categories WHERE problem_id = $1::uuid",
+        "DELETE FROM problem_tags WHERE problem_id = $1::uuid RETURNING tag_id",
+        "DELETE FROM problems WHERE id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, PROBLEM).await;
+    }
+    run(
+        &mut transaction,
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('problem', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+        MEMBER,
+    )
+    .await;
+    transaction.commit().await.unwrap();
+
+    // The keys it answers are the objects that release deletes at once.
+    assert_eq!(keys.len(), 2);
+    assert!(!keys.contains(&OTHER_IMAGE_KEY.to_owned()));
+    assert_eq!(count(&pool, "problems").await, 0);
+    assert_eq!(image_keys(&pool).await, [OTHER_IMAGE_KEY]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_of_the_release_before_a_solutions_images_counts_one_as_pointed_at(
+    pool: PgPool,
+) {
+    a_problem_beside_a_solution_with_an_image(&pool).await;
+    older_release_adds_an_image(&pool, IMAGE_KEY).await;
+
+    // The hourly cleanup deletes every object in the store whose key is not among these, so a
+    // Solution's Image kept in a table that release does not read would be gone within the hour.
+    let pointed_at: Vec<String> = sqlx::query_scalar("SELECT key FROM problem_images")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+    assert!(pointed_at.contains(&OTHER_IMAGE_KEY.to_owned()));
+    assert_eq!(pointed_at.len(), 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reconciling_by_the_release_before_a_solutions_images_drops_the_rows_it_is_told_to(
+    pool: PgPool,
+) {
+    a_problem_beside_a_solution_with_an_image(&pool).await;
+    older_release_adds_an_image(&pool, IMAGE_KEY).await;
+
+    // `backend image reconcile` drops the rows whose object the store lacks, by key: it reads a
+    // Solution's Image as it reads a Problem's, and drops only the one it names.
+    let dropped = sqlx::query("DELETE FROM problem_images WHERE key = ANY($1::text[])")
+        .bind(vec![IMAGE_KEY])
+        .execute(&pool)
+        .await
+        .unwrap()
+        .rows_affected();
+
+    assert_eq!(dropped, 1);
+    assert_eq!(image_keys(&pool).await, [OTHER_IMAGE_KEY]);
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search").

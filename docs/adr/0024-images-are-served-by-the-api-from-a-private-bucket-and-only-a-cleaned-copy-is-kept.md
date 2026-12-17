@@ -49,3 +49,8 @@ The design is resolved in [issue #161](https://github.com/redplanettribe/problem
   - The hourly cleanup deletes every object more than an hour old that no **Image** and no **Avatar** points at; the hour spares an upload between its objects and its row.
   - After a restore the order is: apply the leaves again, apply the removals again, then `backend image reconcile`, which deletes the row of every **Image** missing either object and clears every **Avatar** key whose object is missing.
     It drops nothing when the store fails, or holds no object at all while rows point at pictures, which a misnamed or unmounted store also answers.
+- Amended 2026-12-17, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333), for **Images** on a **Solution**:
+  - One table holds the **Images** of both kinds: a row of `problem_images` names one **Problem** or one **Solution**, never both and never neither, and is deleted with its post.
+    The table keeps its name, since renaming it would be a contract step ([ADR 0007](0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) for no gain.
+  - A second table would not survive a rollback: the hourly cleanup deletes every object that no row *it knows of* points at, so the release before this one, reading only the table it knows, would erase every **Image** of a **Solution** within the hour.
+    In the one table that release still reads the keys and spares the objects; it shows and serves no **Image** of a **Solution**, which answers `404` until the rollback ends.
