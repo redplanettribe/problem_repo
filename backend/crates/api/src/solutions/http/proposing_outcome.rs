@@ -85,9 +85,10 @@ pub fn not_withdrawn(problem: &ProposalProblem, refusal: WithdrawalRefusal) -> R
     to_the_page(problem, error)
 }
 
-/// The same, for a **Solution** nobody can see any more.
+/// The same, for a **Solution** nobody can see any more. Not [`UNAVAILABLE`], which the page says
+/// at the block, of an address just sent.
 pub fn nothing_to_withdraw(problem: &ProposalProblem) -> Response {
-    to_the_page(problem, &format!("error={UNAVAILABLE}"))
+    to_the_page(problem, "error=desenlazar-no-disponible")
 }
 
 fn to_the_page(problem: &ProposalProblem, outcome: &str) -> Response {

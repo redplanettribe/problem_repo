@@ -688,6 +688,28 @@ async fn a_blocked_member_and_one_on_an_older_notice_undo_their_own(pool: PgPool
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn undoing_one_hidden_or_removed_since_has_a_code_of_its_own_for_a_blocked_member_too(
+    pool: PgPool,
+) {
+    let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
+    say_directly(&pool, &jose, 1, "1 day").await;
+    let gone = format!("{FIRST_PAGE}?error=desenlazar-no-disponible");
+
+    run(
+        &pool,
+        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
+    )
+    .await;
+    assert_sent_to(&withdraw(&pool, &jose).await, &gone);
+    block_jose(&pool).await;
+    assert_sent_to(&withdraw(&pool, &jose).await, &gone);
+    assert_eq!(stored(&pool).await, (2, 0));
+
+    run(&pool, "DELETE FROM solutions").await;
+    assert_sent_to(&withdraw(&pool, &jose).await, &gone);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn nothing_is_undone_logged_out_nor_where_the_problem_or_the_solution_is_not_seen(
     pool: PgPool,
 ) {
@@ -706,7 +728,7 @@ async fn nothing_is_undone_logged_out_nor_where_the_problem_or_the_solution_is_n
     assert_sent_to(&logged_out, "/entrar?destino=solucion-para-1");
     assert_sent_to(
         &no_solution,
-        &format!("{FIRST_PAGE}?error=solucion-no-disponible"),
+        &format!("{FIRST_PAGE}?error=desenlazar-no-disponible"),
     );
     assert_eq!(may, false);
     assert_sent_to(&on_a_hidden_problem, "/problemas/1");

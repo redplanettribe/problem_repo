@@ -70,6 +70,7 @@
     "solutionWithdrawn": "La Solución ya no está enlazada con este Problema.",
     "withdrawNotTheirs": "No se quitó la Solución: solo puede quitarla quien la enlazó con este Problema.",
     "withdrawLast": "No se quitó la Solución: este es el único Problema que atiende.",
+    "withdrawUnavailable": "Esa Solución no está disponible en el sitio.",
     "hidden": "Este problema fue ocultado por el equipo del sitio. Solo tú puedes verlo. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "report": "Reportar este Problema",
     "edit": "Editar",

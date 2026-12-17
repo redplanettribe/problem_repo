@@ -39,6 +39,7 @@
 # backend answers for without a network (CONTRIBUTING.md lists them), and, once they are needed
 # for nothing else, spends the rest of their 20 checks of the day. The first Member posts one sample
 # Repository as a Solution for the seed's Problem 5, says that it addresses 6 too and undoes that,
+# once in vain while the Solution is Hidden with `backend solution hide`, and once it is shown again,
 # which leaves the block closed to them for a minute, so it is not the one who spends checks; the run
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
 # an earlier run that failed on the same stack left it.
@@ -1658,6 +1659,13 @@ expect_notice() {
         fail "${E2E_PAGE} does not say \"$1\" at its top"
 }
 
+# The Problem's page fetched last says at its top, and not at the block, that the Solution whose
+# statement was to be undone is not available.
+expect_withdraw_unavailable() {
+    expect_notice "Esa Solución no está disponible en el sitio."
+    [[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} shows an error at the block"
+}
+
 check "opening the second step with no check of the Repository comes back to the block, which says it lapsed"
 open_page "${first_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no check landed on ${E2E_PAGE}"
@@ -1729,6 +1737,8 @@ expect_notice "Tu Solución fue publicada."
 [[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"(/soluciones/[0-9]+-[^\"]*)\"\>${solution_name}\</a\> ]] ||
     fail "${E2E_PAGE} does not list \"${solution_name}\""
 solution_page="${BASH_REMATCH[1]}"
+solution_number="${solution_page#/soluciones/}"
+solution_number="${solution_number%%-*}"
 look_within_new_solution
 expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
 [[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
@@ -1806,6 +1816,32 @@ look_within_new_solution
 take_session_back
 pass
 
+check "\"Quitar de este Problema\" pressed on a page left open while the Solution was Hidden lands on the Problem, which says at its top that it is not available"
+open_page "${second_problem}"
+look_within_new_solution
+read_form
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number "${solution_number}" --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+press
+expect_location "^${second_problem}\\?error=desenlazar-no-disponible\$"
+follow
+expect_withdraw_unavailable
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number "${solution_number}" >/dev/null ||
+    fail "'backend solution unhide' failed in the prod container"
+pass
+
+# The Member who pressed it has no field for a minute, as the limits close the block to them.
+check "the same outcome leaves the field of the block as it was"
+put_session_aside
+browse_as other
+open_page "${second_problem}?error=desenlazar-no-disponible"
+expect_withdraw_unavailable
+look_within "${PROPOSING[@]}"
+expect_page 'name="repository"' "field for a Repository's address"
+[[ "${E2E_BODY}" != *aria-invalid* ]] || fail "${E2E_PAGE} marks the field invalid with nothing sent"
+take_session_back
+pass
+
 check "the Member who said it presses \"Quitar de este Problema\" and lands on the Problem, which says so and no longer lists the Solution"
 open_page "${second_problem}"
 look_within_new_solution
@@ -1831,8 +1867,6 @@ expect_no_proposing_field "a Member who reached both limits"
 pass
 
 check "its poster follows \"Editar\" from the Solution to the fields as stored, and the Repository as text with no field for it"
-solution_number="${solution_page#/soluciones/}"
-solution_number="${solution_number%%-*}"
 open_page "${solution_page}"
 look_within "${ACTIONS[@]}"
 [[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Editar\</a\> ]] || fail "${solution_page} shows its poster no \"Editar\""
@@ -2064,6 +2098,11 @@ open_page "${problem}"
 look_within "${PROPOSING[@]}"
 expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
 expect_no_proposing_field "a Blocked Member"
+pass
+
+check "a Blocked Member whose undoing found the Solution gone reads so at the top of the Problem's page"
+open_page "${problem}?error=desenlazar-no-disponible"
+expect_withdraw_unavailable
 pass
 
 check "a Blocked Member's edit page shows the block in place of the form"

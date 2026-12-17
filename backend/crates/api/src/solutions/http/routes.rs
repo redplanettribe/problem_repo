@@ -611,9 +611,10 @@ fn problem_and_solution_numbers(
 /// `/entrar?destino=solucion-para-<number>`. No Problem anyone can see has the number, as when it is
 /// Hidden, even to the Member who posted it: it is `/problemas/<number>`, which renders the `404`
 /// page. The rest lead to the Problem's page, `/problemas/<number>-<slug>?error=<code>`. No
-/// Solution anyone can see has the number: `solucion-no-disponible`. Another Member said it, or one
-/// who left the site: `desenlazar-ajena`. It is the last Problem the Solution is said to address,
-/// Hidden ones counted: `desenlazar-ultima`.
+/// Solution anyone can see has the number, as when it was Hidden or removed since:
+/// `desenlazar-no-disponible`. Another Member said it, or one who left the site:
+/// `desenlazar-ajena`. It is the last Problem the Solution is said to address, Hidden ones counted:
+/// `desenlazar-ultima`.
 ///
 /// Undone, `Location` is `/problemas/<number>-<slug>?aviso=solucion-desenlazada`, and so it is when
 /// nobody says any more that the Solution addresses the Problem. The statement still counts toward
