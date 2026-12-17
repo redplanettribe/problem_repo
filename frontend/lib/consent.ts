@@ -14,11 +14,11 @@ export const RECONSENT_PAGE = "/privacidad/aceptar";
  * Every page that renders for a logged-in Member asks through this, except those a Member on
  * an older consent must still reach: the re-consent page itself, the Privacy notice they are
  * asked to accept, and the leave confirmation, which is how they decline; the confirmation of
- * removing a Problem, since erasing what they posted never depends on consenting to more; and
+ * removing a Problem or a Solution, since erasing what they posted never depends on consenting to more; and
  * their own Public page and the page of a Problem or a Solution they posted, which ask through
  * `requireCurrentConsentUnlessTheirs` as they are the way from the leave confirmation to that
- * removal; and the home list with `aviso=problema-eliminado`, where the API lands them once the
- * removal is done, so they are told "Tu problema fue eliminado." rather than sent on to accept
+ * removal; and the home list with `aviso=problema-eliminado` or `aviso=solucion-eliminada`, where the
+ * API lands them once the removal is done, so they are told that it worked rather than sent on to accept
  * the new notice; without that outcome the list still sends them to the re-consent page. A
  * check in the root layout would not do: it cannot tell those pages apart, and a layout does
  * not render again when the Member follows a link from one of them.

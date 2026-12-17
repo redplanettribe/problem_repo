@@ -14,10 +14,19 @@ import {
   solutionRemovalFormPath,
 } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
+import { isKeyOf } from "@/lib/is-key-of";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { solutionAt } from "@/lib/solution-address";
 import { AddressedProblems } from "./_components/addressed-problems";
+
+// What the API's 303 says in `aviso` once something was done, and the line the page says it with,
+// as a Problem's page does: `reporte` once it received a Report, stored or not, and `editado` once
+// its poster saved the edit form, changed or not.
+const NOTICES = {
+  reporte: "reported",
+  editado: "edited",
+} as const;
 
 export async function generateMetadata({
   params,
@@ -46,15 +55,18 @@ export async function generateMetadata({
 
 // One Solution's page: its name, a sheet of its facts with the Problems it addresses, its
 // description, how to say that it addresses another, and the way to report it, with "Editar" and
-// "Eliminar" beside it for its poster. A Hidden one, which only its poster reads, says so instead
+// "Eliminar" beside it for its poster, and above them the notice that a Report was received or the
+// changes saved. A Hidden one, which only its poster reads, says so instead
 // of offering the Report, an edit or another Problem, none of which the API would take; its
 // poster may still remove it.
 export default async function SolutionPage({
   params,
+  searchParams,
 }: PageProps<"/soluciones/[address]">) {
   const { address } = await params;
-  const [solution, member, t, format] = await Promise.all([
+  const [solution, { aviso, error }, member, t, format] = await Promise.all([
     solutionAt(address),
+    searchParams,
     currentMember(),
     getTranslations("SolutionPage"),
     getFormatter(),
@@ -63,8 +75,22 @@ export default async function SolutionPage({
   // "Eliminar" before leaving.
   requireCurrentConsentUnlessTheirs(member, solution.postedByMe);
   const { repository, whereToUse, editedAt } = solution;
+  const notice = isKeyOf(NOTICES, aviso) ? t(NOTICES[aviso]) : null;
+  // The API sends the browser here with `error=edicion-oculto` when the edit was refused because
+  // the Solution is Hidden, which only its poster reads.
+  const editHidden = solution.hidden && error === "edicion-oculto";
   return (
     <main className="page">
+      {notice !== null && (
+        <p className="form-status" role="status">
+          {notice}
+        </p>
+      )}
+      {editHidden && (
+        <p className="form-status" role="status">
+          {t("editHidden")}
+        </p>
+      )}
       {solution.hidden && (
         <p className="form-status">
           {t.rich("hidden", {

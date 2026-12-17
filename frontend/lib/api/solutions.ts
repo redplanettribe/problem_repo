@@ -117,6 +117,23 @@ export function solutionPath({
   return slug ? `/soluciones/${number}-${slug}` : `/soluciones/${number}`;
 }
 
+// Where a Solution's edit form and the confirmation of its removal post, which the browser itself
+// requests as it does the block's form.
+const EDIT_SOLUTION_PATH =
+  "/api/v1/solutions/{number}/edit" satisfies keyof paths;
+const REMOVE_SOLUTION_PATH =
+  "/api/v1/solutions/{number}/remove" satisfies keyof paths;
+
+/** Where the edit form of the Solution with the public `number` posts. */
+export function saveSolutionEditPath(number: number): string {
+  return EDIT_SOLUTION_PATH.replace("{number}", String(number));
+}
+
+/** Where the confirmation of removing the Solution with the public `number` posts. */
+export function confirmSolutionRemovalPath(number: number): string {
+  return REMOVE_SOLUTION_PATH.replace("{number}", String(number));
+}
+
 /** The address of a Solution's edit page, which hangs from the address of its page. */
 export function solutionEditFormPath(solution: {
   number: number;
@@ -131,6 +148,14 @@ export function solutionRemovalFormPath(solution: {
   slug: string;
 }): string {
   return `${solutionPath(solution)}/eliminar`;
+}
+
+/**
+ * The login page, told to come back to the Solution with the public `number` once logged in: the
+ * destination the API sends a logged-out edit or removal to.
+ */
+export function logInToSolutionPath(number: number): string {
+  return `/entrar?destino=solucion-${number}`;
 }
 
 /**

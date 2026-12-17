@@ -1088,7 +1088,7 @@ frontend/
                            `?repositorio=<address>`, noindex: a sheet with the Problem, the
                            Repository and its licence, from the API's `proposal`, which asks no
                            host, then the form that posts the Solution, a field's error in
-                           place of its hint (_components/solution-form.tsx), or for a
+                           place of its hint (components/solution-form.tsx), or for a
                            Repository that is a Solution already the form that says it addresses
                            this Problem too (_components/existing-solution.tsx); its address
                            answers 308, keeping `repositorio`, and 404 as the Problem's page
@@ -1102,9 +1102,17 @@ frontend/
                            "Editado el" once edited, and the Problems it addresses with their
                            counts of Votes (_components/addressed-problems.tsx), or that they are
                            gone; then its description, how to say that it addresses another, and
-                           the way to report it, with "Editar" and "Eliminar" for its poster; a
-                           Hidden one, which only its poster reads, is noindex, says it was
-                           hidden and links to "Eliminar" alone
+                           the way to report it, with "Editar" and "Eliminar" for its poster;
+                           above the back link, that a Report was received or the changes were
+                           saved; a Hidden one, which only its poster reads, is noindex, says it
+                           was hidden and links to "Eliminar" alone, and says it cannot be
+                           edited when an edit was refused for it
+    soluciones/[address]/reportar/page.tsx  a Solution's Report form, as a Problem's below
+    soluciones/[address]/editar/page.tsx  a Solution's edit page: its Repository as text, which
+                           never changes, and the second step's form filled with the Solution as
+                           stored; its address, and a block, answer as on a Problem's
+    soluciones/[address]/eliminar/page.tsx  the confirmation of removing a Solution, with how many
+                           Problems it addresses; its address answers as a Problem's does
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,
                            noindex; its address answers 308 and 404 as the Problem's page does,
                            and 404 for a Hidden one
@@ -1123,8 +1131,8 @@ frontend/
                            "Sí, eliminar", a plain form posted to the API, noindex; it answers
                            as the Problem's confirmation page does, and a key that is not one
                            of the Problem's Images gets the 404 page
-    problemas/[address]/eliminar/page.tsx  the confirmation page: the Problem's title, its count
-                           of Votes and "Sí, eliminar", a plain form posted to the API, noindex;
+    problemas/[address]/eliminar/page.tsx  the confirmation page: the Problem's title, its counts
+                           of Votes and of Solutions and "Sí, eliminar", a plain form posted to the API, noindex;
                            its address answers 308 and 404 as the Problem's page does, nobody
                            logged in is sent to the login page and anyone but its poster gets
                            the 404 page, while its poster may open it Hidden, Blocked or on an
@@ -1190,6 +1198,12 @@ frontend/
                            posting-limits.tsx, the sentence that a Blocked Member may not post
                            and a limit's wait in words, for /publicar and the block that
                            proposes a Solution;
+                           report-form.tsx, the Report form of a Problem or a Solution;
+                           removal-confirmation.tsx, the page that confirms removing either;
+                           editing-blocked.tsx, what a Blocked Member reads in place of the edit
+                           form of either; solution-form.tsx, the three fields of a Solution,
+                           which the second step of proposing posts one with and the edit page
+                           edits one with;
                            problem-list.tsx, the cards of the
                            home list, of a Public page and of /buscar, which carry the id `problema-<number>`
                            a Vote's 303 returns to; posted-by.tsx, who a Problem or a Solution
@@ -1243,7 +1257,9 @@ frontend/
                            and repositoryUrl(), the whole of it; and
                            solutionPath(), the one function that builds a Solution's address,
                            with solutionEditFormPath() and solutionRemovalFormPath(), those below
-                           it; readSolution(), one in full; and readSolutionSitemap()
+                           it, saveSolutionEditPath() and confirmSolutionRemovalPath(), where
+                           their forms post, and logInToSolutionPath(), the login page that
+                           lands back on it; readSolution(), one in full; and readSolutionSitemap()
       images.ts            the Images API module: largeImagePath() and smallImagePath(), the
                            addresses of an Image's 1600 px and 400 px files, which the browser
                            fetches with its own cookies; addImagePath(), where the form that
@@ -1253,8 +1269,8 @@ frontend/
                            domain's limits the form shows; the ProblemImage and ImageAdding
                            types
       reports.ts           the Reports API module: sendReportPath(), where the Report form posts,
-                           reportFormPath(), the form's address below the Problem's, and
-                           solutionReportFormPath(), the one below a Solution's
+                           and reportFormPath(), the form's address below the Problem's;
+                           sendSolutionReportPath() and solutionReportFormPath(), a Solution's
       votes.ts             the Votes API module: castVotePath() and withdrawVotePath(), where
                            the pill posts, and VotedFrom, the places its `desde` names
       members.ts           the Members API module: currentMember(), cached for the request being
@@ -1323,7 +1339,7 @@ frontend/
 | A frontend helper with no UI | `frontend/lib/` |
 | A page, layout or error boundary | `frontend/app/<route>/` |
 | A page's own Open Graph fields | Its `generateMetadata`, spreading `siteOpenGraph()` of `frontend/lib/open-graph.ts` first: a page's `openGraph` replaces the layout's, so without it the link previews with no image |
-| A page that renders for a logged-in **Member** | It asks who is logged in with `currentMemberWithCurrentConsent()` of `frontend/lib/consent.ts`, not `currentMember()`, so a **Member** whose consent is to an older **Privacy notice** is sent to the re-consent page. Only that page, the Privacy notice, the leave confirmation and a **Problem's** removal confirmation show to such a Member, and `requireCurrentConsentUnlessTheirs()` also lets them read their own **Public page** and the page of a **Problem** or a **Solution** they posted, the way from the leave confirmation to "Eliminar", and the home list lets them read the notice that a removal worked (`?aviso=problema-eliminado`), its only other path still sending them to re-consent; the header, and a page that sends every logged-in Member elsewhere, as the login pages do, still ask `currentMember()` |
+| A page that renders for a logged-in **Member** | It asks who is logged in with `currentMemberWithCurrentConsent()` of `frontend/lib/consent.ts`, not `currentMember()`, so a **Member** whose consent is to an older **Privacy notice** is sent to the re-consent page. Only that page, the Privacy notice, the leave confirmation and the removal confirmation of a **Problem** or a **Solution** show to such a Member, and `requireCurrentConsentUnlessTheirs()` also lets them read their own **Public page** and the page of a **Problem** or a **Solution** they posted, the way from the leave confirmation to "Eliminar", and the home list lets them read the notice that a removal worked (`?aviso=problema-eliminado` or `?aviso=solucion-eliminada`), its only other path still sending them to re-consent; the header, and a page that sends every logged-in Member elsewhere, as the login pages do, still ask `currentMember()` |
 | A component only one route's files import (the root route's are `app/layout.tsx`, `app/page.tsx` and the error boundaries) | `frontend/app/<route>/_components/` |
 | A component the files of several routes import | `frontend/components/` |
 | User-facing copy | `frontend/messages/es.json`, in Spanish; the email that carries a **Login code** is written by the adapter that sends it (`login_email.rs`) |
@@ -1428,7 +1444,7 @@ A failed call throws, so the error page renders rather than an empty list.
 `app/miembros/[username]/page.tsx` reads one page of a **Member's** **Public page** through `readPublicPage()`, which answers null for the API's `404` only, and hands its items to the same cards; whether the notice explains "Oculto" comes from the read's `anyHidden`, which is true only to the **Member** themselves while any of their **Problems** is **Hidden**, whatever page is read.
 `app/buscar/page.tsx` reads one page of a search through `searchProblems()`, which reads `GET /api/v1/problems/search`, and hands its items, exact matches or similar **Problems**, to the same cards; any failure throws, a search that ran out of time included.
 `/perfil` and the leave confirmation count the **Member's** **Problems** through `countOwnProblems()`, the total of the same read asked as its own **Member**, **Hidden** ones included, so the three numbers cannot disagree; any failure throws.
-`readSolution()` and `solutionAt()` of `lib/solution-address.ts` do the same for a **Solution's** page.
+`readSolution()` and `solutionAt()` of `lib/solution-address.ts` do the same for a **Solution's** page, its Report form, its edit page and its removal confirmation.
 `app/sitemap.ts` lists every visible **Problem's** address through `readProblemSitemap()`, which reads `GET /api/v1/problems/sitemap`, and `problemPath()`, every visible **Solution's** through `readSolutionSitemap()`, which reads `GET /api/v1/solutions/sitemap`, and `solutionPath()`, and the list of each **Category** that holds a **Problem** through `narrowedListPath()`; a failed read fails the sitemap rather than answering a short one.
 
 ## The write path

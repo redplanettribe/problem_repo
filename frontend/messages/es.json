@@ -29,7 +29,8 @@
       "welcome": "Ya eres Miembro. Te damos la bienvenida, {username}.",
       "alreadyMember": "Ya tenías el nombre de usuario {username}; entraste con ese.",
       "left": "Dejaste el sitio. Borramos tu nombre de usuario y tu correo. Puedes volver cuando quieras, con un nombre nuevo.",
-      "removed": "Tu problema fue eliminado."
+      "problemRemoved": "Tu problema fue eliminado.",
+      "solutionRemoved": "Tu Solución fue eliminada."
     }
   },
   "Problem": {
@@ -119,6 +120,13 @@
       "licence": "Licencia",
       "noLicence": "No detectada"
     },
+    "cancel": "Cancelar",
+    "existing": {
+      "heading": "Ya es una Solución del sitio",
+      "submit": "Enlazar con este Problema"
+    }
+  },
+  "SolutionForm": {
     "fields": {
       "name": {
         "label": "Nombre",
@@ -126,22 +134,17 @@
       },
       "description": {
         "label": "Descripción",
-        "hint": "Qué hace y cómo atiende este Problema. Máximo 5000 caracteres."
+        "hint": "{purpose, select, edit {Qué hace y cómo atiende los Problemas con los que está enlazada.} other {Qué hace y cómo atiende este Problema.}} Máximo 5000 caracteres."
       },
       "whereToUse": {
         "label": "Dónde usarla <optional>(opcional)</optional>"
       }
     },
     "submit": "Publicar la Solución",
-    "cancel": "Cancelar",
-    "existing": {
-      "heading": "Ya es una Solución del sitio",
-      "submit": "Enlazar con este Problema"
-    },
     "errors": {
       "blankName": "Escribe el nombre de la Solución.",
       "nameTooLong": "El nombre tiene más de 120 caracteres.",
-      "blankDescription": "Cuenta qué hace y cómo atiende este Problema.",
+      "blankDescription": "{purpose, select, edit {Cuenta qué hace y cómo atiende los Problemas con los que está enlazada.} other {Cuenta qué hace y cómo atiende este Problema.}}",
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "whereToUse": {
         "spaces": "La dirección no puede tener espacios.",
@@ -155,6 +158,9 @@
   },
   "SolutionPage": {
     "back": "← Problemas",
+    "reported": "Gracias. Recibimos tu reporte.",
+    "edited": "Tus cambios fueron guardados.",
+    "editHidden": "Una Solución oculta no se puede editar.",
     "hidden": "Esta Solución fue ocultada por el equipo del sitio. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "facts": {
       "repository": "Repositorio",
@@ -174,11 +180,11 @@
   },
   "ReportPage": {
     "title": "Reportar «{title}»",
-    "reasonLegend": "¿Por qué lo reportas?",
+    "reasonLegend": "{post, select, Solution {¿Por qué la reportas?} other {¿Por qué lo reportas?}}",
     "reasons": {
       "personalData": "Contiene datos personales míos o de otra persona",
       "spam": "Es spam o publicidad",
-      "offensiveOrIllegal": "Es ofensivo o ilegal",
+      "offensiveOrIllegal": "{post, select, Solution {Es ofensiva o ilegal} other {Es ofensivo o ilegal}}",
       "other": "Otro"
     },
     "textLabel": "Cuéntanos más (opcional)",
@@ -292,9 +298,16 @@
       "blockLifted": "Tu acceso para editar estaba bloqueado, pero ya no lo está: ahora puedes guardar tus cambios."
     }
   },
+  "SolutionEditPage": {
+    "title": "Editar tu Solución",
+    "repository": "Repositorio",
+    "repositoryFixed": "El repositorio no se puede cambiar. Si no es el correcto, elimina la Solución y publícala de nuevo.",
+    "back": "Volver a la Solución"
+  },
   "RemovalPage": {
     "title": "Eliminar «{title}»",
-    "question": "¿Eliminar este problema? {votes, plural, =0 {} one {Tiene # voto. } other {Tiene # votos. }}No se puede deshacer.",
+    "problemQuestion": "¿Eliminar este problema? {votes, plural, =0 {{solutions, plural, =0 {} one {Tiene # solución propuesta. } other {Tiene # soluciones propuestas. }}} other {Tiene {votes, plural, one {# voto} other {# votos}}{solutions, plural, =0 {} one { y # solución propuesta} other { y # soluciones propuestas}}. }}No se puede deshacer.",
+    "solutionQuestion": "¿Eliminar esta Solución? {problems, plural, =0 {} one {Está enlazada con # problema. } other {Está enlazada con # problemas. }}No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
   },

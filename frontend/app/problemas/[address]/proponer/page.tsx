@@ -4,20 +4,22 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
 import { RepositoryLink } from "@/components/repository-link";
+import { SolutionForm } from "@/components/solution-form";
 import { type Problem, problemPath } from "@/lib/api/problems";
 import {
   logInToProposePath,
+  postSolutionPath,
   type ProposedSolution,
   proposalPath,
   proposingBlockPath,
   readProblemSolutions,
   readProposal,
   type Repository,
+  repositoryUrl,
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { problemAt } from "@/lib/problem-address";
 import { ExistingSolution } from "./_components/existing-solution";
-import { SolutionForm } from "./_components/solution-form";
 
 type Step = {
   problem: Problem;
@@ -125,8 +127,10 @@ export default async function ProposalPage({
       </dl>
       {solution === null ? (
         <SolutionForm
-          problem={problem}
-          repository={repository}
+          purpose="post"
+          action={postSolutionPath(problem.number)}
+          cancelHref={problemPath(problem)}
+          repositoryUrl={repositoryUrl(repository)}
           error={query.error}
         />
       ) : (

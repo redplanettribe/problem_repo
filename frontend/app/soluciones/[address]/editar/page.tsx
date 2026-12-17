@@ -1,0 +1,115 @@
+import type { Metadata } from "next";
+import { notFound, redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
+import { EditingBlocked } from "@/components/editing-blocked";
+import { BLOCKED, FormRefused } from "@/components/problem-form/form-refused";
+import { isSolutionFieldError, SolutionForm } from "@/components/solution-form";
+import { readPostingState } from "@/lib/api/problems";
+import {
+  logInToSolutionPath,
+  repositoryAddress,
+  saveSolutionEditPath,
+  solutionEditFormPath,
+  solutionPath,
+} from "@/lib/api/solutions";
+import { currentMemberWithCurrentConsent } from "@/lib/consent";
+import { solutionAt } from "@/lib/solution-address";
+
+// The Solution an edit page is for, by the rules of a Problem's: only the Member who posted it,
+// and never once it is Hidden, so a Hidden one, and anyone else's, is the 404 page. Nobody logged
+// in is sent to log in and come back to the Solution, whose page then shows "Editar" if it is
+// theirs.
+async function editableAt(segment: string) {
+  const [solution, member] = await Promise.all([
+    solutionAt(segment, solutionEditFormPath),
+    currentMemberWithCurrentConsent(),
+  ]);
+  if (!member) redirect(logInToSolutionPath(solution.number));
+  if (!solution.postedByMe || solution.hidden) notFound();
+  return solution;
+}
+
+export async function generateMetadata({
+  params,
+}: PageProps<"/soluciones/[address]/editar">): Promise<Metadata> {
+  const { address } = await params;
+  const [, t] = await Promise.all([
+    editableAt(address),
+    getTranslations("SolutionEditPage"),
+  ]);
+  return {
+    title: t("title"),
+    // A form behind a login, not content: the Solution's own page is the one to find.
+    robots: { index: false, follow: false },
+  };
+}
+
+// The edit page of a Solution, at its address followed by /editar, which answers 308 and 404 by
+// the same rules as the Solution's page: the Repository as text, since it never changes, and the
+// form of the second step of proposing filled with the Solution as stored. A block replaces the
+// form with why, and a refusal comes back here as an outcome code in the query string, over the
+// text as stored, as a Problem's edit page does.
+export default async function SolutionEditPage({
+  params,
+  searchParams,
+}: PageProps<"/soluciones/[address]/editar">) {
+  const { address } = await params;
+  // Who may see the page first: the posting state answers only a logged-in Member.
+  const solution = await editableAt(address);
+  const [state, { error }, t, tEdit] = await Promise.all([
+    // Of posting a Problem, but a block is of the Member and not of a kind of post. An edit fills
+    // no posting cap, so a cap in it leaves the form here.
+    readPostingState(),
+    searchParams,
+    getTranslations("SolutionEditPage"),
+    getTranslations("EditPage"),
+  ]);
+  const blockLifted = error === BLOCKED;
+  const refused = blockLifted || isSolutionFieldError(error);
+  const page = solutionPath(solution);
+
+  return (
+    <main className="page">
+      <header className="page-header">
+        <h1>{t("title")}</h1>
+      </header>
+      {state.refusal === "blocked" ? (
+        <EditingBlocked
+          refused={refused}
+          back={{ href: page, label: t("back") }}
+        />
+      ) : (
+        <>
+          {/* Which rule a field breaks is said under the field. */}
+          {refused && (
+            <FormRefused
+              purpose="edit"
+              reason={blockLifted ? tEdit("refused.blockLifted") : undefined}
+              aboveForm
+            />
+          )}
+          <dl className="fact-sheet">
+            <dt>{t("repository")}</dt>
+            <dd>
+              <span className="repository-link">
+                {repositoryAddress(solution.repository)}
+              </span>
+              <p className="form-hint">{t("repositoryFixed")}</p>
+            </dd>
+          </dl>
+          <SolutionForm
+            purpose="edit"
+            action={saveSolutionEditPath(solution.number)}
+            cancelHref={page}
+            values={{
+              name: solution.name,
+              description: solution.description,
+              whereToUse: solution.whereToUse ?? "",
+            }}
+            error={error}
+          />
+        </>
+      )}
+    </main>
+  );
+}

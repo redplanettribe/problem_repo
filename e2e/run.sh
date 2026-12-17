@@ -40,10 +40,16 @@
 # Repository as a Solution for the seed's Problem 5, says that it addresses 6 too and undoes that,
 # which leaves the block closed to them for a minute, so it is not the one who spends checks; the run
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
-# an earlier run on the same stack left it.
+# an earlier run that failed on the same stack left it.
 #
 # A Solution's page is read from the seed's Solutions, logged out, and from the one the run posts,
-# which its Problem links to, as its poster and as another Member.
+# which its Problem links to, as its poster and as another Member. Its poster edits that one, and
+# removes it from its confirmation page near the end, Blocked and on an older consent. The
+# confirmations that count more are read as vecina, of her sample posts, and never pressed.
+#
+# Nobody logged in reports that Solution and the run's Problem. One client may send three Reports an
+# hour, so a run starts by forgetting, in the `prod-db` container, which client sent the earlier
+# ones, as the hourly cleanup does after a day.
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
@@ -92,6 +98,10 @@ fi
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "DELETE FROM sent_login_codes WHERE address = 'vecina@example.test'" ||
     fail "forgetting the Login codes sent to vecina failed in the prod-db container"
+
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "UPDATE reports SET client = NULL WHERE client IS NOT NULL" ||
+    fail "forgetting the client of the Reports already sent failed in the prod-db container"
 
 # A search carries the words searched in its query string, so both request logs record the path
 # alone, for every route (spec #268). The request id, unique to the run, picks this request's
@@ -563,6 +573,36 @@ expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
 look_within '<p class="post-actions">' '</p>' "line of links at the foot"
 expect_page "<a href=\"${HIDDEN_SOLUTION}/eliminar\">Eliminar</a>" '"Eliminar"'
 [[ "${E2E_BODY}" != *'>Editar</a>'* && "${E2E_BODY}" != *'Reportar'* ]] || fail "${HIDDEN_SOLUTION}, Hidden, offers an edit or a Report"
+pass
+
+# The page at $1 confirms a removal with the question $2, and offers the way back to the post.
+expect_removal_question() {
+    open_page "$1"
+    [[ "${E2E_PAGE}" == "$1" ]] || fail "$1 led to ${E2E_PAGE}"
+    expect_page "<p>$2</p>" "question \"$2\""
+    expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+    expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+    expect_page "<a href=\"${1%/eliminar}\">Cancelar</a>" "\"Cancelar\" leading to ${1%/eliminar}"
+}
+
+check "a Hidden Solution's edit page and Report form answer its poster 404, and its confirmation page opens"
+for page in editar reportar; do
+    request GET "${HIDDEN_SOLUTION}/${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${HIDDEN_SOLUTION}/${page} answered its poster ${E2E_STATUS}, not 404"
+done
+expect_removal_question "${HIDDEN_SOLUTION}/eliminar" "¿Eliminar esta Solución? Está enlazada con 1 problema. No se puede deshacer."
+pass
+
+check "an edit refused since the Solution was Hidden is told on its page"
+open_page "${HIDDEN_SOLUTION}?error=edicion-oculto"
+expect_page 'role="status">Una Solución oculta no se puede editar.</p>' 'sentence that it cannot be edited'
+pass
+
+check "the confirmation of removing a Solution counts the Problems it addresses, and that of a Problem its Votes and the Solutions proposed for it"
+expect_removal_question /soluciones/2-buses-en-vivo/eliminar "¿Eliminar esta Solución? Está enlazada con 2 problemas. No se puede deshacer."
+expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
+expect_removal_question "${SOLUTIONS_PROBLEM}/eliminar" \
+    "¿Eliminar este problema? Tiene ${first_votes} votos y 3 soluciones propuestas. No se puede deshacer."
 E2E_COOKIES=()
 pass
 
@@ -1679,6 +1719,108 @@ expect_page 'Espera un minuto antes de ' "sentence of the limit"
 expect_no_proposing_field "a Member who reached both limits"
 pass
 
+check "its poster follows \"Editar\" from the Solution to the fields as stored, and the Repository as text with no field for it"
+solution_number="${solution_page#/soluciones/}"
+solution_number="${solution_number%%-*}"
+open_page "${solution_page}"
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" =~ \<a\ href=\"([^\"]*)\"\>Editar\</a\> ]] || fail "${solution_page} shows its poster no \"Editar\""
+open_page "${BASH_REMATCH[1]}"
+[[ "${E2E_PAGE}" == "${solution_page}/editar" ]] || fail "\"Editar\" leads to ${E2E_PAGE}"
+expect_page '<h1>Editar tu Solución</h1>' 'heading "Editar tu Solución"'
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page "<dt>Repositorio</dt><dd><span class=\"repository-link\">${NEW_REPOSITORY}</span><p class=\"form-hint\">El repositorio no se puede cambiar. Si no es el correcto, elimina la Solución y publícala de nuevo.</p></dd>" \
+    "the Repository as text with the sentence"
+expect_page "<a href=\"${solution_page}\">Cancelar</a>" '"Cancelar" back to the Solution'
+read_form name
+! form_has repository || fail "${E2E_PAGE} has a field for the Repository"
+expect_field name "${solution_name}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_field where_to_use "https://farmacias.example.org"
+pass
+
+check "an edit with no name comes back to the edit page, which says it under the field, over the text as stored"
+fill name " "
+press
+expect_location "^${solution_page}/editar\\?error=nombre\$"
+follow
+expect_error_under name "Escribe el nombre de la Solución."
+expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
+expect_page "El formulario muestra el texto guardado." "line that the form holds the text as stored"
+expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+read_form name
+expect_field name "${solution_name}"
+pass
+
+check "its poster saves a new name and lands on the Solution's new address, which shows it with \"Editado el\""
+solution_name="Farmacias abiertas ${run}"
+fill name "${solution_name}"
+press
+expect_location "^/soluciones/${solution_number}-farmacias-abiertas-${run}\\?aviso=editado\$"
+old_page="${solution_page}"
+solution_page="${E2E_LOCATION%%\?*}"
+follow
+expect_notice "Tus cambios fueron guardados."
+expect_page "<h1>${solution_name}</h1>" "<h1> with the new name"
+expect_fact Publicada 'Editado el <time dateTime="'
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+request GET "${old_page}/editar"
+[[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${solution_page}/editar" ]] ||
+    fail "${old_page}/editar answered ${E2E_STATUS} to \"${E2E_LOCATION}\""
+pass
+
+check "a press of the Solution's edit form left open after the session ended, and its edit and confirmation pages, lead nobody to /entrar?destino=solucion-${solution_number}"
+open_page "${solution_page}/editar"
+read_form name
+press_without_cookies
+expect_location "^/entrar\\?destino=solucion-${solution_number}\$"
+put_session_aside
+for page in editar eliminar; do
+    request GET "${solution_page}/${page}"
+    [[ "${E2E_STATUS}" == 30[78] && "$(location_path "${E2E_LOCATION}")" == "/entrar?destino=solucion-${solution_number}" ]] ||
+        fail "${solution_page}/${page} answered nobody ${E2E_STATUS} to ${E2E_LOCATION}"
+done
+pass
+
+check "another Member's request for the Solution's edit and confirmation pages answers 404"
+browse_as other
+for page in editar eliminar; do
+    request GET "${solution_page}/${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${solution_page}/${page} answered another Member ${E2E_STATUS}, not 404"
+done
+pass
+
+# Reports the post at $1 as nobody, from the link $2 at its foot: the form asks $3, comes back when
+# no reason is picked, and is thanked for on the post's page once one is.
+expect_report_taken() {
+    open_page "$1"
+    look_within "${ACTIONS[@]}"
+    expect_page "<a href=\"$1/reportar\">$2</a>" "\"$2\""
+    open_page "$1/reportar"
+    [[ "${E2E_PAGE}" == "$1/reportar" ]] || fail "$1/reportar led to ${E2E_PAGE}"
+    expect_page "<legend>$3</legend>" "question \"$3\""
+    expect_page "<a href=\"$1\">Cancelar</a>" "\"Cancelar\" back to $1"
+    read_form reason
+    press
+    expect_location "^$1/reportar\\?error=motivo\$"
+    follow
+    expect_page 'role="alert">Elige un motivo.</p>' 'sentence "Elige un motivo."'
+    read_form reason
+    pick reason spam
+    fill text "Una prueba automática del sitio."
+    press
+    expect_location "^$1\\?aviso=reporte\$"
+    follow
+    expect_notice "Gracias. Recibimos tu reporte."
+}
+
+check "nobody logged in reports a Problem, and then a Solution, which is answered the same"
+E2E_COOKIES=()
+expect_report_taken "${problem}" "Reportar este Problema" "¿Por qué lo reportas?"
+expect_report_taken "${solution_page}" "Reportar esta Solución" "¿Por qué la reportas?"
+take_session_back
+pass
+
 # Narrows the page fetched last to the card of the Problem this run posted, and checks its pill
 # is in the state $1 names, "Votar" or "Quitar mi voto", with the accessible name $2.
 expect_pill() {
@@ -1814,6 +1956,11 @@ check "a Blocked Member's edit page shows the block in place of the form"
 open_page "${edit_page}"
 expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está bloqueado." "notice that editing is blocked"
 [[ "${E2E_BODY}" != *'name="title"'* ]] || fail "${edit_page} shows a Blocked Member the form"
+open_page "${solution_page}/editar?error=bloqueado"
+expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
+expect_page "<p>No puedes editar: tu acceso para publicar, votar y editar está bloqueado." "notice that editing is blocked"
+expect_page "<a href=\"${solution_page}\">Volver a la Solución</a>" 'link back to the Solution'
+[[ "${E2E_BODY}" != *'name="where_to_use"'* ]] || fail "${solution_page}/editar shows a Blocked Member the form"
 pass
 
 check "a Blocked Member's /perfil shows the block in place of the file control, and \"Quitar la foto\" still removes the Avatar"
@@ -1997,6 +2144,35 @@ for page in / "/?aviso=bienvenida"; do
     open_page "${page}"
     [[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${page} sent a Member on an older consent to ${E2E_PAGE}"
 done
+pass
+
+check "its Blocked poster, on an older consent, reaches the Solution's confirmation page but not its edit page"
+open_page "${solution_page}/editar"
+[[ "${E2E_PAGE}" == /privacidad/aceptar ]] || fail "${solution_page}/editar sent a Member on an older consent to ${E2E_PAGE}"
+open_page "${solution_page}"
+[[ "${E2E_PAGE}" == "${solution_page}" ]] || fail "${solution_page} sent its poster, on an older consent, to ${E2E_PAGE}"
+look_within "${ACTIONS[@]}"
+expect_page "<a href=\"${solution_page}/eliminar\">Eliminar</a>" '"Eliminar"'
+expect_removal_question "${solution_page}/eliminar" "¿Eliminar esta Solución? Está enlazada con 1 problema. No se puede deshacer."
+expect_page "<h1>${solution_name}</h1>" "<h1> with the Solution's name"
+pass
+
+check "they press \"Sí, eliminar\" and land on the list, which says so, and the Solution is gone from its Problem"
+look_within '<form class="form" action="/api/v1/solutions/' '</form>' "confirmation form"
+read_form
+press_without_cookies
+expect_location "^/entrar\\?destino=solucion-${solution_number}\$"
+press
+expect_location "^/\\?aviso=solucion-eliminada\$"
+follow
+[[ "${E2E_PAGE}" == "/?aviso=solucion-eliminada" ]] || fail "the removal sent a Member on an older consent on to ${E2E_PAGE}"
+expect_page 'role="status">Tu Solución fue eliminada.</p>' 'notice "Tu Solución fue eliminada."'
+request GET "${solution_page}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${solution_page}, removed, answered ${E2E_STATUS}, not 404"
+put_session_aside
+open_page "${first_problem}"
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${first_problem} still lists the Solution"
+take_session_back
 pass
 
 check "its Blocked poster, on an older consent, presses \"Sí, eliminar\" on the Hidden Problem and lands on the list, which says so and no longer has it"

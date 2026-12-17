@@ -1,15 +1,10 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { type Problem, problemPath } from "@/lib/api/problems";
-import {
-  postSolutionPath,
-  type Repository,
-  repositoryUrl,
-} from "@/lib/api/solutions";
 import { isKeyOf } from "@/lib/is-key-of";
+import { type FormPurpose, formCopy } from "./problem-form/form-refused";
 
-// The codes the API sends a refused post back with, one for each rule a field breaks, and the
+// The codes the API sends a refused post or edit back with, one for each rule a field breaks, and the
 // field it is about. Any other code shows nothing.
 const ERRORS = {
   nombre: { copy: "errors.blankName", field: "name" },
@@ -35,44 +30,60 @@ const ERRORS = {
 
 type Field = (typeof ERRORS)[keyof typeof ERRORS]["field"];
 
-// The form that posts a Solution: a plain one the browser itself posts to the Rust API, which
-// answers 303 to the Problem's page or back here with why, so it works without JavaScript.
-// `required` and `maxLength` let the browser stop a blank or long answer first, as the posting
-// form does. A refused form comes back empty but for the Repository, which is the checked address
-// and not a field to type in: nothing typed travels in the URL, so a line says how to recover it.
+/** Whether a code of the query string names a rule a field broke, which the form says under it. */
+export function isSolutionFieldError(code: unknown): boolean {
+  return isKeyOf(ERRORS, code);
+}
+
+/** What the three fields open with: empty to post, the Solution as stored to edit it. */
+export type SolutionFormValues = {
+  name: string;
+  description: string;
+  whereToUse: string;
+};
+
+const EMPTY: SolutionFormValues = { name: "", description: "", whereToUse: "" };
+
+// The form that posts a Solution, in the second step of proposing one, or edits it: a plain one
+// the browser itself posts to the Rust API at `action`, which answers 303 to a page of the site or
+// back here with why, so it works without JavaScript. `required` and `maxLength` let the browser
+// stop a blank or long answer first, as the posting form does. A refused form comes back with what
+// it opened with, since nothing typed travels in the URL: posting, a line here says how to recover
+// it; the edit page says so itself, above the form. `repositoryUrl` is the checked address a post
+// sends, which is not a field to type in; an edit sends none, as the Repository never changes.
 export async function SolutionForm({
-  problem,
-  repository,
+  purpose,
+  action,
+  cancelHref,
+  repositoryUrl,
+  values = EMPTY,
   error: code,
 }: {
-  problem: Problem;
-  repository: Repository;
+  purpose: FormPurpose;
+  action: string;
+  cancelHref: string;
+  repositoryUrl?: string;
+  values?: SolutionFormValues;
   error: string | string[] | undefined;
 }) {
-  const [t, tPosting] = await Promise.all([
-    getTranslations("ProposalPage"),
-    getTranslations("PostingPage"),
+  const [t, copy] = await Promise.all([
+    getTranslations("SolutionForm"),
+    formCopy(purpose),
   ]);
   const refused = isKeyOf(ERRORS, code) ? ERRORS[code] : undefined;
   const errorOn = (field: Field) =>
-    refused?.field === field ? t(refused.copy) : null;
+    refused?.field === field ? t(refused.copy, { purpose }) : null;
   const nameError = errorOn("name");
   const descriptionError = errorOn("description");
   const whereToUseError = errorOn("whereToUse");
 
   return (
-    <form
-      className="proposal-form"
-      method="post"
-      action={postSolutionPath(problem.number)}
-    >
-      <input
-        type="hidden"
-        name="repository"
-        value={repositoryUrl(repository)}
-      />
-      {refused && (
-        <p className="proposal-recover">{tPosting("refused.recover")}</p>
+    <form className="proposal-form" method="post" action={action}>
+      {repositoryUrl !== undefined && (
+        <input type="hidden" name="repository" value={repositoryUrl} />
+      )}
+      {purpose === "post" && refused && (
+        <p className="proposal-recover">{copy.recover}</p>
       )}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
@@ -81,6 +92,7 @@ export async function SolutionForm({
           name="name"
           required
           maxLength={120}
+          defaultValue={values.name}
           aria-invalid={nameError !== null ? true : undefined}
           aria-describedby="solution-name-note"
         />
@@ -100,13 +112,14 @@ export async function SolutionForm({
           required
           maxLength={5000}
           rows={8}
+          defaultValue={values.description}
           aria-invalid={descriptionError !== null ? true : undefined}
           aria-describedby="solution-description-note"
         />
         <FieldNote
           id="solution-description-note"
           error={descriptionError}
-          hint={t("fields.description.hint")}
+          hint={t("fields.description.hint", { purpose })}
         />
       </div>
       <label htmlFor="solution-where-to-use">
@@ -128,6 +141,7 @@ export async function SolutionForm({
           spellCheck={false}
           placeholder="https://"
           maxLength={200}
+          defaultValue={values.whereToUse}
           aria-invalid={whereToUseError !== null ? true : undefined}
           aria-describedby={
             whereToUseError !== null ? "solution-where-to-use-note" : undefined
@@ -137,9 +151,9 @@ export async function SolutionForm({
       </div>
       <div className="proposal-actions">
         <button type="submit" className="button">
-          {t("submit")}
+          {purpose === "post" ? t("submit") : copy.submit}
         </button>
-        <Link href={problemPath(problem)}>{t("cancel")}</Link>
+        <Link href={cancelHref}>{copy.cancel}</Link>
       </div>
     </form>
   );

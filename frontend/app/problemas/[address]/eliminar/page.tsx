@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { RemovalConfirmation } from "@/components/removal-confirmation";
 import { currentMember } from "@/lib/api/members";
 import {
   confirmRemovalPath,
@@ -46,9 +46,8 @@ export async function generateMetadata({
 }
 
 // The confirmation page of removing a Problem, at its address followed by /eliminar, which
-// answers 308 and 404 by the same rules as the Problem's page: its title, how many Votes go with
-// it, and that removing cannot be undone, so a stray click removes nothing. Opening it changes
-// nothing; "Sí, eliminar" does, and "Cancelar" goes back to the Problem.
+// answers 308 and 404 by the same rules as the Problem's page. It says how many Votes go with the
+// Problem and how many Solutions were proposed for it, which stay on the site.
 export default async function RemovalPage({
   params,
 }: PageProps<"/problemas/[address]/eliminar">) {
@@ -59,24 +58,14 @@ export default async function RemovalPage({
   ]);
 
   return (
-    <main className="page">
-      <header className="page-header">
-        <h1>{problem.title}</h1>
-        <p>{t("question", { votes: problem.votes })}</p>
-      </header>
-      {/* A plain form the browser itself posts to the Rust API, which erases the Problem and
-          answers 303 to the list; it works without JavaScript. A second press answers the
-          same. */}
-      <form
-        className="form"
-        method="post"
-        action={confirmRemovalPath(problem.number)}
-      >
-        <button type="submit">{t("confirm")}</button>
-      </form>
-      <div className="form-links">
-        <Link href={problemPath(problem)}>{t("cancel")}</Link>
-      </div>
-    </main>
+    <RemovalConfirmation
+      heading={problem.title}
+      question={t("problemQuestion", {
+        votes: problem.votes,
+        solutions: problem.solutionCount,
+      })}
+      action={confirmRemovalPath(problem.number)}
+      cancelHref={problemPath(problem)}
+    />
   );
 }

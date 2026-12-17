@@ -1,12 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
-import {
-  FormRefused,
-  wasRefused,
-} from "@/components/problem-form/form-refused";
+import { EditingBlocked } from "@/components/editing-blocked";
+import { wasRefused } from "@/components/problem-form/form-refused";
 import { PostingGuidance } from "@/components/problem-form/posting-guidance";
 import { ProblemForm } from "@/components/problem-form/problem-form";
 import {
@@ -17,7 +13,6 @@ import {
   saveEditPath,
 } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
-import { OPERATOR_EMAIL } from "@/lib/operator";
 import { problemAt } from "@/lib/problem-address";
 
 // The Problem an edit page is for, and the Member editing it: only the Member who posted it,
@@ -80,26 +75,10 @@ export default async function EditPage({
       <div className="posting-columns">
         <div>
           {blocked ? (
-            <>
-              {/* An edit refused on its way here may have lost a text; a page merely
-                  requested had none. */}
-              {wasRefused("edit", query.error) && (
-                <FormRefused purpose="edit" />
-              )}
-              <div className="posting-summary" role="status">
-                <p>
-                  {t.rich("blocked", {
-                    email: OPERATOR_EMAIL,
-                    contact: (chunks: ReactNode) => (
-                      <a href={`mailto:${OPERATOR_EMAIL}`}>{chunks}</a>
-                    ),
-                  })}
-                </p>
-                <p>
-                  <Link href={problemPath(problem)}>{t("back")}</Link>
-                </p>
-              </div>
-            </>
+            <EditingBlocked
+              refused={wasRefused("edit", query.error)}
+              back={{ href: problemPath(problem), label: t("back") }}
+            />
           ) : (
             <ProblemForm
               purpose="edit"

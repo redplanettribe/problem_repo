@@ -31,11 +31,11 @@ E2E_PAGE=""
 
 # The form `read_form` found: where it goes, `post` or `get` as its method says, whether its
 # enctype is `multipart/form-data` (`multipart`) or the default (`urlencoded`), and its fields in
-# order. A field's kind is `checkbox` for a box, which is sent only when ticked, `hidden` for a
+# order. A field's kind is `checkbox` for a box and `radio` for one of the choices that share a
+# name, which are sent only when ticked, `hidden` for a
 # value the page sets and a person cannot change, `file` for a file control, whose value is the
 # path of the file `attach` chose and its type, and `value` for anything a person types into.
-# <select> and radio buttons are not read yet: the first form that has one teaches read_fields
-# about it.
+# <select> is not read yet: the first form that has one teaches read_fields about it.
 E2E_FORM_ACTION=""
 E2E_FORM_METHOD=""
 E2E_FORM_ENCODING=""
@@ -256,13 +256,13 @@ read_fields() {
                 hidden) kind=hidden ;;
                 # No file is chosen until `attach` chooses one.
                 file) kind="file" ;;
-                radio) fail "the form has a ${type} field, ${name}, which read_form cannot press yet" ;;
+                radio) kind=radio ;;
             esac
         fi
         E2E_FORM_NAMES+=("${name}")
         E2E_FORM_VALUES+=("${value}")
         E2E_FORM_KINDS+=("${kind}")
-        if [[ "${kind}" == checkbox ]] && has_attribute "${tag}" checked; then
+        if [[ "${kind}" == checkbox || "${kind}" == radio ]] && has_attribute "${tag}" checked; then
             E2E_FORM_TICKED+=(yes)
         else
             E2E_FORM_TICKED+=(no)
@@ -326,6 +326,21 @@ untick() {
     E2E_FORM_TICKED[E2E_FIELD]=no
 }
 
+# Picks the choice valued $2 among those named $1 of the form read last, as a person does, which
+# leaves the others of that name unpicked.
+pick() {
+    local i found=no
+    for i in "${!E2E_FORM_NAMES[@]}"; do
+        [[ "${E2E_FORM_NAMES[${i}]}" == "$1" && "${E2E_FORM_KINDS[${i}]}" == radio ]] || continue
+        E2E_FORM_TICKED[i]=no
+        if [[ "${E2E_FORM_VALUES[${i}]}" == "$2" ]]; then
+            E2E_FORM_TICKED[i]=yes
+            found=yes
+        fi
+    done
+    [[ "${found}" == yes ]] || fail "the form posting to ${E2E_FORM_ACTION} has no choice named $1 valued $2"
+}
+
 # The values of the boxes named $1 of the form read last, in the form's order, separated by
 # spaces: every one, or with `ticked` as $2 only those ticked, empty when none is.
 boxes() {
@@ -352,14 +367,14 @@ url_encode() {
     printf '%s' "${encoded}"
 }
 
-# The indexes of the fields of the form read last that a browser sends, one per line: a box only
-# when it is ticked.
+# The indexes of the fields of the form read last that a browser sends, one per line: a box or a
+# choice only when it is ticked.
 sent_fields() {
     local i
     for i in "${!E2E_FORM_NAMES[@]}"; do
-        if [[ "${E2E_FORM_KINDS[${i}]}" == checkbox && "${E2E_FORM_TICKED[${i}]}" != yes ]]; then
-            continue
-        fi
+        case "${E2E_FORM_KINDS[${i}]}" in
+            checkbox | radio) [[ "${E2E_FORM_TICKED[${i}]}" == yes ]] || continue ;;
+        esac
         printf '%s\n' "${i}"
     done
 }
