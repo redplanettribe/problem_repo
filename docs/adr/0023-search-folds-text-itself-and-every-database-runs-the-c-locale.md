@@ -49,7 +49,8 @@ The design is resolved in [issue #164](https://github.com/redplanettribe/problem
     Postgres reads `owner/name` as one token, a file path, so the path is held three times: whole, with each `/` a space, and with every separator a space.
     The owner, the **Repository's** name and one word of that name each find it.
   - Postgres reads what a person types the same way, and `owner/name` typed after another word as a phrase ending in `/name`, which nothing holds.
-    So the search of **Solutions** makes every `/` typed a space before the words are read, and a path is found by its parts, all of them or some.
+    So the search of **Solutions** reads the words a second time with every `/` typed made a space, and a path is found by its parts, all of them or some.
+    A **Solution** matching either reading is found, since a name or a description may hold a word with a `/` of its own: "CI/CD" is one token.
     One known miss: a name with a hyphen and a dot, `mapa-basura.js`, is found whole and by `mapa` or `basura`, and not by `mapa-basura` alone, which comes back as similar instead.
   - **Where to use it**, who posted it and the titles of its **Problems** are not searched.
   - The fallback compares the folded words with the folded name and the folded last part of the path, the better of the two, never the owner nor the description, at the threshold of **Problems**, 0.52.

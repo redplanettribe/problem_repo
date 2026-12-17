@@ -243,6 +243,28 @@ async fn two_words_find_only_the_solutions_that_hold_both_and_a_minus_leaves_one
     );
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_with_a_slash_of_its_own_is_found_as_typed_and_a_minus_leaves_out_a_whole_path(
+    pool: PgPool,
+) {
+    Stored::named("Tubería CI/CD")
+        .at("minka-ec/movilidad/tuberia")
+        .store(&pool)
+        .await;
+    Stored::named("Tubería de agua")
+        .at("minka-ec/agua")
+        .store(&pool)
+        .await;
+
+    // Postgres holds "CI/CD" as one token, which the words with their `/` a space would miss.
+    assert_eq!(found(&pool, "ci/cd").await, ["Tubería CI/CD"]);
+    // A path after a minus is left out whole: its last part is not asked for instead.
+    assert_eq!(
+        found(&pool, "tuberia -minka-ec/movilidad/tuberia").await,
+        ["Tubería de agua"]
+    );
+}
+
 // The order.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

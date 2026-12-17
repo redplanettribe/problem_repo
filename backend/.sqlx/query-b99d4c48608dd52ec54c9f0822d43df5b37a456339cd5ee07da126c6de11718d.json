@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, number, name, description, host, path, licence, where_to_use,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            false AS \"posted_by_me!\", false AS \"hidden!\", false AS \"may_withdraw!\", created_at,\n            updated_at, edited_at FROM solutions WHERE hidden_at IS NULL AND (search @@ websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))\n              OR search @@ websearch_to_tsquery('spanish', search_fold($3::text)))\n         ORDER BY greatest(\n                ts_rank(search, websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))),\n                ts_rank(search, websearch_to_tsquery('spanish', search_fold($3::text)))\n            ) DESC, created_at DESC, id DESC\n         LIMIT $1 OFFSET $2",
+  "query": "SELECT id, number, name, description, host, path, licence, where_to_use,\n            (SELECT username FROM members WHERE members.id = posted_by) AS \"posted_by?\",\n            false AS \"posted_by_me!\", false AS \"hidden!\", false AS \"may_withdraw!\", created_at,\n            updated_at, edited_at FROM solutions WHERE hidden_at IS NULL AND (search @@ websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))\n              OR search @@ websearch_to_tsquery('spanish', search_fold($3::text))\n              OR search @@ websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))\n              OR search @@ websearch_to_tsquery('spanish', search_fold($4::text)))\n         ORDER BY greatest(\n                ts_rank(search, websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))),\n                ts_rank(search, websearch_to_tsquery('spanish', search_fold($3::text))),\n                ts_rank(search, websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))),\n                ts_rank(search, websearch_to_tsquery('spanish', search_fold($4::text)))\n            ) DESC, created_at DESC, id DESC\n         LIMIT $1 OFFSET $2",
   "describe": {
     "columns": [
       {
@@ -153,6 +153,7 @@
       "Left": [
         "Int8",
         "Int8",
+        "Text",
         "Text"
       ]
     },
@@ -174,5 +175,5 @@
       true
     ]
   },
-  "hash": "da08e0dfb34315cc3be1ea5a50043d7952d43478744998937b3742b813f15db9"
+  "hash": "b99d4c48608dd52ec54c9f0822d43df5b37a456339cd5ee07da126c6de11718d"
 }

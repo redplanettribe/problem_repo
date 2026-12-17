@@ -182,8 +182,10 @@ pub const SIMILAR_SOLUTIONS_MAX: u32 = SIMILAR_PROBLEMS_MAX;
 /// since Postgres reads `owner/name` as one token: so the owner, the **Repository's** name and
 /// one word of it each find the Solution. It reads what a person types the same way, and
 /// `owner/name` typed after another word as a phrase that ends in `/name`, which nothing holds:
-/// so every `/` typed is made a space first, and the parts of a path are found as words, all of
-/// it or some. Equal ranks are newest first, then by id.
+/// so the words are read a second time with every `/` typed made a space, and the parts of a
+/// path are found as words, all of it or some. A Solution matching either reading is found,
+/// since a name or a description may hold a word with a `/` of its own, as "CI/CD" is one
+/// token. Equal ranks are newest first, then by id.
 ///
 /// When nothing matches, the search falls back to [`similar`] Solutions, whatever `limit` and
 /// `offset` say, unless the words a minus does not leave out are nothing or only filler. Every
@@ -194,7 +196,7 @@ pub async fn search(
     limit: i64,
     offset: i64,
 ) -> Result<SolutionSearchReadModel, sqlx::Error> {
-    let words = words.replace('/', " ");
+    let parts_apart = words.replace('/', " ");
     let mut transaction = begin_search(pool).await?;
     let solutions = visible_solutions!(query_as!(
         SolutionReadModel,
@@ -203,30 +205,38 @@ pub async fn search(
             false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
             updated_at, edited_at"#,
         "AND (search @@ websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))
-              OR search @@ websearch_to_tsquery('spanish', search_fold($3::text)))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($3::text))
+              OR search @@ websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($4::text)))
          ORDER BY greatest(
                 ts_rank(search, websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))),
-                ts_rank(search, websearch_to_tsquery('spanish', search_fold($3::text)))
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($3::text))),
+                ts_rank(search, websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))),
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($4::text)))
             ) DESC, created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
         offset,
         words,
+        parts_apart,
     ))
     .fetch_all(&mut *transaction)
     .await?;
     let total = visible_solutions!(query_scalar!(
         r#"SELECT count(*) AS "count!""#,
         "AND (search @@ websearch_to_tsquery('spanish', lower($1::text COLLATE pg_unicode_fast))
-              OR search @@ websearch_to_tsquery('spanish', search_fold($1::text)))",
+              OR search @@ websearch_to_tsquery('spanish', search_fold($1::text))
+              OR search @@ websearch_to_tsquery('spanish', lower($2::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($2::text)))",
         words,
+        parts_apart,
     ))
     .fetch_one(&mut *transaction)
     .await?;
     let found = if total > 0 {
         SolutionSearchReadModel::Matched { solutions, total }
     } else {
-        match words_to_compare(&mut transaction, &words).await? {
+        match words_to_compare(&mut transaction, words).await? {
             Some(kept) => SolutionSearchReadModel::Similar(similar(&mut transaction, &kept).await?),
             None => SolutionSearchReadModel::Matched { solutions, total },
         }

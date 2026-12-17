@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM solutions WHERE hidden_at IS NULL AND (search @@ websearch_to_tsquery('spanish', lower($1::text COLLATE pg_unicode_fast))\n              OR search @@ websearch_to_tsquery('spanish', search_fold($1::text))\n              OR search @@ websearch_to_tsquery('spanish', lower($2::text COLLATE pg_unicode_fast))\n              OR search @@ websearch_to_tsquery('spanish', search_fold($2::text)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "03f5f73aeb17a4589ad3b16f3a674162ea9272893127c3ab4834a5e138f78d7b"
+}

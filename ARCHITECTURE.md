@@ -747,8 +747,9 @@ crates/api/src/
                            edit form post, built from its fields as pairs since `category`
                            repeats; VoteForm, what the pill posts, with `desde`;
                            ListOrderParams, the list's `order`; ListNarrowingParams, the
-                           list's `category` and `tag`; SearchParams, a search's `q`);
-                           private to http
+                           list's `category` and `tag`; SearchParams, a search's `q`,
+                           which the search of Solutions takes too); the rest private to
+                           http
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
                            outcome codes their query strings carry; and posting_cap_code(),
                            which a Solution's refusal by a cap carries too
@@ -972,8 +973,8 @@ crates/api/src/
                            and count_of_problem, how many they are; posted_by_member for a
                            Public page, and count_posted_by_member, its total and whether any
                            of it is Hidden, which a Member's own read takes too; search,
-                           which reads the words as the search of Problems does, every `/`
-                           typed made a space first, against the `search` column, ranks name
+                           which reads the words as the search of Problems does, and once
+                           more with every `/` typed made a space, against the `search` column, ranks name
                            over path over description and runs with its count in one
                            transaction of the Problems feature's begin_search; when nothing
                            matches it falls back to at most SIMILAR_SOLUTIONS_MAX Solutions
