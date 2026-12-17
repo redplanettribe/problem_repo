@@ -12,14 +12,18 @@ export function PostDescription({ text }: { text: string }) {
     .split(PARAGRAPH_BREAK)
     .map((paragraph) => paragraph.trim())
     .filter((paragraph) => paragraph !== "");
-  return paragraphs.map((paragraph, index) => (
-    <p key={index}>
-      {paragraph.split("\n").map((line, lineIndex) => (
-        <Fragment key={lineIndex}>
-          {lineIndex > 0 && <br />}
-          {line}
-        </Fragment>
+  return (
+    <div className="post-description">
+      {paragraphs.map((paragraph, index) => (
+        <p key={index}>
+          {paragraph.split("\n").map((line, lineIndex) => (
+            <Fragment key={lineIndex}>
+              {lineIndex > 0 && <br />}
+              {line}
+            </Fragment>
+          ))}
+        </p>
       ))}
-    </p>
-  ));
+    </div>
+  );
 }

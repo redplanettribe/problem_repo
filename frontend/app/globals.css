@@ -46,10 +46,12 @@ a {
   padding: 3rem 1.25rem;
 }
 
+/* A title or a name may be one long word, which breaks rather than widening a phone's page. */
 .page-header h1 {
   margin: 0 0 0.5rem;
   font-size: 2rem;
   line-height: 1.2;
+  overflow-wrap: break-word;
 }
 
 .page-header p {
@@ -240,6 +242,10 @@ a {
   flex: 1 1 16rem;
   min-width: 0;
   margin: 0;
+}
+
+/* A description may hold a long address, with nowhere to break. */
+.post-description {
   overflow-wrap: break-word;
 }
 
@@ -1016,8 +1022,7 @@ a {
 }
 
 /* A Solution's card on a list, the shape of a Problem's, with its badges beside its name. */
-.solution-card h2,
-.solution-card .solution-posted-by {
+.solution-card {
   overflow-wrap: anywhere;
 }
 
