@@ -41,8 +41,8 @@ export async function generateMetadata({
 }
 
 // The confirmation page of removing a Solution, at its address followed by /eliminar, which
-// answers 308 and 404 by the same rules as the Solution's page. It says how many Problems anyone
-// can see the Solution addresses, which lose it from their pages.
+// answers 308 and 404 by the same rules as the Solution's page. It says how many visible
+// Problems the Solution addresses, which lose it from their pages.
 export default async function SolutionRemovalPage({
   params,
 }: PageProps<"/soluciones/[address]/eliminar">) {

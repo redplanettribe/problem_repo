@@ -4,8 +4,8 @@ import type { ReactNode } from "react";
 import { isKeyOf } from "@/lib/is-key-of";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
 
-// The codes the API sends a refused post or edit back with, one for each rule a field breaks, and the
-// field it is about. Any other code shows nothing.
+// The codes the API sends a refused post or edit back with, one for each rule a field breaks,
+// and the field it is about. Any other code shows nothing.
 const ERRORS = {
   nombre: { copy: "errors.blankName", field: "name" },
   "nombre-largo": { copy: "errors.nameTooLong", field: "name" },

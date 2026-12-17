@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { EditingBlocked } from "@/components/editing-blocked";
-import { BLOCKED, FormRefused } from "@/components/problem-form/form-refused";
+import {
+  BLOCKED,
+  FormRefused,
+  formCopy,
+} from "@/components/problem-form/form-refused";
 import { isSolutionFieldError, SolutionForm } from "@/components/solution-form";
 import { readPostingState } from "@/lib/api/problems";
 import {
@@ -56,13 +60,13 @@ export default async function SolutionEditPage({
   const { address } = await params;
   // Who may see the page first: the posting state answers only a logged-in Member.
   const solution = await editableAt(address);
-  const [state, { error }, t, tEdit] = await Promise.all([
+  const [state, { error }, t, copy] = await Promise.all([
     // Of posting a Problem, but a block is of the Member and not of a kind of post. An edit fills
     // no posting cap, so a cap in it leaves the form here.
     readPostingState(),
     searchParams,
     getTranslations("SolutionEditPage"),
-    getTranslations("EditPage"),
+    formCopy("edit"),
   ]);
   const blockLifted = error === BLOCKED;
   const refused = blockLifted || isSolutionFieldError(error);
@@ -84,7 +88,7 @@ export default async function SolutionEditPage({
           {refused && (
             <FormRefused
               purpose="edit"
-              reason={blockLifted ? tEdit("refused.blockLifted") : undefined}
+              reason={blockLifted ? copy.blockLifted : undefined}
               aboveForm
             />
           )}

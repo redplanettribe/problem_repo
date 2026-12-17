@@ -1767,6 +1767,9 @@ expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 request GET "${old_page}/editar"
 [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${solution_page}/editar" ]] ||
     fail "${old_page}/editar answered ${E2E_STATUS} to \"${E2E_LOCATION}\""
+open_page "${first_problem}"
+look_within_new_solution
+expect_page ">${solution_name}</a>" "new name in its Problem's row"
 pass
 
 check "a press of the Solution's edit form left open after the session ended, and its edit and confirmation pages, lead nobody to /entrar?destino=solucion-${solution_number}"
@@ -2171,7 +2174,7 @@ request GET "${solution_page}"
 [[ "${E2E_STATUS}" == 404 ]] || fail "${solution_page}, removed, answered ${E2E_STATUS}, not 404"
 put_session_aside
 open_page "${first_problem}"
-[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${first_problem} still lists the Solution"
+[[ "${E2E_BODY}" != *"/soluciones/${solution_number}-"* ]] || fail "${first_problem} still lists the Solution"
 take_session_back
 pass
 
