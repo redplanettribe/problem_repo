@@ -1239,13 +1239,15 @@ frontend/
                            page, anyone but its poster gets the 404 page, a Hidden one too, and a
                            Blocked Member sees the block in place of the form
     problemas/[address]/foto/page.tsx  the form that adds an Image (components/image-form.tsx),
-                           a multipart form, posted to the API with the description before the file,
-                           noindex; its address answers as the edit page's does, a refused file
-                           comes back with its sentence above the file field, and the read's
-                           refusal (three Images, a cap) replaces the form with one sentence
+                           a multipart form, posted to the API with the description before
+                           the file, noindex; its address answers as the edit page's does, a
+                           refused file comes back with its sentence above the file field, and
+                           the read's refusal (three Images, a cap) replaces the form with one
+                           sentence
     problemas/[address]/foto/[key]/eliminar/page.tsx  the confirmation of deleting an Image
-                           (components/image-deletion.tsx): "Eliminar una foto", the Problem's title, the Image's 400 px file and
-                           "Sí, eliminar", a plain form posted to the API, noindex; it answers
+                           (components/image-deletion.tsx): "Eliminar una foto", the Problem's
+                           title, the Image's 400 px file and "Sí, eliminar", a plain form
+                           posted to the API, noindex; it answers
                            as the Problem's confirmation page does, and a key that is not one
                            of the Problem's Images gets the 404 page
     problemas/[address]/eliminar/page.tsx  the confirmation page: the Problem's title, its counts

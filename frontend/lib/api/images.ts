@@ -6,8 +6,9 @@ import { solutionPath } from "./solutions";
 export type PostImage = components["schemas"]["Image"];
 
 // An Image's 1600 px file. The browser itself fetches it, at a path of the site which Next
-// forwards to the API (ADR 0003) with the browser's cookies, so the poster of a Hidden Problem
-// or Solution sees its Images; typing it as a path of the contract makes a renamed route a type error.
+// forwards to the API (ADR 0003) with the browser's cookies, so the poster of a Hidden Problem or
+// Solution sees its Images; typing it as a path of the contract makes a renamed route a type
+// error.
 const LARGE_IMAGE_PATH = "/api/v1/images/{key}/1600.jpg" satisfies keyof paths;
 
 /** The address of an Image's 1600 px file, the one a post's page shows and links to. */
@@ -18,7 +19,29 @@ export function largeImagePath(key: string): string {
 /** Whether the poster may add one more Image to a post, and if not why, as its read says. */
 export type ImageAdding = components["schemas"]["ImageAdding"];
 
-/** The most Images a Problem or a Solution holds: the API's `domain::images::IMAGES_PER_POST_MAX`. */
+/**
+ * Whether a post's page offers its poster the way to add an Image: while it holds fewer than the
+ * most it may, and never on a Hidden one, whose read says `hidden` or, for anyone else, nothing.
+ * A cap leaves the link, and the form says why.
+ */
+export function offersImageAdding(post: {
+  postedByMe: boolean;
+  hidden: boolean;
+  imageAdding: ImageAdding | null;
+}): boolean {
+  const refusal = post.imageAdding?.refusal;
+  return (
+    post.postedByMe &&
+    !post.hidden &&
+    post.imageAdding !== null &&
+    refusal !== "three" &&
+    refusal !== "hidden"
+  );
+}
+
+/**
+ * The most Images a Problem or a Solution holds: the API's `domain::images::IMAGES_PER_POST_MAX`.
+ */
 export const IMAGES_PER_POST_MAX = 3;
 
 /**
@@ -101,7 +124,9 @@ export function addSolutionImagePath(number: number): string {
   return ADD_SOLUTION_IMAGE_PATH.replace("{number}", String(number));
 }
 
-/** Where "Sí, eliminar" posts to delete the Image `key` of the Solution with the public `number`. */
+/**
+ * Where "Sí, eliminar" posts to delete the Image `key` of the Solution with the public `number`.
+ */
 export function deleteSolutionImagePath(number: number, key: string): string {
   return DELETE_SOLUTION_IMAGE_PATH.replace("{number}", String(number)).replace(
     "{key}",

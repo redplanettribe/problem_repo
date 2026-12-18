@@ -10,6 +10,7 @@ import { RepositoryLink } from "@/components/repository-link";
 import {
   IMAGES_PER_POST_MAX,
   largeImagePath,
+  offersImageAdding,
   solutionImageDeletionPath,
   solutionImageFormPath,
 } from "@/lib/api/images";
@@ -107,13 +108,7 @@ export default async function SolutionPage({
   // the Solution is Hidden, which only its poster reads.
   const editHidden = solution.hidden && error === "edicion-oculto";
   const editable = solution.postedByMe && !solution.hidden;
-  // The way to add an Image, by a Problem's rules: while it holds fewer than three, for its poster
-  // alone and never on a Hidden one. A cap leaves the link, and the form says why.
-  const imageAddable =
-    editable &&
-    solution.imageAdding !== null &&
-    solution.imageAdding.refusal !== "three" &&
-    solution.imageAdding.refusal !== "hidden";
+  const imageAddable = offersImageAdding(solution);
   return (
     <main className="page">
       {notice !== null && (

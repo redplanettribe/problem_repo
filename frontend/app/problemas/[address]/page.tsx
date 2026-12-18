@@ -14,6 +14,7 @@ import {
   imageFormPath,
   imageDeletionPath,
   largeImagePath,
+  offersImageAdding,
 } from "@/lib/api/images";
 import {
   editFormPath,
@@ -151,14 +152,7 @@ export default async function ProblemPage({
   // Deleting an Image is theirs on the same terms, Hidden or Blocked; the API refuses anyone
   // else, and a Problem posted by nobody keeps its Images.
   const imagesDeletable = problem.postedByMe;
-  // The way to add an Image, while it holds fewer than the most it may; the API reads it only
-  // for its poster, and never offers it on a Hidden one. A cap leaves the link, and the form
-  // says why.
-  const imageAddable =
-    editable &&
-    problem.imageAdding !== null &&
-    problem.imageAdding.refusal !== "three" &&
-    problem.imageAdding.refusal !== "hidden";
+  const imageAddable = offersImageAdding(problem);
   const { editedAt, categories, tags } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has

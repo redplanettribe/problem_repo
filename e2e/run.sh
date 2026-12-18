@@ -2258,6 +2258,9 @@ check "its poster follows \"Agregar una imagen\" from the Solution's page to a P
     -c "DELETE FROM picture_uploads WHERE kind = 'image' AND member_id = (SELECT id FROM members WHERE username_folded = '${username}')" >/dev/null ||
     fail "forgetting the uploads of ${username} failed in the prod-db container"
 expect_solution_image_link "Agregar una imagen"
+# With no Image, its link preview is the site's own picture.
+open_page "${solution_page}"
+expect_open_graph image "${E2E_URL}/og-image.png"
 # read_image_form and expect_refused read image_form; the Problem's is set back at the end.
 problem_image_form="${image_form}"
 image_form="${solution_image_form}"
