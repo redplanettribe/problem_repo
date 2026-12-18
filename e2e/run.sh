@@ -202,15 +202,17 @@ expect_public_page_counts() {
     expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
 }
 
+# The site's name, as every page's title and footer write it.
+SITE_NAME="Problem Repository"
+
 # The links and forms of the site header of the page fetched last, in the header's order, one per
 # line: a link as its address and its text, starting with `*` when it carries
-# aria-current="page", and a form as `form` and its action. The site's name may not be there.
+# aria-current="page", and a form as `form` and its action.
 header_parts() {
     local header tag href text
     header="${E2E_BODY#*<header class=\"site-header\">}"
     [[ "${header}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site header"
     header="${header%%</header>*}"
-    [[ "${header}" != *'Problem Repository'* ]] || fail "the header of ${E2E_PAGE} holds the site's name"
     while IFS= read -r tag; do
         if [[ "${tag}" == '<form '* ]]; then
             printf 'form %s\n' "$(attribute "${tag}" action)"
@@ -225,9 +227,12 @@ header_parts() {
 }
 
 # The site header of the page fetched last holds the links and forms $1 lists, as header_parts
-# writes them, in that order and nothing else among them.
+# writes them, in that order and nothing else among them, and not the site's name, which the
+# footer holds.
 expect_header() {
-    local parts
+    local parts header
+    header="${E2E_BODY#*<header class=\"site-header\">}"
+    [[ "${header%%</header>*}" != *"${SITE_NAME}"* ]] || fail "the header of ${E2E_PAGE} holds the site's name"
     parts="$(header_parts)"
     [[ "${parts}" == "$1" ]] || fail "the header of ${E2E_PAGE} holds \"${parts//$'\n'/ | }\", expected \"${1//$'\n'/ | }\""
 }
@@ -244,11 +249,11 @@ expect_logged_out_header() {
 
 # The page fetched last has the site's name in its title and, as plain text, in its footer.
 expect_site_name() {
-    [[ "${E2E_BODY}" =~ \<title\>[^\<]*Problem\ Repository\</title\> ]] || fail "the title of ${E2E_PAGE} does not hold the site's name"
+    [[ "${E2E_BODY}" =~ \<title\>[^\<]*"${SITE_NAME}"\</title\> ]] || fail "the title of ${E2E_PAGE} does not hold the site's name"
     local footer="${E2E_BODY#*<footer class=\"site-footer\">}"
     [[ "${footer}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site footer"
     footer="${footer%%</footer>*}"
-    [[ "${footer}" == *'<span>Problem Repository</span>'* ]] || fail "the footer of ${E2E_PAGE} does not hold the site's name as plain text"
+    [[ "${footer}" == *"<span>${SITE_NAME}</span>"* ]] || fail "the footer of ${E2E_PAGE} does not hold the site's name as plain text"
 }
 
 # A Public page fetched last shows the sentence $1 in place of a list.
@@ -1150,7 +1155,6 @@ posting_times() {
         grep -oE 'dateTime="[^"]*"' | cut -d '"' -f 2 || true
 }
 
-# The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
 check "logged out, the header leads with \"Problemas\" and \"Soluciones\" and marks the list being read, and the site's name is in each page's title and footer, not in the header"
 put_session_aside
 for page in / "/?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/problemas?etiqueta=buses&categoria=movilidad&pagina=1"; do
@@ -1171,6 +1175,7 @@ done
 take_session_back
 pass
 
+# The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
 check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
 put_session_aside
 open_page /

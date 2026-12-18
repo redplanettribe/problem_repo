@@ -24,9 +24,10 @@ export async function SiteHeader() {
     currentList(),
     getTranslations("Header"),
   ]);
-  // The current link is told by aria-current, which the stylesheet also draws heavier.
-  const current = (of: typeof list) =>
-    list === of ? ("page" as const) : undefined;
+  // aria-current tells a screen reader which list is being read; the stylesheet draws it heavier
+  // for everyone else.
+  const current = (linked: typeof list) =>
+    list === linked ? ("page" as const) : undefined;
   return (
     <header className="site-header">
       <Link href="/" aria-current={current("problems")}>
