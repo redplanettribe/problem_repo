@@ -9,7 +9,7 @@ import { OPERATOR_EMAIL } from "@/lib/operator";
 // change (a new purpose, kind of data or recipient) also bumps the consent version the API
 // holds, in the same pull request (ADR 0014; CONTRIBUTING.md, "Changing the Privacy notice").
 // This page never sends a Member to the re-consent page: it is what they are asked to accept.
-const EFFECTIVE_FROM = "2026-12-17";
+const EFFECTIVE_FROM = "2026-12-18";
 
 const AUTHORITY_URL = "https://spdp.gob.ec";
 

@@ -23,4 +23,5 @@ The design is resolved in [issue #163](https://github.com/redplanettribe/problem
 - The page shows nothing about the Member beyond the Username and their **Avatar**: no join date, no **Votes**, no mark that a **Login** is **Blocked**.
 - The Avatar was added by [issue #161](https://github.com/redplanettribe/problem_repo/issues/161) and follows the page: it is erased at once when the Member leaves the site, and it is shown here and on the private `/perfil` only, not beside the Username on a post.
   The page still carries no report form, so a bad Avatar is reported to the Operator by email, as a bad Username is.
+  Amended 2026-12-18: the site header also shows the logged-in Member their own Avatar, as the control of their Member menu ([spec #383](https://github.com/redplanettribe/problem_repo/issues/383)); it is still never shown beside a Username on a post, a card or a search row, nor to anyone else.
 - A Username shown on a Problem or a Solution links to the Public page everywhere; "alguien que dejó el sitio" is plain text.

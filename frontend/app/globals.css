@@ -393,7 +393,7 @@ a {
 .site-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 0.5rem 0.75rem;
   max-width: 44rem;
   margin: 0 auto;
@@ -407,12 +407,8 @@ a {
   font-weight: 700;
 }
 
-.site-header .site-header-post {
-  font-weight: 600;
-}
-
-/* A form's button that reads as the link beside it: "Salir" and "Enviarme otro código" are
-   POSTs, so they cannot be links. */
+/* A form's button that reads as the link beside it: "Salir" in the Member menu and "Enviarme otro
+   código" are POSTs, so they cannot be links. */
 .site-header button,
 .link-button {
   padding: 0;
@@ -451,6 +447,93 @@ a {
     flex-basis: 100%;
     order: 1;
   }
+}
+
+/* The Member menu at the right end of the row, on a phone too, where the search box goes to its
+   own line below. */
+.member-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+/* The Avatar or the letter circle, alone: the browser's own disclosure marker is not drawn. */
+.member-menu-control {
+  display: block;
+  list-style: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.member-menu-control::-webkit-details-marker {
+  display: none;
+}
+
+.member-menu-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 32 px whatever the picture's own size, which the <img> still states so the row keeps its box
+   while it loads. */
+.member-menu-avatar,
+.member-menu-letter {
+  display: block;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+}
+
+.member-menu-avatar {
+  object-fit: cover;
+}
+
+/* One neutral colour of the site's own, in light and dark mode alike, so it never reads as a
+   picture the Member chose. */
+.member-menu-letter {
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text);
+  background: var(--border);
+}
+
+/* Opens under the control, aligned to its right edge and above the page, and never wider than a
+   phone's screen. */
+.member-menu-entries {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: max-content;
+  min-width: 12rem;
+  max-width: calc(100vw - 2.5rem);
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+}
+
+/* A Username may be one long word, which breaks rather than widening the menu. */
+.member-menu-username {
+  max-width: 100%;
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The rule that sets "Salir" apart from the links above it. */
+.member-menu-entries hr {
+  align-self: stretch;
+  margin: 0.25rem 0;
+  border: 0;
+  border-top: 1px solid var(--border);
 }
 
 /* Read by screen readers, never drawn: a label whose field already shows what it is for, such as
