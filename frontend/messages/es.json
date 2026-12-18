@@ -176,6 +176,8 @@
     "back": "← Soluciones",
     "reported": "Gracias. Recibimos tu reporte.",
     "edited": "Tus cambios fueron guardados.",
+    "imageAdded": "La imagen fue agregada.",
+    "imageDeleted": "La imagen fue eliminada.",
     "editHidden": "Una Solución oculta no se puede editar.",
     "hidden": "Esta Solución fue ocultada por el equipo del sitio. Escríbenos a <contact>{email}</contact> si crees que es un error.",
     "facts": {
@@ -190,8 +192,12 @@
     "votes": "{count, plural, one {# voto} other {# votos}}",
     "noProblems": "Los Problemas que atendía ya no están en el sitio.",
     "anotherProblem": "¿Atiende otro Problema? Ve a la página de ese Problema y pega allí la dirección del repositorio.",
+    "imageAlt": "Imagen de la Solución: {name}",
+    "imagePosition": "Imagen {position} de {count}",
+    "deleteImage": "Eliminar esta imagen",
     "report": "Reportar esta Solución",
     "edit": "Editar",
+    "addImage": "{count, plural, =0 {Agregar una imagen} other {Agregar una imagen (# de {max})}}",
     "remove": "Eliminar"
   },
   "ReportPage": {
@@ -354,6 +360,36 @@
   "ImageDeletionPage": {
     "title": "Eliminar una foto",
     "question": "¿Eliminar esta foto de «{title}»? No se puede deshacer.",
+    "confirm": "Sí, eliminar",
+    "cancel": "Cancelar"
+  },
+  "SolutionImagePage": {
+    "title": "Agregar una imagen",
+    "back": "← Volver a la Solución",
+    "lead": "A «{title}». Tiene {count} de {max}.",
+    "descriptionLabel": "Qué se ve en la imagen <optional>(opcional)</optional>",
+    "descriptionHint": "Para quien no puede verla: un lector de pantalla lo lee en su lugar. Máximo 200 caracteres.",
+    "fileLabel": "Elige una imagen",
+    "fileHint": "JPG, PNG o WebP, hasta 8 MB. Una a la vez.",
+    "guidance": "No subas imágenes donde se reconozca a personas, se lean placas o documentos, o aparezcan menores de edad.",
+    "submit": "Subir la imagen",
+    "cancel": "Cancelar",
+    "refused": {
+      "tooHeavy": "La imagen pesa más de 8 MB.",
+      "unreadable": "No pudimos leer esa imagen. Usa JPG, PNG o WebP.",
+      "busy": "Hay muchas imágenes subiendo en este momento. Intenta de nuevo en un minuto.",
+      "descriptionTooLong": "La descripción tiene más de 200 caracteres."
+    },
+    "closed": {
+      "three": "Esta Solución ya tiene 3 imágenes. Para agregar otra, elimina una primero.",
+      "perDay": "Hoy ya subiste 10 imágenes, que es el límite diario. Podrás subir otra mañana.",
+      "firstDay": "En tu primer día puedes subir 3 imágenes, y ya las subiste. Podrás subir otra mañana.",
+      "siteWide": "En este momento no se pueden subir imágenes. Intenta más tarde."
+    }
+  },
+  "SolutionImageDeletionPage": {
+    "title": "Eliminar una imagen",
+    "question": "¿Eliminar esta imagen de «{title}»? No se puede deshacer.",
     "confirm": "Sí, eliminar",
     "cancel": "Cancelar"
   },

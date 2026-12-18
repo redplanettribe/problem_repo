@@ -1,20 +1,17 @@
-/* eslint-disable @next/next/no-img-element -- Next.js's image optimiser is off (ADR 0001): the
-   API serves each Image already sized, so a plain <img> points at its route. */
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
+import { ImageDeletion } from "@/components/image-deletion";
+import { imageAlt } from "@/components/post-images";
 import {
   deleteImagePath,
   imageDeletionPath,
   isImageKey,
-  smallImagePath,
 } from "@/lib/api/images";
 import { currentMember } from "@/lib/api/members";
 import { logInToProblemPath, problemPath } from "@/lib/api/problems";
 import { problemAt } from "@/lib/problem-address";
-import { imageAlt } from "../../../_components/problem-images";
 
 // The Image a confirmation page is for, and its Problem, by the rules of the page that removes a
 // Problem: only its poster may open it, Hidden or not and Blocked or not, since deleting only
@@ -54,48 +51,24 @@ export async function generateMetadata({
 }
 
 // The confirmation page of deleting one Image, at the address of the form that adds one
-// followed by the Image's key and /eliminar, shaped like the page that removes a Problem: what
-// is deleted, the Image small so the poster sees it is the one they meant, and that deleting
-// cannot be undone, so a stray click deletes nothing. Opening it changes nothing; "Sí,
-// eliminar" does, and "Cancelar" goes back to the Problem.
+// followed by the Image's key and /eliminar: the confirmation a Solution's poster uses too, in the
+// Problem's copy.
 export default async function ImageDeletionPage({
   params,
 }: PageProps<"/problemas/[address]/foto/[key]/eliminar">) {
   const { address, key } = await params;
-  const [{ problem, image }, t, tProblem] = await Promise.all([
+  const [{ problem, image }, tProblem] = await Promise.all([
     deletableAt(address, key),
-    getTranslations("ImageDeletionPage"),
     getTranslations("ProblemPage"),
   ]);
-
   return (
-    <main className="page">
-      <header className="page-header">
-        <h1>{t("title")}</h1>
-        <p>{t("question", { title: problem.title })}</p>
-      </header>
-      {/* The stored width and height give it its shape before it loads; the stylesheet gives
-          it its small size. */}
-      <img
-        className="image-to-delete"
-        src={smallImagePath(image.key)}
-        alt={imageAlt(image, tProblem("imageAlt", { title: problem.title }))}
-        width={image.width}
-        height={image.height}
-      />
-      {/* A plain form the browser itself posts to the Rust API, which deletes the Image and
-          answers 303 to the Problem's page; it works without JavaScript. A second press
-          deletes nothing more and lands on the Problem. */}
-      <form
-        className="form"
-        method="post"
-        action={deleteImagePath(problem.number, image.key)}
-      >
-        <button type="submit">{t("confirm")}</button>
-      </form>
-      <div className="form-links">
-        <Link href={problemPath(problem)}>{t("cancel")}</Link>
-      </div>
-    </main>
+    <ImageDeletion
+      namespace="ImageDeletionPage"
+      title={problem.title}
+      image={image}
+      alt={imageAlt(image, tProblem("imageAlt", { title: problem.title }))}
+      action={deleteImagePath(problem.number, image.key)}
+      cancelHref={problemPath(problem)}
+    />
   );
 }

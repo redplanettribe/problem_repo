@@ -1,19 +1,21 @@
 /* eslint-disable @next/next/no-img-element -- Next.js's image optimiser is off (ADR 0001): the
    API serves each Image already sized, so a plain <img> points at its route. */
 import Link from "next/link";
-import { largeImagePath, type ProblemImage } from "@/lib/api/images";
+import { largeImagePath, type PostImage } from "@/lib/api/images";
 
 /**
  * What an Image says to whoever cannot see it: its poster's description, or `fallback`, which
- * names the Problem. The page and its link preview both take it, so the two never disagree.
+ * names the Problem or the Solution. The page, its link preview and the confirmation of deleting
+ * it all take it, so they never disagree.
  */
-export function imageAlt(image: ProblemImage, fallback: string): string {
+export function imageAlt(image: PostImage, fallback: string): string {
   return image.description ?? fallback;
 }
 
 /**
  * The line its poster reads under one Image, its copy and addresses built by the page, which
- * holds the Problem and the translations; a position counts from 1.
+ * holds the post and the translations, since a Problem says "foto" where a Solution says
+ * "imagen"; a position counts from 1.
  */
 export type PosterLine = {
   position: (position: number) => string;
@@ -21,28 +23,29 @@ export type PosterLine = {
   deletionPath: (key: string) => string;
 };
 
-// The API answers the Images in upload order, which the page keeps. Each keeps its stored width
-// and height, so the page does not jump as it loads, and links to its 1600 px file for a closer
-// look. Its poster reads one small line under each, Hidden or not, since deleting only takes
-// content off the site; the link's place beside "Foto n de m" says which Image it deletes.
-export function ProblemImages({
+// The Images of a Problem or a Solution, shown whole, one under another. The API answers them in
+// upload order, which the page keeps. Each keeps its stored width and height, so the page does not
+// jump as it loads, and links to its 1600 px file for a closer look. Its poster reads one small
+// line under each, Hidden or not, since deleting only takes content off the site; the link's place
+// beside "Foto n de m" or "Imagen n de m" says which Image it deletes.
+export function PostImages({
   images,
   alt,
   poster,
 }: {
-  images: ProblemImage[];
-  /** The alt text of an Image whose poster gave no description. */
+  images: PostImage[];
+  /** The alt text of an Image whose poster gave no description, which names its post. */
   alt: string;
   /** The line under each Image, for its poster alone; null for anyone else. */
   poster: PosterLine | null;
 }) {
   if (images.length === 0) return null;
   return (
-    <div className="problem-images">
+    <div className="post-images">
       {images.map((image, index) => {
         const path = largeImagePath(image.key);
         return (
-          <div key={image.key} className="problem-image">
+          <div key={image.key} className="post-image">
             <a href={path}>
               <img
                 src={path}
@@ -52,7 +55,7 @@ export function ProblemImages({
               />
             </a>
             {poster && (
-              <p className="problem-image-line">
+              <p className="post-image-line">
                 <span>{poster.position(index + 1)}</span>
                 <Link href={poster.deletionPath(image.key)}>
                   {poster.deleteLabel}

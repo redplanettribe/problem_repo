@@ -253,13 +253,13 @@ a {
 /* Each Image fills the column's width at the shape its width and height attributes give, so its
    box is the same before and after it loads. A tall one's box is capped in height, and
    `object-fit: contain` centres the whole picture in it on the bordered surface, never cropped. */
-.problem-images {
+.post-images {
   display: grid;
   gap: 1.25rem;
   margin: 0 0 2rem;
 }
 
-.problem-image > a {
+.post-image > a {
   display: block;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -267,7 +267,7 @@ a {
   overflow: hidden;
 }
 
-.problem-image > a > img {
+.post-image > a > img {
   display: block;
   width: 100%;
   height: auto;
@@ -277,7 +277,7 @@ a {
 
 /* Its poster's line under each Image: where it stands among them at the left, and the link that
    deletes it at the right. */
-.problem-image-line {
+.post-image-line {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;

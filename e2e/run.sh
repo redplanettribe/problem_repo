@@ -529,7 +529,7 @@ pass
 
 check "a Problem with no Image shows none, and its link preview is the site's picture"
 open_page "${seeded_page}"
-[[ "${E2E_BODY}" != *'class="problem-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
+[[ "${E2E_BODY}" != *'class="post-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
 expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" "Open Graph image at ${E2E_URL}/og-image.png"
 pass
 
@@ -1397,7 +1397,7 @@ expect_no_image_link() {
 # The page fetched last, a Problem's page, shows no line under an Image, "Foto n de m" nor
 # "Eliminar esta foto", to $1.
 expect_no_image_line() {
-    [[ "${E2E_BODY}" != *'problem-image-line'* && "${E2E_BODY}" != *'>Eliminar esta foto</a>'* ]] ||
+    [[ "${E2E_BODY}" != *'post-image-line'* && "${E2E_BODY}" != *'>Eliminar esta foto</a>'* ]] ||
         fail "${E2E_PAGE} shows \"Eliminar esta foto\" to $1"
 }
 
@@ -1468,14 +1468,14 @@ press
 expect_location "^${problem}\\?aviso=foto-agregada\$"
 follow
 expect_page 'role="status">La foto fue agregada.</p>' 'notice "La foto fue agregada."'
-images_on="${E2E_BODY#*<div class=\"problem-images\">}"
+images_on="${E2E_BODY#*<div class=\"post-images\">}"
 [[ "${images_on}" != "${E2E_BODY}" ]] || fail "${problem} shows no Images"
-before_images="${E2E_BODY%%<div class=\"problem-images\">*}"
+before_images="${E2E_BODY%%<div class=\"post-images\">*}"
 [[ "${before_images}" == *'class="problem-meta"'* && "${before_images}" != *'<p>Una prueba automática'* &&
     "${images_on}" == *'<p>Una prueba automática'* ]] ||
     fail "${problem}'s Images are not between its meta line and its description"
 # Its poster reads the line under it, "Foto 1 de 1" and "Eliminar esta foto".
-[[ "${images_on}" =~ ^\<div\ class=\"problem-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"problem-image-line\"\>\<span\>Foto\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ foto\</a\>\</p\>\</div\>\</div\> ]] ||
+[[ "${images_on}" =~ ^\<div\ class=\"post-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"post-image-line\"\>\<span\>Foto\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ foto\</a\>\</p\>\</div\>\</div\> ]] ||
     fail "${problem}'s one Image is no <img> inside a link to its 1600 px file, with \"Foto 1 de 1\" and \"Eliminar esta foto\" under it"
 image="${BASH_REMATCH[1]}"
 image_tag="${BASH_REMATCH[3]}"
@@ -1531,7 +1531,7 @@ pass
 
 check "its poster reads \"Foto n de 3\" and \"Eliminar esta foto\" under each of the three Images"
 open_page "${problem}"
-lines="$(grep -oE '<p class="problem-image-line"><span>Foto [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta foto</a></p>' <<<"${E2E_BODY}")" || true
+lines="$(grep -oE '<p class="post-image-line"><span>Foto [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta foto</a></p>' <<<"${E2E_BODY}")" || true
 for n in 1 2 3; do
     grep -qF "<span>Foto ${n} de 3</span>" <<<"${lines}" || fail "${problem} shows no \"Foto ${n} de 3\" with \"Eliminar esta foto\" under an Image"
 done
@@ -1967,7 +1967,7 @@ expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.o
 [[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
 pass
 
-check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\" and \"Eliminar\" to its poster"
+check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\", \"Agregar una imagen\" and \"Eliminar\" to its poster"
 read_problem 5
 [[ "${E2E_BODY}" =~ \"votes\":([0-9]+) ]] || fail "the read of ${first_problem} names no count"
 first_problem_votes="${BASH_REMATCH[1]}"
@@ -1979,7 +1979,8 @@ expect_fact Licencia "No detectada"
 expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${username}</a> el <time"
 expect_addressed "${first_problem}" "${first_problem_votes}"
 solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
-expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar" and "Eliminar" for its poster'
+# A cap leaves "Agregar una imagen", as on a Problem: the form says why.
+expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/imagen\">Agregar una imagen</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar", "Agregar una imagen" and "Eliminar" for its poster'
 pass
 
 check "the posted Solution is counted and listed on its poster's Public page, and counted on /perfil and the leave confirmation"
@@ -2218,6 +2219,212 @@ E2E_COOKIES=()
 expect_report_taken "${problem}" "Reportar este Problema" "¿Por qué lo reportas?"
 expect_report_taken "${solution_page}" "Reportar esta Solución" "¿Por qué la reportas?"
 take_session_back
+pass
+
+# A Solution's Images, through the same form, confirmation and caps as a Problem's, in the copy
+# that says "imagen". The caps count a Member's Images on both kinds together, and the run's
+# Member, on their first day, already uploaded the 3 that day allows to its Problem, so their
+# uploads of Images are forgotten first, as the hourly cleanup forgets a day-old one; no command
+# does it, so it is written in the `prod-db` container.
+solution_image_form="${solution_page}/imagen"
+SOLUTION_IMAGE_DESCRIPTION="La pantalla de la farmacia de turno, de la prueba ${run}"
+SOLUTION_DESCRIPTION='<p>Dice qué farmacia está de turno esta noche.</p>'
+
+# The Solution's page shows its poster the link named $1 to the form that adds an Image, between
+# "Editar" and "Eliminar" on the line under the description.
+expect_solution_image_link() {
+    open_page "${solution_page}"
+    look_within "${ACTIONS[@]}"
+    expect_page "<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_image_form}\">$1</a><a href=\"${solution_page}/eliminar\">Eliminar</a>" \
+        "\"$1\" leading to ${solution_image_form} between \"Editar\" and \"Eliminar\""
+}
+
+# The page fetched last, a Solution's page, shows neither the link to the form that adds an Image
+# nor a line under an Image, to $1.
+expect_no_solution_image_links() {
+    [[ "${E2E_BODY}" != *'>Agregar una imagen'* ]] || fail "${E2E_PAGE} shows \"Agregar una imagen\" to $1"
+    [[ "${E2E_BODY}" != *'post-image-line'* && "${E2E_BODY}" != *'>Eliminar esta imagen</a>'* ]] ||
+        fail "${E2E_PAGE} shows \"Eliminar esta imagen\" to $1"
+}
+
+check "the Images its poster added to the Problem count toward the Solution's, whose form says the first day's cap in its place"
+open_page "${solution_image_form}"
+expect_page '<p class="form-status" role="status">En tu primer día puedes subir 3 imágenes, y ya las subiste. Podrás subir otra mañana.</p>' "sentence of the first day's cap"
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "${solution_image_form} shows the form past the first day's cap"
+pass
+
+check "its poster follows \"Agregar una imagen\" from the Solution's page to a Problem's form, which says \"imagen\" where that says \"foto\""
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "DELETE FROM picture_uploads WHERE kind = 'image' AND member_id = (SELECT id FROM members WHERE username_folded = '${username}')" >/dev/null ||
+    fail "forgetting the uploads of ${username} failed in the prod-db container"
+expect_solution_image_link "Agregar una imagen"
+# read_image_form and expect_refused read image_form; the Problem's is set back at the end.
+problem_image_form="${image_form}"
+image_form="${solution_image_form}"
+open_page "${image_form}"
+[[ "${E2E_PAGE}" == "${image_form}" ]] || fail "${image_form} sent its poster to ${E2E_PAGE}"
+expect_page '<h1>Agregar una imagen</h1>' 'heading "Agregar una imagen"'
+expect_page "<p>A «${solution_name}». Tiene 0 de 3.</p>" "line \"A «${solution_name}». Tiene 0 de 3.\""
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page "<a href=\"${solution_page}\">← Volver a la Solución</a>" "\"← Volver a la Solución\" leading to ${solution_page}"
+expect_page "<a href=\"${solution_page}\">Cancelar</a>" "\"Cancelar\" leading to ${solution_page}"
+expect_page '<label for="image-file">Elige una imagen</label>' 'label "Elige una imagen"'
+expect_page '<p class="image-guidance">No subas imágenes donde se reconozca a personas, se lean placas o documentos, o aparezcan menores de edad.</p>' 'guidance on what not to upload'
+expect_page '>Subir la imagen</button>' 'button "Subir la imagen"'
+read_form file
+[[ "${E2E_FORM_ACTION}" == "/api/v1/solutions/${solution_number}/images" && "${E2E_FORM_METHOD}" == post && "${E2E_FORM_ENCODING}" == multipart ]] ||
+    fail "the form on ${image_form} sends ${E2E_FORM_METHOD} ${E2E_FORM_ENCODING} to ${E2E_FORM_ACTION}"
+[[ "${E2E_FORM_NAMES[*]}" == "description file" ]] || fail "the form on ${image_form} has the fields ${E2E_FORM_NAMES[*]}, not description then file"
+pass
+
+check "a file the Solution's form refuses comes back to it with a Problem's sentence, saying \"imagen\" where that says \"foto\""
+read_image_form "${E2E_TMP}/not-a-picture.txt" text/plain
+press
+expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
+read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
+press
+expect_refused pesada "La imagen pesa más de 8 MB."
+pass
+
+check "its poster adds a JPEG with a description and lands on the Solution, which shows it between the facts and the description, as its Open Graph image"
+read_image_form "${IMAGE_FILE}" image/jpeg
+fill description "${SOLUTION_IMAGE_DESCRIPTION}"
+press
+expect_location "^${solution_page}\\?aviso=imagen-agregada\$"
+follow
+expect_notice "La imagen fue agregada."
+images_on="${E2E_BODY#*<div class=\"post-images\">}"
+[[ "${images_on}" != "${E2E_BODY}" ]] || fail "${solution_page} shows no Images"
+before_images="${E2E_BODY%%<div class=\"post-images\">*}"
+[[ "${before_images}" == *'</dl>' && "${images_on}" == *"${SOLUTION_DESCRIPTION}"* ]] ||
+    fail "${solution_page}'s Images are not between its sheet of facts and its description"
+[[ "${images_on}" =~ ^\<div\ class=\"post-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"post-image-line\"\>\<span\>Imagen\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ imagen\</a\>\</p\>\</div\>\</div\> ]] ||
+    fail "${solution_page}'s one Image is no <img> inside a link to its 1600 px file, with \"Imagen 1 de 1\" and \"Eliminar esta imagen\" under it"
+solution_image="${BASH_REMATCH[1]}"
+image_tag="${BASH_REMATCH[3]}"
+[[ "${BASH_REMATCH[2]}" == "${solution_image}" ]] || fail "${solution_page}'s <img> shows ${BASH_REMATCH[2]}, not ${solution_image}"
+solution_image_key="${solution_image#/api/v1/images/}"
+solution_image_key="${solution_image_key%%/*}"
+[[ "${BASH_REMATCH[4]}" == "${image_form}/${solution_image_key}/eliminar" ]] ||
+    fail "${solution_page}'s \"Eliminar esta imagen\" leads to ${BASH_REMATCH[4]}"
+[[ "$(attribute "${image_tag}" alt)" == "${SOLUTION_IMAGE_DESCRIPTION}" ]] ||
+    fail "${solution_page}'s <img> has the alt \"$(attribute "${image_tag}" alt)\", not its description"
+expect_open_graph image "${E2E_URL}${solution_image}"
+fetch_picture "${solution_image}"
+expect_served_picture "${solution_image}"
+expect_solution_image_link "Agregar una imagen (1 de 3)"
+pass
+
+check "nobody else sees \"Agregar una imagen\" or \"Eliminar esta imagen\" on the Solution's page, only its Image"
+put_session_aside
+open_page "${solution_page}"
+expect_page "<a href=\"${solution_image}\"><img src=\"${solution_image}\"" "<img> of ${solution_image}, logged out"
+expect_no_solution_image_links "nobody"
+browse_as other
+open_page "${solution_page}"
+expect_page "<a href=\"${solution_image}\"><img src=\"${solution_image}\"" "<img> of ${solution_image}, to another Member"
+expect_no_solution_image_links "another Member"
+for page in "${image_form}" "${image_form}/${solution_image_key}/eliminar"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
+done
+take_session_back
+pass
+
+SOLUTION_THREE='<p class="form-status" role="status">Esta Solución ya tiene 3 imágenes. Para agregar otra, elimina una primero.</p>'
+
+check "with three Images the Solution's page has no \"Agregar una imagen\", and the form says why in its place"
+for _ in 2 3; do
+    read_image_form "${IMAGE_FILE}" image/jpeg
+    press
+    expect_location "^${solution_page}\\?aviso=imagen-agregada\$"
+done
+follow
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 3 ]] || fail "${solution_page} shows ${count} Images, not 3"
+# With no description, the page gives the Image its own alt text, which names the Solution.
+expect_page "alt=\"Imagen de la Solución: ${solution_name}\"" "alt \"Imagen de la Solución: ${solution_name}\" of an Image with no description"
+expect_open_graph image "${E2E_URL}${solution_image}"
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" != *'>Agregar una imagen'* ]] || fail "${solution_page} shows \"Agregar una imagen\" at three Images"
+open_page "${image_form}"
+expect_page "<p>A «${solution_name}». Tiene 3 de 3.</p>" "line \"A «${solution_name}». Tiene 3 de 3.\""
+expect_page "${SOLUTION_THREE}" "sentence that the Solution holds three Images"
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "${image_form} shows the form at three Images"
+pass
+
+check "its poster reads \"Imagen n de 3\" and \"Eliminar esta imagen\" under each of the three Images"
+open_page "${solution_page}"
+lines="$(grep -oE '<p class="post-image-line"><span>Imagen [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta imagen</a></p>' <<<"${E2E_BODY}")" || true
+for n in 1 2 3; do
+    grep -qF "<span>Imagen ${n} de 3</span>" <<<"${lines}" || fail "${solution_page} shows no \"Imagen ${n} de 3\" with \"Eliminar esta imagen\" under an Image"
+done
+[[ "$(wc -l <<<"${lines}")" -eq 3 ]] || fail "${solution_page} shows its poster $(wc -l <<<"${lines}") lines under its three Images, not 3"
+# The last Image is the one deleted; the first stays.
+[[ "$(tail -n 1 <<<"${lines}")" =~ href=\"(${image_form}/([0-9a-f]{32})/eliminar)\" ]] ||
+    fail "the third Image's \"Eliminar esta imagen\" on ${solution_page} leads to no confirmation page of an Image"
+deletion_page="${BASH_REMATCH[1]}"
+deleted_key="${BASH_REMATCH[2]}"
+deleted_image="/api/v1/images/${deleted_key}/1600.jpg"
+[[ "${deleted_image}" != "${solution_image}" ]] || fail "the third Image on ${solution_page} is the first"
+pass
+
+check "a Hidden Solution shows its poster its Images with \"Eliminar esta imagen\" and no \"Agregar una imagen\", and its form answers 404"
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number "${solution_number}" --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+open_page "${solution_page}"
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 3 ]] || fail "${solution_page}, Hidden, shows its poster ${count} Images, not 3"
+expect_page '<span>Imagen 1 de 3</span>' '"Imagen 1 de 3"'
+expect_page ">Eliminar esta imagen</a>" '"Eliminar esta imagen"'
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" != *'>Agregar una imagen'* ]] || fail "${solution_page}, Hidden, shows \"Agregar una imagen\""
+request GET "${image_form}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${image_form}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+fetch_picture "${solution_image}"
+[[ "${E2E_STATUS}" == 200 ]] || fail "${solution_image}, Hidden, answered its poster ${E2E_STATUS}, not 200"
+put_session_aside
+fetch_picture "${solution_image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${solution_image}, Hidden, answered nobody ${E2E_STATUS}, not 404"
+take_session_back
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number "${solution_number}" >/dev/null ||
+    fail "'backend solution unhide' failed in the prod container"
+pass
+
+check "following \"Eliminar esta imagen\" opens a Problem's confirmation, which says \"imagen\", out of the sitemap"
+open_page "${deletion_page}"
+[[ "${E2E_PAGE}" == "${deletion_page}" ]] || fail "${deletion_page} sent its poster to ${E2E_PAGE}"
+expect_page '<h1>Eliminar una imagen</h1>' 'heading "Eliminar una imagen"'
+expect_page "<p>¿Eliminar esta imagen de «${solution_name}»? No se puede deshacer.</p>" "question \"¿Eliminar esta imagen de «${solution_name}»? No se puede deshacer.\""
+expect_page "<img class=\"image-to-delete\" src=\"/api/v1/images/${deleted_key}/400.jpg\" alt=\"Imagen de la Solución: ${solution_name}\"" "<img> of the Image's 400 px file with the Solution's alt"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'robots meta "noindex, nofollow"'
+expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+expect_page "<a href=\"${solution_page}\">Cancelar</a>" "\"Cancelar\" leading back to ${solution_page}"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/imagen'* ]] || fail "/sitemap.xml lists a page of a Solution's Images"
+pass
+
+check "its poster presses \"Sí, eliminar\" and lands on the Solution, which no longer shows the Image, whose address answers 404"
+open_page "${deletion_page}"
+look_within "<form class=\"form\" action=\"/api/v1/solutions/${solution_number}/images/" '</form>' "confirmation form"
+read_form
+[[ "${E2E_FORM_ACTION}" == "/api/v1/solutions/${solution_number}/images/${deleted_key}/delete" && "${E2E_FORM_METHOD}" == post ]] ||
+    fail "the form on ${deletion_page} sends ${E2E_FORM_METHOD} to ${E2E_FORM_ACTION}"
+press
+expect_location "^${solution_page}\\?aviso=imagen-eliminada\$"
+follow
+expect_notice "La imagen fue eliminada."
+[[ "${E2E_BODY}" != *"${deleted_image}"* ]] || fail "${solution_page} still shows the deleted Image ${deleted_image}"
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 2 ]] || fail "${solution_page} shows ${count} Images, not 2"
+expect_page '<span>Imagen 2 de 2</span>' '"Imagen 2 de 2"'
+expect_solution_image_link "Agregar una imagen (2 de 3)"
+fetch_picture "${deleted_image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${deleted_image}, deleted, answered its poster ${E2E_STATUS}, not 404"
+request GET "${deletion_page}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${deletion_page}, its Image deleted, answered its poster ${E2E_STATUS}, not 404"
+image_form="${problem_image_form}"
 pass
 
 # Narrows the page fetched last to the card of the Problem this run posted, and checks its pill
