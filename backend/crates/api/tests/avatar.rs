@@ -513,8 +513,8 @@ fn hourly_upload_cap_filled() -> EmailToOperator {
         to: "operador@example.test".to_owned(),
         subject: "El sitio llegó a su límite de fotos".to_owned(),
         body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
-               fotos de los problemas y las fotos de perfil. Nadie puede subir otra foto hasta \
-               que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+               fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. \
+               Nadie puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
                \n\
                Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
             .to_owned(),

@@ -1,3 +1,4 @@
+use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::solutions::RepositoryAddress;
 use sqlx::{PgConnection, PgPool};
@@ -6,7 +7,10 @@ use uuid::Uuid;
 
 use super::read_models::{
     CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProposedSolutionReadModel,
-    SolutionReadModel, SolutionSitemapEntryReadModel,
+    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
+};
+use crate::problems::{
+    SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -23,6 +27,13 @@ macro_rules! visible_solutions {
     };
     (query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::query_as!($out, $select + " FROM solutions WHERE hidden_at IS NULL " + $rest $(, $arg)*)
+    };
+    (to $reader:expr, query_scalar!($select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
+        sqlx::query_scalar!(
+            $select + " FROM solutions WHERE (hidden_at IS NULL OR posted_by = $1) " + $rest,
+            $reader
+            $(, $arg)*
+        )
     };
     (to $reader:expr, query_as!($out:path, $select:literal, $rest:literal $(, $arg:expr)* $(,)?)) => {
         sqlx::query_as!(
@@ -53,6 +64,26 @@ pub async fn by_number(
     ))
     .fetch_optional(pool)
     .await
+}
+
+/// Whether `reader` may see the **Image** `key`: it hangs from a Solution `reader` sees. Its
+/// address answers by this, as by the Problems feature's read of the same name for an Image of a
+/// **Problem**, so an Image of a **Hidden** Solution is seen by its poster alone, and a key with
+/// no row, deleted or gone with its **Removed** Solution, by nobody.
+pub async fn image_seen_by(
+    pool: &PgPool,
+    key: &ImageKey,
+    reader: Option<MemberId>,
+) -> Result<bool, sqlx::Error> {
+    let reader = reader.map(|member| member.as_uuid());
+    let seen = visible_solutions!(to reader, query_scalar!(
+        r#"SELECT true AS "seen!""#,
+        "AND id = (SELECT solution_id FROM problem_images WHERE key = $2)",
+        key.as_str(),
+    ))
+    .fetch_optional(pool)
+    .await?;
+    Ok(seen.is_some())
 }
 
 /// The address and last change of every Solution anyone can see, in order of number, all at once.
@@ -152,6 +183,201 @@ pub async fn count_posted_by_member(
         member.as_uuid(),
     ))
     .fetch_one(pool)
+    .await
+}
+
+/// At most `limit` of the Solutions anyone sees, after skipping `offset`, newest first, the id
+/// breaking ties between equal timestamps: the list of every Solution. A **Hidden** one is
+/// listed for nobody, its poster included, so the answer is the same for every reader.
+///
+/// With `category` the slug of a **Category**, only those that address at least one **Problem**
+/// anyone sees that is filed under it, each once however many of its Problems are (ADR 0026).
+/// One whose only Problem there is **Hidden** is left out, for that Problem's poster too.
+pub async fn list(
+    pool: &PgPool,
+    category: Option<&str>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
+    // A null `category` keeps every row, as a narrowing left out does in the Problems' list.
+    // The Problems are those anyone sees, by the rule of the Problems' `visible_problems!`
+    // written out, since it cannot be spliced into a query that `visible_solutions!` already
+    // builds: a change to that rule changes this query, `count` and
+    // `categories_holding_a_solution` with it (ARCHITECTURE.md).
+    visible_solutions!(query_as!(
+        SolutionReadModel,
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at"#,
+        "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
+                JOIN problems ON problems.id = statement.problem_id
+                JOIN problem_categories ON problem_categories.problem_id = problems.id
+                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
+                  AND problem_categories.category_slug = $3))
+         ORDER BY created_at DESC, id DESC
+         LIMIT $1 OFFSET $2",
+        limit,
+        offset,
+        category,
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// How many Solutions [`list`] answers for `category`, across every page.
+pub async fn count(pool: &PgPool, category: Option<&str>) -> Result<i64, sqlx::Error> {
+    // The narrowing repeats `list`'s, since sqlx checks only literals and cannot share one.
+    visible_solutions!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
+                JOIN problems ON problems.id = statement.problem_id
+                JOIN problem_categories ON problem_categories.problem_id = problems.id
+                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
+                  AND problem_categories.category_slug = $1))",
+        category,
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// The slugs of the **Categories** whose narrowed [`list`] holds at least one Solution, in the
+/// list of Categories' order: those under which a **Problem** anyone sees is filed that a
+/// Solution anyone sees addresses.
+pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    // visible_solutions! closes the subquery the first literal opens, as the Problems'
+    // `categories_holding_a_problem` has its macro do. The Problems are narrowed as in `list`.
+    visible_solutions!(query_scalar!(
+        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
+            JOIN problems ON problems.id = problem_categories.problem_id
+            JOIN solution_addresses_problem AS statement ON statement.problem_id = problems.id
+            WHERE problem_categories.category_slug = categories.slug
+              AND problems.hidden_at IS NULL
+              AND statement.solution_id IN (SELECT id",
+        ")) ORDER BY categories.position",
+    ))
+    .fetch_all(pool)
+    .await
+}
+
+/// How similar the words must be to a Solution's name or to the last part of its
+/// **Repository's** path for the Solution to be offered when nothing matched exactly: what
+/// **Problems** use (spec #333, "Search, in the second pull request").
+///
+/// Checked against the dev seed's names in `tests/similar_solutions.rs`, which shows first if
+/// Solutions come to need a line of their own: names are shorter than titles, yet the scores
+/// fall on the same fractions, a typo of a long word just above one half and a word that only
+/// starts alike at one half or under.
+const SIMILAR_SOLUTIONS_THRESHOLD: f32 = SIMILAR_PROBLEMS_THRESHOLD;
+
+/// The most similar Solutions a search offers, on one page, as many as of **Problems**.
+pub const SIMILAR_SOLUTIONS_MAX: u32 = SIMILAR_PROBLEMS_MAX;
+
+/// At most `limit` of the Solutions anyone sees that hold every one of `words` in their name,
+/// their **Repository's** path or their description, after skipping `offset`, best match first,
+/// and how many there are across every page. A **Hidden** one is found by nobody, its poster
+/// included, so the answer is the same for every reader.
+///
+/// `words` are read as the search of **Problems** reads them, twice, lowercased and folded,
+/// against the `search` column, which holds the name above the path above the description
+/// (ADR 0023). The path is held whole, with its parts apart and with every separator a space,
+/// since Postgres reads `owner/name` as one token: so the owner, the **Repository's** name and
+/// one word of it each find the Solution. It reads what a person types the same way, and
+/// `owner/name` typed after another word as a phrase that ends in `/name`, which nothing holds:
+/// so the words are read a second time with every `/` typed made a space, and the parts of a
+/// path are found as words, all of it or some. A Solution matching either reading is found,
+/// since a name or a description may hold a word with a `/` of its own, as "CI/CD" is one
+/// token. Equal ranks are newest first, then by id.
+///
+/// When nothing matches, the search falls back to [`similar`] Solutions, whatever `limit` and
+/// `offset` say, unless the words a minus does not leave out are nothing or only filler. Every
+/// statement runs in one transaction under the time limit of a search.
+pub async fn search(
+    pool: &PgPool,
+    words: &str,
+    limit: i64,
+    offset: i64,
+) -> Result<SolutionSearchReadModel, sqlx::Error> {
+    let parts_apart = words.replace('/', " ");
+    let mut transaction = begin_search(pool).await?;
+    let solutions = visible_solutions!(query_as!(
+        SolutionReadModel,
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at"#,
+        "AND (search @@ websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($3::text))
+              OR search @@ websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($4::text)))
+         ORDER BY greatest(
+                ts_rank(search, websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))),
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($3::text))),
+                ts_rank(search, websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))),
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($4::text)))
+            ) DESC, created_at DESC, id DESC
+         LIMIT $1 OFFSET $2",
+        limit,
+        offset,
+        words,
+        parts_apart,
+    ))
+    .fetch_all(&mut *transaction)
+    .await?;
+    let total = visible_solutions!(query_scalar!(
+        r#"SELECT count(*) AS "count!""#,
+        "AND (search @@ websearch_to_tsquery('spanish', lower($1::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($1::text))
+              OR search @@ websearch_to_tsquery('spanish', lower($2::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($2::text)))",
+        words,
+        parts_apart,
+    ))
+    .fetch_one(&mut *transaction)
+    .await?;
+    let found = if total > 0 {
+        SolutionSearchReadModel::Matched { solutions, total }
+    } else {
+        match words_to_compare(&mut transaction, words).await? {
+            Some(kept) => SolutionSearchReadModel::Similar(similar(&mut transaction, &kept).await?),
+            None => SolutionSearchReadModel::Matched { solutions, total },
+        }
+    };
+    transaction.commit().await?;
+    Ok(found)
+}
+
+/// At most [`SIMILAR_SOLUTIONS_MAX`] of the Solutions anyone sees whose name, or the last part
+/// of whose **Repository's** path, is at least [`SIMILAR_SOLUTIONS_THRESHOLD`] similar to
+/// `words`, the most similar first, then the newest.
+///
+/// Scored as similar **Problems** are, by `word_similarity` of the folded forms, the greater of
+/// the two counting. Of the path only what follows its last `/`, the **Repository's** own name:
+/// an owner with many would make each of them similar to its typo. Never the description. No
+/// trigram index: this runs only when nothing matched, and scans.
+async fn similar(
+    transaction: &mut sqlx::PgTransaction<'_>,
+    words: &str,
+) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
+    visible_solutions!(query_as!(
+        SolutionReadModel,
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at"#,
+        "AND greatest(word_similarity(search_fold($3::text), search_fold(name)),
+                      word_similarity(search_fold($3::text),
+                                      search_fold(substring(path FROM '[^/]+$')))) >= $1
+         ORDER BY greatest(word_similarity(search_fold($3::text), search_fold(name)),
+                           word_similarity(search_fold($3::text),
+                                           search_fold(substring(path FROM '[^/]+$')))) DESC,
+            created_at DESC, id DESC
+         LIMIT $2",
+        SIMILAR_SOLUTIONS_THRESHOLD,
+        i64::from(SIMILAR_SOLUTIONS_MAX),
+        words,
+    ))
+    .fetch_all(&mut **transaction)
     .await
 }
 

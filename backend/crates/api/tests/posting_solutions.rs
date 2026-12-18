@@ -185,6 +185,9 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
     whole.insert("hidden".to_owned(), json!(false));
     whole.insert("editedAt".to_owned(), Value::Null);
     whole.insert("problemCount".to_owned(), json!(1));
+    whole.insert("images".to_owned(), json!([]));
+    // Nobody logged in reads it, so nothing is said about adding an Image.
+    whole.insert("imageAdding".to_owned(), Value::Null);
     whole.insert(
         "problems".to_owned(),
         json!([{

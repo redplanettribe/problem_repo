@@ -7,7 +7,7 @@ import type { Category } from "@/lib/api/problems";
  * the list's order. The chosen one, or "Todas" when none is, is marked as the order links mark
  * theirs. `pathOf` builds the address of the list narrowed by a slug, or of all of it for
  * undefined, so any list can take the row with its own query: the list of Problems keeps its
- * order and its Tag, and the list of Solutions will keep its own.
+ * order and its Tag, and the list of Solutions keeps its links within /soluciones.
  */
 export async function CategoryRow({
   categories,

@@ -22,8 +22,9 @@ pub enum ReconcilePicturesError {
 /// Drops every row whose picture the store does not hold, for a maintainer after the restore
 /// of a database backup (spec #281, "The cleanup and the commands"; ADR 0024): a picture
 /// deleted after the dump comes back as a row with no object, and the site must never show it
-/// broken. The row of an **Image** is deleted when either of its two objects is missing, and
-/// an **Avatar** key is cleared when its object is. Answers how many of each it dropped.
+/// broken. The row of an **Image**, of a **Problem** or of a **Solution**, is deleted when either
+/// of its two objects is missing, and an **Avatar** key is cleared when its object is. Answers
+/// how many of each it dropped.
 ///
 /// "Missing" is the store's answer, never its silence: a store that fails drops nothing, and
 /// so does one that holds no object at all while rows point at pictures.
@@ -84,6 +85,7 @@ mod tests {
     use crate::images::ImageKey;
     use crate::members::AvatarKey;
     use crate::members::application::fakes::NOW;
+    use crate::problems::PostNumber;
 
     fn stored(store: InMemoryStore, keys: &[String]) -> InMemoryStore {
         keys.iter()
@@ -111,8 +113,8 @@ mod tests {
         assert_eq!(
             dropped,
             Ok(DroppedPictures {
-                images: 1,
-                avatars: 0
+                images_of_problems: 1,
+                ..DroppedPictures::default()
             })
         );
         assert_eq!(images.image_keys(), [kept]);
@@ -130,8 +132,34 @@ mod tests {
 
         let dropped = block_on(reconcile_pictures(&images, &store)).unwrap();
 
-        assert_eq!(dropped.images, 2);
+        assert_eq!(dropped.images_of_problems, 2);
         assert!(images.image_keys().is_empty());
+    }
+
+    #[test]
+    fn the_images_of_each_kind_of_post_are_dropped_and_counted_apart() {
+        let [on_the_problem, kept, gone, gone_too] = [1, 2, 3, 4].map(ImageKey::from_bits);
+        let solution = PostNumber::solution(1);
+        let images = [&kept, &gone, &gone_too].into_iter().fold(
+            images_holding(std::slice::from_ref(&on_the_problem)).with_solution(1, None, 0),
+            |images, key| images.with_image_held_by(solution, key.clone()),
+        );
+        let store = stored(
+            InMemoryStore::default(),
+            &[kept.large_object(), kept.small_object()],
+        );
+
+        let dropped = block_on(reconcile_pictures(&images, &store));
+
+        assert_eq!(
+            dropped,
+            Ok(DroppedPictures {
+                images_of_problems: 1,
+                images_of_solutions: 2,
+                avatars: 0
+            })
+        );
+        assert_eq!(images.image_keys(), [kept]);
     }
 
     #[test]
@@ -152,8 +180,8 @@ mod tests {
         assert_eq!(
             dropped,
             Ok(DroppedPictures {
-                images: 0,
-                avatars: 1
+                avatars: 1,
+                ..DroppedPictures::default()
             })
         );
         assert_eq!(images.avatars(), [kept]);

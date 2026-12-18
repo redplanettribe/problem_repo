@@ -105,7 +105,7 @@ async fn leave(pool: &PgPool, member: &LoggedIn) {
 /// What `backend solution remove --number <number> --reason <reason>` runs.
 async fn remove(pool: &PgPool, number: i64, reason: &str) -> Result<(), SolutionCommandError> {
     let solution = SolutionToRemove::read(&number.to_string(), reason).unwrap();
-    remove_solution_by_number(pool, &solution).await
+    remove_solution_by_number(pool, &common::empty_store(), &solution).await
 }
 
 /// What `backend solution stop-addressing --number <number> --problem <problem>` runs.

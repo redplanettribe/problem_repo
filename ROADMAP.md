@@ -28,26 +28,21 @@ An entry becomes work when a maintainer writes its spec and splits it into issue
 - **Images on Problems, and an Avatar.**
   The **Member** who posted a **Problem** adds up to three **Images** to it, shown whole on its page, and deletes them; a **Member** chooses an **Avatar**, shown beside their **Username** on their **Public page**.
   Only a cleaned copy of each picture is kept, without its location; an **Image** of a **Hidden** **Problem** is seen by its poster alone, and a maintainer can erase one **Image** or one **Avatar** from the command line ([spec #281](https://github.com/redplanettribe/problem_repo/issues/281)).
+- **Categories and tags on Problems.**
+  A **Member** files a **Problem** under one to three **Categories** and may give it up to six **Tags**; the list narrows by either, and keyword search finds a **Problem** by them ([spec #311](https://github.com/redplanettribe/problem_repo/issues/311)).
+- **A Member posts a Solution.**
+  A **Solution** has a public source **Repository** and **addresses** at least one **Problem** on the site, and each **Problem's** page lists its **Solutions**; its poster edits and removes it, and adds up to three **Images** to it, and a **Member's** **Public page** lists the **Solutions** they posted.
+  Search finds **Solutions** apart from **Problems**, by their name, their **Repository's** path and their description, and a list of every **Solution** narrows by the **Categories** of the **Problems** each addresses.
+  With it the site is open for posting, ready to be announced in Quito ([spec #333](https://github.com/redplanettribe/problem_repo/issues/333)).
 
-## Now: open for posting
+## Now
 
-A **Member** can post a **Problem**, add **Images** to it, vote for one, and edit or remove what they posted today, and anyone can search the **Problems**, but nobody can yet post a **Solution** that **addresses** a **Problem**.
-This entry makes the site usable by the community.
-When it ships, the site is announced in Quito.
-
-Editing, removing, searching and **Images** were built before **Solutions**, against the order first planned, so what they mean for a **Solution** waits for it.
-
-- **A Member posts a Solution** ([spec #333](https://github.com/redplanettribe/problem_repo/issues/333)).
-  A **Solution** has a public source repository and addresses at least one **Problem** on the site; each **Problem** page lists its **Solutions**.
-  Editing and removing a **Solution** and the **Public page's** list of **Solutions** arrive with it; searching **Solutions** by keyword, and a **Solution's** **Images**, decided in [spec #281](https://github.com/redplanettribe/problem_repo/issues/281), follow in a later release.
+Nothing is being built: the next entry becomes work when a maintainer writes its spec.
 
 ## Next
 
 Committed, and built once the site is open for posting, when the catalogue has content for them to organise.
 
-- **Categories and tags** on **Problems** ([spec #311](https://github.com/redplanettribe/problem_repo/issues/311)).
-  A **Member** files a **Problem** under one to three **Categories** and may give it up to six **Tags**; the list narrows by either, and keyword search finds a **Problem** by them.
-- **The list of every Solution**, narrowed by **Category**: the **Solutions** that address a **Problem** in it.
 - **The state of a Solution**: whether it is an idea, in progress or usable today.
 - **Comments** on **Problems** and **Solutions**.
 

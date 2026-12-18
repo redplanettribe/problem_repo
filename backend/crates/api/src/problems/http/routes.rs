@@ -7,7 +7,7 @@ use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
 };
-use domain::problems::{Remover, Tag};
+use domain::problems::{PostId, Remover, Tag};
 use domain::text;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -30,7 +30,7 @@ use super::vote_outcome::{self, VotedFrom, VotedOn};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
-use crate::images::image_upload_cap_reached;
+use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
     self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
@@ -399,7 +399,7 @@ async fn read(
         .remove(&problem.id)
         .unwrap_or_default();
     let tags = infrastructure::tags_of(&state.pool, problem.id).await?;
-    let images = infrastructure::images_of(&state.pool, problem.id).await?;
+    let images = images_of(&state.pool, PostId::problem(problem.id)).await?;
     // Only the poster is told whether they may add one more, so only theirs reads the caps.
     let cap = match member.filter(|_| problem.posted_by_me) {
         Some(poster) => {

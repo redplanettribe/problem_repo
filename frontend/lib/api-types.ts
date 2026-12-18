@@ -73,16 +73,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An Image of a Problem, at most 1600 pixels on its longest side: the version a Problem's page
-         *     shows.
-         * @description Anyone may fetch it whose eyes the Problem is for: an Image of a Hidden Problem answers only
-         *     to the Member who posted it, logged in. A key no Image has (it never had one, or the Image
-         *     was deleted, its Problem Removed) and an Image someone may not see answer the same `404`,
-         *     as an address the API does not have does. Every Image is answered as `image/jpeg`,
+         * An Image of a Problem or of a Solution, at most 1600 pixels on its longest side: the version
+         *     its post's page shows.
+         * @description Anyone may fetch it whose eyes the post is for: an Image of a Hidden Problem or Solution
+         *     answers only to the Member who posted it, logged in. A key no Image has (it never had one,
+         *     or the Image was deleted, its post Removed) and an Image someone may not see answer the same
+         *     `404`, as an address the API does not have does. Every Image is answered as `image/jpeg`,
          *     `nosniff`, sandboxed and `private, no-cache` with an `ETag`: a browser keeps a copy and asks
-         *     again on each use, so an Image whose Problem is Hidden, or that is deleted, stops showing at once, and a copy it still
-         *     holds is answered `304` once the Problem is found visible. A store that fails, or lacks the
-         *     object its row names, is the site's failure, `503`.
+         *     again on each use, so an Image whose post is Hidden, or that is deleted, stops showing at
+         *     once, and a copy it still holds is answered `304` once the post is found visible. A store
+         *     that fails, or lacks the object its row names, is the site's failure, `503`.
          */
         get: operations["getLargeImage"];
         put?: never;
@@ -101,7 +101,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An Image of a Problem, at most 400 pixels on its longest side.
+         * An Image of a Problem or of a Solution, at most 400 pixels on its longest side.
          * @description Answered as the 1600 pixel version is, to the same readers, with an `ETag` of its own.
          */
         get: operations["getSmallImage"];
@@ -726,10 +726,13 @@ export interface paths {
          *     The description is over 200 characters: the form with `error=descripcion-larga`. The file
          *     weighs over 8 MB, claims over 50 megapixels, or its part never ended (a body cut short):
          *     `error=pesada`; it is no picture the site reads: `error=ilegible`; too many files are being
-         *     cleaned at once: `error=ocupado`. An Image added marks the Problem edited and is answered
-         *     with its page, `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload
-         *     holds its outcome, the sizes in and out and the time the decode took, never the file's name
-         *     nor the description.
+         *     cleaned at once: `error=ocupado`. A cap on uploads is reached, which counts the Images added
+         *     to Problems and to Solutions together: the form with `error=limite-sitio`, or
+         *     `error=limite-primer-dia` or `error=limite-diario` and the wait. An Image added marks the
+         *     Problem edited and is answered with its page,
+         *     `/problemas/<number>-<slug>?aviso=foto-agregada`. The log line of an upload holds its
+         *     outcome, the sizes in and out and the time the decode took, never the file's name nor the
+         *     description.
          */
         post: operations["addImage"];
         delete?: never;
@@ -1138,6 +1141,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/solutions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the list of every Solution anyone can see, newest first, each as a **Public
+         *     page** shows it, whether or not it still addresses a Problem.
+         * @description The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
+         *     least one Problem anyone can see that is filed under it, and the answer names the Category by
+         *     its slug and name. A Solution whose Problems are filed under two Categories is in the list of
+         *     each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
+         *     in the full list only. A Category the list of them does not hold is a `404`; one that holds
+         *     no Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):
+         *     there is no narrowing by a Tag and no other order.
+         *
+         *     A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
+         *     for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
+         *     offset, so a Solution may move between pages while someone pages.
+         */
+        get: operations["listSolutions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One page of the Solutions that hold every word searched, in their name, their
+         *     **Repository's** path or their description, best match first, each as a **Public page** shows
+         *     it, with the words as they were searched.
+         * @description A name match ranks above a path match, and a path match above a description match; equal
+         *     matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+         *     singular. The owner, the **Repository's** name alone, one word of that name and any stretch
+         *     of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
+         *     posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found
+         *     by nobody, its poster included: the answer is the same for everyone. Missing, empty or only
+         *     filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
+         *     never an error.
+         *
+         *     `total` counts the exact matches across every page. When nothing matches exactly, the answer
+         *     is instead at most 20 Solutions whose name, or the last part of whose path, is similar to the
+         *     words, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with
+         *     `similar` true and `total` how many are listed.
+         *
+         *     The words are never stored nor logged; the log says only that a search for Solutions ran, how
+         *     many it matched exactly and whether it fell back to similar ones.
+         */
+        get: operations["searchSolutions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/solutions/sitemap": {
         parameters: {
             query?: never;
@@ -1147,9 +1218,10 @@ export interface paths {
         };
         /**
          * What the site's sitemap lists from the Solutions: the address and last change of every one
-         *     anyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one
-         *     is left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000
-         *     addresses.
+         *     anyone can see, in order of number, whether or not it still addresses a Problem, and the slug
+         *     of each **Category** whose list of Solutions holds at least one, in the list of Categories'
+         *     order. A Hidden one is left out, for the Member who posted it too. Not paged: one sitemap
+         *     file holds 50,000 addresses.
          */
         get: operations["readSolutionSitemap"];
         put?: never;
@@ -1170,6 +1242,10 @@ export interface paths {
         /**
          * One Solution in full, with the Problems it addresses that anyone can see, each with its count
          *     of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
+         *     Its Images come in upload order, and, for the Member it was posted by, whether they may add
+         *     one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
+         *     three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
+         *     added to Problems and to Solutions together.
          * @description A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
          *     anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
          *     out, for the Member who posted it too.
@@ -1214,6 +1290,67 @@ export interface paths {
          *     no cap.
          */
         post: operations["editSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Solution adds an Image to it, then the browser is sent to
+         *     its page.
+         * @description The form at `/soluciones/<number>-<slug>/imagen` posts here, as a plain HTML multipart form,
+         *     and it is read, judged and kept exactly as an Image added to a Problem is: the same file
+         *     rules, the same checks in the same order, at most three Images, and the same caps, which
+         *     count the Images a Member adds to Problems and to Solutions together. Only the pages differ.
+         *     Nobody is logged in: `Location` is `/entrar?destino=solucion-<number>`. The Member's consent
+         *     is to an older Privacy notice: `/privacidad/aceptar`. The Member is Blocked: the edit page,
+         *     `/soluciones/<number>-<slug>/editar?error=bloqueado`. No Solution this Member posted has the
+         *     number: `/soluciones/<number>`. The Solution is Hidden: its page with
+         *     `error=edicion-oculto`. It already holds three Images: the form,
+         *     `/soluciones/<number>-<slug>/imagen`, which says so. Every other refusal: the form with the
+         *     `error` an Image added to a Problem is refused with. An Image added marks the Solution
+         *     edited and is answered with its page, `/soluciones/<number>-<slug>?aviso=imagen-agregada`.
+         */
+        post: operations["addSolutionImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/images/{key}/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The logged-in Member who posted a Solution deletes one of its Images, then the browser is
+         *     sent to its page.
+         * @description The confirmation page at `/soluciones/<number>-<slug>/imagen/<key>/eliminar` posts here, and
+         *     it is answered as the deletion of a Problem's Image is: the Member deletes whether they are
+         *     Blocked or not, and whether the Solution is Hidden or not; the Image is gone from the
+         *     Solution's read, both its addresses answer `404` at once, its two objects are deleted from
+         *     the store, and the Solution is marked edited. Answers
+         *     `/soluciones/<number>-<slug>?aviso=imagen-eliminada`. Nobody is logged in:
+         *     `/entrar?destino=solucion-<number>`. No Image of a Solution this Member posted has the key,
+         *     as when the button is pressed twice, or when the key is an Image of a Problem:
+         *     `/soluciones/<number>`.
+         */
+        post: operations["deleteSolutionImage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1380,22 +1517,45 @@ export interface components {
             usernameFolded: string;
         };
         /**
-         * @description Whether the **Member** a Problem was posted by may add one more **Image** to it now. The
-         *     refusal is null when they may.
+         * @description An **Image** of a Problem or of a Solution: a picture its poster added, kept as a JPEG at most
+         *     1600 pixels on its longest side, and at most 400 for lists.
+         */
+        Image: {
+            /**
+             * @description What its poster said it shows, for whoever cannot see it: one line of at most 200
+             *     characters; null when they said nothing, and the page gives its own alt text.
+             */
+            description: string | null;
+            /**
+             * Format: int64
+             * @description Its height, in pixels.
+             */
+            height: number;
+            /** @description 32 lowercase hexadecimal digits, which its address carries; never changed. */
+            key: string;
+            /**
+             * Format: int64
+             * @description The width of the 1600 px version, in pixels, so the page keeps its place as it loads.
+             */
+            width: number;
+        };
+        /**
+         * @description Whether the **Member** a Problem or a Solution was posted by may add one more **Image** to it
+         *     now. The refusal is null when they may.
          */
         ImageAdding: {
             refusal: components["schemas"]["ImageAddingRefusal"] | null;
             wait: components["schemas"]["Wait"] | null;
         };
         /**
-         * @description Why one more **Image** would be refused now. The Problem's own reasons come before the
-         *     caps, and the whole site's cap before the Member's.
+         * @description Why one more **Image** would be refused now. The post's own reasons come before the caps,
+         *     and the whole site's cap before the Member's.
          * @enum {string}
          */
         ImageAddingRefusal: "hidden" | "three" | "siteWide" | "firstDay" | "perDay";
         /**
-         * @description The form that adds an **Image** to a **Problem**: a multipart body whose parts come in this
-         *     order, so that a body Next.js cut short loses nothing but the end of the file.
+         * @description The form that adds an **Image** to a post, of either kind: a multipart body whose parts come
+         *     in this order, so that a body Next.js cut short loses nothing but the end of the file.
          */
         ImageForm: {
             /**
@@ -1530,6 +1690,63 @@ export interface components {
              */
             total: number;
         };
+        Page_SolutionSummary: {
+            items: {
+                /**
+                 * Format: date-time
+                 * @description RFC 3339.
+                 */
+                createdAt: string;
+                /**
+                 * @description The start of the description read as one line: at most 280 characters, ending in "…"
+                 *     when anything was cut.
+                 */
+                excerpt: string;
+                /**
+                 * Format: uuid
+                 * @description A UUIDv7, so ids sort by creation time.
+                 */
+                id: string;
+                name: string;
+                /**
+                 * Format: int64
+                 * @description The public number its address carries, from 1, counted apart from the Problems' numbers;
+                 *     never changed and never given to another Solution (ADR 0018).
+                 */
+                number: number;
+                postedBy: components["schemas"]["PostedBy"] | null;
+                /** @description Its **Repository**, as its host described it when the Solution was posted. */
+                repository: components["schemas"]["Repository"];
+                /**
+                 * @description The decorative part of its address, `/soluciones/<number>-<slug>`, derived from the
+                 *     current name: lowercase `a` to `z`, `0` to `9` and hyphens, at most 60 characters, and
+                 *     empty when the name leaves nothing usable (ADR 0018).
+                 */
+                slug: string;
+                /**
+                 * Format: date-time
+                 * @description RFC 3339.
+                 */
+                updatedAt: string;
+                /**
+                 * @description **Where to use it**: an `https` address the site never fetched; null when its poster gave
+                 *     nowhere.
+                 */
+                whereToUse: string | null;
+            }[];
+            /** Format: int32 */
+            page: number;
+            /**
+             * Format: int32
+             * @description The page size actually used, after the cap.
+             */
+            perPage: number;
+            /**
+             * Format: int64
+             * @description The number of items across every page.
+             */
+            total: number;
+        };
         /**
          * @description Whether a login attempt is a Pending login: its Login code was verified for an address
          *     that is no Member's Login, and the person has yet to pick a Username and consent.
@@ -1597,7 +1814,7 @@ export interface components {
             id: string;
             imageAdding: components["schemas"]["ImageAdding"] | null;
             /** @description Its **Images**, at most 3, in upload order: the time each was added, then its key. */
-            images: components["schemas"]["ProblemImage"][];
+            images: components["schemas"]["Image"][];
             /**
              * Format: int64
              * @description The public number its address carries, from 1; never changed and never given to
@@ -1682,29 +1899,6 @@ export interface components {
             tags?: string;
             /** @description "¿Cuál es el Problema?": required, at most 120 characters once cleaned. */
             title?: string;
-        };
-        /**
-         * @description An **Image** of a Problem: a picture its poster added, kept as a JPEG at most 1600 pixels
-         *     on its longest side, and at most 400 for lists.
-         */
-        ProblemImage: {
-            /**
-             * @description What its poster said it shows, for whoever cannot see it: one line of at most 200
-             *     characters; null when they said nothing, and the page gives its own alt text.
-             */
-            description: string | null;
-            /**
-             * Format: int64
-             * @description Its height, in pixels.
-             */
-            height: number;
-            /** @description 32 lowercase hexadecimal digits, which its address carries; never changed. */
-            key: string;
-            /**
-             * Format: int64
-             * @description The width of the 1600 px version, in pixels, so the page keeps its place as it loads.
-             */
-            width: number;
         };
         /** @description One page of the list, and what narrowed it. */
         ProblemList: components["schemas"]["Page_ProblemListItem"] & {
@@ -2041,6 +2235,9 @@ export interface components {
              *     Solution, so only they are ever sent `true`; why it was hidden is never sent.
              */
             hidden: boolean;
+            imageAdding: components["schemas"]["ImageAdding"] | null;
+            /** @description Its **Images**, at most 3, in upload order: the time each was added, then its key. */
+            images: components["schemas"]["Image"][];
             /** @description Whether the logged-in **Member** asking posted it; false when nobody is logged in. */
             postedByMe: boolean;
             /** @description How many `problems` there are, from 0, which the page that confirms its removal says. */
@@ -2084,8 +2281,36 @@ export interface components {
              */
             where_to_use?: string;
         };
+        /** @description One page of the list of every **Solution**, and what narrowed it. */
+        SolutionList: components["schemas"]["Page_SolutionSummary"] & {
+            category: components["schemas"]["Category"] | null;
+        };
+        /**
+         * @description What a search found: one page of **Solutions** as a **Public page** shows them, best match
+         *     first, with the words searched.
+         */
+        SolutionSearchResults: components["schemas"]["Page_SolutionSummary"] & {
+            /**
+             * @description The words searched, as cleaned: control characters and line breaks made spaces, runs of
+             *     spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+             *     to search.
+             */
+            query: string;
+            /**
+             * @description Whether `items` are similar Solutions rather than exact matches, offered when nothing
+             *     matched exactly; then `total` is how many are listed, and the count of exact matches
+             *     is 0.
+             */
+            similar: boolean;
+        };
         /** @description What the site's sitemap lists from the **Solutions**. */
         SolutionSitemap: {
+            /**
+             * @description The slug of each **Category** whose list of Solutions holds at least one: a Solution
+             *     anyone can see addresses a Problem anyone can see that is filed under it. In the order
+             *     of the list of Categories. A Category not among them has an empty list.
+             */
+            categories: string[];
             /** @description Every Solution anyone can see, in order of number. */
             solutions: components["schemas"]["SolutionSitemapEntry"][];
         };
@@ -4163,6 +4388,112 @@ export interface operations {
             };
         };
     };
+    listSolutions: {
+        parameters: {
+            query?: {
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+                /**
+                 * @description The slug of a **Category**: only the Solutions that address at least one Problem anyone
+                 *     can see that is filed under it. A slug the list of Categories does not hold is a `404`.
+                 */
+                category?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of Solutions, and what narrowed it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolutionList"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description No Category has the slug asked for */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    searchSolutions: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The words searched, read as a person types them: a quoted phrase must appear as it is,
+                 *     and a word after `-` must not appear. Cleaned before searching, and cut to 100
+                 *     characters without an error; missing, empty or only filler words find nothing.
+                 */
+                q?: string;
+                /** @description The 1-based page number; defaults to 1. */
+                page?: number;
+                /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
+                perPage?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the Solutions found */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SolutionSearchResults"];
+                };
+            };
+            /** @description Invalid query parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request, as when the search ran out of time */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     readSolutionSitemap: {
         parameters: {
             query?: never;
@@ -4277,6 +4608,121 @@ export interface operations {
                 };
             };
             /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    addSolutionImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImageForm"];
+            };
+        };
+        responses: {
+            /** @description The Image was added, and `Location` is the Solution's page with `aviso=imagen-agregada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the edit page or the Solution's page with an `error`, the form with or without an `error`, or `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a multipart form, breaks before its file, or has no file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    deleteSolutionImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+                /** @description The Image's key: 32 lowercase hexadecimal digits */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Image was deleted, and `Location` is the Solution's page with `aviso=imagen-eliminada`; or nothing changed and `Location` is the login page or `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have, or the key not one an Image could have */
             404: {
                 headers: {
                     [name: string]: unknown;

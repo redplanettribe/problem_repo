@@ -96,10 +96,12 @@ fn documented_routes() -> OpenApiRouter<AppState> {
                 .merge(solutions::routes()),
         )
         // Whatever Problems it addresses, a Solution has an address of its own, and a Report
-        // about one hangs from it.
+        // about one and an Image of one hang from it.
         .nest(
             "/api/v1/solutions",
-            solutions::solution_routes().merge(reports::solution_routes()),
+            solutions::solution_routes()
+                .merge(reports::solution_routes())
+                .merge(images::solution_routes()),
         )
         // An Image is fetched by its key alone, whichever post it hangs from, and an Avatar
         // by its key alone, whichever Member holds it.

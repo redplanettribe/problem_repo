@@ -70,6 +70,28 @@ async fn problem_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
     .unwrap();
 }
 
+/// Stores the **Solution** numbered 1, posted by `poster` an hour ago, holding an **Image**
+/// keyed each of `keys`.
+async fn solution_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
+    sqlx::query(
+        "WITH solution AS (
+             INSERT INTO solutions
+                 (host, host_repository_id, path, name, description, posted_by, created_at,
+                  updated_at)
+             VALUES ('github.com', 1, 'minka-ec/mapa-basura', 'Mapa de la basura', 'Así.', $2,
+                     now() - interval '1 hour', now() - interval '1 hour')
+             RETURNING id
+         )
+         INSERT INTO problem_images (key, solution_id, width, height, added_at)
+         SELECT key, id, 1600, 1200, now() FROM solution, unnest($1::text[]) AS key",
+    )
+    .bind(keys)
+    .bind(poster.member.id().as_uuid())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 /// Gives `member` the **Avatar** keyed `key`.
 async fn with_avatar(pool: &PgPool, member: &LoggedIn, key: &str) {
     sqlx::query("UPDATE members SET avatar_key = $1 WHERE id = $2")
@@ -141,8 +163,8 @@ async fn an_image_whose_objects_are_missing_is_dropped_and_one_whose_objects_are
     assert_eq!(
         dropped,
         DroppedPictures {
-            images: 1,
-            avatars: 0
+            images_of_problems: 1,
+            ..DroppedPictures::default()
         }
     );
     assert_eq!(image_rows(&pool).await, [KEPT_IMAGE]);
@@ -161,8 +183,40 @@ async fn an_image_missing_either_of_its_two_objects_is_dropped(pool: PgPool) {
 
     let dropped = reconcile(&pool, &store).await.unwrap();
 
-    assert_eq!(dropped.images, 2);
+    assert_eq!(dropped.images_of_problems, 2);
     assert!(image_rows(&pool).await.is_empty());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solutions_image_is_dropped_or_kept_as_a_problems_and_each_kind_is_counted_apart(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let half_gone = "33333333333333333333333333333333";
+    let on_the_problem = "44444444444444444444444444444444";
+    problem_with_images(&pool, &ana, &[on_the_problem]).await;
+    solution_with_images(&pool, &ana, &[KEPT_IMAGE, GONE_IMAGE, half_gone]).await;
+    let store = MemoryStore::default();
+    put(&store, &image_objects(KEPT_IMAGE)).await;
+    put(&store, &image_objects(half_gone)[..1]).await;
+
+    let dropped = reconcile(&pool, &store).await.unwrap();
+
+    assert_eq!(
+        dropped,
+        DroppedPictures {
+            images_of_problems: 1,
+            images_of_solutions: 2,
+            avatars: 0
+        }
+    );
+    assert_eq!(image_rows(&pool).await, [KEPT_IMAGE]);
+    let edited: Option<time::OffsetDateTime> =
+        sqlx::query_scalar("SELECT edited_at FROM solutions WHERE number = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(edited, None);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -181,8 +235,8 @@ async fn an_avatar_whose_object_is_missing_is_cleared_and_one_whose_object_is_th
     assert_eq!(
         dropped,
         DroppedPictures {
-            images: 0,
-            avatars: 1
+            avatars: 1,
+            ..DroppedPictures::default()
         }
     );
     assert_eq!(avatar_of(&pool, &ana).await.as_deref(), Some(KEPT_AVATAR));

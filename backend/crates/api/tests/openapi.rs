@@ -111,9 +111,13 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote",
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
+            "/api/v1/solutions",
+            "/api/v1/solutions/search",
             "/api/v1/solutions/sitemap",
             "/api/v1/solutions/{number}",
             "/api/v1/solutions/{number}/edit",
+            "/api/v1/solutions/{number}/images",
+            "/api/v1/solutions/{number}/images/{key}/delete",
             "/api/v1/solutions/{number}/remove",
             "/api/v1/solutions/{number}/reports",
         ]
@@ -488,6 +492,20 @@ fn editing_a_solution_takes_its_text_without_the_repository_and_answers_with_a_r
 }
 
 #[test]
+fn adding_an_image_to_a_solution_is_described_as_adding_one_to_a_problem_is() {
+    let document = document();
+    let to_a_problem = &document["paths"]["/api/v1/problems/{number}/images"]["post"];
+    let to_a_solution = &document["paths"]["/api/v1/solutions/{number}/images"]["post"];
+
+    assert_eq!(to_a_solution["operationId"], "addSolutionImage");
+    assert_eq!(to_a_solution["requestBody"], to_a_problem["requestBody"]);
+    assert_eq!(to_a_solution["security"], to_a_problem["security"]);
+    for status in ["303", "400", "403", "404", "500"] {
+        assert!(to_a_solution["responses"][status].is_object(), "{status}");
+    }
+}
+
+#[test]
 fn adding_an_image_takes_a_multipart_form_and_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
     let add = &document["paths"]["/api/v1/problems/{number}/images"]["post"];
@@ -573,19 +591,30 @@ fn the_image_form_is_an_optional_description_of_200_characters_then_a_required_f
 }
 
 #[test]
-fn the_read_of_one_problem_carries_its_images_and_whether_its_poster_may_add_one() {
+fn the_read_of_one_post_of_either_kind_carries_its_images_and_whether_its_poster_may_add_one() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    let problem = &schemas["Problem"];
-    let required = problem["required"].as_array().unwrap();
+    // The Solution's is an `allOf` of its summary and what its own page adds.
+    for (kind, post) in [
+        ("Problem", &schemas["Problem"]),
+        ("Solution", &schemas["Solution"]["allOf"][1]),
+    ] {
+        let required = post["required"].as_array().unwrap();
 
-    assert_eq!(
-        problem["properties"]["images"]["items"],
-        json!({ "$ref": "#/components/schemas/ProblemImage" })
-    );
-    assert!(required.contains(&json!("images")));
-    assert!(required.contains(&json!("imageAdding")));
-    let image = &schemas["ProblemImage"];
+        assert_eq!(
+            post["properties"]["images"]["items"],
+            json!({ "$ref": "#/components/schemas/Image" }),
+            "{kind}"
+        );
+        assert!(required.contains(&json!("images")), "{kind}");
+        assert!(required.contains(&json!("imageAdding")), "{kind}");
+        assert_eq!(
+            post["properties"]["imageAdding"]["oneOf"][0]["$ref"],
+            "#/components/schemas/ImageAdding",
+            "{kind}"
+        );
+    }
+    let image = &schemas["Image"];
     assert_eq!(
         image["required"],
         json!(["key", "description", "width", "height"])
@@ -653,26 +682,33 @@ fn the_read_of_one_post_counts_those_of_the_other_kind_and_no_list_does() {
 #[test]
 fn deleting_an_image_reads_no_body_takes_the_session_cookie_and_answers_with_a_redirect() {
     let document = document();
-    let delete = &document["paths"]["/api/v1/problems/{number}/images/{key}/delete"]["post"];
+    for (kind, operation) in [
+        ("problems", "deleteImage"),
+        ("solutions", "deleteSolutionImage"),
+    ] {
+        let path = format!("/api/v1/{kind}/{{number}}/images/{{key}}/delete");
+        let delete = &document["paths"][&path]["post"];
 
-    // "Sí, eliminar" posts a form with no fields, so no body is read, as for removing.
-    assert!(delete["requestBody"].is_null());
-    // A logged-out browser is sent to log in, so the cookie is not required.
-    assert_eq!(delete["security"], json!([{}, { "sessionCookie": [] }]));
-    let parameters: Vec<(&str, &str)> = delete["parameters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|parameter| {
-            (
-                parameter["name"].as_str().unwrap(),
-                parameter["in"].as_str().unwrap(),
-            )
-        })
-        .collect();
-    assert_eq!(parameters, [("number", "path"), ("key", "path")]);
-    for status in ["303", "403", "404", "500"] {
-        assert!(delete["responses"][status].is_object(), "{status}");
+        assert_eq!(delete["operationId"], operation);
+        // "Sí, eliminar" posts a form with no fields, so no body is read, as for removing.
+        assert!(delete["requestBody"].is_null(), "{kind}");
+        // A logged-out browser is sent to log in, so the cookie is not required.
+        assert_eq!(delete["security"], json!([{}, { "sessionCookie": [] }]));
+        let parameters: Vec<(&str, &str)> = delete["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|parameter| {
+                (
+                    parameter["name"].as_str().unwrap(),
+                    parameter["in"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(parameters, [("number", "path"), ("key", "path")], "{kind}");
+        for status in ["303", "403", "404", "500"] {
+            assert!(delete["responses"][status].is_object(), "{kind}: {status}");
+        }
     }
 }
 
@@ -1260,7 +1296,133 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
 }
 
 #[test]
-fn the_solutions_sitemap_read_carries_each_ones_number_slug_and_last_change() {
+fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_everyone() {
+    let document = document();
+    let list = &document["paths"]["/api/v1/solutions"]["get"];
+    let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+                parameter["required"].as_bool().unwrap(),
+                parameter["schema"]["type"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    // No `tag` and no `order`: the list narrows by a Category alone, newest first.
+    assert_eq!(
+        parameters,
+        [
+            ("page", "query", false, "integer"),
+            ("perPage", "query", false, "integer"),
+            ("category", "query", false, "string"),
+        ]
+    );
+    assert_eq!(list["operationId"], "listSolutions");
+    // No Hidden Solution is listed for its poster, so the session changes nothing.
+    assert!(list["security"].is_null());
+    assert!(list["responses"]["400"].is_object());
+    assert!(list["responses"]["404"].is_object());
+    assert_eq!(
+        list["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SolutionList"
+    );
+}
+
+#[test]
+fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_that_narrowed_it() {
+    let document = document();
+    let answer = &document["components"]["schemas"]["SolutionList"]["allOf"];
+
+    assert_eq!(
+        answer[0]["$ref"],
+        "#/components/schemas/Page_SolutionSummary"
+    );
+    assert_eq!(
+        answer[1]["properties"]["category"]["oneOf"][0]["$ref"],
+        "#/components/schemas/Category"
+    );
+    assert_eq!(answer[1]["required"], json!(["category"]));
+}
+
+#[test]
+fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_everyone() {
+    let document = document();
+    let search = &document["paths"]["/api/v1/solutions/search"]["get"];
+    let parameters: Vec<(&str, &str, bool, &str)> = search["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|parameter| {
+            (
+                parameter["name"].as_str().unwrap(),
+                parameter["in"].as_str().unwrap(),
+                parameter["required"].as_bool().unwrap(),
+                parameter["schema"]["type"].as_str().unwrap(),
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        parameters,
+        [
+            ("q", "query", false, "string"),
+            ("page", "query", false, "integer"),
+            ("perPage", "query", false, "integer"),
+        ]
+    );
+    assert_eq!(search["operationId"], "searchSolutions");
+    // No Hidden Solution is found by its poster, so the session changes nothing.
+    assert!(search["security"].is_null());
+    assert!(search["responses"]["400"].is_object());
+    assert_eq!(
+        search["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
+        "#/components/schemas/SolutionSearchResults"
+    );
+}
+
+#[test]
+fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and_whether_similar() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let results = &schemas["SolutionSearchResults"]["allOf"];
+
+    assert_eq!(
+        results[0]["$ref"],
+        "#/components/schemas/Page_SolutionSummary"
+    );
+    assert_eq!(results[1]["required"], json!(["query", "similar"]));
+    assert_eq!(results[1]["properties"]["query"]["type"], "string");
+    assert_eq!(results[1]["properties"]["similar"]["type"], "boolean");
+    let page = &schemas["Page_SolutionSummary"];
+    assert_eq!(
+        page["required"],
+        json!(["items", "page", "perPage", "total"])
+    );
+    // The card of a Public page, without `hidden`: no Hidden Solution is ever found.
+    assert_eq!(
+        page["properties"]["items"]["items"]["required"],
+        json!([
+            "id",
+            "number",
+            "name",
+            "slug",
+            "excerpt",
+            "repository",
+            "whereToUse",
+            "postedBy",
+            "createdAt",
+            "updatedAt"
+        ])
+    );
+}
+
+#[test]
+fn the_solutions_sitemap_read_carries_each_ones_address_and_the_categories_holding_one() {
     let document = document();
     let read = &document["paths"]["/api/v1/solutions/sitemap"]["get"];
     let schemas = &document["components"]["schemas"];
@@ -1270,7 +1432,14 @@ fn the_solutions_sitemap_read_carries_each_ones_number_slug_and_last_change() {
         read["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
         "#/components/schemas/SolutionSitemap"
     );
-    assert_eq!(schemas["SolutionSitemap"]["required"], json!(["solutions"]));
+    assert_eq!(
+        schemas["SolutionSitemap"]["required"],
+        json!(["solutions", "categories"])
+    );
+    assert_eq!(
+        schemas["SolutionSitemap"]["properties"]["categories"]["items"],
+        json!({ "type": "string" })
+    );
     assert_eq!(
         schemas["SolutionSitemap"]["properties"]["solutions"]["items"]["$ref"],
         "#/components/schemas/SolutionSitemapEntry"

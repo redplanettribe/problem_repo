@@ -71,7 +71,7 @@ dev: _env _mountpoints
     @echo "Her Public page, /miembros/vecina, shows her Hidden and edited Problems; tendera has one, ciclista none."
     @echo "She has an Avatar; her Problem 1 has three Images, 4 has one with a description, and her Hidden 3 has one."
     @echo "Problem 4 is under three Categories and carries six Tags, 12 is under Otro, 16 under none; 'groseria' is a refused Tag."
-    @echo "Problem 1 has three Solutions and 5 none; she may undo a statement on 20, and tendera one on 18; Solution 6 is Hidden, hers, and 4 is posted by nobody."
+    @echo "Problem 1 has three Solutions and 5 none; she may undo a statement on 20, and tendera one on 18; Solution 6 is Hidden, hers, 4 is posted by nobody, and her 2 has two Images."
 
 # Block until every service answers its readiness check
 wait-ready timeout="900":

@@ -16,6 +16,7 @@ use api::{
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
 
@@ -503,7 +504,7 @@ async fn a_store_that_fails_does_not_fail_a_removal(pool: PgPool) {
 // A maintainer's `backend image remove`.
 
 /// What `backend image remove --key <key>` runs, with `site`'s store.
-async fn maintainer_removes(site: &Site, key: &str) -> Result<i64, ImageCommandError> {
+async fn maintainer_removes(site: &Site, key: &str) -> Result<PostNumber, ImageCommandError> {
     let image = ImageToRemove::read(key).unwrap();
     let store = StoreAdapter::Memory(site.images.clone());
     remove_image_by_key(&site.pool, &store, &image).await
@@ -520,7 +521,7 @@ async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_addresses
 
     let removed = maintainer_removes(&site, &erased).await;
 
-    assert_eq!(removed, Ok(1));
+    assert_eq!(removed, Ok(PostNumber::problem(1)));
     for cookie in [None, Some(ana.cookie.as_str())] {
         assert_eq!(keys_read(&pool, cookie).await, std::slice::from_ref(&kept));
         assert_eq!(
@@ -567,7 +568,7 @@ async fn a_maintainer_erases_an_image_of_a_hidden_problem(pool: PgPool) {
 
     let removed = maintainer_removes(&site, &key).await;
 
-    assert_eq!(removed, Ok(1));
+    assert_eq!(removed, Ok(PostNumber::problem(1)));
     assert_eq!(
         keys_read(&pool, Some(&ana.cookie)).await,
         Vec::<String>::new()
@@ -592,7 +593,7 @@ async fn a_maintainer_erases_an_image_of_a_problem_posted_by_nobody(pool: PgPool
 
     let removed = maintainer_removes(&site, &key).await;
 
-    assert_eq!(removed, Ok(1));
+    assert_eq!(removed, Ok(PostNumber::problem(1)));
     assert_eq!(keys_read(&pool, None).await, Vec::<String>::new());
     assert_eq!(
         addresses_answer(&site, &key, None).await,
@@ -602,13 +603,15 @@ async fn a_maintainer_erases_an_image_of_a_problem_posted_by_nobody(pool: PgPool
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_maintainer_erases_only_the_image_keyed_and_answers_its_problems_number(pool: PgPool) {
+async fn a_maintainer_erases_only_the_image_keyed_and_answers_which_problem_it_was_on(
+    pool: PgPool,
+) {
     let site = Site::new(&pool);
     let (_, anas, joses) = two_problems_with_images(&site).await;
 
     let removed = maintainer_removes(&site, &joses).await;
 
-    assert_eq!(removed, Ok(2));
+    assert_eq!(removed, Ok(PostNumber::problem(2)));
     assert_eq!(keys_read(&pool, None).await, anas);
     let mut kept = [objects_of(&anas[0]), objects_of(&anas[1])].concat();
     kept.sort();
@@ -641,6 +644,6 @@ async fn a_store_that_fails_does_not_fail_a_maintainers_erasure(pool: PgPool) {
 
     let removed = maintainer_removes(&site, &key).await;
 
-    assert_eq!(removed, Ok(1));
+    assert_eq!(removed, Ok(PostNumber::problem(1)));
     assert_eq!(keys_read(&pool, None).await, Vec::<String>::new());
 }

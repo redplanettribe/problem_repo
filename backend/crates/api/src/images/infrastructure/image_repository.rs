@@ -2,18 +2,19 @@ use domain::images::application::{DroppedPictures, HeldPictures, ImageRepository
 use domain::images::{ImageKey, NewImage, NotAdded, judge_adding};
 use domain::members::application::RepositoryError;
 use domain::members::{AvatarKey, MemberId};
-use domain::problems::{CapsInForce, PostingCap};
+use domain::problems::{CapsInForce, PostId, PostKind, PostNumber, PostingCap};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::upload_log::{UploadKind, judge_upload, log_upload};
 
-/// The **Images** of **Problems** in Postgres, and the log of uploads, for the writes a use
-/// case makes: adding an **Image**, deleting one, a maintainer erasing one, the hourly
-/// cleanup, and reconciling the rows with the store after a restore. It reads `problems`
-/// directly, since a **Hidden** **Problem** is one it must find to refuse it, and `members` for
-/// the **Avatars** the cleanup keeps and reconciling clears.
+/// The **Images** of **Problems** and of **Solutions** in Postgres, in the one table
+/// `problem_images` (ADR 0024), and the log of uploads, for the writes a use case makes: adding
+/// an **Image**, deleting one, a maintainer erasing one, the hourly cleanup, and reconciling
+/// the rows with the store after a restore. It reads `problems` and `solutions` directly, since
+/// a **Hidden** post is one it must find to refuse it, and `members` for the **Avatars** the
+/// cleanup keeps and reconciling clears.
 pub struct PgImageRepository<'a> {
     pool: &'a PgPool,
 }
@@ -29,11 +30,11 @@ impl<'a> PgImageRepository<'a> {
 impl ImageRepository for PgImageRepository<'_> {
     async fn may_add(
         &self,
-        number: i64,
+        post: PostNumber,
         member_id: MemberId,
     ) -> Result<Result<(), NotAdded>, RepositoryError> {
         let mut connection = self.pool.acquire().await.map_err(failed)?;
-        judged(&mut connection, number, member_id)
+        judged(&mut connection, post, member_id)
             .await
             .map(|judged| judged.map(|_| ()))
             .map_err(failed)
@@ -41,7 +42,7 @@ impl ImageRepository for PgImageRepository<'_> {
 
     async fn add(
         &self,
-        number: i64,
+        post: PostNumber,
         added_by: MemberId,
         image: &NewImage,
         added_at: OffsetDateTime,
@@ -50,16 +51,17 @@ impl ImageRepository for PgImageRepository<'_> {
         let add = async {
             let mut transaction = self.pool.begin().await?;
             // Locking the Member's row serialises their uploads, so two at once to two of
-            // their Problems cannot step over their daily cap, and a Member leaving waits too;
-            // it is taken before the Problem's, in the order an edit takes them. Other
-            // Members' uploads are not locked out, so the site-wide caps may overshoot by a few.
+            // their posts, of either kind, cannot step over their daily cap, and a Member
+            // leaving waits too; it is taken before the post's, in the order an edit takes them.
+            // Other Members' uploads are not locked out, so the site-wide caps may overshoot by
+            // a few.
             if !lock_member(&mut transaction, added_by).await? {
-                return Ok(Err(NotAdded::NoProblem));
+                return Ok(Err(NotAdded::NoPost));
             }
-            // Locking the Problem's row serialises the uploads to it, so two at once cannot
-            // make four, and makes a hide or a removal wait for the Image.
-            let problem_id = match judged(&mut transaction, number, added_by).await? {
-                Ok(problem_id) => problem_id,
+            // Locking the post's row serialises the uploads to it, so two at once cannot make
+            // four, and makes a hide or a removal wait for the Image.
+            let post = match judged(&mut transaction, post, added_by).await? {
+                Ok(post) => post,
                 Err(refused) => return Ok(Err(refused)),
             };
             let judged = judge_upload(&mut transaction, UploadKind::Image, added_by, caps).await?;
@@ -67,11 +69,18 @@ impl ImageRepository for PgImageRepository<'_> {
                 Ok(fills_site_cap) => fills_site_cap,
                 Err(reached) => return Ok(Err(NotAdded::CapReached(reached))),
             };
+            // Exactly one of the two columns names the post, as the table's check asks.
+            let (problem_id, solution_id) = match post.kind {
+                PostKind::Problem => (Some(post.id), None),
+                PostKind::Solution => (None, Some(post.id)),
+            };
             sqlx::query!(
-                "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                "INSERT INTO problem_images
+                     (key, problem_id, solution_id, description, width, height, added_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
                 image.key.as_str(),
                 problem_id,
+                solution_id,
                 image.description.as_deref(),
                 i64::from(image.width),
                 i64::from(image.height),
@@ -79,15 +88,9 @@ impl ImageRepository for PgImageRepository<'_> {
             )
             .execute(&mut *transaction)
             .await?;
+            // One log for both kinds of post, so the caps count them together.
             log_upload(&mut transaction, UploadKind::Image, added_by, added_at).await?;
-            // As an edit marks it: the Problem is no longer as first posted.
-            sqlx::query!(
-                "UPDATE problems SET edited_at = $2, updated_at = $2 WHERE id = $1",
-                problem_id,
-                added_at,
-            )
-            .execute(&mut *transaction)
-            .await?;
+            mark_edited(&mut transaction, post, added_at).await?;
             transaction.commit().await?;
             Ok(Ok(fills_site_cap))
         };
@@ -96,46 +99,45 @@ impl ImageRepository for PgImageRepository<'_> {
 
     async fn delete(
         &self,
-        number: i64,
+        post: PostNumber,
         key: &ImageKey,
         member_id: MemberId,
         deleted_at: OffsetDateTime,
     ) -> Result<bool, RepositoryError> {
         let delete = async {
             let mut transaction = self.pool.begin().await?;
-            // Locking the Problem's row, Hidden or not, makes an upload to it, an edit, a hide
-            // or a removal wait for the deletion, and a departure too, which clears
-            // `posted_by` first. Someone else's Problem, and one posted by nobody, is not found.
-            let problem_id = sqlx::query_scalar!(
-                "SELECT id FROM problems WHERE number = $1 AND posted_by = $2 FOR UPDATE",
-                number,
-                member_id.as_uuid(),
-            )
-            .fetch_optional(&mut *transaction)
-            .await?;
-            let Some(problem_id) = problem_id else {
+            // Locking the post's row, Hidden or not, makes an upload to it, an edit, a hide or
+            // a removal wait for the deletion, and a departure too, which clears `posted_by`
+            // first. Someone else's post, and one posted by nobody, is not found.
+            let Some(post) = lock_posted_by(&mut transaction, post, member_id).await? else {
                 return Ok(false);
             };
             // The upload log is not touched: a deleted Image still counts toward the caps.
-            let deleted = sqlx::query!(
-                "DELETE FROM problem_images WHERE problem_id = $1 AND key = $2",
-                problem_id,
-                key.as_str(),
-            )
-            .execute(&mut *transaction)
-            .await?
+            let deleted = match post.kind {
+                PostKind::Problem => {
+                    sqlx::query!(
+                        "DELETE FROM problem_images WHERE problem_id = $1 AND key = $2",
+                        post.id,
+                        key.as_str(),
+                    )
+                    .execute(&mut *transaction)
+                    .await?
+                }
+                PostKind::Solution => {
+                    sqlx::query!(
+                        "DELETE FROM problem_images WHERE solution_id = $1 AND key = $2",
+                        post.id,
+                        key.as_str(),
+                    )
+                    .execute(&mut *transaction)
+                    .await?
+                }
+            }
             .rows_affected();
             if deleted == 0 {
                 return Ok(false);
             }
-            // As an edit marks it: the Problem is no longer as first posted.
-            sqlx::query!(
-                "UPDATE problems SET edited_at = $2, updated_at = $2 WHERE id = $1",
-                problem_id,
-                deleted_at,
-            )
-            .execute(&mut *transaction)
-            .await?;
+            mark_edited(&mut transaction, post, deleted_at).await?;
             transaction.commit().await?;
             Ok(true)
         };
@@ -145,26 +147,37 @@ impl ImageRepository for PgImageRepository<'_> {
         })
     }
 
-    async fn erase(&self, key: &ImageKey) -> Result<Option<i64>, RepositoryError> {
-        // One statement, and no lock on the Problem: nothing about it changes, as the edit mark
+    async fn erase(&self, key: &ImageKey) -> Result<Option<PostNumber>, RepositoryError> {
+        // One statement, and no lock on the post: nothing about it changes, as the edit mark
         // is not set, and one Image fewer can never step over a limit an add judges under it.
-        sqlx::query_scalar!(
-            "DELETE FROM problem_images
-              USING problems
-              WHERE problem_images.key = $1 AND problems.id = problem_images.problem_id
-          RETURNING problems.number",
+        let erased = sqlx::query!(
+            r#"DELETE FROM problem_images
+                WHERE key = $1
+            RETURNING (SELECT number FROM problems
+                        WHERE problems.id = problem_images.problem_id) AS "problem?",
+                      (SELECT number FROM solutions
+                        WHERE solutions.id = problem_images.solution_id) AS "solution?""#,
             key.as_str(),
         )
         .fetch_optional(self.pool)
-        .await
-        .map_err(|error| {
-            tracing::error!(%error, "cannot erase the Image");
-            RepositoryError
-        })
+        .await;
+        // Exactly one of the two is there, as the table's check asks.
+        erased
+            .map(|row| {
+                row.and_then(|row| {
+                    let problem = row.problem.map(PostNumber::problem);
+                    problem.or(row.solution.map(PostNumber::solution))
+                })
+            })
+            .map_err(|error| {
+                tracing::error!(%error, "cannot erase the Image");
+                RepositoryError
+            })
     }
 
     async fn held_pictures(&self) -> Result<HeldPictures, RepositoryError> {
         let read = async {
+            // Every row of the table, whichever kind of post it names.
             let images = sqlx::query_scalar!("SELECT key FROM problem_images")
                 .fetch_all(self.pool)
                 .await?;
@@ -199,13 +212,19 @@ impl ImageRepository for PgImageRepository<'_> {
         let dropped = async {
             // Both or neither, so a refusal halfway leaves the rows as they were.
             let mut transaction = self.pool.begin().await?;
+            // Each row names one post, so the count of each column is the Images of its kind.
             let images = sqlx::query!(
-                "DELETE FROM problem_images WHERE key = ANY($1::text[])",
+                r#"WITH dropped AS (
+                       DELETE FROM problem_images WHERE key = ANY($1::text[])
+                       RETURNING problem_id, solution_id
+                   )
+                   SELECT count(problem_id) AS "of_problems!",
+                          count(solution_id) AS "of_solutions!"
+                     FROM dropped"#,
                 &images as &[&str],
             )
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected();
+            .fetch_one(&mut *transaction)
+            .await?;
             let avatars = sqlx::query!(
                 "UPDATE members SET avatar_key = NULL WHERE avatar_key = ANY($1::text[])",
                 &avatars as &[&str],
@@ -215,7 +234,8 @@ impl ImageRepository for PgImageRepository<'_> {
             .rows_affected();
             transaction.commit().await?;
             Ok(DroppedPictures {
-                images: usize::try_from(images).unwrap_or(usize::MAX),
+                images_of_problems: usize::try_from(images.of_problems).unwrap_or(usize::MAX),
+                images_of_solutions: usize::try_from(images.of_solutions).unwrap_or(usize::MAX),
                 avatars: usize::try_from(avatars).unwrap_or(usize::MAX),
             })
         };
@@ -240,31 +260,127 @@ impl ImageRepository for PgImageRepository<'_> {
     }
 }
 
-/// The id of the **Problem** numbered `number`, if `member_id` may add an **Image** to it: they
-/// posted it, and [`judge_adding`] lets one more in. The row is locked until the end of the
-/// transaction `connection` is in, if any; outside one the lock ends with the statement.
+/// A post as an add judges it: its id, whether it is **Hidden** and how many **Images** it
+/// holds.
+struct JudgedPost {
+    id: Uuid,
+    hidden: bool,
+    held: i64,
+}
+
+/// `post` by its id, if `member_id` may add an **Image** to it: they posted it, and
+/// [`judge_adding`] lets one more in. The row is locked until the end of the transaction
+/// `connection` is in, if any; outside one the lock ends with the statement.
 async fn judged(
     connection: &mut PgConnection,
-    number: i64,
+    post: PostNumber,
     member_id: MemberId,
-) -> Result<Result<Uuid, NotAdded>, sqlx::Error> {
-    // Someone else's Problem is not locked: it is answered as no Problem, whoever can see it.
-    let problem = sqlx::query!(
-        r#"SELECT id, hidden_at IS NOT NULL AS "hidden!",
-               (SELECT count(*) FROM problem_images WHERE problem_id = problems.id) AS "held!"
-           FROM problems
-           WHERE number = $1 AND posted_by = $2
-           FOR UPDATE"#,
-        number,
-        member_id.as_uuid(),
-    )
-    .fetch_optional(&mut *connection)
-    .await?;
-    let Some(problem) = problem else {
-        return Ok(Err(NotAdded::NoProblem));
+) -> Result<Result<PostId, NotAdded>, sqlx::Error> {
+    // Someone else's post is not locked: it is answered as no post, whoever can see it.
+    let found = match post.kind {
+        PostKind::Problem => {
+            sqlx::query_as!(
+                JudgedPost,
+                r#"SELECT id, hidden_at IS NOT NULL AS "hidden!",
+                       (SELECT count(*) FROM problem_images
+                         WHERE problem_id = problems.id) AS "held!"
+                   FROM problems
+                   WHERE number = $1 AND posted_by = $2
+                   FOR UPDATE"#,
+                post.number,
+                member_id.as_uuid(),
+            )
+            .fetch_optional(&mut *connection)
+            .await?
+        }
+        PostKind::Solution => {
+            sqlx::query_as!(
+                JudgedPost,
+                r#"SELECT id, hidden_at IS NOT NULL AS "hidden!",
+                       (SELECT count(*) FROM problem_images
+                         WHERE solution_id = solutions.id) AS "held!"
+                   FROM solutions
+                   WHERE number = $1 AND posted_by = $2
+                   FOR UPDATE"#,
+                post.number,
+                member_id.as_uuid(),
+            )
+            .fetch_optional(&mut *connection)
+            .await?
+        }
     };
-    let held = usize::try_from(problem.held).unwrap_or(usize::MAX);
-    Ok(judge_adding(problem.hidden, held).map(|()| problem.id))
+    let Some(found) = found else {
+        return Ok(Err(NotAdded::NoPost));
+    };
+    let held = usize::try_from(found.held).unwrap_or(usize::MAX);
+    let id = PostId {
+        kind: post.kind,
+        id: found.id,
+    };
+    Ok(judge_adding(found.hidden, held).map(|()| id))
+}
+
+/// Locks `post` until the transaction ends, if `member_id` posted it, **Hidden** or not, and
+/// answers it by its id.
+async fn lock_posted_by(
+    connection: &mut PgConnection,
+    post: PostNumber,
+    member_id: MemberId,
+) -> Result<Option<PostId>, sqlx::Error> {
+    let id = match post.kind {
+        PostKind::Problem => {
+            sqlx::query_scalar!(
+                "SELECT id FROM problems WHERE number = $1 AND posted_by = $2 FOR UPDATE",
+                post.number,
+                member_id.as_uuid(),
+            )
+            .fetch_optional(connection)
+            .await?
+        }
+        PostKind::Solution => {
+            sqlx::query_scalar!(
+                "SELECT id FROM solutions WHERE number = $1 AND posted_by = $2 FOR UPDATE",
+                post.number,
+                member_id.as_uuid(),
+            )
+            .fetch_optional(connection)
+            .await?
+        }
+    };
+    Ok(id.map(|id| PostId {
+        kind: post.kind,
+        id,
+    }))
+}
+
+/// Sets the edit mark of `post` at `at`, as an edit of its kind marks it: the post is no longer
+/// as first posted.
+async fn mark_edited(
+    connection: &mut PgConnection,
+    post: PostId,
+    at: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    match post.kind {
+        PostKind::Problem => {
+            sqlx::query!(
+                "UPDATE problems SET edited_at = $2, updated_at = $2 WHERE id = $1",
+                post.id,
+                at,
+            )
+            .execute(connection)
+            .await?;
+        }
+        PostKind::Solution => {
+            sqlx::query!(
+                "UPDATE solutions SET edited_at = $2, updated_at = $2 WHERE id = $1",
+                post.id,
+                at,
+            )
+            .execute(connection)
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 /// Locks the row of the **Member** `member_id` until the transaction ends, and answers whether

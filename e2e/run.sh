@@ -55,7 +55,8 @@
 #
 # The search's checks run logged out before any Member logs in, on the words the seed's comments
 # name, and then read the `prod` container's log for those words; the Problem the run posts is
-# searched for by its poster once before it is Hidden and once after.
+# searched for by its poster once before it is Hidden and once after, and the Solution the run
+# posts once it is posted.
 #
 # Usage: e2e/run.sh <url> <Compose command that reaches the prod and prod-db containers...>
 set -euo pipefail
@@ -150,9 +151,12 @@ expect_field() {
 
 # The search's checks read the words the seed's comments name (backend/seeds/dev.sql): `árboles`
 # typed without its accent, `semafaro` for "Semáforo", a word nothing holds, and `barrio`, which
-# more than 20 Problems hold. None of them is in an address the run opens otherwise, so the
+# more than 20 Problems hold; and of Solutions, `mercado`, held by one of each kind, `decibeles`,
+# held by a Solution alone, `brújula` typed without its accent, `yachay`, the name of a Repository
+# alone, `virtal` for "Fila virtual", and `minka`, which more than 20 Solutions hold and no
+# Problem. None of them is in an address the run opens otherwise but a Solution's slug, so the
 # check of the log below can tell they were never logged.
-SEARCHED=(arboles semafaro xilofono barrio)
+SEARCHED=(arboles semafaro xilofono barrio mercado decibeles brujula yachay virtal minka)
 NOINDEX='<meta name="robots" content="noindex, follow"/>'
 NO_WORDS_BOX='<form class="search-page-form"'
 
@@ -174,9 +178,17 @@ open_page /
 home_canonical="$(canonical)"
 [[ -n "${home_canonical}" ]] || fail "/ has no canonical link"
 
-# The page fetched last, /buscar, shows the count "Problemas ($1)" in its line of counts.
-expect_problems_count() {
-    expect_page "<strong>Problemas ($1)</strong>" "count \"Problemas ($1)\""
+# The page fetched last, /buscar for the words $1, shows the line of counts "Problemas ($2) ·
+# Soluciones ($3)", each a link to its kind's results, and marks the one it shows, $4, `problems`
+# or `solutions`. The words are typed as they go in an address.
+expect_search_counts() {
+    local problems="href=\"/buscar?q=$1&amp;tipo=problemas\">Problemas ($2)</a>"
+    local solutions="href=\"/buscar?q=$1&amp;tipo=soluciones\">Soluciones ($3)</a>"
+    case "$4" in
+        problems) problems="aria-current=\"page\" ${problems}" ;;
+        solutions) solutions="aria-current=\"page\" ${solutions}" ;;
+    esac
+    expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
 }
 
 # The page fetched last is the Public page at $1: its line of counts links to both its lists, with
@@ -193,6 +205,14 @@ expect_public_page_counts() {
 # A Public page fetched last shows the sentence $1 in place of a list.
 expect_empty_list() {
     expect_page "<div class=\"public-page-empty\"><p>$1</p>" "sentence \"$1\" in place of a list"
+}
+
+# The page fetched last links to the outside address $1 with the text $2, vouching for nothing.
+expect_outside_link() {
+    local link
+    link="$(grep -oE '<a [^>]*>[^<]*</a>' <<<"${E2E_BODY}" | grep -F " href=\"$1\"" | grep -F ">$2</a>" || true)"
+    [[ -n "${link}" ]] || fail "${E2E_PAGE} shows no link to $1 named \"$2\""
+    [[ "${link}" == *' rel="nofollow ugc noopener"'* ]] || fail "the link to $1 has no rel=\"nofollow ugc noopener\": ${link}"
 }
 
 # Narrows a list of Solutions fetched last to the card of the one at the address $1, named $2.
@@ -212,7 +232,9 @@ fill q arboles
 press
 [[ "${E2E_PAGE}" == "/buscar?q=arboles" ]] || fail "the header's box opened ${E2E_PAGE}, not /buscar?q=arboles"
 expect_page '<h1>Resultados para «arboles»</h1>' 'heading "Resultados para «arboles»"'
-[[ "${E2E_BODY}" =~ \<strong\>Problemas\ \(([1-9][0-9]*)\)\</strong\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
+[[ "${E2E_BODY}" =~ \>Problemas\ \(([1-9][0-9]*)\)\</a\> ]] || fail "${E2E_PAGE} shows no count of Problems found"
+arboles_count="${BASH_REMATCH[1]}"
+expect_search_counts arboles "${arboles_count}" 0 problems
 expect_page '>Árboles caídos que nadie retira</a>' 'card of "Árboles caídos que nadie retira"'
 expect_search_metadata
 read_form q
@@ -232,25 +254,87 @@ check "a typo shows similar Problems under their line, with a count of 0 and no 
 open_page "/buscar?q=semafaro"
 expect_page '<p class="search-similar">No encontramos «semafaro». Resultados parecidos:</p>' 'line "Resultados parecidos"'
 expect_page '>Semáforo apagado en la avenida principal</a>' 'card of "Semáforo apagado en la avenida principal"'
-expect_problems_count 0
+expect_search_counts semafaro 0 0 problems
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Problems"
 expect_search_metadata
 pass
 
-check "a word nothing holds shows the fruitless sentence and a link to /publicar"
-open_page "/buscar?q=xilofono"
-expect_problems_count 0
-look_within '<div class="search-nothing">' '</div>' 'fruitless search'
-expect_page 'No encontramos nada con «xilofono».' 'sentence "No encontramos nada con «xilofono»."'
-expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
+check "a word nothing holds shows the fruitless sentences and a link to /publicar, on either kind"
+for page in "/buscar?q=xilofono" "/buscar?q=xilofono&tipo=soluciones"; do
+    open_page "${page}"
+    kind=problems
+    [[ "${page}" == *soluciones ]] && kind=solutions
+    expect_search_counts xilofono 0 0 "${kind}"
+    look_within '<div class="search-nothing">' '</div>' 'fruitless search'
+    expect_page 'No encontramos ningún Problema ni ninguna Solución con «xilofono».' 'sentence that nothing of either kind holds «xilofono»'
+    expect_page 'publica el Problema: desde su página, cualquiera puede proponer una Solución.' 'sentence that a Solution is proposed from a Problem'
+    expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar'
+done
 pass
 
-check "/buscar with no words answers 200 with the wide box"
-for page in /buscar "/buscar?q=" "/buscar?q=+++"; do
+check "a word both kinds hold shows both counts as links and opens on the Problems, and tipo=soluciones shows the Solutions as a Public page's cards"
+open_page "/buscar?q=mercado"
+expect_search_counts mercado 1 1 problems
+expect_page '>Baños públicos cerrados en el mercado</a>' 'card of the Problem "Baños públicos cerrados en el mercado"'
+[[ "${E2E_BODY}" != *'class="solution-card"'* ]] || fail "${E2E_PAGE} shows a Solution's card among the Problems"
+open_page "/buscar?q=mercado&tipo=soluciones"
+expect_search_counts mercado 1 1 solutions
+[[ "${E2E_BODY}" != *'class="problem-card"'* ]] || fail "${E2E_PAGE} shows a Problem's card among the Solutions"
+look_within_solution_card /soluciones/20-llaves-del-mercado "Llaves del mercado"
+expect_outside_link https://github.com/minka-ec/llaves-del-mercado github.com/minka-ec/llaves-del-mercado
+expect_page 'Publicada por <a href="/miembros/tendera">tendera</a> el <time' 'line "Publicada por tendera"'
+open_page "/buscar?q=mercado&tipo=problemas"
+expect_search_counts mercado 1 1 problems
+pass
+
+check "a word only Solutions hold opens on them with no tipo, and the Problems' side says so, links to them and invites to post"
+open_page "/buscar?q=decibeles"
+expect_search_counts decibeles 0 1 solutions
+look_within_solution_card /soluciones/12-hora-de-dormir "Hora de dormir"
+open_page "/buscar?q=decibeles&tipo=problemas"
+expect_search_counts decibeles 0 1 problems
+look_within '<div class="search-nothing">' '</div>' 'side of the Problems with none'
+expect_page 'Ningún Problema coincide con «decibeles». <a href="/buscar?q=decibeles&amp;tipo=soluciones">Ver 1 Solución</a>' 'sentence that no Problem matches, linking to the Solution'
+expect_page '<p>Si es un Problema que nadie ha contado, <a href="/publicar">publícalo</a>.</p>' 'invitation to post the Problem'
+pass
+
+check "a word only Problems hold shows on the Solutions' side that none matches and links to the Problems, with no invitation to post"
+open_page "/buscar?q=arboles&tipo=soluciones"
+expect_search_counts arboles "${arboles_count}" 0 solutions
+look_within '<div class="search-nothing">' '</div>' 'side of the Solutions with none'
+expect_page "Ninguna Solución coincide con «arboles». <a href=\"/buscar?q=arboles&amp;tipo=problemas\">Ver ${arboles_count} Problema" 'sentence that no Solution matches, linking to the Problems'
+[[ "${E2E_BODY}" != *'/publicar'* ]] || fail "the Solutions' side of ${E2E_PAGE} invites to post a Problem"
+pass
+
+check "a Solution is found by a word of its description typed without its accent, and by its Repository's name alone"
+open_page "/buscar?q=brujula"
+expect_search_counts brujula 0 1 solutions
+look_within_solution_card /soluciones/11-calles-con-nombre "Calles con nombre"
+open_page "/buscar?q=yachay"
+expect_search_counts yachay 0 1 solutions
+look_within_solution_card /soluciones/8-tareas-sin-conexion "Tareas sin conexión"
+pass
+
+check "a mistyped Solution's name offers similar Solutions, with a count of 0 and no page links, and with no tipo the Problems' side links to them"
+open_page "/buscar?q=virtal&tipo=soluciones"
+expect_search_counts virtal 0 0 solutions
+expect_page '<p class="search-similar">No encontramos «virtal». Resultados parecidos:</p>' 'line "Resultados parecidos"'
+look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
+[[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links under similar Solutions"
+open_page "/buscar?q=virtal"
+expect_search_counts virtal 0 0 problems
+look_within '<div class="search-nothing">' '</div>' 'side of the Problems with none'
+expect_page 'Ningún Problema coincide con «virtal». <a href="/buscar?q=virtal&amp;tipo=soluciones">Ver Soluciones parecidas</a>' 'sentence that no Problem matches, linking to the similar Solutions'
+pass
+
+check "/buscar with no words answers 200 with the wide box, which searches both kinds"
+for page in /buscar "/buscar?q=" "/buscar?q=+++" "/buscar?tipo=soluciones"; do
     open_page "${page}"
     [[ "${E2E_PAGE}" == "${page}" ]] || fail "${page} redirected to ${E2E_PAGE}"
     expect_page '<h1>Buscar</h1>' 'heading "Buscar"'
+    expect_page '<p>Busca entre los Problemas y las Soluciones publicados.</p>' 'sentence "Busca entre los Problemas y las Soluciones publicados."'
     expect_page "${NO_WORDS_BOX}" 'wide search box'
+    expect_page '<label class="visually-hidden" for="search-page-words">Buscar Problemas y Soluciones</label>' 'hidden label "Buscar Problemas y Soluciones"'
     expect_search_metadata
 done
 pass
@@ -262,7 +346,7 @@ first_page="$(card_numbers)"
 [[ "${E2E_BODY}" =~ \<span\ aria-current=\"page\"\>Página\ 1\ de\ ([2-9]|[1-9][0-9]+)\</span\> ]] ||
     fail "${E2E_PAGE} shows no page links; seed the stack with 'just prod-local --seed'"
 last="${BASH_REMATCH[1]}"
-expect_page '<a class="page-links-next" href="/buscar?q=barrio&amp;pagina=2">' '"Siguiente" linking to /buscar?q=barrio&pagina=2'
+expect_page '<a class="page-links-next" href="/buscar?q=barrio&amp;tipo=problemas&amp;pagina=2">' '"Siguiente" linking to /buscar?q=barrio&tipo=problemas&pagina=2'
 open_page "/buscar?q=barrio&pagina=1"
 [[ "$(card_numbers)" == "${first_page}" ]] || fail "${E2E_PAGE} is not the page with no pagina"
 open_page "/buscar?q=barrio&pagina=2"
@@ -270,12 +354,39 @@ second_page="$(card_numbers)"
 [[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no card"
 [[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
     fail "${E2E_PAGE} repeats cards of the first page"
-expect_page '<a class="page-links-previous" href="/buscar?q=barrio">' '"Anterior" linking to /buscar?q=barrio'
+expect_page '<a class="page-links-previous" href="/buscar?q=barrio&amp;tipo=problemas">' '"Anterior" linking to /buscar?q=barrio&tipo=problemas'
+open_page "/buscar?q=barrio&tipo=problemas&pagina=2"
+[[ "$(card_numbers)" == "${second_page}" ]] || fail "${E2E_PAGE} is not the second page of /buscar?q=barrio"
+pass
+
+# The Solutions' cards carry no number of their own, so a page is told apart by their addresses.
+solution_cards() {
+    grep -oE '<article class="solution-card"><h2><a href="/soluciones/[0-9]+-' <<<"${E2E_BODY}" | grep -oE '/[0-9]+-' | tr -d '/-' || true
+}
+
+check "a word more than 20 Solutions hold opens on them with page links that keep the words and the tipo, and its second page other cards"
+open_page "/buscar?q=minka"
+[[ "${E2E_BODY}" =~ \>Soluciones\ \((2[1-9]|[3-9][0-9])\)\</a\> ]] || fail "${E2E_PAGE} counts fewer than 21 Solutions; seed the stack with 'just prod-local --seed'"
+minka_count="${BASH_REMATCH[1]}"
+expect_search_counts minka 0 "${minka_count}" solutions
+first_page="$(solution_cards)"
+[[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") Solutions, not 20"
+expect_page '<span aria-current="page">Página 1 de 2</span>' '"Página 1 de 2"'
+expect_page '<a class="page-links-next" href="/buscar?q=minka&amp;tipo=soluciones&amp;pagina=2">' '"Siguiente" linking to /buscar?q=minka&tipo=soluciones&pagina=2'
+open_page "/buscar?q=minka&tipo=soluciones&pagina=2"
+expect_search_counts minka 0 "${minka_count}" solutions
+second_page="$(solution_cards)"
+[[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no Solution"
+[[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
+    fail "${E2E_PAGE} repeats Solutions of the first page"
+expect_page '<a class="page-links-previous" href="/buscar?q=minka&amp;tipo=soluciones">' '"Anterior" linking to /buscar?q=minka&tipo=soluciones'
 pass
 
 check "a pagina that is not a number from 1, or past the last page, answers 404"
 for page in "/buscar?q=barrio&pagina=0" "/buscar?q=barrio&pagina=abc" "/buscar?q=barrio&pagina=$((last + 1))" \
-    "/buscar?q=semafaro&pagina=2" "/buscar?q=xilofono&pagina=2" "/buscar?pagina=2"; do
+    "/buscar?q=semafaro&pagina=2" "/buscar?q=xilofono&pagina=2" "/buscar?pagina=2" \
+    "/buscar?q=minka&tipo=soluciones&pagina=3" "/buscar?q=minka&tipo=problemas&pagina=2" \
+    "/buscar?q=barrio&tipo=soluciones&pagina=2" "/buscar?q=virtal&tipo=soluciones&pagina=2"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
 done
@@ -300,10 +411,10 @@ for _ in $(seq 10); do
 done
 [[ -n "${received}" ]] || fail "the prod container's log has no \"request received\" line for request ${log_id}"
 [[ "${received}" == *'"uri":"/buscar"'* ]] || fail "the request log does not hold the path /buscar: ${received}"
-# A result's slug holds words of its title, so a browser that opens or prefetches it logs them
-# in a Problem's path; that path is left out, and the word anywhere else fails the check.
+# A result's slug holds words of its title or name, so a browser that opens or prefetches it logs
+# them in a post's path; that path is left out, and the word anywhere else fails the check.
 for word in "${SEARCHED[@]}"; do
-    lines="$(prod_log_lines "${word}" | sed -E 's#"uri":"/problemas/[1-9][0-9]*-[a-z0-9-]*"##' | grep -F "${word}" || true)"
+    lines="$(prod_log_lines "${word}" | sed -E 's#"uri":"/(problemas|soluciones)/[1-9][0-9]*-[a-z0-9-]*"##' | grep -F "${word}" || true)"
     [[ -z "${lines}" ]] || fail "the prod container's log holds the word searched ${word}: ${lines}"
 done
 pass
@@ -418,7 +529,7 @@ pass
 
 check "a Problem with no Image shows none, and its link preview is the site's picture"
 open_page "${seeded_page}"
-[[ "${E2E_BODY}" != *'class="problem-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
+[[ "${E2E_BODY}" != *'class="post-images"'* ]] || fail "${seeded_page}, with no Image, shows Images"
 expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" "Open Graph image at ${E2E_URL}/og-image.png"
 pass
 
@@ -429,14 +540,6 @@ SOLUTIONS_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
 # Narrows the page fetched last to the row of the sample Solution whose address is $1.
 look_within_solution() {
     look_within "<li><div class=\"solution-line\"><a class=\"solution-name\" href=\"$1\">" '</li>' "row of the Solution at $1"
-}
-
-# The page fetched last links to the outside address $1 with the text $2, vouching for nothing.
-expect_outside_link() {
-    local link
-    link="$(grep -oE '<a [^>]*>[^<]*</a>' <<<"${E2E_BODY}" | grep -F " href=\"$1\"" | grep -F ">$2</a>" || true)"
-    [[ -n "${link}" ]] || fail "${E2E_PAGE} shows no link to $1 named \"$2\""
-    [[ "${link}" == *' rel="nofollow ugc noopener"'* ]] || fail "the link to $1 has no rel=\"nofollow ugc noopener\": ${link}"
 }
 
 check "a Problem's page lists its Solutions between the line under the description and the links at its foot, the one it was said of first leading"
@@ -511,7 +614,7 @@ look_within_solution /soluciones/2-buses-en-vivo
 [[ "${E2E_BODY}" =~ \<a\ class=\"solution-name\"\ href=\"([^\"]*)\" ]] || fail "the row of Solution 2 links nowhere"
 open_page "${BASH_REMATCH[1]}"
 [[ "${E2E_PAGE}" == /soluciones/2-buses-en-vivo ]] || fail "the row of Solution 2 led to ${E2E_PAGE}"
-expect_page '<a href="/">← Problemas</a>' 'link back to the Problems'
+expect_page '<a href="/soluciones">← Soluciones</a>' 'link back to the list of Solutions'
 expect_page '<h1>Buses en vivo</h1>' "<h1> with the Solution's name"
 expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
 expect_fact Repositorio github.com/minka-ec/buses-en-vivo
@@ -978,6 +1081,126 @@ for page in "/problemas?categoria=nada" "/problemas?etiqueta=mercados+populares"
 done
 pass
 
+# The row of Categories on a list of Solutions fetched last links "Todas" to /soluciones, then the
+# twelve Categories in the list's order, each to its list within /soluciones, and marks the one
+# whose slug is $1 ("" for "Todas") as current.
+expect_solution_category_row() {
+    local slug expected
+    expected="$(current_if "" "$1")/soluciones"
+    for slug in ${CATEGORIES}; do
+        expected+=$'\n'"$(current_if "${slug}" "$1")/soluciones?categoria=${slug}"
+    done
+    [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
+        fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
+    [[ "$(category_row | head -n 1 | cut -d ' ' -f 2-)" == Todas ]] || fail "the row on ${E2E_PAGE} does not start with \"Todas\""
+}
+
+# When each Solution on the list fetched last was posted, one per line, in the order of its cards.
+posting_times() {
+    grep -oE 'Publicada por [^<]*(<a [^>]*>[^<]*</a>)?[^<]* el <time dateTime="[^"]*"' <<<"${E2E_BODY}" |
+        grep -oE 'dateTime="[^"]*"' | cut -d '"' -f 2 || true
+}
+
+# The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
+check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
+put_session_aside
+open_page /
+look_within '<header class="site-header">' '</header>' "site header"
+expect_page '<a href="/soluciones">Soluciones</a><a class="site-header-post" href="/publicar">Publicar un Problema</a><a href="/entrar">Entrar</a>' '"Soluciones" before "Publicar un Problema" and "Entrar"'
+open_page /soluciones
+take_session_back
+expect_page '<title>Soluciones | Problem Repository</title>' 'title "Soluciones"'
+expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p>' 'heading "Soluciones" with its intro'
+expect_solution_category_row ""
+first_page="$(solution_cards)"
+[[ "$(wc -l <<<"${first_page}")" == 20 ]] || fail "${E2E_PAGE} shows $(wc -l <<<"${first_page}") Solutions, not 20; seed the stack with 'just prod-local --seed'"
+[[ "$(posting_times | wc -l)" == 20 ]] || fail "${E2E_PAGE} shows $(posting_times | wc -l) posting dates for 20 cards"
+[[ "$(posting_times)" == "$(posting_times | sort -r)" ]] || fail "${E2E_PAGE} does not list the newest first: $(posting_times | paste -sd ' ' -)"
+expect_page '<span aria-current="page">Página 1 de 2</span>' '"Página 1 de 2"'
+expect_page '<a class="page-links-next" href="/soluciones?pagina=2">' '"Siguiente" linking to /soluciones?pagina=2'
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-ec/buses-en-vivo
+expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
+open_page "/soluciones?pagina=2"
+second_page="$(solution_cards)"
+[[ -n "${second_page}" ]] || fail "${E2E_PAGE} shows no Solution"
+[[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
+    fail "${E2E_PAGE} repeats Solutions of the first page"
+expect_page '<a class="page-links-previous" href="/soluciones">' '"Anterior" linking to /soluciones'
+# The seed's 1 addresses only a Hidden Problem, so it is in the full list and in no Category's.
+grep -qx 1 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists no Solution 1, whose only Problem is Hidden"
+! grep -qx 6 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists the Hidden Solution 6"
+pass
+
+check "/soluciones is indexable, canonical to itself without pagina, and in the sitemap"
+for page in /soluciones "/soluciones?pagina=2"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${page} is not indexable"
+    [[ "$(canonical)" == "${site_origin}/soluciones" ]] ||
+        fail "${page}'s canonical link is \"$(canonical)\", not ${site_origin}/soluciones"
+done
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+expect_page "<loc>${site_origin}/soluciones</loc>" "address of the list of Solutions"
+pass
+
+# "Movilidad y transporte" holds six of the seed's Solutions, 2 among them.
+check "following a Category from the row of /soluciones shows its Solutions under its name, the row's links kept within /soluciones"
+open_page /soluciones
+movilidad="$(category_row | sed -n 's#^\(/soluciones?categoria=movilidad\) .*#\1#p')"
+open_page "${movilidad}"
+[[ "${E2E_PAGE}" == "/soluciones?categoria=movilidad" ]] || fail "the row's link opened ${E2E_PAGE}"
+expect_page '<h1>Movilidad y transporte</h1>' 'heading "Movilidad y transporte"'
+expect_page '<title>Movilidad y transporte · Soluciones | Problem Repository</title>' 'title "Movilidad y transporte · Soluciones"'
+[[ "${E2E_BODY}" != *'<p>Lo que la comunidad propone para sus Problemas.</p>'* ]] || fail "${E2E_PAGE} shows the full list's intro"
+expect_solution_category_row movilidad
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+# look_within_solution_card narrowed the page to one card, so the list is read again whole.
+open_page "${movilidad}"
+[[ "$(solution_cards | wc -l)" -lt 20 ]] || fail "${E2E_PAGE} shows 20 Solutions or more, not those of one Category"
+! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, whose only Problem is Hidden"
+[[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links for one page"
+pass
+
+check "a Category's list of Solutions that holds one is indexable, canonical to itself without pagina, and in the sitemap"
+for page in "/soluciones?categoria=movilidad" "/soluciones?categoria=movilidad&pagina=1"; do
+    open_page "${page}"
+    [[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${page} is not indexable"
+    [[ "$(canonical)" == "${site_origin}/soluciones?categoria=movilidad" ]] ||
+        fail "${page}'s canonical link is \"$(canonical)\", not ${site_origin}/soluciones?categoria=movilidad"
+done
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+expect_page "<loc>${site_origin}/soluciones?categoria=movilidad</loc>" "address of the list of Solutions of Movilidad y transporte"
+pass
+
+# No Solution addresses a visible Problem under "Economía y empleo", whose one Problem is the
+# Hidden 3, nor under "Otro", whose Problem 12 has none.
+check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
+for slug in economia otro; do
+    open_page "/soluciones?categoria=${slug}"
+    expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Se proponen desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Se proponen desde la página de un Problema." with a link to the Problems'
+    expect_page "${NOINDEX}" 'noindex, follow'
+    [[ "$(canonical)" == "${site_origin}/soluciones?categoria=${slug}" ]] ||
+        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+    expect_solution_category_row "${slug}"
+done
+request GET /sitemap.xml
+[[ "${E2E_BODY}" != *'/soluciones?categoria=economia<'* && "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
+    fail "/sitemap.xml lists an empty list of Solutions"
+pass
+
+check "an unknown Category, a categoria twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
+for page in "/soluciones?categoria=nada" "/soluciones?categoria=" "/soluciones?categoria=movilidad&categoria=salud" \
+    "/soluciones?pagina=0" "/soluciones?pagina=abc" "/soluciones?pagina=3" "/soluciones?categoria=movilidad&pagina=2" \
+    "/soluciones?categoria=economia&pagina=2"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
+    [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||
+        fail "${page} is not the site's 404 page"
+done
+pass
+
 # The poster's Public page: the Username this run picked is already in its folded form.
 public_page="/miembros/${username}"
 OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'
@@ -1174,7 +1397,7 @@ expect_no_image_link() {
 # The page fetched last, a Problem's page, shows no line under an Image, "Foto n de m" nor
 # "Eliminar esta foto", to $1.
 expect_no_image_line() {
-    [[ "${E2E_BODY}" != *'problem-image-line'* && "${E2E_BODY}" != *'>Eliminar esta foto</a>'* ]] ||
+    [[ "${E2E_BODY}" != *'post-image-line'* && "${E2E_BODY}" != *'>Eliminar esta foto</a>'* ]] ||
         fail "${E2E_PAGE} shows \"Eliminar esta foto\" to $1"
 }
 
@@ -1245,14 +1468,14 @@ press
 expect_location "^${problem}\\?aviso=foto-agregada\$"
 follow
 expect_page 'role="status">La foto fue agregada.</p>' 'notice "La foto fue agregada."'
-images_on="${E2E_BODY#*<div class=\"problem-images\">}"
+images_on="${E2E_BODY#*<div class=\"post-images\">}"
 [[ "${images_on}" != "${E2E_BODY}" ]] || fail "${problem} shows no Images"
-before_images="${E2E_BODY%%<div class=\"problem-images\">*}"
+before_images="${E2E_BODY%%<div class=\"post-images\">*}"
 [[ "${before_images}" == *'class="problem-meta"'* && "${before_images}" != *'<p>Una prueba automática'* &&
     "${images_on}" == *'<p>Una prueba automática'* ]] ||
     fail "${problem}'s Images are not between its meta line and its description"
 # Its poster reads the line under it, "Foto 1 de 1" and "Eliminar esta foto".
-[[ "${images_on}" =~ ^\<div\ class=\"problem-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"problem-image-line\"\>\<span\>Foto\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ foto\</a\>\</p\>\</div\>\</div\> ]] ||
+[[ "${images_on}" =~ ^\<div\ class=\"post-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"post-image-line\"\>\<span\>Foto\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ foto\</a\>\</p\>\</div\>\</div\> ]] ||
     fail "${problem}'s one Image is no <img> inside a link to its 1600 px file, with \"Foto 1 de 1\" and \"Eliminar esta foto\" under it"
 image="${BASH_REMATCH[1]}"
 image_tag="${BASH_REMATCH[3]}"
@@ -1308,7 +1531,7 @@ pass
 
 check "its poster reads \"Foto n de 3\" and \"Eliminar esta foto\" under each of the three Images"
 open_page "${problem}"
-lines="$(grep -oE '<p class="problem-image-line"><span>Foto [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta foto</a></p>' <<<"${E2E_BODY}")" || true
+lines="$(grep -oE '<p class="post-image-line"><span>Foto [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta foto</a></p>' <<<"${E2E_BODY}")" || true
 for n in 1 2 3; do
     grep -qF "<span>Foto ${n} de 3</span>" <<<"${lines}" || fail "${problem} shows no \"Foto ${n} de 3\" with \"Eliminar esta foto\" under an Image"
 done
@@ -1744,7 +1967,7 @@ expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.o
 [[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
 pass
 
-check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\" and \"Eliminar\" to its poster"
+check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\", \"Agregar una imagen\" and \"Eliminar\" to its poster"
 read_problem 5
 [[ "${E2E_BODY}" =~ \"votes\":([0-9]+) ]] || fail "the read of ${first_problem} names no count"
 first_problem_votes="${BASH_REMATCH[1]}"
@@ -1756,7 +1979,8 @@ expect_fact Licencia "No detectada"
 expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${username}</a> el <time"
 expect_addressed "${first_problem}" "${first_problem_votes}"
 solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
-expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar" and "Eliminar" for its poster'
+# A cap leaves "Agregar una imagen", as on a Problem: the form says why.
+expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/imagen\">Agregar una imagen</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar", "Agregar una imagen" and "Eliminar" for its poster'
 pass
 
 check "the posted Solution is counted and listed on its poster's Public page, and counted on /perfil and the leave confirmation"
@@ -1767,6 +1991,34 @@ expect_public_page_counts "${public_page}" 1 1 solutions
 look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_profile_and_leaving_counts "${public_page}" "1 problema" "1 solución"
+pass
+
+# The run's number is a word of the Solution's name, as of its Problem's title, and of no other.
+check "the posted Solution is found by a word of its name, beside the run's Problem, under tipo=soluciones"
+open_page "/buscar?q=${run}"
+expect_search_counts "${run}" 1 1 problems
+look_within "${CARD[@]}"
+open_page "/buscar?q=${run}&tipo=soluciones"
+expect_search_counts "${run}" 1 1 solutions
+look_within_solution_card "${solution_page}" "${solution_name}"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+pass
+
+# The seed files the Problem 5, which the run's Solution addresses, under "Comunidad".
+check "the posted Solution leads /soluciones and is found under its Problem's Category, with the header's link for a Member logged in"
+open_page /soluciones
+[[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
+look_within '<header class="site-header">' '</header>' "site header"
+expect_page "<a href=\"/soluciones\">Soluciones</a><a class=\"site-header-post\" href=\"/publicar\">Publicar un Problema</a><a href=\"/perfil\">${username}</a>" '"Soluciones" before "Publicar un Problema" and the Username'
+open_page "/soluciones?categoria=comunidad"
+expect_page '<h1>Comunidad y cultura</h1>' 'heading "Comunidad y cultura"'
+look_within_solution_card "${solution_page}" "${solution_name}"
+expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
+expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
+open_page "/soluciones?categoria=movilidad"
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${E2E_PAGE} lists the run's Solution, whose Problem is under another Category"
+open_page "${solution_page}"
+expect_page '<a href="/soluciones">← Soluciones</a>' 'link back to the list of Solutions'
 pass
 
 check "nobody else sees \"Editar\" or \"Eliminar\" on the Solution's page"
@@ -1967,6 +2219,215 @@ E2E_COOKIES=()
 expect_report_taken "${problem}" "Reportar este Problema" "¿Por qué lo reportas?"
 expect_report_taken "${solution_page}" "Reportar esta Solución" "¿Por qué la reportas?"
 take_session_back
+pass
+
+# A Solution's Images, through the same form, confirmation and caps as a Problem's, in the copy
+# that says "imagen". The caps count a Member's Images on both kinds together, and the run's
+# Member, on their first day, already uploaded the 3 that day allows to its Problem, so their
+# uploads of Images are forgotten first, as the hourly cleanup forgets a day-old one; no command
+# does it, so it is written in the `prod-db` container.
+solution_image_form="${solution_page}/imagen"
+SOLUTION_IMAGE_DESCRIPTION="La pantalla de la farmacia de turno, de la prueba ${run}"
+SOLUTION_DESCRIPTION='<p>Dice qué farmacia está de turno esta noche.</p>'
+
+# The Solution's page shows its poster the link named $1 to the form that adds an Image, between
+# "Editar" and "Eliminar" on the line under the description.
+expect_solution_image_link() {
+    open_page "${solution_page}"
+    look_within "${ACTIONS[@]}"
+    expect_page "<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_image_form}\">$1</a><a href=\"${solution_page}/eliminar\">Eliminar</a>" \
+        "\"$1\" leading to ${solution_image_form} between \"Editar\" and \"Eliminar\""
+}
+
+# The page fetched last, a Solution's page, shows neither the link to the form that adds an Image
+# nor a line under an Image, to $1.
+expect_no_solution_image_links() {
+    [[ "${E2E_BODY}" != *'>Agregar una imagen'* ]] || fail "${E2E_PAGE} shows \"Agregar una imagen\" to $1"
+    [[ "${E2E_BODY}" != *'post-image-line'* && "${E2E_BODY}" != *'>Eliminar esta imagen</a>'* ]] ||
+        fail "${E2E_PAGE} shows \"Eliminar esta imagen\" to $1"
+}
+
+check "the Images its poster added to the Problem count toward the Solution's, whose form says the first day's cap in its place"
+open_page "${solution_image_form}"
+expect_page '<p class="form-status" role="status">En tu primer día puedes subir 3 imágenes, y ya las subiste. Podrás subir otra mañana.</p>' "sentence of the first day's cap"
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "${solution_image_form} shows the form past the first day's cap"
+pass
+
+check "its poster follows \"Agregar una imagen\" from the Solution's page to a Problem's form, which says \"imagen\" where that says \"foto\""
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "DELETE FROM picture_uploads WHERE kind = 'image' AND member_id = (SELECT id FROM members WHERE username_folded = '${username}')" >/dev/null ||
+    fail "forgetting the uploads of ${username} failed in the prod-db container"
+expect_solution_image_link "Agregar una imagen"
+# With no Image, its link preview is the site's own picture.
+open_page "${solution_page}"
+expect_open_graph image "${E2E_URL}/og-image.png"
+# read_image_form and expect_refused read image_form; the Problem's is set back at the end.
+problem_image_form="${image_form}"
+image_form="${solution_image_form}"
+open_page "${image_form}"
+[[ "${E2E_PAGE}" == "${image_form}" ]] || fail "${image_form} sent its poster to ${E2E_PAGE}"
+expect_page '<h1>Agregar una imagen</h1>' 'heading "Agregar una imagen"'
+expect_page "<p>A «${solution_name}». Tiene 0 de 3.</p>" "line \"A «${solution_name}». Tiene 0 de 3.\""
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex'
+expect_page "<a href=\"${solution_page}\">← Volver a la Solución</a>" "\"← Volver a la Solución\" leading to ${solution_page}"
+expect_page "<a href=\"${solution_page}\">Cancelar</a>" "\"Cancelar\" leading to ${solution_page}"
+expect_page '<label for="image-file">Elige una imagen</label>' 'label "Elige una imagen"'
+expect_page '<p class="image-guidance">No subas imágenes donde se reconozca a personas, se lean placas o documentos, o aparezcan menores de edad.</p>' 'guidance on what not to upload'
+expect_page '>Subir la imagen</button>' 'button "Subir la imagen"'
+read_form file
+[[ "${E2E_FORM_ACTION}" == "/api/v1/solutions/${solution_number}/images" && "${E2E_FORM_METHOD}" == post && "${E2E_FORM_ENCODING}" == multipart ]] ||
+    fail "the form on ${image_form} sends ${E2E_FORM_METHOD} ${E2E_FORM_ENCODING} to ${E2E_FORM_ACTION}"
+[[ "${E2E_FORM_NAMES[*]}" == "description file" ]] || fail "the form on ${image_form} has the fields ${E2E_FORM_NAMES[*]}, not description then file"
+pass
+
+check "a file the Solution's form refuses comes back to it with a Problem's sentence, saying \"imagen\" where that says \"foto\""
+read_image_form "${E2E_TMP}/not-a-picture.txt" text/plain
+press
+expect_refused ilegible "No pudimos leer esa imagen. Usa JPG, PNG o WebP."
+read_image_form "${E2E_TMP}/heavy.jpg" image/jpeg
+press
+expect_refused pesada "La imagen pesa más de 8 MB."
+pass
+
+check "its poster adds a JPEG with a description and lands on the Solution, which shows it between the facts and the description, as its Open Graph image"
+read_image_form "${IMAGE_FILE}" image/jpeg
+fill description "${SOLUTION_IMAGE_DESCRIPTION}"
+press
+expect_location "^${solution_page}\\?aviso=imagen-agregada\$"
+follow
+expect_notice "La imagen fue agregada."
+images_on="${E2E_BODY#*<div class=\"post-images\">}"
+[[ "${images_on}" != "${E2E_BODY}" ]] || fail "${solution_page} shows no Images"
+before_images="${E2E_BODY%%<div class=\"post-images\">*}"
+[[ "${before_images}" == *'</dl>' && "${images_on}" == *"${SOLUTION_DESCRIPTION}"* ]] ||
+    fail "${solution_page}'s Images are not between its sheet of facts and its description"
+[[ "${images_on}" =~ ^\<div\ class=\"post-image\"\>\<a\ href=\"(${IMAGE_PATH})\"\>\<img\ src=\"([^\"]*)\"([^>]*)\>\</a\>\<p\ class=\"post-image-line\"\>\<span\>Imagen\ 1\ de\ 1\</span\>\<a\ href=\"([^\"]*)\"\>Eliminar\ esta\ imagen\</a\>\</p\>\</div\>\</div\> ]] ||
+    fail "${solution_page}'s one Image is no <img> inside a link to its 1600 px file, with \"Imagen 1 de 1\" and \"Eliminar esta imagen\" under it"
+solution_image="${BASH_REMATCH[1]}"
+image_tag="${BASH_REMATCH[3]}"
+[[ "${BASH_REMATCH[2]}" == "${solution_image}" ]] || fail "${solution_page}'s <img> shows ${BASH_REMATCH[2]}, not ${solution_image}"
+solution_image_key="${solution_image#/api/v1/images/}"
+solution_image_key="${solution_image_key%%/*}"
+[[ "${BASH_REMATCH[4]}" == "${image_form}/${solution_image_key}/eliminar" ]] ||
+    fail "${solution_page}'s \"Eliminar esta imagen\" leads to ${BASH_REMATCH[4]}"
+[[ "$(attribute "${image_tag}" alt)" == "${SOLUTION_IMAGE_DESCRIPTION}" ]] ||
+    fail "${solution_page}'s <img> has the alt \"$(attribute "${image_tag}" alt)\", not its description"
+expect_open_graph image "${E2E_URL}${solution_image}"
+fetch_picture "${solution_image}"
+expect_served_picture "${solution_image}"
+expect_solution_image_link "Agregar una imagen (1 de 3)"
+pass
+
+check "nobody else sees \"Agregar una imagen\" or \"Eliminar esta imagen\" on the Solution's page, only its Image"
+put_session_aside
+open_page "${solution_page}"
+expect_page "<a href=\"${solution_image}\"><img src=\"${solution_image}\"" "<img> of ${solution_image}, logged out"
+expect_no_solution_image_links "nobody"
+browse_as other
+open_page "${solution_page}"
+expect_page "<a href=\"${solution_image}\"><img src=\"${solution_image}\"" "<img> of ${solution_image}, to another Member"
+expect_no_solution_image_links "another Member"
+for page in "${image_form}" "${image_form}/${solution_image_key}/eliminar"; do
+    request GET "${page}"
+    [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered another Member ${E2E_STATUS}, not 404"
+done
+take_session_back
+pass
+
+SOLUTION_THREE='<p class="form-status" role="status">Esta Solución ya tiene 3 imágenes. Para agregar otra, elimina una primero.</p>'
+
+check "with three Images the Solution's page has no \"Agregar una imagen\", and the form says why in its place"
+for _ in 2 3; do
+    read_image_form "${IMAGE_FILE}" image/jpeg
+    press
+    expect_location "^${solution_page}\\?aviso=imagen-agregada\$"
+done
+follow
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 3 ]] || fail "${solution_page} shows ${count} Images, not 3"
+# With no description, the page gives the Image its own alt text, which names the Solution.
+expect_page "alt=\"Imagen de la Solución: ${solution_name}\"" "alt \"Imagen de la Solución: ${solution_name}\" of an Image with no description"
+expect_open_graph image "${E2E_URL}${solution_image}"
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" != *'>Agregar una imagen'* ]] || fail "${solution_page} shows \"Agregar una imagen\" at three Images"
+open_page "${image_form}"
+expect_page "<p>A «${solution_name}». Tiene 3 de 3.</p>" "line \"A «${solution_name}». Tiene 3 de 3.\""
+expect_page "${SOLUTION_THREE}" "sentence that the Solution holds three Images"
+[[ "${E2E_BODY}" != *'name="file"'* ]] || fail "${image_form} shows the form at three Images"
+pass
+
+check "its poster reads \"Imagen n de 3\" and \"Eliminar esta imagen\" under each of the three Images"
+open_page "${solution_page}"
+lines="$(grep -oE '<p class="post-image-line"><span>Imagen [0-9] de [0-9]</span><a href="[^"]*">Eliminar esta imagen</a></p>' <<<"${E2E_BODY}")" || true
+for n in 1 2 3; do
+    grep -qF "<span>Imagen ${n} de 3</span>" <<<"${lines}" || fail "${solution_page} shows no \"Imagen ${n} de 3\" with \"Eliminar esta imagen\" under an Image"
+done
+[[ "$(wc -l <<<"${lines}")" -eq 3 ]] || fail "${solution_page} shows its poster $(wc -l <<<"${lines}") lines under its three Images, not 3"
+# The last Image is the one deleted; the first stays.
+[[ "$(tail -n 1 <<<"${lines}")" =~ href=\"(${image_form}/([0-9a-f]{32})/eliminar)\" ]] ||
+    fail "the third Image's \"Eliminar esta imagen\" on ${solution_page} leads to no confirmation page of an Image"
+deletion_page="${BASH_REMATCH[1]}"
+deleted_key="${BASH_REMATCH[2]}"
+deleted_image="/api/v1/images/${deleted_key}/1600.jpg"
+[[ "${deleted_image}" != "${solution_image}" ]] || fail "the third Image on ${solution_page} is the first"
+pass
+
+check "a Hidden Solution shows its poster its Images with \"Eliminar esta imagen\" and no \"Agregar una imagen\", and its form answers 404"
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number "${solution_number}" --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+open_page "${solution_page}"
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 3 ]] || fail "${solution_page}, Hidden, shows its poster ${count} Images, not 3"
+expect_page '<span>Imagen 1 de 3</span>' '"Imagen 1 de 3"'
+expect_page ">Eliminar esta imagen</a>" '"Eliminar esta imagen"'
+look_within "${ACTIONS[@]}"
+[[ "${E2E_BODY}" != *'>Agregar una imagen'* ]] || fail "${solution_page}, Hidden, shows \"Agregar una imagen\""
+request GET "${image_form}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${image_form}, Hidden, answered its poster ${E2E_STATUS}, not 404"
+fetch_picture "${solution_image}"
+[[ "${E2E_STATUS}" == 200 ]] || fail "${solution_image}, Hidden, answered its poster ${E2E_STATUS}, not 200"
+put_session_aside
+fetch_picture "${solution_image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${solution_image}, Hidden, answered nobody ${E2E_STATUS}, not 404"
+take_session_back
+"${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number "${solution_number}" >/dev/null ||
+    fail "'backend solution unhide' failed in the prod container"
+pass
+
+check "following \"Eliminar esta imagen\" opens a Problem's confirmation, which says \"imagen\", out of the sitemap"
+open_page "${deletion_page}"
+[[ "${E2E_PAGE}" == "${deletion_page}" ]] || fail "${deletion_page} sent its poster to ${E2E_PAGE}"
+expect_page '<h1>Eliminar una imagen</h1>' 'heading "Eliminar una imagen"'
+expect_page "<p>¿Eliminar esta imagen de «${solution_name}»? No se puede deshacer.</p>" "question \"¿Eliminar esta imagen de «${solution_name}»? No se puede deshacer.\""
+expect_page "<img class=\"image-to-delete\" src=\"/api/v1/images/${deleted_key}/400.jpg\" alt=\"Imagen de la Solución: ${solution_name}\"" "<img> of the Image's 400 px file with the Solution's alt"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'robots meta "noindex, nofollow"'
+expect_page '>Sí, eliminar</button>' 'button "Sí, eliminar"'
+expect_page "<a href=\"${solution_page}\">Cancelar</a>" "\"Cancelar\" leading back to ${solution_page}"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *'/imagen'* ]] || fail "/sitemap.xml lists a page of a Solution's Images"
+pass
+
+check "its poster presses \"Sí, eliminar\" and lands on the Solution, which no longer shows the Image, whose address answers 404"
+open_page "${deletion_page}"
+look_within "<form class=\"form\" action=\"/api/v1/solutions/${solution_number}/images/" '</form>' "confirmation form"
+read_form
+[[ "${E2E_FORM_ACTION}" == "/api/v1/solutions/${solution_number}/images/${deleted_key}/delete" && "${E2E_FORM_METHOD}" == post ]] ||
+    fail "the form on ${deletion_page} sends ${E2E_FORM_METHOD} to ${E2E_FORM_ACTION}"
+press
+expect_location "^${solution_page}\\?aviso=imagen-eliminada\$"
+follow
+expect_notice "La imagen fue eliminada."
+[[ "${E2E_BODY}" != *"${deleted_image}"* ]] || fail "${solution_page} still shows the deleted Image ${deleted_image}"
+count="$(grep -o '<img src="/api/v1/images/' <<<"${E2E_BODY}" | wc -l)"
+[[ "${count}" -eq 2 ]] || fail "${solution_page} shows ${count} Images, not 2"
+expect_page '<span>Imagen 2 de 2</span>' '"Imagen 2 de 2"'
+expect_solution_image_link "Agregar una imagen (2 de 3)"
+fetch_picture "${deleted_image}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${deleted_image}, deleted, answered its poster ${E2E_STATUS}, not 404"
+request GET "${deletion_page}"
+[[ "${E2E_STATUS}" == 404 ]] || fail "${deletion_page}, its Image deleted, answered its poster ${E2E_STATUS}, not 404"
+image_form="${problem_image_form}"
 pass
 
 # Narrows the page fetched last to the card of the Problem this run posted, and checks its pill
@@ -2170,7 +2631,7 @@ pass
 # The run's number is a word of the title it posted, and of no other Problem's.
 check "its poster finds the Problem they posted by a word of its title, and its pill there sends no desde"
 open_page "/buscar?q=${run}"
-expect_problems_count 1
+expect_search_counts "${run}" 1 1 problems
 look_within "${CARD[@]}"
 expect_page ">${edited_title}</a>" "title of Problem ${number}"
 read_form
@@ -2209,7 +2670,8 @@ pass
 check "a Hidden Problem is found by no search, its poster's included"
 open_page "/buscar?q=${run}"
 [[ "${E2E_BODY}" != *"${card}"* ]] || fail "${E2E_PAGE} shows its poster the Hidden Problem ${number}"
-expect_problems_count 0
+# The run's Solution still holds the word, so the page opens on it.
+expect_search_counts "${run}" 0 1 solutions
 pass
 
 check "a Hidden Problem is marked \"Oculto\" with no pill on its poster's own Public page, and absent from another reader's"

@@ -15,7 +15,7 @@ pub const FILE_BYTES_MAX: usize = 8_000_000;
 /// decoded, since a small file can claim a picture far too large to decode.
 pub const PIXELS_MAX: u64 = 50_000_000;
 
-/// The longest side of the version of an **Image** its **Problem's** page shows.
+/// The longest side of the version of an **Image** its post's page shows.
 pub const IMAGE_LARGE_SIDE: u32 = 1600;
 
 /// The longest side of the small version of an **Image**, kept so that lists can show it later.
@@ -24,8 +24,8 @@ pub const IMAGE_SMALL_SIDE: u32 = 400;
 /// The side of the square an **Avatar** is kept as.
 pub const AVATAR_SIDE: u32 = 256;
 
-/// The most **Images** a **Problem** holds at once; a fourth waits until one is deleted.
-pub const IMAGES_PER_PROBLEM_MAX: usize = 3;
+/// The most **Images** a post of either kind holds at once; a fourth waits until one is deleted.
+pub const IMAGES_PER_POST_MAX: usize = 3;
 
 /// The caps on adding **Images** (spec #281, "Caps"; ADR 0019): a **Member** adds 10 a day,
 /// or 3 on their first day; the whole site takes 100 uploads an hour and 300 a day, **Images**

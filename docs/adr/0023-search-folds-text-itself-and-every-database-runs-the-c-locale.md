@@ -44,3 +44,16 @@ The design is resolved in [issue #164](https://github.com/redplanettribe/problem
     A migration that renames a Category rewrites it for the Problems filed under that Category; [`docs/maintainers.md`](../maintainers.md#adding-or-renaming-a-category) says how.
   - A trigger was the other way, and is not taken: no table of the site has one, and a write the code cannot see is what [ADR 0010](0010-clean-code-and-a-pragmatic-dependency-rule.md) keeps out.
     The cost is that `classification` is a copy, which goes stale without an error if a new write of a Problem's Categories or Tags forgets it; `tests/schema.rs` rebuilds it for every sample Problem of the seed from the tables and compares, which guards only what the seed exercises.
+- Amended 2026-12-17, by [spec #333](https://github.com/redplanettribe/problem_repo/issues/333), for **Solutions**:
+  - A **Solution's** generated `search` column holds its name at weight A, its **Repository's** path at B and its description at C, the name and the description as written and folded.
+    Postgres reads `owner/name` as one token, a file path, so the path is held three times: whole, with each `/` a space, and with every separator a space.
+    The owner, the **Repository's** name and one word of that name each find it.
+  - Postgres reads what a person types the same way, and `owner/name` typed after another word as a phrase ending in `/name`, which nothing holds.
+    So the search of **Solutions** reads the words a second time with every `/` typed made a space, and a path is found by its parts, all of them or some.
+    A **Solution** matching either reading is found, since a name or a description may hold a word with a `/` of its own: "CI/CD" is one token.
+    One known miss: a name with a hyphen and a dot, `mapa-basura.js`, is found whole and by `mapa` or `basura`, and not by `mapa-basura` alone, which comes back as similar instead.
+  - **Where to use it**, who posted it and the titles of its **Problems** are not searched.
+  - The fallback compares the folded words with the folded name and the folded last part of the path, the better of the two, never the owner nor the description, at the threshold of **Problems**, 0.52.
+    Checked against the dev seed's names in `tests/similar_solutions.rs`: typos of words of five letters or more score above one half (`quaderno` 0.67, `pradas` 0.57, `virtal` 0.57), and a word that only starts alike scores one half or less (`paraditas` 0.50, `vivero` 0.43), so **Solutions** need no threshold of their own.
+    The misses are of the kind accepted for **Problems**: a swapped pair in a short word (`cuadreno`, `rustas`, `fial`) and three words typed as one (`busesenvivo`).
+  - The two kinds are searched apart, each with its own count of exact matches and its own fallback; the 2-second timeout holds for each, and the words are stored nowhere.

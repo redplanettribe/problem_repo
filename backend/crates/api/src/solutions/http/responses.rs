@@ -7,13 +7,14 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::http::pagination::Page;
+use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
-use crate::problems::AddressedProblemReadModel;
+use crate::images::{ImageAddingResponse, ImageReadModel, ImageResponse};
+use crate::problems::{AddressedProblemReadModel, CategoryResponse};
 use crate::solutions::infrastructure::{
-    CheckedRepositoryReadModel, ProposedSolutionReadModel, SolutionReadModel,
-    SolutionSitemapEntryReadModel,
+    CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
+    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -168,12 +169,30 @@ pub struct SolutionResponse {
     /// How many `problems` there are, from 0, which the page that confirms its removal says.
     #[schema(minimum = 0)]
     pub problem_count: usize,
+    /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
+    pub images: Vec<ImageResponse>,
+    /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
+    /// for anyone but the Member it was posted by.
+    #[schema(required = true)]
+    pub image_adding: Option<ImageAddingResponse>,
 }
 
 impl SolutionResponse {
-    /// The Solution `solution`, which addresses `problems`, in their order.
-    pub fn new(solution: SolutionReadModel, problems: Vec<AddressedProblemReadModel>) -> Self {
+    /// The Solution `solution`, which addresses `problems`, in their order, and holds `images`
+    /// in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
+    /// one does.
+    pub fn new(
+        solution: SolutionReadModel,
+        problems: Vec<AddressedProblemReadModel>,
+        images: Vec<ImageReadModel>,
+        cap: Option<CapReached>,
+    ) -> Self {
+        let image_adding = solution
+            .posted_by_me
+            .then(|| ImageAddingResponse::new(solution.hidden, images.len(), cap));
         Self {
+            images: images.into_iter().map(ImageResponse::from).collect(),
+            image_adding,
             description: solution.description.clone(),
             posted_by_me: solution.posted_by_me,
             hidden: solution.hidden,
@@ -223,6 +242,10 @@ impl From<SolutionSitemapEntryReadModel> for SolutionSitemapEntryResponse {
 pub struct SolutionSitemapResponse {
     /// Every Solution anyone can see, in order of number.
     pub solutions: Vec<SolutionSitemapEntryResponse>,
+    /// The slug of each **Category** whose list of Solutions holds at least one: a Solution
+    /// anyone can see addresses a Problem anyone can see that is filed under it. In the order
+    /// of the list of Categories. A Category not among them has an empty list.
+    pub categories: Vec<String>,
 }
 
 /// A **Problem** a **Solution** addresses.
@@ -514,6 +537,74 @@ impl From<SolutionReadModel> for SolutionSummaryResponse {
             posted_by: solution.posted_by.map(PostedByResponse::from),
             created_at: solution.created_at,
             updated_at: solution.updated_at,
+        }
+    }
+}
+
+/// One page of the list of every **Solution**, and what narrowed it.
+// Named `SolutionList` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionList)]
+pub struct SolutionListResponse {
+    #[serde(flatten)]
+    pub page: Page<SolutionSummaryResponse>,
+    /// The **Category** the list was narrowed by; null when it was not.
+    // Sent as null rather than left out, so the contract marks it required.
+    #[schema(required = true)]
+    pub category: Option<CategoryResponse>,
+}
+
+/// What a search found: one page of **Solutions** as a **Public page** shows them, best match
+/// first, with the words searched.
+// Named `SolutionSearchResults` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = SolutionSearchResults)]
+pub struct SolutionSearchResultsResponse {
+    /// `total` counts the exact matches across every page, unless `similar`.
+    #[serde(flatten)]
+    pub page: Page<SolutionSummaryResponse>,
+    /// The words searched, as cleaned: control characters and line breaks made spaces, runs of
+    /// spaces made one, the ends trimmed and cut to 100 characters. Empty when nothing was left
+    /// to search.
+    pub query: String,
+    /// Whether `items` are similar Solutions rather than exact matches, offered when nothing
+    /// matched exactly; then `total` is how many are listed, and the count of exact matches
+    /// is 0.
+    pub similar: bool,
+}
+
+impl SolutionSearchResultsResponse {
+    /// What a search found, on the page asked for, for the words as cleaned. Similar Solutions
+    /// are one page whatever page was asked for, with `total` the number listed, so the answer
+    /// describes what it holds.
+    pub fn new(found: SolutionSearchReadModel, page: PageRequest, query: String) -> Self {
+        let (page, solutions, total, similar) = match found {
+            SolutionSearchReadModel::Matched { solutions, total } => {
+                (page, solutions, total, false)
+            }
+            // Similar to nothing answers as a search that matched nothing, on the page asked for.
+            SolutionSearchReadModel::Similar(solutions) if solutions.is_empty() => {
+                (page, solutions, 0, false)
+            }
+            SolutionSearchReadModel::Similar(solutions) => {
+                let listed = i64::try_from(solutions.len()).unwrap_or(i64::MAX);
+                let one_page = PageRequest {
+                    page: 1,
+                    per_page: SIMILAR_SOLUTIONS_MAX,
+                };
+                (one_page, solutions, listed, true)
+            }
+        };
+        let items = solutions
+            .into_iter()
+            .map(SolutionSummaryResponse::from)
+            .collect();
+        Self {
+            page: Page::new(page, items, total),
+            query,
+            similar,
         }
     }
 }

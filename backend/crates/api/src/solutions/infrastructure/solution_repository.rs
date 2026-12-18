@@ -1,3 +1,4 @@
+use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
 use domain::problems::application::CountedPosts;
@@ -559,8 +560,10 @@ async fn lock_to_remove(
 }
 
 /// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, every
-/// statement that it addresses a **Problem** and its **Reports** first, by themselves rather than
-/// through the references, as a **Problem's** removal does. Answers what went.
+/// statement that it addresses a **Problem**, its **Reports** and the rows of its **Images**
+/// first, by themselves rather than through the references, as a **Problem's** removal does.
+/// Answers what went, the keys of the Images included, whose objects the caller deletes once
+/// this commits.
 async fn erase(
     transaction: &mut PgConnection,
     solution_id: Uuid,
@@ -588,12 +591,26 @@ async fn erase(
         .execute(&mut *transaction)
         .await?
         .rows_affected();
+    let images = sqlx::query_scalar!(
+        "DELETE FROM problem_images WHERE solution_id = $1 RETURNING key",
+        solution_id
+    )
+    .fetch_all(&mut *transaction)
+    .await?
+    .iter()
+    .map(|key| {
+        // The schema holds only keys of 128 bits in lowercase hex.
+        ImageKey::parse(key)
+            .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
+    })
+    .collect::<Result<Vec<_>, _>>()?;
     sqlx::query!("DELETE FROM solutions WHERE id = $1", solution_id)
         .execute(transaction)
         .await?;
     Ok(RemovedSolution {
         statements,
         reports,
+        images,
     })
 }
 

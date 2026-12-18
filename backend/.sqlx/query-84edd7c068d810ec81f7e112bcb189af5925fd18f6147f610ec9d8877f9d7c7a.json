@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, hidden_at IS NOT NULL AS \"hidden!\",\n               (SELECT count(*) FROM problem_images WHERE problem_id = problems.id) AS \"held!\"\n           FROM problems\n           WHERE number = $1 AND posted_by = $2\n           FOR UPDATE",
+  "query": "SELECT id, hidden_at IS NOT NULL AS \"hidden!\",\n                       (SELECT count(*) FROM problem_images\n                         WHERE solution_id = solutions.id) AS \"held!\"\n                   FROM solutions\n                   WHERE number = $1 AND posted_by = $2\n                   FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "problems",
+            "table": "solutions",
             "name": "id"
           }
         }
@@ -39,5 +39,5 @@
       null
     ]
   },
-  "hash": "bd2217f683544c41a235253da5793e08d534e93dc8c0c721bb2d8b44204f97d4"
+  "hash": "84edd7c068d810ec81f7e112bcb189af5925fd18f6147f610ec9d8877f9d7c7a"
 }

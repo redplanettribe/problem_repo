@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH dropped AS (\n                       DELETE FROM problem_images WHERE key = ANY($1::text[])\n                       RETURNING problem_id, solution_id\n                   )\n                   SELECT count(problem_id) AS \"of_problems!\",\n                          count(solution_id) AS \"of_solutions!\"\n                     FROM dropped",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "of_problems!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "of_solutions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "544f67e5e63bd15ec34a7f3af7a22957ecbdef1e5dfcbf3447fe89fb3fa1f3e8"
+}

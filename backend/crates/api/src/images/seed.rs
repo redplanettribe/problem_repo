@@ -1,7 +1,8 @@
-//! The sample pictures of the local stack (spec #281, "Locally"; story 62), which `just seed`
-//! puts after `backend/seeds/dev.sql` with the `seed-pictures` binary, so that every state of
-//! the pages that show **Images** and the **Avatar** shows locally. Development only: nothing
-//! in `backend serve` calls it, and production gets no seed (ADR 0007).
+//! The sample pictures of the local stack (spec #281, "Locally"; story 62; spec #333,
+//! "Locally"), which `just seed` puts after `backend/seeds/dev.sql` with the `seed-pictures`
+//! binary, so that every state of the pages that show **Images** and the **Avatar** shows
+//! locally. Development only: nothing in `backend serve` calls it, and production gets no seed
+//! (ADR 0007).
 //!
 //! Each file in `backend/seeds/pictures/` is put through the cleaner an upload goes through
 //! and its objects are written to the store, then its row; no cleaned bytes are committed. As
@@ -11,11 +12,11 @@
 //! **Members** as far from every cap as `dev.sql` left them.
 //!
 //! Every picture has a fixed key, and its **Image** is added a fixed number of minutes after
-//! its **Problem** was posted, so seeding again, or after `just db-reset`, leaves the same rows
-//! and the same objects. A row is only added where `dev.sql`'s would have been, never over the
-//! local stack's own: a sample **Problem** that is gone or already holds three **Images**, and
-//! a sample **Member** who chose their own **Avatar**, are left as they are, and the objects
-//! just written for them are deleted again, so the store holds nothing no row points at.
+//! its post was, so seeding again, or after `just db-reset`, leaves the same rows and the same
+//! objects. A row is only added where `dev.sql`'s would have been, never over the local stack's
+//! own: a sample **Problem** or **Solution** that is gone or already holds three **Images**, and
+//! a sample **Member** who chose their own **Avatar**, are left as they are, and the objects just
+//! written for them are deleted again, so the store holds nothing no row points at.
 
 use domain::images::ImageKey;
 use domain::images::application::{
@@ -29,10 +30,11 @@ use super::infrastructure::{
     JpegCleaner, SampleImageRow, StoreAdapter, add_sample_image, set_sample_avatar,
 };
 
-/// The ids `dev.sql` gives the sample **Problems** and **Member** the pictures go on.
+/// The ids `dev.sql` gives the sample **Problems**, **Solution** and **Member** the pictures go on.
 const PROBLEM_1: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_0001);
 const HIDDEN_PROBLEM_3: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_0003);
 const PROBLEM_4: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_0004);
+const SOLUTION_2: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_00e2);
 const VECINA: Uuid = Uuid::from_u128(0x019a_f5a0_6c00_7000_8000_0000_0000_00a1);
 
 /// A file of `backend/seeds/pictures/`.
@@ -46,9 +48,10 @@ struct SampleFile {
 struct SampleImage {
     file: SampleFile,
     key: u128,
-    problem_id: Uuid,
+    /// The **Problem** or the **Solution** it is on.
+    post_id: Uuid,
     description: Option<&'static str>,
-    /// How long after its **Problem** was posted it was added.
+    /// How long after its post was posted it was added.
     minutes_after: i32,
 }
 
@@ -63,42 +66,59 @@ macro_rules! sample_file {
 }
 
 /// The sample **Images**: three on vecina's 1, one tall and one wide; one with a description
-/// on her 4; and one on her **Hidden** 3, which nobody but her sees.
-const SAMPLE_IMAGES: [SampleImage; 5] = [
+/// on her 4; one on her **Hidden** 3, which nobody but her sees; and two on her **Solution** 2,
+/// the second with a description, which leaves her room for one more.
+const SAMPLE_IMAGES: [SampleImage; 7] = [
     SampleImage {
         file: sample_file!("tall-bus-stop.jpg"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0101,
-        problem_id: PROBLEM_1,
+        post_id: PROBLEM_1,
         description: None,
         minutes_after: 5,
     },
     SampleImage {
         file: sample_file!("wide-road.png"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0102,
-        problem_id: PROBLEM_1,
+        post_id: PROBLEM_1,
         description: None,
         minutes_after: 6,
     },
     SampleImage {
         file: sample_file!("square-clock.webp"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0103,
-        problem_id: PROBLEM_1,
+        post_id: PROBLEM_1,
         description: None,
         minutes_after: 7,
     },
     SampleImage {
         file: sample_file!("market-crates.png"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0301,
-        problem_id: HIDDEN_PROBLEM_3,
+        post_id: HIDDEN_PROBLEM_3,
         description: None,
         minutes_after: 5,
     },
     SampleImage {
         file: sample_file!("street-pothole.jpg"),
         key: 0x5eed_0000_0000_0000_0000_0000_0000_0401,
-        problem_id: PROBLEM_4,
+        post_id: PROBLEM_4,
         description: Some("Un bache grande en la calzada, junto a un poste de luz apagado."),
         minutes_after: 5,
+    },
+    SampleImage {
+        file: sample_file!("map-on-phone.png"),
+        key: 0x5eed_0000_0000_0000_0000_0000_0000_0e21,
+        post_id: SOLUTION_2,
+        description: None,
+        minutes_after: 5,
+    },
+    SampleImage {
+        file: sample_file!("map-on-laptop.png"),
+        key: 0x5eed_0000_0000_0000_0000_0000_0000_0e22,
+        post_id: SOLUTION_2,
+        description: Some(
+            "El mapa en una computadora, con la lista de líneas y dos buses en camino.",
+        ),
+        minutes_after: 6,
     },
 ];
 
@@ -113,7 +133,7 @@ const SAMPLE_AVATAR_KEY: u128 = 0x5eed_0000_0000_0000_0000_0000_0000_00a1;
 /// the row now or an earlier seed did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SeededPictures {
-    /// The sample **Images** on their **Problems**.
+    /// The sample **Images** on their **Problems** and **Solutions**.
     pub images: usize,
     /// The sample **Avatars** on their **Members**.
     pub avatars: usize,
@@ -201,7 +221,7 @@ async fn seed_image(
     let key = ImageKey::from_bits(sample.key);
     let row = SampleImageRow {
         key: &key,
-        problem_id: sample.problem_id,
+        post_id: sample.post_id,
         description: sample.description,
         width: cleaned.large.width,
         height: cleaned.large.height,

@@ -3,7 +3,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId};
-use domain::problems::{CapReached, PostingCap, Remover};
+use domain::problems::{CapReached, PostId, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
     EditSolutionRequest, PostSolutionError, PostSolutionRequest, RemoveSolutionError,
@@ -12,24 +12,31 @@ use domain::solutions::application::{
     WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
+use domain::text;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::requests::{ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm};
+use super::requests::{
+    ProposalParams, RepositoryCheckForm, SolutionEditForm, SolutionForm, SolutionListParams,
+};
 use super::responses::{
     ProblemSolutionsResponse, ProposalResponse, PublicPageSolutionResponse,
-    PublicPageSolutionsResponse, SolutionResponse, SolutionSitemapEntryResponse,
-    SolutionSitemapResponse,
+    PublicPageSolutionsResponse, SolutionListResponse, SolutionResponse,
+    SolutionSearchResultsResponse, SolutionSitemapEntryResponse, SolutionSitemapResponse,
+    SolutionSummaryResponse,
 };
 use super::{edit_outcome, proposing_outcome, removal_outcome};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
+use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{self, post_number};
-use crate::solutions::infrastructure::{self, PgRepositoryCheckRepository, PgSolutionRepository};
+use crate::problems::{self, CategoryResponse, SearchParams, post_number};
+use crate::solutions::infrastructure::{
+    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
+};
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
 /// OpenAPI paths: a **Solution** is proposed for a **Problem**.
@@ -45,7 +52,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// The routes of a **Solution** on its own, relative to where `app` nests them.
 pub fn solution_routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(list))
         .routes(routes!(read))
+        .routes(routes!(search))
         .routes(routes!(sitemap))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
@@ -847,8 +856,154 @@ async fn public_page_solutions(
     )))
 }
 
+/// One page of the list of every Solution anyone can see, newest first, each as a **Public
+/// page** shows it, whether or not it still addresses a Problem.
+///
+/// The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
+/// least one Problem anyone can see that is filed under it, and the answer names the Category by
+/// its slug and name. A Solution whose Problems are filed under two Categories is in the list of
+/// each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
+/// in the full list only. A Category the list of them does not hold is a `404`; one that holds
+/// no Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):
+/// there is no narrowing by a Tag and no other order.
+///
+/// A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
+/// for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
+/// offset, so a Solution may move between pages while someone pages.
+#[utoipa::path(
+    get,
+    path = "",
+    tag = "solutions",
+    operation_id = "listSolutions",
+    params(PageParams, SolutionListParams),
+    responses(
+        (status = OK, description = "A page of Solutions, and what narrowed it", body = SolutionListResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "No Category has the slug asked for",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn list(
+    State(state): State<AppState>,
+    params: Result<Query<PageParams>, QueryRejection>,
+    narrowing: Result<Query<SolutionListParams>, QueryRejection>,
+) -> Result<Json<SolutionListResponse>, AppError> {
+    let Query(params) = params?;
+    let Query(narrowing) = narrowing?;
+    let page = PageRequest::try_from(params)?;
+    let category = match narrowing.category {
+        Some(slug) => Some(
+            problems::category_by_slug(&state.pool, &slug)
+                .await?
+                .ok_or(AppError::NoCategory)?,
+        ),
+        None => None,
+    };
+    let slug = category.as_ref().map(|category| category.slug.as_str());
+    let solutions = infrastructure::list(&state.pool, slug, page.limit(), page.offset()).await?;
+    let total = infrastructure::count(&state.pool, slug).await?;
+    let items = solutions
+        .into_iter()
+        .map(SolutionSummaryResponse::from)
+        .collect();
+    Ok(Json(SolutionListResponse {
+        page: Page::new(page, items, total),
+        category: category.map(CategoryResponse::from),
+    }))
+}
+
+/// One page of the Solutions that hold every word searched, in their name, their
+/// **Repository's** path or their description, best match first, each as a **Public page** shows
+/// it, with the words as they were searched.
+///
+/// A name match ranks above a path match, and a path match above a description match; equal
+/// matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+/// singular. The owner, the **Repository's** name alone, one word of that name and any stretch
+/// of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
+/// posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found
+/// by nobody, its poster included: the answer is the same for everyone. Missing, empty or only
+/// filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
+/// never an error.
+///
+/// `total` counts the exact matches across every page. When nothing matches exactly, the answer
+/// is instead at most 20 Solutions whose name, or the last part of whose path, is similar to the
+/// words, most similar first, then newest, on page 1 whatever `page` and `perPage` say, with
+/// `similar` true and `total` how many are listed.
+///
+/// The words are never stored nor logged; the log says only that a search for Solutions ran, how
+/// many it matched exactly and whether it fell back to similar ones.
+// The router matches this static path before `/{number}`, so "search" is never read as a
+// number.
+#[utoipa::path(
+    get,
+    path = "/search",
+    tag = "solutions",
+    operation_id = "searchSolutions",
+    params(SearchParams, PageParams),
+    responses(
+        (status = OK, description = "A page of the Solutions found", body = SolutionSearchResultsResponse),
+        (
+            status = BAD_REQUEST,
+            description = "Invalid query parameters",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request, as when the search ran \
+                           out of time",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn search(
+    State(state): State<AppState>,
+    words: Result<Query<SearchParams>, QueryRejection>,
+    params: Result<Query<PageParams>, QueryRejection>,
+) -> Result<Json<SolutionSearchResultsResponse>, AppError> {
+    let Query(words) = words?;
+    let Query(params) = params?;
+    let page = PageRequest::try_from(params)?;
+    let query = text::searched_words(&words.q);
+    // An empty query matches nothing, so words that clean to nothing never reach the database.
+    let found = if query.is_empty() {
+        SolutionSearchReadModel::Matched {
+            solutions: Vec::new(),
+            total: 0,
+        }
+    } else {
+        infrastructure::search(&state.pool, &query, page.limit(), page.offset()).await?
+    };
+    tracing::info!(
+        matched = found.matched(),
+        fell_back = found.fell_back(),
+        "a search for Solutions ran"
+    );
+    Ok(Json(SolutionSearchResultsResponse::new(found, page, query)))
+}
+
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count
 /// of Votes, in the order it was said of each, and how many they are. Who said it is never sent.
+/// Its Images come in upload order, and, for the Member it was posted by, whether they may add
+/// one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
+/// three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
+/// added to Problems and to Solutions together.
 ///
 /// A Hidden Solution is read only by the logged-in Member it was posted by, marked `hidden`; to
 /// anyone else it answers the same `404` as a number no Solution has. A Hidden Problem is left
@@ -883,18 +1038,28 @@ async fn read(
     number: Result<Path<String>, PathRejection>,
 ) -> Result<Json<SolutionResponse>, AppError> {
     let number = number_in_path(number).ok_or(AppError::NoSolution)?;
-    let reader = member.map(|CurrentMember(member)| member.id());
+    let member = member.map(|CurrentMember(member)| member);
+    let reader = member.as_ref().map(Member::id);
     let solution = infrastructure::by_number(&state.pool, number, reader)
         .await?
         .ok_or(AppError::NoSolution)?;
     let problems = problems::addressed_by(&state.pool, solution.id).await?;
-    Ok(Json(SolutionResponse::new(solution, problems)))
+    let images = images_of(&state.pool, PostId::solution(solution.id)).await?;
+    // Only the poster is told whether they may add one more, so only theirs reads the caps.
+    let cap = match member.filter(|_| solution.posted_by_me) {
+        Some(poster) => {
+            image_upload_cap_reached(&state.pool, &poster, OffsetDateTime::now_utc()).await?
+        }
+        None => None,
+    };
+    Ok(Json(SolutionResponse::new(solution, problems, images, cap)))
 }
 
 /// What the site's sitemap lists from the Solutions: the address and last change of every one
-/// anyone can see, in order of number, whether or not it still addresses a Problem. A Hidden one
-/// is left out, for the Member who posted it too. Not paged: one sitemap file holds 50,000
-/// addresses.
+/// anyone can see, in order of number, whether or not it still addresses a Problem, and the slug
+/// of each **Category** whose list of Solutions holds at least one, in the list of Categories'
+/// order. A Hidden one is left out, for the Member who posted it too. Not paged: one sitemap
+/// file holds 50,000 addresses.
 // The router matches this static path before `/{number}`, so "sitemap" is never read as a
 // number.
 #[utoipa::path(
@@ -914,11 +1079,13 @@ async fn read(
 )]
 async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapResponse>, AppError> {
     let solutions = infrastructure::sitemap(&state.pool).await?;
+    let categories = infrastructure::categories_holding_a_solution(&state.pool).await?;
     Ok(Json(SolutionSitemapResponse {
         solutions: solutions
             .into_iter()
             .map(SolutionSitemapEntryResponse::from)
             .collect(),
+        categories,
     }))
 }
 
@@ -1135,7 +1302,9 @@ async fn remove_solution(
     let solutions = PgSolutionRepository::new(&state.pool);
     let remover = Remover::Poster(member_id);
     let now = OffsetDateTime::now_utc();
-    match application::remove_solution(&solutions, number, remover, now).await {
+    let removal =
+        application::remove_solution(&solutions, &state.image_store, number, remover, now).await;
+    match removal {
         Ok(SolutionRemoved::Removed(removed)) => {
             // The number and the counts, never the name, the text or the Repository: the log is
             // not a copy of what was erased (ADR 0022).
@@ -1144,6 +1313,7 @@ async fn remove_solution(
                 number,
                 statements = removed.statements,
                 reports = removed.reports,
+                images = removed.images.len(),
                 "a Member removed a Solution"
             );
             Ok(removal_outcome::removed())

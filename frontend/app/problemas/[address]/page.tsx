@@ -6,13 +6,15 @@ import type { ReactNode } from "react";
 import { CategoryLinks, TagLinks } from "@/components/filed-under";
 import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
+import { imageAlt, PostImages } from "@/components/post-images";
 import { VoteBlockedNotice } from "@/components/vote-blocked-notice";
 import { VotePill } from "@/components/vote-pill";
 import {
-  IMAGES_PER_PROBLEM_MAX,
+  IMAGES_PER_POST_MAX,
   imageFormPath,
   imageDeletionPath,
   largeImagePath,
+  offersImageAdding,
 } from "@/lib/api/images";
 import {
   editFormPath,
@@ -28,7 +30,6 @@ import { isKeyOf } from "@/lib/is-key-of";
 import { OPERATOR_EMAIL } from "@/lib/operator";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
-import { imageAlt, ProblemImages } from "./_components/problem-images";
 import { ProblemSolutions } from "./_components/problem-solutions";
 import { ProposingBlock } from "./_components/proposing-block";
 
@@ -151,14 +152,7 @@ export default async function ProblemPage({
   // Deleting an Image is theirs on the same terms, Hidden or Blocked; the API refuses anyone
   // else, and a Problem posted by nobody keeps its Images.
   const imagesDeletable = problem.postedByMe;
-  // The way to add an Image, while it holds fewer than the most it may; the API reads it only
-  // for its poster, and never offers it on a Hidden one. A cap leaves the link, and the form
-  // says why.
-  const imageAddable =
-    editable &&
-    problem.imageAdding !== null &&
-    problem.imageAdding.refusal !== "three" &&
-    problem.imageAdding.refusal !== "hidden";
+  const imageAddable = offersImageAdding(problem);
   const { editedAt, categories, tags } = problem;
   // The API sends a Blocked Member back here with `error=voto-bloqueado` when it refused their
   // press of a pill; only somebody logged in can have pressed one. A Vote cast or withdrawn has
@@ -261,7 +255,7 @@ export default async function ProblemPage({
           </p>
         )}
       </header>
-      <ProblemImages
+      <PostImages
         images={problem.images}
         alt={t("imageAlt", { title: problem.title })}
         poster={
@@ -305,7 +299,7 @@ export default async function ProblemPage({
             <Link href={imageFormPath(problem)}>
               {t("addImage", {
                 count: problem.images.length,
-                max: IMAGES_PER_PROBLEM_MAX,
+                max: IMAGES_PER_POST_MAX,
               })}
             </Link>
           )}

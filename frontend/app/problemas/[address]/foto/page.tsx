@@ -1,14 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
-import type { ReactNode } from "react";
-import {
-  addImagePath,
-  IMAGE_DESCRIPTION_CHARS_MAX,
-  IMAGES_PER_PROBLEM_MAX,
-  imageFormPath,
-} from "@/lib/api/images";
+import { ImageForm } from "@/components/image-form";
+import { addImagePath, imageFormPath } from "@/lib/api/images";
 import { logInToProblemPath, problemPath } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { problemAt } from "@/lib/problem-address";
@@ -42,151 +36,27 @@ export async function generateMetadata({
   };
 }
 
-// The codes the API sends a refused upload back with, and the field each is shown above. Any
-// other code shows nothing: the caps and the three Images come from the page's own read.
-const REFUSALS = {
-  pesada: { copy: "refused.tooHeavy", field: "file" },
-  ilegible: { copy: "refused.unreadable", field: "file" },
-  ocupado: { copy: "refused.busy", field: "file" },
-  "descripcion-larga": {
-    copy: "refused.descriptionTooLong",
-    field: "description",
-  },
-} as const;
-
-function isKnownRefusal(value: unknown): value is keyof typeof REFUSALS {
-  return typeof value === "string" && Object.hasOwn(REFUSALS, value);
-}
-
-// The sentence that replaces the form while the read says one more Image would be refused, so
-// the poster is not left to choose a file only to have it refused. A Hidden Problem never gets
-// here: its form is the 404 page. The daily caps say "mañana", as the spec's copy does, and do
-// not read the wait.
-const CLOSED = {
-  three: "closed.three",
-  siteWide: "closed.siteWide",
-  firstDay: "closed.firstDay",
-  perDay: "closed.perDay",
-} as const;
-
 // The page where a Problem's poster adds one Image, at its address followed by /foto, which
-// answers 308 and 404 by the same rules as the Problem's page. A short page at the site's width,
-// as the Report form is: the way back, the heading with the Problem and its count, then the
-// form, or the one sentence of its read that says why no Image may be added now. A refused file
-// comes back here with its reason above the file field; the description typed is lost with it,
-// as nothing typed travels in the URL.
+// answers 308 and 404 by the same rules as the Problem's page: the form a Solution's poster uses
+// too, in the Problem's copy.
 export default async function ImagePage({
   params,
   searchParams,
 }: PageProps<"/problemas/[address]/foto">) {
   const { address } = await params;
-  const [problem, query, t] = await Promise.all([
+  const [problem, { error }] = await Promise.all([
     addableAt(address),
     searchParams,
-    getTranslations("ImagePage"),
   ]);
-  const refused = problem.imageAdding?.refusal;
-  const closed =
-    refused && refused !== "hidden" ? t(CLOSED[refused]) : undefined;
-  const refusal = isKnownRefusal(query.error)
-    ? REFUSALS[query.error]
-    : undefined;
-  const refusalOn = (field: "file" | "description") =>
-    refusal?.field === field ? t(refusal.copy) : undefined;
-  const fileError = refusalOn("file");
-  const descriptionError = refusalOn("description");
-  const back = problemPath(problem);
-
   return (
-    <main className="page">
-      <p className="back-link">
-        <Link href={back}>{t("back")}</Link>
-      </p>
-      <header className="page-header">
-        <h1>{t("title")}</h1>
-        <p>
-          {t("lead", {
-            title: problem.title,
-            count: problem.images.length,
-            max: IMAGES_PER_PROBLEM_MAX,
-          })}
-        </p>
-      </header>
-      {closed ? (
-        <p className="form-status" role="status">
-          {closed}
-        </p>
-      ) : (
-        // The site's first multipart form, which the browser itself posts to the Rust API with
-        // no JavaScript (ADR 0001); it answers 303 to the Problem's page or back here with why.
-        // The description comes before the file, so a body Next.js cut short at 10 MiB loses
-        // only the end of the file, and the API still answers with the reason.
-        <form
-          className="form report-form image-form"
-          method="post"
-          action={addImagePath(problem.number)}
-          encType="multipart/form-data"
-        >
-          <label htmlFor="image-description">
-            {t.rich("descriptionLabel", {
-              optional: (chunks: ReactNode) => (
-                <span className="posting-optional">{chunks}</span>
-              ),
-            })}
-          </label>
-          <p id="image-description-hint" className="form-hint">
-            {t("descriptionHint")}
-          </p>
-          {descriptionError && (
-            <p id="image-description-error" className="form-error" role="alert">
-              {descriptionError}
-            </p>
-          )}
-          <input
-            id="image-description"
-            name="description"
-            type="text"
-            maxLength={IMAGE_DESCRIPTION_CHARS_MAX}
-            aria-invalid={descriptionError ? true : undefined}
-            aria-describedby={
-              descriptionError
-                ? "image-description-hint image-description-error"
-                : "image-description-hint"
-            }
-          />
-          <label htmlFor="image-file">{t("fileLabel")}</label>
-          <p id="image-file-hint" className="form-hint">
-            {t("fileHint")}
-          </p>
-          {fileError && (
-            <p id="image-file-error" className="form-error" role="alert">
-              {fileError}
-            </p>
-          )}
-          {/* The browser's own control, which on a phone offers the library and the camera.
-              `accept` narrows what it offers; the API tells the file from its bytes all the
-              same. */}
-          <input
-            id="image-file"
-            className="file-field"
-            name="file"
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            required
-            aria-invalid={fileError ? true : undefined}
-            aria-describedby={
-              fileError ? "image-file-hint image-file-error" : "image-file-hint"
-            }
-          />
-          {/* What not to upload, read just before the button; a rule to know, not a box to
-              tick. */}
-          <p className="image-guidance">{t("guidance")}</p>
-          <button type="submit">{t("submit")}</button>
-        </form>
-      )}
-      <div className="form-links">
-        <Link href={back}>{t("cancel")}</Link>
-      </div>
-    </main>
+    <ImageForm
+      namespace="ImagePage"
+      title={problem.title}
+      count={problem.images.length}
+      imageAdding={problem.imageAdding}
+      error={error}
+      action={addImagePath(problem.number)}
+      back={problemPath(problem)}
+    />
   );
 }

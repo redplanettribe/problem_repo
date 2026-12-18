@@ -18,7 +18,9 @@
 //! addresses, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, and its address on the site; the
 //! code of a refusal by a posting cap and the record of a **Removed** post, with the list the
-//! **Operator** saves of them, which a **Solution** shares; and where **Votes** are kept, for the
+//! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
+//! search takes, its time limit, what it compares when nothing matches and how similar that
+//! must be, and its list the **Category** one is narrowed by; and where **Votes** are kept, for the
 //! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code outside the crate's routes to call: its
 //! part of the hourly cleanup, and the commands of `operator` and `tag_operator`, which the
 //! binary's `backend problem` and `backend tag` subcommands call through the crate's root.
@@ -32,12 +34,14 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    post_number, posting_cap_code, problem_number_path, problem_path, public_page_routes, routes,
+    CategoryResponse, SearchParams, post_number, posting_cap_code, problem_number_path,
+    problem_path, public_page_routes, routes,
 };
 pub use infrastructure::{
-    AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
-    by_number, count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
-    removals_since, removed, removed_by, store_removal, stored_hiding,
+    AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
+    addressed_by, begin_search, by_number, category_by_slug, count_posted_by_member,
+    forget_posters_before, image_seen_by, lock_visible_problem, removals_since, removed,
+    removed_by, store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO problem_images (\n             key, problem_id, solution_id, description, width, height, added_at\n         )\n         SELECT $1, problem_id, solution_id, $3, $4, $5, created_at + make_interval(mins => $6)\n         FROM (\n             SELECT id AS problem_id, NULL::uuid AS solution_id, created_at\n             FROM problems WHERE id = $2\n             UNION ALL\n             SELECT NULL, id, created_at FROM solutions WHERE id = $2\n         ) AS post\n         WHERE (\n             SELECT count(*) FROM problem_images WHERE problem_id = $2 OR solution_id = $2\n         ) < $7\n         ON CONFLICT (key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Int8",
+        "Int8",
+        "Int4",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64df3f36c8fdd6c28e2c6fed641e9f83e11b921f39cfca7b50514c681fe7437d"
+}

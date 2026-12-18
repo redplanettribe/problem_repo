@@ -131,6 +131,43 @@ async fn an_object_no_row_points_at_is_deleted_once_it_is_more_than_an_hour_old(
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_objects_of_a_solutions_image_are_kept_at_any_age(pool: PgPool) {
+    // The cleanup reads every key of the one table and asks nothing of the post, so the release
+    // that knows no Image of a Solution spares them too after a rollback (ADR 0024).
+    let ana = logged_in_member(&pool, "Ana").await;
+    sqlx::query(
+        "WITH solution AS (
+             INSERT INTO solutions
+                 (host, host_repository_id, path, name, description, posted_by, created_at,
+                  updated_at)
+             VALUES ('github.com', 1, 'ana/mapa-basura', 'Mapa de la basura',
+                     'Dice cuándo pasa el camión', $2, now(), now())
+             RETURNING id
+         )
+         INSERT INTO problem_images (key, solution_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM solution",
+    )
+    .bind(IMAGE)
+    .bind(ana.member.id().as_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let store = MemoryStore::default();
+    let objects = [
+        format!("images/{IMAGE}/1600.jpg"),
+        format!("images/{IMAGE}/400.jpg"),
+    ];
+    put(&store, &[&objects[0], &objects[1], "images/old/1600.jpg"]).await;
+    store.let_time_pass(OVER_AN_HOUR);
+
+    clean_up(&pool, &store).await.unwrap();
+
+    let mut kept = objects.to_vec();
+    kept.sort();
+    assert_eq!(stored_keys(&store).await, kept);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_objects_of_a_live_image_and_of_a_live_avatar_are_kept_at_any_age(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_with_an_image(&pool, &ana).await;

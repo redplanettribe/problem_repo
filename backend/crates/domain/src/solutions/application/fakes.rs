@@ -14,6 +14,7 @@ use super::ports::{
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionEditing, SolutionPosting,
     SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
+use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::CountedPosts;
@@ -311,6 +312,8 @@ pub struct InMemorySolutions {
     numbers_taken_through: Cell<i64>,
     /// How many **Reports** are about the first **Solution**.
     reports: Cell<u64>,
+    /// The keys of the **Images** the first **Solution** holds.
+    images: RefCell<Vec<ImageKey>>,
     /// When each **Solution** marked edited last was, by its number.
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
     /// The **Members** who left the site.
@@ -377,6 +380,12 @@ impl InMemorySolutions {
     /// Keeps `count` **Reports** about the first **Solution**.
     pub fn with_reports(self, count: u64) -> Self {
         self.reports.set(count);
+        self
+    }
+
+    /// Keeps an **Image** keyed `key` on the first **Solution**.
+    pub fn with_image(self, key: ImageKey) -> Self {
+        self.images.borrow_mut().push(key);
         self
     }
 
@@ -498,8 +507,8 @@ impl InMemorySolutions {
             })
     }
 
-    /// Deletes the **Solution** at `index` with its statements and **Reports**, and keeps the
-    /// record `record` builds of it. Answers what went.
+    /// Deletes the **Solution** at `index` with its statements, **Reports** and **Images**, and
+    /// keeps the record `record` builds of it. Answers what went.
     fn erase(
         &self,
         index: usize,
@@ -510,6 +519,7 @@ impl InMemorySolutions {
         RemovedSolution {
             statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
             reports: self.reports.take(),
+            images: self.images.take(),
         }
     }
 

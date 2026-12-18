@@ -1,24 +1,48 @@
 import type { components, paths } from "../api-types";
 import { problemPath } from "./problems";
+import { solutionPath } from "./solutions";
 
-/** An Image of a Problem as its read carries it. */
-export type ProblemImage = components["schemas"]["ProblemImage"];
+/** An Image of a Problem or a Solution as its post's read carries it. */
+export type PostImage = components["schemas"]["Image"];
 
 // An Image's 1600 px file. The browser itself fetches it, at a path of the site which Next
-// forwards to the API (ADR 0003) with the browser's cookies, so the poster of a Hidden Problem
-// sees its Images; typing it as a path of the contract makes a renamed route a type error.
+// forwards to the API (ADR 0003) with the browser's cookies, so the poster of a Hidden Problem or
+// Solution sees its Images; typing it as a path of the contract makes a renamed route a type
+// error.
 const LARGE_IMAGE_PATH = "/api/v1/images/{key}/1600.jpg" satisfies keyof paths;
 
-/** The address of an Image's 1600 px file, the one a Problem's page shows and links to. */
+/** The address of an Image's 1600 px file, the one a post's page shows and links to. */
 export function largeImagePath(key: string): string {
   return LARGE_IMAGE_PATH.replace("{key}", key);
 }
 
-/** Whether the poster may add one more Image to a Problem, and if not why, as its read says. */
+/** Whether the poster may add one more Image to a post, and if not why, as its read says. */
 export type ImageAdding = components["schemas"]["ImageAdding"];
 
-/** The most Images a Problem holds: the API's `domain::images::IMAGES_PER_PROBLEM_MAX`. */
-export const IMAGES_PER_PROBLEM_MAX = 3;
+/**
+ * Whether a post's page offers its poster the way to add an Image: while it holds fewer than the
+ * most it may, and never on a Hidden one, whose read says `hidden` or, for anyone else, nothing.
+ * A cap leaves the link, and the form says why.
+ */
+export function offersImageAdding(post: {
+  postedByMe: boolean;
+  hidden: boolean;
+  imageAdding: ImageAdding | null;
+}): boolean {
+  const refusal = post.imageAdding?.refusal;
+  return (
+    post.postedByMe &&
+    !post.hidden &&
+    post.imageAdding !== null &&
+    refusal !== "three" &&
+    refusal !== "hidden"
+  );
+}
+
+/**
+ * The most Images a Problem or a Solution holds: the API's `domain::images::IMAGES_PER_POST_MAX`.
+ */
+export const IMAGES_PER_POST_MAX = 3;
 
 /**
  * The most characters an Image's description may have: the API's
@@ -86,4 +110,49 @@ export function imageDeletionPath(
   key: string,
 ): string {
   return `${imageFormPath(problem)}/${key}/eliminar`;
+}
+
+// Where a Solution's form that adds an Image posts, and the confirmation of deleting one, which
+// the API answers as it does a Problem's.
+const ADD_SOLUTION_IMAGE_PATH =
+  "/api/v1/solutions/{number}/images" satisfies keyof paths;
+const DELETE_SOLUTION_IMAGE_PATH =
+  "/api/v1/solutions/{number}/images/{key}/delete" satisfies keyof paths;
+
+/** Where the form that adds an Image to the Solution with the public `number` posts. */
+export function addSolutionImagePath(number: number): string {
+  return ADD_SOLUTION_IMAGE_PATH.replace("{number}", String(number));
+}
+
+/**
+ * Where "Sí, eliminar" posts to delete the Image `key` of the Solution with the public `number`.
+ */
+export function deleteSolutionImagePath(number: number, key: string): string {
+  return DELETE_SOLUTION_IMAGE_PATH.replace("{number}", String(number)).replace(
+    "{key}",
+    key,
+  );
+}
+
+/**
+ * The address of the page where a Solution's poster adds an Image, which hangs from the address of
+ * its page and says "imagen" where a Problem's says "foto"; the API sends a refused upload back to
+ * it, built from the name as stored.
+ */
+export function solutionImageFormPath(solution: {
+  number: number;
+  slug: string;
+}): string {
+  return `${solutionPath(solution)}/imagen`;
+}
+
+/**
+ * The address of the page where a Solution's poster confirms deleting its Image `key`, which
+ * hangs from the address of the form that adds one.
+ */
+export function solutionImageDeletionPath(
+  solution: { number: number; slug: string },
+  key: string,
+): string {
+  return `${solutionImageFormPath(solution)}/${key}/eliminar`;
 }

@@ -83,3 +83,32 @@ pub struct ProposedSolutionReadModel {
     /// Whether it already addresses the **Problem** it is proposed for.
     pub addresses_it: bool,
 }
+
+/// What a search found.
+#[derive(Debug)]
+pub enum SolutionSearchReadModel {
+    /// One page of the **Solutions** that hold every word, and how many there are across every
+    /// page: none at all when nothing matched and nothing was left to compare for similar ones.
+    Matched {
+        solutions: Vec<SolutionReadModel>,
+        total: i64,
+    },
+    /// Nothing matched: the Solutions similar to the words instead, most similar first, all on
+    /// one page.
+    Similar(Vec<SolutionReadModel>),
+}
+
+impl SolutionSearchReadModel {
+    /// How many Solutions matched exactly, across every page.
+    pub fn matched(&self) -> i64 {
+        match self {
+            Self::Matched { total, .. } => *total,
+            Self::Similar(_) => 0,
+        }
+    }
+
+    /// Whether nothing matched and the similar Solutions were looked for, found or not.
+    pub fn fell_back(&self) -> bool {
+        matches!(self, Self::Similar(_))
+    }
+}

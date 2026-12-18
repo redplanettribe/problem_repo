@@ -54,8 +54,8 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend solution stop-addressing --number <n> --problem <n>` | [Takes one **Solution** off one **Problem**](#a-report-about-a-solution-on-the-wrong-problem), whoever said that it addresses it |
 | `backend problem removals --since <date>`, `backend solution removals --since <date>` | Before [a database restore](#restoring-a-database-backup), prints what was **Removed** since a day, one list for each kind |
 | `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
-| `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** as it was; it cannot be taken back |
-| `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many |
+| `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** or its **Solution** as it was; it cannot be taken back |
+| `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many, the **Images** of **Problems** and of **Solutions** also apart |
 | `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
 | `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
@@ -111,12 +111,12 @@ A **Solution** is removed as [a **Problem**](#a-request-to-remove-a-problem) is,
 backend solution remove --number <n> --reason <reason>
 ```
 
-It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, and its **Reports**.
+It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, its **Reports** and its **Images**, whose objects are deleted from the store right after.
 The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
 
-The log line holds the number, the reason and how many statements and **Reports** went with it, never the **Repository**, the name or the description.
+The log line holds the number, the reason and how many statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -162,10 +162,11 @@ A database backup restored later brings back the statements deleted after it was
 
 ### A Report about one Image
 
-A **Report** is about a **Problem** or a **Solution**, and there is no way to report one **Image** or to hide one: a person who reports a **Problem** because of one of its **Images** says which in the text.
-When the **Problem** itself is fine, erase that **Image** and leave the rest:
+A **Report** is about a **Problem** or a **Solution**, and there is no way to report one **Image** or to hide one: a person who reports a post because of one of its **Images** says which in the text.
+When the post itself is fine, erase that **Image** and leave the rest.
+The steps are written for a **Problem**; a **Solution** takes the same ones, with `backend solution hide` and `backend solution unhide`:
 
-1. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the **Problem's** page opens.
+1. Find the **Image's** key: the 32 letters and digits after `/api/v1/images/` in the address of its file, which its link on the post's page opens.
    Once the **Problem** is **Hidden**, its page answers `404` to a maintainer too, so note the key before hiding it, or read the keys in the production database's SQL studio in Sevalla, in upload order:
 
    ```sql
@@ -173,6 +174,8 @@ When the **Problem** itself is fine, erase that **Image** and leave the rest:
    WHERE problem_id = (SELECT id FROM problems WHERE number = <n>)
    ORDER BY added_at, key;
    ```
+
+   For a **Solution**, the `WHERE` line is `WHERE solution_id = (SELECT id FROM solutions WHERE number = <n>)`.
 
 2. Hide the **Problem** at once, with `backend problem hide` and the reason the **Report** gives, as [hiding](#hiding-a-problem) says.
    From the next request every one of its **Images** answers `404` to everyone but its poster, by its own address too, so this one step meets [the legal clock](#moderation).
@@ -183,14 +186,14 @@ When the **Problem** itself is fine, erase that **Image** and leave the rest:
    ```
 
    Its row is deleted, then its two objects, and its address answers `404` to everyone from the next request.
-   It erases any **Image**, of a **Hidden** **Problem** or a shown one, posted by a **Member** or by nobody, and leaves the **Problem's** "Editado el" mark as it was, since its poster did not edit.
+   It erases any **Image**, of a **Problem** or of a **Solution**, **Hidden** or shown, posted by a **Member** or by nobody, and leaves the post's "Editado el" mark as it was, since its poster did not edit.
    It cannot be taken back, and the command asks for no confirmation.
-   Its log line is its output: the **Problem's** number and the key, nothing the **Image** shows.
+   Its log line is its output: which kind of post the **Image** was on, `problem` or `solution`, its number and the key, nothing the **Image** shows.
    A key it cannot read is refused before it connects to anything; a key no **Image** has, never one or already erased, exits with a failure that says so and changes nothing.
 4. Show the **Problem** again with `backend problem unhide`, when nothing else in it breaks the **Posting rules**.
 
 The erased **Image** still counts toward its poster's daily cap, as one they deleted themselves does.
-When the whole **Problem** has to go, [remove it](#a-request-to-remove-a-problem) instead: its **Images** go with it, and the command's log line says how many.
+When the whole post has to go, remove [the **Problem**](#a-request-to-remove-a-problem) or [the **Solution**](#a-request-to-remove-a-solution) instead: its **Images** go with it, and the command's log line says how many.
 
 ### A Report about a Tag
 
@@ -322,7 +325,7 @@ Reusing a **Tag** is free, and there is no site-wide cap on new **Tags**, so not
 
 Uploads of pictures have caps of their own: the whole site takes 100 an hour and 300 a day, **Images** and **Avatars** together ([ADR 0024](adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)).
 The upload that reaches either is kept, logged as a warning and emailed to the **Operator**, "El sitio llegó a su límite de fotos"; then nobody can add an **Image** or set an **Avatar** until the window rolls over, while posting, reading and removing an **Avatar** or deleting an **Image** stay open.
-If the flood is abuse, [erase the Images](#a-report-about-one-image) or [hide the Problems](#hiding-a-problem) they are on, and block who uploaded them.
+If the flood is abuse, [erase the Images](#a-report-about-one-image) or hide the [**Problems**](#hiding-a-problem) and [**Solutions**](#hiding-a-solution) they are on, and block who uploaded them.
 
 ### When the hosts of Repositories stop answering
 
@@ -400,11 +403,12 @@ backend solution unhide --number <n>
 
 **Solutions** are numbered apart from **Problems**, so check which command the number belongs to: the email of a **Report** and `backend report list` both say which kind it is about.
 From then on its address answers the same `404` as a number never given, except to the **Member** it is **posted by**, who sees it marked as **Hidden** and may remove it but not edit it.
-It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included.
+It leaves the list and the count of every **Problem** it addresses, for everybody, its poster included, and so it leaves the list of every **Solution**, each **Category's** list of them, search and the sitemap.
 Its **Repository** cannot be posted again meanwhile, nor can anyone say that it addresses another **Problem**: whoever tries, its poster included, is told that the **Solution** is not available and not why.
 A **Report** sent from a form left open is not stored, and the **Reports** it already has stay in `backend report list` until it is removed.
 Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
 Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
+A **Solution** listed under a **Category** only through that **Problem** leaves that **Category's** list of **Solutions** meanwhile, and stays in the list of every **Solution**.
 
 The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
 A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.
@@ -528,6 +532,7 @@ WHERE id IN (SELECT problem_id FROM problem_categories WHERE category_slug = 'mo
 Copy the expression from `classify` as it stands then, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every **Problem** filed under a **Category** that moved.
 Without it, search goes on finding those **Problems** by the old name and not by the new one, with no error.
 The addresses and links keep working through a rename, since they carry the slug.
+Nothing of a **Solution** needs rewriting: its searched words hold no **Category**, and its list narrows by the slug, through the **Categories** of the **Problems** it addresses ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
 
 ## A Member who asks by email to leave the site
 
@@ -616,10 +621,10 @@ Every command below runs in the production container, like the one above.
    backend image reconcile
    ```
 
-   It deletes the row of every **Image** whose store lacks either of its two objects, and clears the key of every **Avatar** whose object is missing, so no page shows a broken picture; until it has run, such a picture answers `503`.
+   It deletes the row of every **Image**, of a **Problem** or of a **Solution**, whose store lacks either of its two objects, and clears the key of every **Avatar** whose object is missing, so no page shows a broken picture; until it has run, such a picture answers `503`.
    Those are the pictures deleted after the backup was taken: by their poster, by `backend image remove` or `backend member remove-avatar`, or replaced by a newer **Avatar**.
    No "Editado el" mark is set, and the upload log keeps its rows.
-   Its log line says how many **Image** rows it dropped and how many **Avatar** keys it cleared, never whose.
+   Its log line says how many **Image** rows it dropped, in all and on **Problems** and **Solutions** apart, and how many **Avatar** keys it cleared, never whose.
    It drops nothing and exits with a failure when the store cannot be listed, or when the store holds no object at all while rows point at pictures: that is also what a wrong `IMAGE_STORE` or bucket variable answers, so check them before anything else.
    Running it twice changes nothing more.
 10. Delete the saved lists: the departures list holds the ids of people who left.
@@ -671,7 +676,7 @@ A failure is logged at error, "the cleanup could not delete the pictures no row 
 **Unproven: nobody has done this yet.**
 Whoever does it first corrects this section with what actually happened.
 
-`IMAGE_STORE_ACCESS_KEY_ID` and `IMAGE_STORE_SECRET_ACCESS_KEY` read and write the whole bucket: whoever holds them can fetch every picture, those of **Hidden** **Problems** included, and put or delete any object.
+`IMAGE_STORE_ACCESS_KEY_ID` and `IMAGE_STORE_SECRET_ACCESS_KEY` read and write the whole bucket: whoever holds them can fetch every picture, those of **Hidden** **Problems** and **Solutions** included, and put or delete any object.
 They reach nothing else: not the database, not the application.
 Sevalla returns them only when it creates a bucket, and the Terraform provider has no way to roll them, so the only new keys Terraform can follow are a new bucket's:
 

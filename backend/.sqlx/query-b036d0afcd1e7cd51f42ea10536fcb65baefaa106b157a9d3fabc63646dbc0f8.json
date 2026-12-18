@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT key, description, width, height FROM problem_images\n         WHERE problem_id = $1\n         ORDER BY added_at, key",
+  "query": "SELECT key, description, width, height FROM problem_images\n                 WHERE problem_id = $1\n                 ORDER BY added_at, key",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       false
     ]
   },
-  "hash": "4ddcdf13e8fe6c22873d8c539058c7276545a8f4fe54684de14da7a0e9f52891"
+  "hash": "b036d0afcd1e7cd51f42ea10536fcb65baefaa106b157a9d3fabc63646dbc0f8"
 }

@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use time::{Date, OffsetDateTime};
 
 use super::infrastructure::PgSolutionRepository;
+use crate::images::StoreAdapter;
 use crate::operator_arguments::{NotADate, date_given, reason_names};
 use crate::problems::{
     ListRemovalsError, RemovalsReapplied, UnreadableRemoval, post_number, read_removals,
@@ -217,9 +218,11 @@ pub async fn unhide_solution_by_number(
 /// (spec #333): the same use case as "Sí, eliminar", as a maintainer, so it removes any
 /// **Solution**, **Hidden** or shown, posted by a **Member** or by nobody, with every statement
 /// about it and its **Reports**. The record is the one the poster's removal leaves, with the
-/// reason, so the **Solution** still counts toward its poster's caps.
+/// reason, so the **Solution** still counts toward its poster's caps. Its **Images** go with
+/// it, their objects deleted from `store` once the removal is stored.
 ///
-/// It logs the number, the reason and how many statements and **Reports** went, and never what
+/// It logs the number, the reason and how many statements, **Reports** and **Images** went, and
+/// never what
 /// the **Solution** was: the log is not a copy of what was erased. A refusal is logged by the
 /// binary with the error alone.
 ///
@@ -229,11 +232,13 @@ pub async fn unhide_solution_by_number(
 /// the database refused.
 pub async fn remove_solution_by_number(
     pool: &PgPool,
+    store: &StoreAdapter,
     solution: &SolutionToRemove,
 ) -> Result<(), SolutionCommandError> {
     let number = solution.number;
     let removal = remove_solution(
         &PgSolutionRepository::new(pool),
+        store,
         number,
         Remover::Maintainer(solution.reason),
         OffsetDateTime::now_utc(),
@@ -263,6 +268,7 @@ pub async fn remove_solution_by_number(
         reason = solution.reason.name(),
         statements = gone.statements,
         reports = gone.reports,
+        images = gone.images.len(),
         "a maintainer removed a Solution"
     );
     Ok(())

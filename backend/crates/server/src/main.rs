@@ -424,12 +424,16 @@ async fn solution_unhide(number: &str) -> anyhow::Result<()> {
 /// what a maintainer runs on a data request or plainly illegal content. What it was given is
 /// read before it connects, and it asks for no confirmation, as `problem remove` does not.
 ///
+/// Its **Images** go with it, their objects deleted from the store `IMAGE_STORE` names.
+///
 /// The log line, written by `api::remove_solution_by_number`, is its output: the number, the
-/// reason and how many statements and **Reports** went, never what the **Solution** was.
+/// reason and how many statements, **Reports** and **Images** went, never what the **Solution**
+/// was.
 async fn solution_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let solution = SolutionToRemove::read(number, reason)?;
+    let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, _) = operator_pool().await?;
-    let removed = remove_solution_by_number(&pool, &solution).await;
+    let removed = remove_solution_by_number(&pool, &store, &solution).await;
     pool.close().await;
     removed?;
     Ok(())
@@ -480,14 +484,14 @@ async fn solution_stop_addressing(number: &str, problem: &str) -> anyhow::Result
 }
 
 /// Erases one **Image**, row then objects, then exits: what a maintainer runs on a **Report**
-/// about it that does not call for removing its **Problem** (spec #281). Whoever posted the
-/// Problem, **Hidden** or posted by nobody, and its edit mark is left as it was, since the
-/// poster did not edit. The key, which the **Image's** address shows, is read before it
-/// connects, so a malformed one changes nothing; its objects are deleted from the store
-/// `IMAGE_STORE` names.
+/// about it that does not call for removing its **Problem** or its **Solution** (specs #281 and
+/// #333). Whoever posted it, **Hidden** or posted by nobody, and its edit mark is
+/// left as it was, since the poster did not edit. The key, which the **Image's** address shows,
+/// is read before it connects, so a malformed one changes nothing; its objects are deleted from
+/// the store `IMAGE_STORE` names.
 ///
-/// The log line, written by `api::remove_image_by_key`, is its output: the **Problem's** number
-/// and the key, nothing the **Image** shows.
+/// The log line, written by `api::remove_image_by_key`, is its output: which kind of post
+/// the **Image** was on, its number and the key, nothing the **Image** shows.
 async fn image_remove(key: &str) -> anyhow::Result<()> {
     let image = ImageToRemove::read(key)?;
     let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
@@ -507,7 +511,8 @@ async fn image_remove(key: &str) -> anyhow::Result<()> {
 /// all while rows point at pictures, which is what a misnamed or unmounted one answers.
 ///
 /// The log line, written by `api::reconcile_images`, is its output: how many **Image** rows it
-/// dropped and how many **Avatar** keys it cleared, nothing of whose they were.
+/// dropped, in all and of each kind of post, and how many **Avatar** keys it cleared, nothing
+/// of whose they were.
 async fn image_reconcile() -> anyhow::Result<()> {
     let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
     let (pool, _) = operator_pool().await?;

@@ -18,7 +18,9 @@
 //! lands, and one on the way to a **Solution's** own page, and how many **Solutions** a **Member**
 //! posted, which the Problems feature takes too, with how many a **Problem** has.
 //! The Reports feature takes the read that finds a **Solution** among those anyone may see, and
-//! its address. The commands of `operator` are what the binary's `backend solution` subcommands
+//! its address. The Images feature takes both too, for the pages its forms answer with, and
+//! whether an **Image** hangs from a **Solution** the reader sees; a removal deletes a
+//! **Solution's** **Images** with it. The commands of `operator` are what the binary's `backend solution` subcommands
 //! call through the crate's root.
 
 mod cleanup;
@@ -31,7 +33,9 @@ pub use http::{
     proposing_block_path, public_page_routes, routes, solution_number_path, solution_path,
     solution_routes,
 };
-pub use infrastructure::{HostsAdapter, by_number, count_of_problem, count_posted_by_member};
+pub use infrastructure::{
+    HostsAdapter, by_number, count_of_problem, count_posted_by_member, image_seen_by,
+};
 pub use operator::{
     AddressingToStop, ReapplySolutionRemovalsError, SolutionCommandError, SolutionToHide,
     SolutionToRemove, UnreadableSolutionCommand, hide_solution_by_number, list_solution_removals,

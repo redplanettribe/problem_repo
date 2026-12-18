@@ -11,17 +11,17 @@ use crate::members::Member;
 use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
 };
-use crate::problems::{CapReached, PostingCap};
+use crate::problems::{CapReached, PostNumber, PostingCap};
 
-/// A **Member** sending the form that adds an **Image** to a **Problem**.
+/// A **Member** sending the form that adds an **Image** to a **Problem** or to a **Solution**.
 #[derive(Debug, Clone)]
 pub struct AddImageRequest<'a> {
     /// The **Member** who sends it, logged in.
     pub member: &'a Member,
     /// The version of the **Privacy notice** in force.
     pub consent_version: u32,
-    /// The public number of the **Problem** (ADR 0018).
-    pub number: i64,
+    /// The post it is added to, by its kind and public number (ADR 0018).
+    pub post: PostNumber,
     /// The key the **Image** is kept under if it is added, drawn by the caller from the
     /// operating system's random source.
     pub key: ImageKey,
@@ -32,7 +32,7 @@ pub struct AddImageRequest<'a> {
     pub file: Result<Vec<u8>, CleaningRefusal>,
 }
 
-/// An **Image** added to a **Problem**.
+/// An **Image** added to a post.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImageAdded {
     /// The key it is kept under.
@@ -54,14 +54,15 @@ pub enum AddImageError {
     /// The **Member** is **Blocked** (ADR 0020).
     #[error("the Member is Blocked")]
     Blocked,
-    /// No **Problem** the **Member** posted has the number, whoever else can see one there.
-    #[error("no Problem the Member posted has that number")]
-    NoProblem,
-    /// The **Problem** is **Hidden**, and takes no new **Images**.
-    #[error("the Problem is Hidden")]
+    /// No post of the kind that the **Member** posted has the number, whoever else can see one
+    /// there.
+    #[error("no post of that kind the Member posted has that number")]
+    NoPost,
+    /// The post is **Hidden**, and takes no new **Images**.
+    #[error("the post is Hidden")]
     Hidden,
-    /// The **Problem** already holds three **Images**.
-    #[error("the Problem already holds three Images")]
+    /// The post already holds three **Images**.
+    #[error("the post already holds three Images")]
     Full,
     /// A cap on uploads of the whole site or of the **Member** is reached (ADR 0019).
     #[error("an upload cap is reached")]
@@ -83,7 +84,7 @@ pub enum AddImageError {
 impl From<NotAdded> for AddImageError {
     fn from(refused: NotAdded) -> Self {
         match refused {
-            NotAdded::NoProblem => Self::NoProblem,
+            NotAdded::NoPost => Self::NoPost,
             NotAdded::Hidden => Self::Hidden,
             NotAdded::Full => Self::Full,
             NotAdded::CapReached(reached) => Self::CapReached(reached),
@@ -91,15 +92,18 @@ impl From<NotAdded> for AddImageError {
     }
 }
 
-/// A **Member** adds an **Image** to a **Problem** they posted, at `now` (spec #281).
+/// A **Member** adds an **Image** to a post they posted, a **Problem** or a **Solution**, at
+/// `now` (spec #281, and spec #333 for a **Solution**). This is the one way an **Image** is
+/// added: the kind only says which post the number names, and every rule is the same for both.
 ///
 /// The checks run in this order, and the first that fails answers: the **Member's** consent is
 /// to the **Privacy notice** in force; they may write, as [`may_write`] answers; the number
-/// names a **Problem** they posted; it is not **Hidden**; it holds fewer than three **Images**;
-/// the description keeps its rule; and the cleaner keeps the file. Only then is anything
-/// written, in the order ADR 0024 fixed: the two versions are put in the store, then the row
-/// and the upload's line in the log are added in one step that judges the **Problem** again
+/// names a post of the kind that they posted; it is not **Hidden**; it holds fewer than three
+/// **Images**; the description keeps its rule; and the cleaner keeps the file. Only then is
+/// anything written, in the order ADR 0024 fixed: the two versions are put in the store, then
+/// the row and the upload's line in the log are added in one step that judges the post again
 /// under its lock, then judges the caps of [`IMAGE_UPLOAD_CAPS`] against the log of uploads,
+/// which counts those to **Problems** and to **Solutions** together,
 /// the site-wide ones before the **Member's**, whose first day starts when they consented. The
 /// caps are judged after cleaning, so a refused file never counts. When that step refuses, as
 /// when another upload took the third place meanwhile or a cap is reached, the two objects are
@@ -135,7 +139,7 @@ where
     if !may_write(members, member.id(), now).await? {
         return Err(AddImageError::Blocked);
     }
-    images.may_add(request.number, member.id()).await??;
+    images.may_add(request.post, member.id()).await??;
     let description = image_description(request.description)?;
     let cleaned = cleaner.clean_image(request.file?).await?;
     let key = request.key;
@@ -148,7 +152,7 @@ where
     put_versions(store, &key, cleaned).await?;
     let caps = IMAGE_UPLOAD_CAPS.in_force(member.consented_at(), now);
     let fills_site_cap = match images
-        .add(request.number, member.id(), &image, now, &caps)
+        .add(request.post, member.id(), &image, now, &caps)
         .await?
     {
         Ok(fills_site_cap) => fills_site_cap,
@@ -189,7 +193,7 @@ mod tests {
 
     use super::super::fakes::{FakeCleaner, InMemoryImages, InMemoryStore, image};
     use super::*;
-    use crate::images::{IMAGE_LARGE_SIDE, IMAGE_UPLOAD_CAPS, IMAGES_PER_PROBLEM_MAX};
+    use crate::images::{IMAGE_LARGE_SIDE, IMAGE_UPLOAD_CAPS, IMAGES_PER_POST_MAX};
     use crate::members::Block;
     use crate::members::application::fakes::{
         InMemoryMembers, InMemoryOperator, NOW, address, member,
@@ -236,7 +240,7 @@ mod tests {
         AddImageRequest {
             member,
             consent_version: IN_FORCE,
-            number: 1,
+            post: PostNumber::problem(1),
             key: ImageKey::from_bits(KEY),
             description: "  La vereda rota ",
             file: Ok(b"a file".to_vec()),
@@ -397,8 +401,160 @@ mod tests {
 
         let (refused, store) = add(&site(), &images, request(&ana));
 
-        assert_eq!(refused, Err(AddImageError::NoProblem));
+        assert_eq!(refused, Err(AddImageError::NoPost));
         assert_nothing_stored(&images, 0, &store);
+    }
+
+    /// The **Solution** numbered 1, posted by Beto, holding `held` **Images**, beside his
+    /// **Problem** of the same number, which holds none.
+    fn betos_solution(held: usize) -> InMemoryImages {
+        betos_problem(0).with_solution(1, Some(beto().id()), held)
+    }
+
+    /// `member` adding the file to the **Solution** numbered 1.
+    fn to_the_solution(member: &Member) -> AddImageRequest<'_> {
+        AddImageRequest {
+            post: PostNumber::solution(1),
+            ..request(member)
+        }
+    }
+
+    #[test]
+    fn the_poster_adds_an_image_to_their_solution_and_not_to_the_problem_of_its_number() {
+        let beto = beto();
+        let images = betos_solution(0);
+
+        let (added, store) = add(&site(), &images, to_the_solution(&beto));
+
+        let key = ImageKey::from_bits(KEY);
+        assert_eq!(added.map(|added| added.key), Ok(key.clone()));
+        assert_eq!(store.keys(), [key.large_object(), key.small_object()]);
+        let solution = images.post(PostNumber::solution(1));
+        assert_eq!(solution.images.len(), 1);
+        assert_eq!(solution.images[0].key, key);
+        assert_eq!(solution.edited_at, Some(later()));
+        assert_eq!(images.problem(1).images, []);
+        assert_eq!(images.problem(1).edited_at, None);
+    }
+
+    #[test]
+    fn a_solution_is_judged_as_a_problem_is() {
+        let ana = ana();
+        let beto = beto();
+
+        let someone_elses = add(&site(), &betos_solution(0), to_the_solution(&ana)).0;
+        let full = add(
+            &site(),
+            &betos_solution(IMAGES_PER_POST_MAX),
+            to_the_solution(&beto),
+        )
+        .0;
+        let hidden = betos_solution(0);
+        hidden.hide_post(PostNumber::solution(1));
+        let hidden = add(&site(), &hidden, to_the_solution(&beto)).0;
+        let blocked = add(&blocked_beto(), &betos_solution(0), to_the_solution(&beto)).0;
+
+        assert_eq!(someone_elses, Err(AddImageError::NoPost));
+        assert_eq!(full, Err(AddImageError::Full));
+        assert_eq!(hidden, Err(AddImageError::Hidden));
+        assert_eq!(blocked, Err(AddImageError::Blocked));
+    }
+
+    #[test]
+    fn a_number_only_a_problem_has_names_no_solution() {
+        let beto = beto();
+        let images = betos_problem(0);
+
+        let (refused, store) = add(&site(), &images, to_the_solution(&beto));
+
+        assert_eq!(refused, Err(AddImageError::NoPost));
+        assert_nothing_stored(&images, 0, &store);
+    }
+
+    #[test]
+    fn uploads_to_a_problem_and_to_a_solution_count_toward_the_one_cap_of_the_member() {
+        let beto = beto();
+        let members = site();
+        let images = betos_solution(0)
+            .with_problem(2, Some(beto.id()), 0)
+            .with_problem(3, Some(beto.id()), 0)
+            .with_problem(4, Some(beto.id()), 0);
+        let store = InMemoryStore::default();
+        let upload = Upload {
+            members: &members,
+            images: &images,
+            cleaner: &FakeCleaner::default(),
+            store: &store,
+            operator: &InMemoryOperator::default(),
+        };
+        let now = later();
+        // Nine to his Problems, three each, and a tenth to his Solution: the day is full.
+        for (number, bits) in [
+            (1, 1),
+            (1, 2),
+            (1, 3),
+            (2, 4),
+            (2, 5),
+            (2, 6),
+            (3, 7),
+            (3, 8),
+            (3, 9),
+        ] {
+            let to_a_problem = AddImageRequest {
+                post: PostNumber::problem(number),
+                key: ImageKey::from_bits(bits),
+                ..request(&beto)
+            };
+            upload.send_at(to_a_problem, now).unwrap();
+        }
+        upload.send_at(to_the_solution(&beto), now).unwrap();
+
+        let to_a_problem = AddImageRequest {
+            post: PostNumber::problem(4),
+            key: ImageKey::from_bits(11),
+            ..request(&beto)
+        };
+        let eleventh_to_a_problem = upload.send_at(to_a_problem, now);
+        let another = AddImageRequest {
+            key: ImageKey::from_bits(12),
+            ..to_the_solution(&beto)
+        };
+        let eleventh_to_the_solution = upload.send_at(another, now);
+
+        for refused in [eleventh_to_a_problem, eleventh_to_the_solution] {
+            assert!(
+                matches!(
+                    refused,
+                    Err(AddImageError::CapReached(CapReached::PerDay(_)))
+                ),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(images.uploads().len(), 10);
+    }
+
+    #[test]
+    fn an_upload_to_a_solution_fills_the_site_wide_cap_uploads_to_problems_counted() {
+        let hourly = IMAGE_UPLOAD_CAPS.site_wide().unwrap()[0];
+        let images = site_uploaded(99).with_solution(1, Some(beto().id()), 0);
+        let operator = InMemoryOperator::default();
+        let beto = beto();
+        let store = InMemoryStore::default();
+        let upload = Upload {
+            members: &site(),
+            images: &images,
+            cleaner: &FakeCleaner::default(),
+            store: &store,
+            operator: &operator,
+        };
+
+        let added = upload.send_at(to_the_solution(&beto), later()).unwrap();
+
+        assert_eq!(added.fills_site_cap, Some(hourly));
+        assert_eq!(
+            operator.told(),
+            [OperatorEmail::UploadCapFilled { cap: hourly }]
+        );
     }
 
     #[test]
@@ -408,7 +564,7 @@ mod tests {
 
         let (refused, _) = add(&site(), &images, request(&beto));
 
-        assert_eq!(refused, Err(AddImageError::NoProblem));
+        assert_eq!(refused, Err(AddImageError::NoPost));
     }
 
     #[test]
@@ -416,13 +572,13 @@ mod tests {
         let beto = beto();
         let images = betos_problem(0);
         let typed = AddImageRequest {
-            number: 2,
+            post: PostNumber::problem(2),
             ..request(&beto)
         };
 
         let (refused, _) = add(&site(), &images, typed);
 
-        assert_eq!(refused, Err(AddImageError::NoProblem));
+        assert_eq!(refused, Err(AddImageError::NoPost));
     }
 
     #[test]
@@ -440,7 +596,7 @@ mod tests {
     #[test]
     fn a_fourth_image_is_refused_before_the_file_is_cleaned() {
         let beto = beto();
-        let images = betos_problem(IMAGES_PER_PROBLEM_MAX);
+        let images = betos_problem(IMAGES_PER_POST_MAX);
         let cleaner = FakeCleaner::default();
         let store = InMemoryStore::default();
         let upload = Upload {
@@ -455,18 +611,18 @@ mod tests {
 
         assert_eq!(refused, Err(AddImageError::Full));
         assert_eq!(cleaner.handed(), 0);
-        assert_nothing_stored(&images, IMAGES_PER_PROBLEM_MAX, &store);
+        assert_nothing_stored(&images, IMAGES_PER_POST_MAX, &store);
     }
 
     #[test]
     fn a_third_image_is_added() {
         let beto = beto();
-        let images = betos_problem(IMAGES_PER_PROBLEM_MAX - 1);
+        let images = betos_problem(IMAGES_PER_POST_MAX - 1);
 
         let (added, _) = add(&site(), &images, request(&beto));
 
         assert!(added.is_ok());
-        assert_eq!(images.problem(1).images.len(), IMAGES_PER_PROBLEM_MAX);
+        assert_eq!(images.problem(1).images.len(), IMAGES_PER_POST_MAX);
     }
 
     #[test]
@@ -534,7 +690,7 @@ mod tests {
 
         let (refused, _) = add(&site(), &images, cut);
 
-        assert_eq!(refused, Err(AddImageError::NoProblem));
+        assert_eq!(refused, Err(AddImageError::NoPost));
     }
 
     #[test]
@@ -577,13 +733,13 @@ mod tests {
     #[test]
     fn an_upload_that_lands_on_a_problem_filled_meanwhile_is_refused_and_its_objects_deleted() {
         let beto = beto();
-        let images = betos_problem(IMAGES_PER_PROBLEM_MAX - 1);
+        let images = betos_problem(IMAGES_PER_POST_MAX - 1);
         images.let_another_upload_land_first(image(1));
 
         let (refused, store) = add(&site(), &images, request(&beto));
 
         assert_eq!(refused, Err(AddImageError::Full));
-        assert_eq!(images.problem(1).images.len(), IMAGES_PER_PROBLEM_MAX);
+        assert_eq!(images.problem(1).images.len(), IMAGES_PER_POST_MAX);
         assert_eq!(store.keys(), Vec::<String>::new());
         assert_eq!(images.uploads(), []);
     }
