@@ -202,6 +202,55 @@ expect_public_page_counts() {
     expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
 }
 
+# The links and forms of the site header of the page fetched last, in the header's order, one per
+# line: a link as its address and its text, starting with `*` when it carries
+# aria-current="page", and a form as `form` and its action. The site's name may not be there.
+header_parts() {
+    local header tag href text
+    header="${E2E_BODY#*<header class=\"site-header\">}"
+    [[ "${header}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site header"
+    header="${header%%</header>*}"
+    [[ "${header}" != *'Problem Repository'* ]] || fail "the header of ${E2E_PAGE} holds the site's name"
+    while IFS= read -r tag; do
+        if [[ "${tag}" == '<form '* ]]; then
+            printf 'form %s\n' "$(attribute "${tag}" action)"
+            continue
+        fi
+        href="$(attribute "${tag%%>*}>" href)"
+        text="${tag%</a>}"
+        text="${text##*>}"
+        [[ "${tag%%>*}" != *' aria-current="page"'* ]] || href="*${href}"
+        printf '%s %s\n' "${href}" "${text}"
+    done < <(grep -oE '<a [^>]*>[^<]*</a>|<form [^>]*>' <<<"${header}")
+}
+
+# The site header of the page fetched last holds the links and forms $1 lists, as header_parts
+# writes them, in that order and nothing else among them.
+expect_header() {
+    local parts
+    parts="$(header_parts)"
+    [[ "${parts}" == "$1" ]] || fail "the header of ${E2E_PAGE} holds \"${parts//$'\n'/ | }\", expected \"${1//$'\n'/ | }\""
+}
+
+# The header of the page fetched last, logged out, holding "Problemas", "Soluciones", the search
+# box, "Publicar un Problema" and "Entrar"; $1 names the link marked as the current page, by its
+# address, or is empty.
+expect_logged_out_header() {
+    local problems="/ Problemas" solutions="/soluciones Soluciones"
+    [[ "$1" != / ]] || problems="*${problems}"
+    [[ "$1" != /soluciones ]] || solutions="*${solutions}"
+    expect_header "${problems}"$'\n'"${solutions}"$'\n''form /buscar'$'\n''/publicar Publicar un Problema'$'\n''/entrar Entrar'
+}
+
+# The page fetched last has the site's name in its title and, as plain text, in its footer.
+expect_site_name() {
+    [[ "${E2E_BODY}" =~ \<title\>[^\<]*Problem\ Repository\</title\> ]] || fail "the title of ${E2E_PAGE} does not hold the site's name"
+    local footer="${E2E_BODY#*<footer class=\"site-footer\">}"
+    [[ "${footer}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site footer"
+    footer="${footer%%</footer>*}"
+    [[ "${footer}" == *'<span>Problem Repository</span>'* ]] || fail "the footer of ${E2E_PAGE} does not hold the site's name as plain text"
+}
+
 # A Public page fetched last shows the sentence $1 in place of a list.
 expect_empty_list() {
     expect_page "<div class=\"public-page-empty\"><p>$1</p>" "sentence \"$1\" in place of a list"
@@ -1102,11 +1151,30 @@ posting_times() {
 }
 
 # The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
+check "logged out, the header leads with \"Problemas\" and \"Soluciones\" and marks the list being read, and the site's name is in each page's title and footer, not in the header"
+put_session_aside
+for page in / "/?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/problemas?etiqueta=buses&categoria=movilidad&pagina=1"; do
+    open_page "${page}"
+    expect_logged_out_header /
+    expect_site_name
+done
+for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?pagina=2"; do
+    open_page "${page}"
+    expect_logged_out_header /soluciones
+    expect_site_name
+done
+for page in /problemas/5 /soluciones/2-buses-en-vivo /buscar "/buscar?q=arboles" /privacidad; do
+    open_page "${page}"
+    expect_logged_out_header ""
+    expect_site_name
+done
+take_session_back
+pass
+
 check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
 put_session_aside
 open_page /
-look_within '<header class="site-header">' '</header>' "site header"
-expect_page '<a href="/soluciones">Soluciones</a><a class="site-header-post" href="/publicar">Publicar un Problema</a><a href="/entrar">Entrar</a>' '"Soluciones" before "Publicar un Problema" and "Entrar"'
+expect_logged_out_header /
 open_page /soluciones
 take_session_back
 expect_page '<title>Soluciones | Problem Repository</title>' 'title "Soluciones"'
@@ -2008,8 +2076,7 @@ pass
 check "the posted Solution leads /soluciones and is found under its Problem's Category, with the header's link for a Member logged in"
 open_page /soluciones
 [[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
-look_within '<header class="site-header">' '</header>' "site header"
-expect_page "<a href=\"/soluciones\">Soluciones</a><a class=\"site-header-post\" href=\"/publicar\">Publicar un Problema</a><a href=\"/perfil\">${username}</a>" '"Soluciones" before "Publicar un Problema" and the Username'
+expect_header "/ Problemas"$'\n'"*/soluciones Soluciones"$'\n''form /buscar'$'\n''/publicar Publicar un Problema'$'\n'"/perfil ${username}"$'\n''form /api/v1/session/logout'
 open_page "/soluciones?categoria=comunidad"
 expect_page '<h1>Comunidad y cultura</h1>' 'heading "Comunidad y cultura"'
 look_within_solution_card "${solution_page}" "${solution_name}"
@@ -2821,6 +2888,16 @@ pass
 
 check "once its one Problem and its one Solution are removed, /perfil says their poster posted nothing, and the leave confirmation is as before"
 expect_nothing_counted "${public_page}"
+pass
+
+check "a Member logs out with the header's \"Salir\" and lands on the home page, whose header then holds \"Entrar\""
+open_page /perfil
+look_within '<form action="/api/v1/session/logout" method="post">' '</form>' 'form "Salir"'
+read_form
+press
+expect_location '^/$'
+follow
+expect_logged_out_header /
 pass
 
 echo "e2e: every check passed"

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { CURRENT_LIST_HEADER, currentListOf } from "@/lib/current-list";
 import { logger } from "@/lib/logger";
 import { REQUEST_ID_HEADER, acceptOrGenerateRequestId } from "@/lib/request-id";
 import {
@@ -9,7 +10,8 @@ import {
 
 // The edge of Node: every request gets its id here, before rendering or the /api rewrite to
 // Rust. The id travels on as a request header and is echoed in the response; on /buscar the words
-// searched travel on beside it, for the header's search box.
+// searched travel on beside it, for the header's search box, and on a list the list it is, for
+// the header's link to it.
 export function proxy(request: NextRequest) {
   const requestId = acceptOrGenerateRequestId(
     request.headers.get(REQUEST_ID_HEADER),
@@ -20,6 +22,10 @@ export function proxy(request: NextRequest) {
   headers.delete(SEARCHED_WORDS_HEADER);
   const searchedWords = searchedWordsHeaderValue(request.nextUrl);
   if (searchedWords) headers.set(SEARCHED_WORDS_HEADER, searchedWords);
+  // The header marks the link of the list being read; a client never names it itself.
+  headers.delete(CURRENT_LIST_HEADER);
+  const currentList = currentListOf(request.nextUrl.pathname);
+  if (currentList) headers.set(CURRENT_LIST_HEADER, currentList);
 
   const { pathname } = request.nextUrl;
   // Health probes arrive every few seconds; like Rust, log them only at debug.

@@ -1428,9 +1428,10 @@ frontend/
                            the address of an Avatar's file, which the browser fetches itself
     api-types.ts           generated from backend/openapi.json by `just gen`; never edited
     *.ts                   helpers with no UI: the logger, the request id, the cookies an API
-                           call forwards and the words the header's search box holds
-                           (request-context.ts), where the box searches and how its words travel
-                           from proxy.ts (searched-words.ts), the site and API URLs,
+                           call forwards, the words the header's search box holds and the list
+                           whose link it marks (request-context.ts), where the box searches and
+                           how its words travel from proxy.ts (searched-words.ts), which list an
+                           address is, for that mark (current-list.ts), the site and API URLs,
                            the address the Operator is written to (operator.ts), the Problem
                            an address segment names, or its 308 or 404 (problem-address.ts),
                            the Solution one does, by the same rules (solution-address.ts), the
@@ -1454,7 +1455,8 @@ frontend/
   proxy.ts                 gives every request its request id and logs it, with its method and
                            path and never its query string, as telemetry.rs does, since a
                            search's words travel in it; on /buscar it hands the words searched
-                           on to the header's search box
+                           on to the header's search box, and on a list which list it is, to
+                           the header's link to it
   instrumentation.ts       runs once at start: refuses a bad SITE_URL or LOG_FORMAT, wires logging
 ```
 

@@ -1,5 +1,10 @@
 import { cookies, headers } from "next/headers";
 
+import {
+  CURRENT_LIST_HEADER,
+  type CurrentList,
+  currentListFromHeader,
+} from "./current-list";
 import { REQUEST_ID_HEADER } from "./request-id";
 import {
   SEARCHED_WORDS_HEADER,
@@ -25,6 +30,16 @@ export async function currentSearchedWords(): Promise<string> {
     );
   } catch {
     return "";
+  }
+}
+
+// The list proxy.ts found the request to be, for the header to mark its link; undefined on any
+// other page, and outside a request.
+export async function currentList(): Promise<CurrentList | undefined> {
+  try {
+    return currentListFromHeader((await headers()).get(CURRENT_LIST_HEADER));
+  } catch {
+    return undefined;
   }
 }
 

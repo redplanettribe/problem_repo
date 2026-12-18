@@ -402,12 +402,9 @@ a {
   font-size: 0.875rem;
 }
 
-/* The site's name on the left pushes the rest of the header to the right. */
-.site-header .site-name {
-  margin-right: auto;
+/* The link of the list being read, which carries aria-current="page". */
+.site-header [aria-current="page"] {
   font-weight: 700;
-  color: var(--text);
-  text-decoration: none;
 }
 
 .site-header .site-header-post {
@@ -427,14 +424,16 @@ a {
   cursor: pointer;
 }
 
-/* The search box sits in the header's row, after the site's name, which pushes it right. */
+/* The search box sits in the header's row, after the two lists, and takes its free room. */
 .site-header-search {
   display: flex;
+  flex: 1;
   align-items: baseline;
   gap: 0.5rem;
 }
 
 .site-header-search input {
+  flex: 1;
   width: 7rem;
   min-width: 0;
   padding: 0.25rem 0.6rem;
@@ -445,20 +444,12 @@ a {
   border-radius: 0.5rem;
 }
 
-/* On a phone the name, the links and the box each take a line, the box at full width. */
+/* On a phone the links come first and the box takes a line of its own below them, at full
+   width. */
 @media (max-width: 40rem) {
-  .site-header .site-name {
-    flex-basis: 100%;
-  }
-
   .site-header-search {
     flex-basis: 100%;
     order: 1;
-  }
-
-  .site-header-search input {
-    flex: 1;
-    width: auto;
   }
 }
 
