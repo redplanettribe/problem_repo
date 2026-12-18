@@ -458,10 +458,13 @@
     "searchLabel": "Buscar Problemas y Soluciones",
     "searchPlaceholder": "Buscar…",
     "search": "Buscar",
+    "problems": "Problemas",
     "solutions": "Soluciones",
     "post": "Publicar un Problema",
     "logIn": "Entrar",
-    "logOut": "Salir"
+    "logOut": "Salir",
+    "profile": "Mi perfil",
+    "publicPage": "Mi página pública"
   },
   "Footer": {
     "privacy": "Privacidad",
@@ -605,7 +608,7 @@
     "items": {
       "purposes": {
         "title": "Para qué usamos tus datos",
-        "body": "<p>Usamos tus datos para esto y para nada más:</p><ul><li><strong>Tu correo</strong>, para enviarte un código de acceso cada vez que entras y para reconocerte cuando vuelves.</li><li><strong>Tu nombre de usuario</strong>, para mostrar públicamente quién publicó cada cosa y para darte una página pública con lo que publicaste.</li><li><strong>Lo que publicas</strong> (problemas, soluciones y fotos), para publicarlo en el sitio.</li><li><strong>Qué soluciones dijiste que atienden un problema</strong>, para que puedas deshacerlo. No mostramos quién lo dijo.</li><li><strong>Los repositorios que compruebas al proponer una solución</strong>, para no volver a preguntar en el segundo paso y para limitar cuántos se comprueban al día.</li><li><strong>Tu avatar</strong> (la imagen de tu página pública), si subes uno, para mostrarlo en esa página.</li><li><strong>Tus votos</strong>, para contarlos. Solo se muestra el total.</li><li><strong>Las fechas de lo que publicas, votas, subes y compruebas, y de cuando dices que una solución atiende un problema</strong>, para aplicar los límites del sitio y evitar abusos.</li><li><strong>La dirección de internet (IP) de tu conexión</strong>, para limitar cuántos códigos de acceso y cuántos reportes se envían y evitar abusos.</li><li><strong>Un reporte que envíes</strong> y el correo que escribas en él, para revisarlo y responderte.</li><li><strong>Un bloqueo de tu acceso para publicar</strong>, si abusas del sitio, para que el abuso no se repita.</li><li><strong>La fecha en que aceptaste este aviso y la versión que aceptaste</strong>, para poder demostrar que diste tu consentimiento.</li></ul>"
+        "body": "<p>Usamos tus datos para esto y para nada más:</p><ul><li><strong>Tu correo</strong>, para enviarte un código de acceso cada vez que entras y para reconocerte cuando vuelves.</li><li><strong>Tu nombre de usuario</strong>, para mostrar públicamente quién publicó cada cosa y para darte una página pública con lo que publicaste.</li><li><strong>Lo que publicas</strong> (problemas, soluciones y fotos), para publicarlo en el sitio.</li><li><strong>Qué soluciones dijiste que atienden un problema</strong>, para que puedas deshacerlo. No mostramos quién lo dijo.</li><li><strong>Los repositorios que compruebas al proponer una solución</strong>, para no volver a preguntar en el segundo paso y para limitar cuántos se comprueban al día.</li><li><strong>Tu avatar</strong> (la imagen de tu página pública), si subes uno, para mostrarlo en esa página. Mientras tienes la sesión abierta, también te lo mostramos a ti, y solo a ti, arriba en cada página.</li><li><strong>Tus votos</strong>, para contarlos. Solo se muestra el total.</li><li><strong>Las fechas de lo que publicas, votas, subes y compruebas, y de cuando dices que una solución atiende un problema</strong>, para aplicar los límites del sitio y evitar abusos.</li><li><strong>La dirección de internet (IP) de tu conexión</strong>, para limitar cuántos códigos de acceso y cuántos reportes se envían y evitar abusos.</li><li><strong>Un reporte que envíes</strong> y el correo que escribas en él, para revisarlo y responderte.</li><li><strong>Un bloqueo de tu acceso para publicar</strong>, si abusas del sitio, para que el abuso no se repita.</li><li><strong>La fecha en que aceptaste este aviso y la versión que aceptaste</strong>, para poder demostrar que diste tu consentimiento.</li></ul>"
       },
       "legalBasis": {
         "title": "Con qué base legal",

@@ -80,6 +80,8 @@ email="e2e-${run}@example.test"
 username="e2e_${run}"
 other_email="e2e-${run}-otra@example.test"
 other_username="e2f_${run}"
+# The poster's Public page: the Username this run picked is already in its folded form.
+public_page="/miembros/${username}"
 
 check "the site answers"
 request GET /api/health/ready
@@ -200,6 +202,103 @@ expect_public_page_counts() {
         solutions) solutions="aria-current=\"page\" ${solutions}" ;;
     esac
     expect_page "<p class=\"list-counts\"><a ${problems} · <a ${solutions}</p>" "counts \"Problemas ($2) · Soluciones ($3)\", the $4 marked"
+}
+
+# The site's name, as every page's title and footer write it.
+SITE_NAME="Problem Repository"
+
+# The links and forms of the site header of the page fetched last, in the header's order, one per
+# line: a link as its address and its text, starting with `*` when it carries
+# aria-current="page", and a form as `form` and its action. The Member menu opens with `menu` and
+# closes with `end menu`; within it the Username, plain text, is `text` and the Username, and the
+# rule is `rule`.
+header_parts() {
+    local header tag href text
+    header="${E2E_BODY#*<header class=\"site-header\">}"
+    [[ "${header}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site header"
+    header="${header%%</header>*}"
+    while IFS= read -r tag; do
+        case "${tag}" in
+            '<form '*)
+                printf 'form %s\n' "$(attribute "${tag}" action)"
+                continue
+                ;;
+            '<details '* | '<details>') printf 'menu\n'; continue ;;
+            '</details>') printf 'end menu\n'; continue ;;
+            '<hr'*) printf 'rule\n'; continue ;;
+            '<p '*)
+                text="${tag%</p>}"
+                printf 'text %s\n' "${text##*>}"
+                continue
+                ;;
+        esac
+        href="$(attribute "${tag%%>*}>" href)"
+        text="${tag%</a>}"
+        text="${text##*>}"
+        [[ "${tag%%>*}" != *' aria-current="page"'* ]] || href="*${href}"
+        printf '%s %s\n' "${href}" "${text}"
+    done < <(grep -oE '<a [^>]*>[^<]*</a>|<form [^>]*>|<details( [^>]*)?>|</details>|<hr[^>]*>|<p class="member-menu-username">[^<]*</p>' <<<"${header}")
+}
+
+# The site header of the page fetched last holds the links and forms $1 lists, as header_parts
+# writes them, in that order and nothing else among them, and not the site's name, which the
+# footer holds.
+expect_header() {
+    local parts header
+    header="${E2E_BODY#*<header class=\"site-header\">}"
+    [[ "${header%%</header>*}" != *"${SITE_NAME}"* ]] || fail "the header of ${E2E_PAGE} holds the site's name"
+    parts="$(header_parts)"
+    [[ "${parts}" == "$1" ]] || fail "the header of ${E2E_PAGE} holds \"${parts//$'\n'/ | }\", expected \"${1//$'\n'/ | }\""
+}
+
+# "Problemas" and "Soluciones" as header_parts writes them, the one whose address is $1 marked as
+# the current page; $1 may be empty.
+header_lists() {
+    local problems="/ Problemas" solutions="/soluciones Soluciones"
+    [[ "$1" != / ]] || problems="*${problems}"
+    [[ "$1" != /soluciones ]] || solutions="*${solutions}"
+    printf '%s\n%s' "${problems}" "${solutions}"
+}
+
+# The header of the page fetched last, logged out, holding "Problemas", "Soluciones", the search
+# box and "Entrar", and no "Publicar un Problema"; $1 names the link marked as the current page,
+# by its address, or is empty.
+expect_logged_out_header() {
+    expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''/entrar Entrar'
+}
+
+# The header of the page fetched last, logged in as ${username} or as $3, holding "Problemas", "Soluciones",
+# the search box and the Member menu, and nothing outside the menu after the search box: within
+# it, the Username as text, "Publicar un Problema", "Mi perfil", "Mi página pública", a rule and
+# "Salir". $1 names the link marked as the current page, or is empty. The menu's control, named
+# with the Username alone, is the Avatar at the address $2 or, when $2 is empty, the circle with
+# the Username's first letter in capitals. The run's Usernames are already in their folded form.
+expect_member_header() {
+    local member="${3:-${username}}"
+    expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''menu'$'\n'"text ${member}"$'\n''/publicar Publicar un Problema'$'\n''/perfil Mi perfil'$'\n'"/miembros/${member} Mi página pública"$'\n''rule'$'\n''form /api/v1/session/logout'$'\n''end menu'
+    local body="${E2E_BODY}" letter="${member:0:1}"
+    local control="<summary class=\"member-menu-control\"><span class=\"visually-hidden\">${member}</span>"
+    if [[ -n "$2" ]]; then
+        control+="<img class=\"member-menu-avatar\" src=\"$2\" alt=\"\" width=\"256\" height=\"256\"/></summary>"
+    else
+        control+="<span class=\"member-menu-letter\" aria-hidden=\"true\">${letter^^}</span></summary>"
+    fi
+    look_within '<header class="site-header">' '</header>' 'site header'
+    local row="${E2E_BODY%%<details*}"
+    [[ "${row}" != *">${member}<"* && "${row}" != *'>Salir<'* ]] ||
+        fail "the header of ${E2E_PAGE} shows the Username or \"Salir\" outside the Member menu"
+    expect_page "${control}" "Member menu's control for ${member}${2:+ showing the Avatar $2}"
+    expect_page '<form action="/api/v1/session/logout" method="post">' 'log-out form POSTing to the API in the Member menu'
+    E2E_BODY="${body}"
+}
+
+# The page fetched last has the site's name in its title and, as plain text, in its footer.
+expect_site_name() {
+    [[ "${E2E_BODY}" =~ \<title\>[^\<]*"${SITE_NAME}"\</title\> ]] || fail "the title of ${E2E_PAGE} does not hold the site's name"
+    local footer="${E2E_BODY#*<footer class=\"site-footer\">}"
+    [[ "${footer}" != "${E2E_BODY}" ]] || fail "${E2E_PAGE} shows no site footer"
+    footer="${footer%%</footer>*}"
+    [[ "${footer}" == *"<span>${SITE_NAME}</span>"* ]] || fail "the footer of ${E2E_PAGE} does not hold the site's name as plain text"
 }
 
 # A Public page fetched last shows the sentence $1 in place of a list.
@@ -812,7 +911,7 @@ check "a new Member logs in through the pill on a Problem's page and lands back 
 log_in_new_member "${email}" "${username}" "${seeded_login}"
 [[ "${E2E_PAGE}" == "${seeded_page}" ]] ||
     fail "logging in from ${seeded_login} landed on ${E2E_PAGE}, not on ${seeded_page}"
-expect_page "<a href=\"/perfil\">${username}</a>" "link to /perfil named ${username}"
+expect_member_header "" ""
 expect_problem_pills Votar "${seeded_votes}" "${INVITE}"
 pass
 
@@ -1101,12 +1200,33 @@ posting_times() {
         grep -oE 'dateTime="[^"]*"' | cut -d '"' -f 2 || true
 }
 
+check "logged out, the header leads with \"Problemas\" and \"Soluciones\", marks the list being read and ends with \"Entrar\", the list of Problems still offers \"Publicar un Problema\", and the site's name is in each page's title and footer, not in the header"
+put_session_aside
+for page in / "/?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/problemas?etiqueta=buses&categoria=movilidad&pagina=1"; do
+    open_page "${page}"
+    expect_logged_out_header /
+    expect_site_name
+    look_within '<header class="page-header list-header">' '</header>' "list's header"
+    expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar in the list'"'"'s header'
+done
+for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?pagina=2"; do
+    open_page "${page}"
+    expect_logged_out_header /soluciones
+    expect_site_name
+done
+for page in /problemas/5 /soluciones/2-buses-en-vivo /buscar "/buscar?q=arboles" /privacidad; do
+    open_page "${page}"
+    expect_logged_out_header ""
+    expect_site_name
+done
+take_session_back
+pass
+
 # The seed shows 21 Solutions to anyone, so the list has two pages; vecina's Hidden 6 is in none.
 check "logged out, the header leads to /soluciones, which lists the sample Solutions newest first, 20 to a page, with page links and the row of Categories"
 put_session_aside
 open_page /
-look_within '<header class="site-header">' '</header>' "site header"
-expect_page '<a href="/soluciones">Soluciones</a><a class="site-header-post" href="/publicar">Publicar un Problema</a><a href="/entrar">Entrar</a>' '"Soluciones" before "Publicar un Problema" and "Entrar"'
+expect_logged_out_header /
 open_page /soluciones
 take_session_back
 expect_page '<title>Soluciones | Problem Repository</title>' 'title "Soluciones"'
@@ -1201,8 +1321,6 @@ for page in "/soluciones?categoria=nada" "/soluciones?categoria=" "/soluciones?c
 done
 pass
 
-# The poster's Public page: the Username this run picked is already in its folded form.
-public_page="/miembros/${username}"
 OWN_NOTICE='<p>Esta es tu página pública. <a href="/perfil">Tu perfil</a></p>'
 OWN_HIDDEN='<p>Las publicaciones marcadas «Oculto» solo las ves tú.</p>'
 
@@ -1616,9 +1734,14 @@ remove_avatar() {
     [[ "${E2E_STATUS}" == 404 ]] || fail "${avatar}, removed, answered ${E2E_STATUS}, not 404"
 }
 
-# The page fetched last shows no Avatar at all, to $1.
+# The page fetched last shows no Avatar at all to $1 between its site header and its footer. The
+# Member logged in sees their own as the Member menu's control, which expect_member_header checks,
+# and its address is also in the page's head, where React preloads the header's picture, and in
+# the scripts after the footer that carry what React rendered.
 expect_no_avatar() {
-    [[ "${E2E_BODY}" != *'<img class="avatar"'* && "${E2E_BODY}" != *'/api/v1/avatars/'* ]] ||
+    local shown="${E2E_BODY#*</header>}"
+    shown="${shown%%</footer>*}"
+    [[ "${shown}" != *'<img class="avatar"'* && "${shown}" != *'/api/v1/avatars/'* ]] ||
         fail "${E2E_PAGE} shows $1 an Avatar"
 }
 
@@ -1701,6 +1824,16 @@ for page in / "/buscar?q=${run}" "${problem}"; do
 done
 pass
 
+check "the header of another page shows the Member their Avatar as the Member menu's control, and nobody else"
+open_page /soluciones
+expect_member_header /soluciones "${avatar}"
+put_session_aside
+open_page /soluciones
+expect_logged_out_header /soluciones
+[[ "${E2E_BODY}" != *'/api/v1/avatars/'* ]] || fail "${E2E_PAGE} shows nobody an Avatar"
+take_session_back
+pass
+
 check "\"Cambiar la foto\" replaces the Avatar: the Public page shows the new one, and the old address answers 404"
 replaced="${avatar}"
 set_avatar "Cambiar la foto"
@@ -1711,11 +1844,13 @@ open_page "${public_page}"
 expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of the new Avatar ${avatar}"
 pass
 
-check "\"Quitar la foto\" removes the Avatar with no confirmation: /perfil and the Public page show no circle, and its address answers 404"
+check "\"Quitar la foto\" removes the Avatar with no confirmation: /perfil and the Public page show no circle, its address answers 404, and the header the letter circle again"
 remove_avatar
 expect_no_avatar_row
 open_page "${public_page}"
 expect_no_avatar "anyone, once its Member removed it"
+open_page /
+expect_member_header / ""
 pass
 
 # The third Avatar of the day, a removed one counted, which leaves one for the Blocked Member's
@@ -1830,7 +1965,9 @@ pass
 
 check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
 open_page "${problem}"
-expect_page "<a href=\"/perfil\">${other_username}</a>" "link to /perfil named ${other_username}"
+# Their own letter circle, and not the Avatar of the Problem's poster, which has one now.
+expect_member_header "" "" "${other_username}"
+expect_no_avatar "another Member"
 expect_no_edit_link "another Member"
 expect_no_image_link "another Member"
 expect_no_removal_link "another Member"
@@ -2008,8 +2145,7 @@ pass
 check "the posted Solution leads /soluciones and is found under its Problem's Category, with the header's link for a Member logged in"
 open_page /soluciones
 [[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
-look_within '<header class="site-header">' '</header>' "site header"
-expect_page "<a href=\"/soluciones\">Soluciones</a><a class=\"site-header-post\" href=\"/publicar\">Publicar un Problema</a><a href=\"/perfil\">${username}</a>" '"Soluciones" before "Publicar un Problema" and the Username'
+expect_member_header /soluciones "${avatar}"
 open_page "/soluciones?categoria=comunidad"
 expect_page '<h1>Comunidad y cultura</h1>' 'heading "Comunidad y cultura"'
 look_within_solution_card "${solution_page}" "${solution_name}"
@@ -2582,10 +2718,12 @@ open_page /perfil
 expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
 [[ "${E2E_BODY}" != *'name="file"'* ]] || fail "/perfil shows a Blocked Member the file control"
 expect_page "<img class=\"avatar\" src=\"${avatar}\"" "circle of ${avatar}"
+expect_member_header "" "${avatar}"
 remove_avatar
 expect_page "${AVATAR_BLOCKED}" 'sentence that a Blocked Member cannot change their Avatar'
 [[ "${E2E_BODY}" != *'>Quitar la foto</button>'* ]] || fail "/perfil shows \"Quitar la foto\" once the Avatar is removed"
 expect_no_avatar "a Blocked Member who removed theirs"
+expect_member_header "" ""
 pass
 
 check "another Member casts a Vote from the card on its poster's Public page and lands on the Problem's page"
@@ -2821,6 +2959,17 @@ pass
 
 check "once its one Problem and its one Solution are removed, /perfil says their poster posted nothing, and the leave confirmation is as before"
 expect_nothing_counted "${public_page}"
+pass
+
+check "a Blocked Member on an older consent sees the same Member menu, logs out with its \"Salir\" and lands on the home page, whose header then holds \"Entrar\""
+open_page /perfil
+expect_member_header "" ""
+look_within '<form action="/api/v1/session/logout" method="post">' '</form>' 'form "Salir"'
+read_form
+press
+expect_location '^/$'
+follow
+expect_logged_out_header /
 pass
 
 echo "e2e: every check passed"

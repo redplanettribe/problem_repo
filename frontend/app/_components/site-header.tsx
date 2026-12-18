@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { LOG_OUT_PATH, currentMember } from "@/lib/api/members";
-import { currentSearchedWords } from "@/lib/request-context";
+import { currentMember } from "@/lib/api/members";
+import { MemberMenu } from "./member-menu";
+import { currentList, currentSearchedWords } from "@/lib/request-context";
 import { solutionListPath } from "@/lib/solution-list-address";
 import {
   SEARCHED_WORDS_MAX,
@@ -9,21 +10,32 @@ import {
   SEARCH_PATH,
 } from "@/lib/searched-words";
 
-// The site's name leads home, "Soluciones" to the list of every Solution and "Publicar un
-// Problema" to the form from every page, logged in or not: logged out, /publicar itself sends
-// the person to log in first. Logged out, the header then leads to the login page; logged in, it shows who the Member is, leads to their private
-// profile page and lets them log out. Between the name and the links, a search box: a GET form
-// that works without JavaScript (ADR 0001), holding the words searched on /buscar.
+// "Problemas" leads to `/`, the list of Problems, which is also the way home, and "Soluciones" to
+// the list of Solutions; the link of the list being read is marked as the current page (spec
+// #383). Then a search box: a GET form that works without JavaScript (ADR 0001), holding the words
+// searched on /buscar, which takes the header's free room. Logged out, or with a Pending login, the
+// header ends with the login page; logged in, with the Member menu. "Publicar un Problema" is not
+// in the row: the headers of the lists of Problems offer it to everyone, and the Member menu to a
+// Member on every page. The site's name is not here: it is in every page's title and in the
+// footer.
 export async function SiteHeader() {
-  const [member, searchedWords, t] = await Promise.all([
+  const [member, searchedWords, list, t] = await Promise.all([
     currentMember(),
     currentSearchedWords(),
-    getTranslations(),
+    currentList(),
+    getTranslations("Header"),
   ]);
+  // aria-current tells a screen reader which list is being read; the stylesheet draws it heavier
+  // for everyone else.
+  const current = (linked: typeof list) =>
+    list === linked ? ("page" as const) : undefined;
   return (
     <header className="site-header">
-      <Link className="site-name" href="/">
-        {t("Metadata.siteName")}
+      <Link href="/" aria-current={current("problems")}>
+        {t("problems")}
+      </Link>
+      <Link href={solutionListPath()} aria-current={current("solutions")}>
+        {t("solutions")}
       </Link>
       <form
         className="site-header-search"
@@ -32,7 +44,7 @@ export async function SiteHeader() {
         role="search"
       >
         <label className="visually-hidden" htmlFor="site-header-search-words">
-          {t("Header.searchLabel")}
+          {t("searchLabel")}
         </label>
         <input
           id="site-header-search-words"
@@ -40,25 +52,16 @@ export async function SiteHeader() {
           name={SEARCH_FIELD}
           defaultValue={searchedWords}
           maxLength={SEARCHED_WORDS_MAX}
-          placeholder={t("Header.searchPlaceholder")}
+          placeholder={t("searchPlaceholder")}
         />
-        <button type="submit">{t("Header.search")}</button>
+        <button type="submit">{t("search")}</button>
       </form>
-      <Link href={solutionListPath()}>{t("Header.solutions")}</Link>
-      <Link className="site-header-post" href="/publicar">
-        {t("Header.post")}
-      </Link>
       {member ? (
-        <>
-          <Link href="/perfil">{member.username}</Link>
-          {/* A plain form the browser itself posts to the Rust API, which clears the cookie and
-              answers 303 to the home page; it works without JavaScript (ADR 0011). */}
-          <form method="post" action={LOG_OUT_PATH}>
-            <button type="submit">{t("Header.logOut")}</button>
-          </form>
-        </>
+        <MemberMenu member={member} />
       ) : (
-        <Link href="/entrar">{t("Header.logIn")}</Link>
+        <Link className="site-header-end" href="/entrar">
+          {t("logIn")}
+        </Link>
       )}
     </header>
   );
