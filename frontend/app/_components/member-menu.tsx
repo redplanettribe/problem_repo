@@ -22,7 +22,7 @@ import { AVATAR_SIDE_PX } from "@/components/avatar";
 export async function MemberMenu({ member }: { member: CurrentMember }) {
   const t = await getTranslations("Header");
   return (
-    <details className="member-menu">
+    <details className="member-menu site-header-end">
       {/* The control's accessible name is the Username, said once: the picture has an empty alt
           and the letter is hidden from screen readers. */}
       <summary className="member-menu-control">

@@ -388,8 +388,8 @@ a {
   color: var(--text);
 }
 
-/* Its gaps and the box's width let the name, the box and four links share one row on a desktop,
-   logged in with a short Username; a longer one wraps the links onto a second row. */
+/* Its gaps and the box's flexible width let the two lists, the box and "Entrar" or the Member menu
+   share one row on a desktop. */
 .site-header {
   display: flex;
   flex-wrap: wrap;
@@ -449,14 +449,19 @@ a {
   }
 }
 
-/* The Member menu at the right end of the row, on a phone too, where the search box goes to its
-   own line below. */
-.member-menu {
-  position: relative;
+/* "Entrar" or the Member menu ends the row on a phone too, where the search box goes to its own
+   line below and leaves the row's free room to the right. */
+.site-header-end {
   margin-left: auto;
 }
 
-/* The Avatar or the letter circle, alone: the browser's own disclosure marker is not drawn. */
+/* The anchor the open menu is placed against. */
+.member-menu {
+  position: relative;
+}
+
+/* The Avatar or the letter circle stands alone as the control, so the browser's own disclosure
+   marker is not drawn beside it. */
 .member-menu-control {
   display: block;
   list-style: none;
@@ -499,8 +504,9 @@ a {
   background: var(--border);
 }
 
-/* Opens under the control, aligned to its right edge and above the page, and never wider than a
-   phone's screen. */
+/* Under the control and aligned to its right edge, since the control ends the row; above the
+   page's content, which it covers until a load closes it; never wider than a phone's screen, so
+   no entry is cut off. */
 .member-menu-entries {
   position: absolute;
   top: calc(100% + 0.5rem);
@@ -528,7 +534,7 @@ a {
   overflow-wrap: anywhere;
 }
 
-/* The rule that sets "Salir" apart from the links above it. */
+/* Sets "Salir" apart, so it is not pressed by accident. */
 .member-menu-entries hr {
   align-self: stretch;
   margin: 0.25rem 0;

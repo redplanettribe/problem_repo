@@ -59,7 +59,9 @@ export async function SiteHeader() {
       {member ? (
         <MemberMenu member={member} />
       ) : (
-        <Link href="/entrar">{t("logIn")}</Link>
+        <Link className="site-header-end" href="/entrar">
+          {t("logIn")}
+        </Link>
       )}
     </header>
   );

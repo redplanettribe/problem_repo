@@ -284,6 +284,9 @@ expect_member_header() {
         control+="<span class=\"member-menu-letter\" aria-hidden=\"true\">${letter^^}</span></summary>"
     fi
     look_within '<header class="site-header">' '</header>' 'site header'
+    local row="${E2E_BODY%%<details*}"
+    [[ "${row}" != *">${member}<"* && "${row}" != *'>Salir<'* ]] ||
+        fail "the header of ${E2E_PAGE} shows the Username or \"Salir\" outside the Member menu"
     expect_page "${control}" "Member menu's control for ${member}${2:+ showing the Avatar $2}"
     expect_page '<form action="/api/v1/session/logout" method="post">' 'log-out form POSTing to the API in the Member menu'
     E2E_BODY="${body}"
