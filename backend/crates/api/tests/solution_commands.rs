@@ -27,8 +27,8 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, assert_sent_to, date_solutions, logged_in_member, press, read, remove_solution_as,
-    removed_at, said, until_a_statement_waits,
+    LoggedIn, assert_sent_to, date_solutions, logged_in_member, press, read, record_removed_at,
+    remove_solution_as, said, until_a_statement_waits,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -401,10 +401,10 @@ async fn each_kinds_list_holds_its_own_removals_since_the_date(pool: PgPool) {
     remove(&pool, 2, "spam").await.unwrap();
     remove(&pool, 3, "other").await.unwrap();
     remove_the_problem(&pool, 1).await;
-    removed_at(&pool, "solution", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
-    removed_at(&pool, "solution", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
-    removed_at(&pool, "solution", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
-    removed_at(&pool, "problem", 1, datetime!(2026-12-03 09:00:00 UTC)).await;
+    record_removed_at(&pool, "solution", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
+    record_removed_at(&pool, "solution", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
+    record_removed_at(&pool, "solution", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
+    record_removed_at(&pool, "problem", 1, datetime!(2026-12-03 09:00:00 UTC)).await;
 
     assert_eq!(
         removals(&pool, "2026-12-01").await,

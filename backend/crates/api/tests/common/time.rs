@@ -9,18 +9,18 @@
 //! - `let_<things>_age(by)` moves each of them `by` into the past.
 //! - `date_<thing>(.., ago)` sets when it happened to `ago` before now.
 //! - `<thing>_at(.., at)` sets when it happened to the moment `at`.
-//! - `let_<blocks>_lapse_in(from_now)` sets when a block ends to `from_now` from now, in the past when
-//!   `from_now` is negative.
+//! - `let_<blocks>_lapse_in(from_now)` sets when a block ends to `from_now` from now, in the
+//!   past when `from_now` is negative.
 
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
-use uuid::Uuid;
 
 use super::LoggedIn;
 
-async fn execute(pool: &PgPool, statement: &'static str, age: Duration) {
+/// Runs `statement`, whose one parameter is `duration`.
+async fn execute(pool: &PgPool, statement: &'static str, duration: Duration) {
     sqlx::query(statement)
-        .bind(age)
+        .bind(duration)
         .execute(pool)
         .await
         .unwrap();
@@ -74,11 +74,11 @@ pub async fn let_sessions_age(pool: &PgPool, by: Duration) {
     .await;
 }
 
-/// Dates every session of the **Member** `member_id`: it started `started_ago` and was last
-/// seen `last_seen_ago` before now.
+/// Dates every session of `member`: it started `started_ago` and was last seen `last_seen_ago`
+/// before now.
 pub async fn date_sessions_of(
     pool: &PgPool,
-    member_id: Uuid,
+    member: &LoggedIn,
     started_ago: Duration,
     last_seen_ago: Duration,
 ) {
@@ -86,7 +86,7 @@ pub async fn date_sessions_of(
         "UPDATE sessions SET created_at = now() - $2, last_seen_at = now() - $3
          WHERE member_id = $1",
     )
-    .bind(member_id)
+    .bind(member.member.id().as_uuid())
     .bind(started_ago)
     .bind(last_seen_ago)
     .execute(pool)
@@ -297,7 +297,7 @@ pub async fn date_record_of(pool: &PgPool, number: i64, ago: Duration) {
 
 /// Sets when the **Post** of `kind` (`problem` or `solution`) numbered `number` was removed, as
 /// its record says, to `at`.
-pub async fn removed_at(pool: &PgPool, kind: &str, number: i64, at: OffsetDateTime) {
+pub async fn record_removed_at(pool: &PgPool, kind: &str, number: i64, at: OffsetDateTime) {
     sqlx::query("UPDATE removed_posts SET removed_at = $3 WHERE kind = $1 AND number = $2")
         .bind(kind)
         .bind(number)

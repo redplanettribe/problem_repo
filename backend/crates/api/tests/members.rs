@@ -634,9 +634,9 @@ async fn member_with_session(
     started_ago: Duration,
     last_seen_ago: Duration,
 ) -> Uuid {
-    let id = logged_in_member(pool, username).await.member.id().as_uuid();
-    date_sessions_of(pool, id, started_ago, last_seen_ago).await;
-    id
+    let member = logged_in_member(pool, username).await;
+    date_sessions_of(pool, &member, started_ago, last_seen_ago).await;
+    member.member.id().as_uuid()
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
