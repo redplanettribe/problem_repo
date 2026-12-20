@@ -3,15 +3,14 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::time::Duration;
+mod common;
 
-use api::{AppState, openapi_json, router};
+use api::openapi_json;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
-use sqlx::postgres::PgPoolOptions;
-use tower::ServiceExt;
+
+use common::{NODE_PEER, Site};
 
 const COMMITTED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../openapi.json");
 
@@ -30,32 +29,18 @@ fn the_committed_document_is_up_to_date() {
 #[tokio::test]
 async fn the_api_serves_the_committed_document() {
     // Serving the document never touches the database.
-    let pool = PgPoolOptions::new()
-        .acquire_timeout(Duration::from_millis(500))
-        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
-        .unwrap();
-    let response = router(AppState {
-        pool,
-        version: "dev",
-        public_origin: "http://localhost:3000".parse().unwrap(),
-        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
-        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
-        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
-        image_cleaner: api::JpegCleaner::new(),
-        repository_hosts: api::HostsAdapter::Sample,
-    })
-    .oneshot(
-        Request::get("/api/v1/openapi.json")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await
-    .unwrap();
+    let response = Site::without_a_database()
+        .send_from(
+            NODE_PEER,
+            Request::get("/api/v1/openapi.json")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
 
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    let served: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
+    let served = response.body;
     let committed: Value = serde_json::from_str(&committed()).unwrap();
     assert_eq!(served, committed);
 }

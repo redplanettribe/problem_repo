@@ -6,20 +6,14 @@
 mod common;
 
 use std::net::SocketAddr;
-use std::time::Duration;
 
-use api::{AppState, LogFormat, router, subscriber};
+use api::{LogFormat, subscriber};
 use axum::body::Body;
-use axum::extract::ConnectInfo;
+use axum::http::header::HeaderName;
 use axum::http::{Request, StatusCode};
 use serde_json::{Map, Value};
-use sqlx::postgres::PgPoolOptions;
-use tower::ServiceExt;
 
-use common::Buffer;
-
-/// Node's address as Rust sees it in the production container.
-const NODE_PEER: ([u8; 4], u16) = ([127, 0, 0, 1], 41234);
+use common::{Buffer, NODE_PEER, Site, TestResponse};
 
 /// Sends `request` through the router, as if from Node on loopback, while `format` logs at
 /// `directives` into a buffer.
@@ -27,7 +21,7 @@ async fn send(
     format: LogFormat,
     directives: &str,
     request: Request<Body>,
-) -> (axum::response::Response, Buffer) {
+) -> (TestResponse, Buffer) {
     send_from(SocketAddr::from(NODE_PEER), format, directives, request).await
 }
 
@@ -36,42 +30,19 @@ async fn send_from(
     peer: SocketAddr,
     format: LogFormat,
     directives: &str,
-    mut request: Request<Body>,
-) -> (axum::response::Response, Buffer) {
-    // What `backend serve` provides through `into_make_service_with_connect_info`.
-    request.extensions_mut().insert(ConnectInfo(peer));
+    request: Request<Body>,
+) -> (TestResponse, Buffer) {
     let buffer = Buffer::default();
     let writer = buffer.clone();
     let _guard =
         tracing::subscriber::set_default(subscriber(format, directives, move || writer.clone()));
     // A closed port: the OpenAPI document never touches the database, and a read of it fails.
-    let pool = PgPoolOptions::new()
-        .acquire_timeout(Duration::from_millis(500))
-        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
-        .unwrap();
-    let response = router(AppState {
-        pool,
-        version: "dev",
-        public_origin: "http://localhost:3000".parse().unwrap(),
-        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
-        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
-        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
-        image_cleaner: api::JpegCleaner::new(),
-        repository_hosts: api::HostsAdapter::Sample,
-    })
-    .oneshot(request)
-    .await
-    .unwrap();
+    let response = Site::without_a_database().send_from(peer, request).await;
     (response, buffer)
 }
 
-fn request_id(response: &axum::response::Response) -> &str {
-    response
-        .headers()
-        .get("x-request-id")
-        .expect("the response carries x-request-id")
-        .to_str()
-        .unwrap()
+fn request_id(response: &TestResponse) -> &str {
+    response.header(HeaderName::from_static("x-request-id"))
 }
 
 #[tokio::test]
@@ -83,7 +54,7 @@ async fn an_incoming_request_id_is_echoed_and_on_every_log_line() {
 
     let (response, logs) = send(LogFormat::Json, "info", request).await;
 
-    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.status, StatusCode::OK);
     assert_eq!(request_id(&response), "from-node-123");
     let lines = logs.lines();
     assert!(!lines.is_empty(), "the request is logged");
@@ -110,7 +81,7 @@ async fn a_request_id_is_generated_when_none_arrives() {
 
     let (response, logs) = send(LogFormat::Json, "info", request).await;
 
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
     let id = request_id(&response).to_owned();
     assert!(!id.is_empty());
     let lines = logs.lines();
@@ -292,7 +263,7 @@ async fn logged_without_the_query(
         assert_eq!(line["request_id"], "from-node-123", "{line:?}");
         assert_eq!(line["method"], "GET", "{line:?}");
     }
-    (response.status(), lines)
+    (response.status, lines)
 }
 
 #[tokio::test]
@@ -366,7 +337,7 @@ async fn the_database_error_log_keeps_its_target_for_rust_log_directives() {
 
     let (response, logs) = send(LogFormat::Json, "off,api::error=error", request).await;
 
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
     let lines = logs.lines();
     let error = lines
         .iter()

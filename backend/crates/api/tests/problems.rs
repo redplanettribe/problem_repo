@@ -3,57 +3,18 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use api::{AppState, router};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
-use http_body_util::BodyExt;
+mod common;
+
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tower::ServiceExt;
+
+use common::TestResponse;
 
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
-struct TestResponse {
-    status: StatusCode,
-    content_type: String,
-    body: Value,
-}
-
 async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
-    let response = router(AppState {
-        pool,
-        version: "dev",
-        public_origin: "http://localhost:3000".parse().unwrap(),
-        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
-        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
-        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
-        image_cleaner: api::JpegCleaner::new(),
-        repository_hosts: api::HostsAdapter::Sample,
-    })
-    .oneshot(
-        Request::builder()
-            .method(method)
-            .uri(uri)
-            // What a browser sends from the site's own pages; the CSRF check refuses a write
-            // without it (ADR 0011).
-            .header("sec-fetch-site", "same-origin")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await
-    .unwrap();
-    let status = response.status();
-    let content_type = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .map(|value| value.to_str().unwrap().to_owned())
-        .unwrap_or_default();
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    TestResponse {
-        status,
-        content_type,
-        body: serde_json::from_slice(&body).unwrap(),
-    }
+    common::send(&pool, method, uri, None).await
 }
 
 async fn get(pool: PgPool, uri: &str) -> TestResponse {
@@ -89,7 +50,7 @@ async fn an_empty_table_lists_no_problems(pool: PgPool) {
     let response = get(pool, "/api/v1/problems").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
     assert_eq!(
         response.body,
         json!({
@@ -278,7 +239,11 @@ async fn invalid_query_params_are_problem_details(pool: PgPool) {
         let response = get(pool.clone(), &format!("/api/v1/problems?{query}")).await;
 
         assert_eq!(response.status, StatusCode::BAD_REQUEST, "{query}");
-        assert_eq!(response.content_type, "application/problem+json", "{query}");
+        assert_eq!(
+            response.header(header::CONTENT_TYPE),
+            "application/problem+json",
+            "{query}"
+        );
         assert_eq!(response.body["type"], "about:blank", "{query}");
         assert_eq!(response.body["title"], "Bad Request", "{query}");
         assert_eq!(response.body["status"], 400, "{query}");
@@ -291,7 +256,10 @@ async fn an_unknown_route_is_a_not_found_problem(pool: PgPool) {
     let response = get(pool, "/api/v1/nothing-here").await;
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
-    assert_eq!(response.content_type, "application/problem+json");
+    assert_eq!(
+        response.header(header::CONTENT_TYPE),
+        "application/problem+json"
+    );
     assert_eq!(response.body["title"], "Not Found");
     assert_eq!(response.body["status"], 404);
 }
@@ -301,7 +269,10 @@ async fn an_unsupported_method_is_a_method_not_allowed_problem(pool: PgPool) {
     let response = request(pool, Method::DELETE, "/api/v1/problems").await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(response.content_type, "application/problem+json");
+    assert_eq!(
+        response.header(header::CONTENT_TYPE),
+        "application/problem+json"
+    );
     assert_eq!(response.body["status"], 405);
 }
 
@@ -593,7 +564,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
     let response = get(pool, "/api/v1/problems/7").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
     assert_eq!(
         response.body,
         json!({
@@ -642,7 +613,8 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(
-            response.content_type, "application/problem+json",
+            response.header(header::CONTENT_TYPE),
+            "application/problem+json",
             "{number}"
         );
         assert_eq!(response.body["type"], "about:blank", "{number}");
@@ -657,7 +629,7 @@ async fn the_sitemap_read_of_an_empty_table_lists_no_problem_and_no_category(poo
     let response = get(pool, "/api/v1/problems/sitemap").await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
     assert_eq!(response.body, json!({ "problems": [], "categories": [] }));
 }
 
