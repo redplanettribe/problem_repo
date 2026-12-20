@@ -18,12 +18,14 @@ use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
+use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of, found_problem,
-    hide_the_first, image_form, logged_in_member, picture, press, problem_edited_at, read,
-    remove_problem_as, stored_keys,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of,
+    found_problem, hide_the_first, image_form, leave_problems_never_edited,
+    leave_problems_posted_by_nobody, logged_in_member, picture, press, problem_edited_at, read,
+    remove_problem_as, stored_keys, with_problem, with_problem_by_nobody,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -47,16 +49,13 @@ async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
 
 /// Stores the next **Problem**, titled [`TITLE`], posted an hour ago by `poster`, or by nobody.
 async fn problem_posted_by(pool: &PgPool, poster: Option<&LoggedIn>) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ($1, 'Desde marzo no hay luz.', $2, now() - interval '1 hour',
-                 now() - interval '1 hour')",
-    )
-    .bind(TITLE)
-    .bind(poster.map(|poster| poster.member.id().as_uuid()))
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::hours(1));
+    match poster {
+        Some(poster) => with_problem(pool, poster, problem).await,
+        None => with_problem_by_nobody(pool, problem).await,
+    };
 }
 
 /// `member` adds a small picture to the **Problem** numbered 1 of `site`, through the upload
@@ -174,10 +173,7 @@ async fn deleting_an_image_marks_the_problem_edited(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let site = Site::new(&pool);
     let key = add(&site, &ana).await;
-    sqlx::query("UPDATE problems SET edited_at = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    leave_problems_never_edited(&pool).await;
 
     delete(&site, &key, Some(&ana.cookie)).await;
 
@@ -249,10 +245,7 @@ async fn a_problem_posted_by_nobody_keeps_its_images(pool: PgPool) {
     let site = Site::new(&pool);
     let key = add(&site, &ana).await;
     // What leaving the site does to the Problems a Member posted.
-    sqlx::query("UPDATE problems SET posted_by = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    leave_problems_posted_by_nobody(&pool).await;
 
     let response = delete(&site, &key, Some(&ana.cookie)).await;
 
@@ -276,7 +269,11 @@ async fn a_second_press_is_sent_to_the_bare_address(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_image_of_another_problem_of_the_poster_is_not_deleted_through_this_one(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    problem_posted_by(&pool, Some(&ana)).await;
+    // Ana cannot post the same Problem twice.
+    let another = NewProblem::titled(TITLE)
+        .described("Sigue sin luz.")
+        .posted_ago(Duration::hours(1));
+    with_problem(&pool, &ana, another).await;
     let site = Site::new(&pool);
     let key = add(&site, &ana).await;
 
@@ -498,10 +495,7 @@ async fn a_maintainer_erasing_an_image_leaves_the_edit_mark_as_it_was(pool: PgPo
     let site = Site::new(&pool);
     let first = add(&site, &ana).await;
     let second = add(&site, &ana).await;
-    sqlx::query("UPDATE problems SET edited_at = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    leave_problems_never_edited(&pool).await;
 
     maintainer_removes(&site, &first).await.unwrap();
 
@@ -543,10 +537,7 @@ async fn a_maintainer_erases_an_image_of_a_problem_posted_by_nobody(pool: PgPool
     let site = Site::new(&pool);
     let key = add(&site, &ana).await;
     // What leaving the site does to the Problems a Member posted.
-    sqlx::query("UPDATE problems SET posted_by = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    leave_problems_posted_by_nobody(&pool).await;
 
     let removed = maintainer_removes(&site, &key).await;
 

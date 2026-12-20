@@ -13,7 +13,7 @@ use api::{LogFormat, MemberToBlock, block_by_username, remove_votes_by_username,
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member};
+use common::{Buffer, NewProblem, logged_in_member, with_problems, with_vote};
 
 /// The one line `buffer` holds whose message is `message`.
 fn line_saying(buffer: &Buffer, message: &str) -> Map<String, Value> {
@@ -29,23 +29,12 @@ fn line_saying(buffer: &Buffer, message: &str) -> Map<String, Value> {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn removing_votes_logs_the_members_id_and_how_many_and_never_the_username(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         SELECT 'Problema', '', $1 FROM generate_series(1, 2)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let numbers = with_problems(&pool, &ana, 2, &NewProblem::titled("Problema")).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid();
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at) SELECT id, $1, now() FROM problems",
-    )
-    .bind(jose_id)
-    .execute(&pool)
-    .await
-    .unwrap();
+    for number in numbers {
+        with_vote(&pool, &jose, number).await;
+    }
     let block = MemberToBlock::read("jose", "spam", None).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await

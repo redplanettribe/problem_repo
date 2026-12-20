@@ -13,7 +13,7 @@ use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member, remove_problem_as};
+use common::{Buffer, NewProblem, logged_in_member, remove_problem_as, with_problem};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -22,16 +22,10 @@ const PLACE: &str = "Parque de Chillogallo";
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_removal_is_logged_with_the_member_and_the_number_and_never_the_text(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(TITLE)
-    .bind(DESCRIPTION)
-    .bind(PLACE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described(DESCRIPTION)
+        .at_place(PLACE);
+    with_problem(&pool, &ana, problem).await;
     let buffer = Buffer::default();
     let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing a removal logs at any level holds text.

@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{Buffer, logged_in_member};
+use common::{Buffer, NewProblem, logged_in_member, with_problem};
 
 /// The title of the **Problem** whose **Image's** object is left with no row.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -57,14 +57,12 @@ fn lines_saying(buffer: &Buffer, message: &str) -> Vec<Map<String, Value>> {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_logs_how_many_objects_it_deleted_and_a_failing_store_at_error(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Desde marzo.', $2)",
+    with_problem(
+        &pool,
+        &ana,
+        NewProblem::titled(TITLE).described("Desde marzo."),
     )
-    .bind(TITLE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    .await;
     // The objects of an Image whose row is gone, and of an Avatar Ana replaced.
     let store = MemoryStore::default();
     let adapter = StoreAdapter::Memory(store.clone());

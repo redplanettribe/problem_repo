@@ -14,7 +14,7 @@ use api::{
 };
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member};
+use common::{Buffer, NewProblem, logged_in_member, with_problem, with_vote};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -25,23 +25,11 @@ async fn a_maintainers_removal_is_logged_with_the_number_the_reason_and_the_coun
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(TITLE)
-    .bind(DESCRIPTION)
-    .bind(PLACE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at) SELECT id, $1, now() FROM problems",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described(DESCRIPTION)
+        .at_place(PLACE);
+    let number = with_problem(&pool, &ana, problem).await;
+    with_vote(&pool, &ana, number).await;
     sqlx::query(
         "INSERT INTO reports (problem_id, reason, text, received_at)
          SELECT id, 'personal-data', $1, now() FROM problems",

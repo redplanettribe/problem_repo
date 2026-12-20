@@ -17,7 +17,10 @@ use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::Duration;
 
-use common::{Site, TestResponse, let_login_code_sends_age, logged_in_member, press};
+use common::{
+    NewProblem, Site, TestResponse, let_login_code_sends_age, logged_in_member, press,
+    with_problem_by_nobody,
+};
 
 const SEND: &str = "/api/v1/login/codes";
 const CHECK: &str = "/api/v1/login/attempt/code";
@@ -182,10 +185,11 @@ async fn a_login_on_the_way_to_edit_a_solution_lands_on_its_page(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
     let site = Site::new(&pool);
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Falta alumbrado', 'Sin luz.')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_problem_by_nobody(
+        &pool,
+        NewProblem::titled("Falta alumbrado").described("Sin luz."),
+    )
+    .await;
     let vecina = logged_in_member(&pool, "Vecina").await;
     let pressed = press(&site, "/api/v1/problems/1/vote", "", None).await;
     assert_eq!(

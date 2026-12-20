@@ -27,8 +27,9 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, assert_sent_to, date_solutions, logged_in_member, press, read, record_removed_at,
-    remove_solution_as, said, until_a_statement_waits,
+    LoggedIn, NewProblem, assert_sent_to, date_solutions, logged_in_member, press, read,
+    record_removed_at, remove_solution_as, said, until_a_statement_waits, with_problem,
+    with_problem_by_nobody,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -46,12 +47,7 @@ async fn three_of_each(pool: &PgPool) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     let jose = logged_in_member(pool, "José").await;
     for title in ["Falta alumbrado", "Sin agua", "Calle rota"] {
-        sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Así.', $2)")
-            .bind(title)
-            .bind(ana.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
     for _ in 1..=3 {
         let number = next_solution(pool, &jose).await;
@@ -463,12 +459,7 @@ async fn a_number_the_backup_never_held_stays_taken_and_those_of_problems_do_not
     assert_eq!(reapply(&pool, &saved).await, (1, 0));
 
     assert_eq!(next_solution(&pool, &people.jose).await, 7);
-    let problem: i64 = sqlx::query_scalar(
-        "INSERT INTO problems (title, description) VALUES ('Otro', 'Así.') RETURNING number",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let problem = with_problem_by_nobody(&pool, NewProblem::titled("Otro").described("Así.")).await;
     assert_eq!(problem, 4);
 }
 

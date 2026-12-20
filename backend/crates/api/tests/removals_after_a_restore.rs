@@ -20,32 +20,23 @@ use serde_json::Value;
 use sqlx::PgPool;
 use time::macros::datetime;
 
-use common::{LoggedIn, logged_in_member, record_removed_at, remove_problem_as};
+use common::{
+    LoggedIn, NewProblem, logged_in_member, record_removed_at, remove_problem_as, with_problem,
+    with_vote,
+};
 
-/// Stores the next **Problem**, posted by `poster`, and answers its number.
+/// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
+/// again and again here, so each copy's description ends with its id: a **Member** cannot post
+/// the same Problem twice.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) -> i64 {
-    sqlx::query_scalar(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1, now(), now())
-         RETURNING number",
-    )
-    .bind(poster.member.id().as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    let problem = NewProblem::titled("Falta alumbrado en el parque");
+    let description = format!("Desde marzo no hay luz. {}", problem.id());
+    with_problem(pool, poster, problem.described(&description)).await
 }
 
 /// A **Vote** by `voter` and a **Report** on the **Problem** numbered `number`.
 async fn vote_and_report(pool: &PgPool, voter: &LoggedIn, number: i64) {
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $2, now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .bind(voter.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    with_vote(pool, voter, number).await;
     sqlx::query(
         "INSERT INTO reports (problem_id, reason, text, received_at)
          SELECT id, 'personal-data', 'Da mi nombre', now() FROM problems WHERE number = $1",

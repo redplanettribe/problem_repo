@@ -17,8 +17,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, leave_the_site_as, log_in, logged_in_member,
-    pending_login, post_problem_as, press, read, remove_problem_as, send,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, leave_the_site_as, log_in,
+    logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, send,
+    with_problem, with_vote,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -85,18 +86,19 @@ async fn leaving_removes_every_row_that_names_the_member_or_their_address(pool: 
     assert_eq!(rows(&pool).await, [0, 0, 0, 0, 0, 1, 1]);
 }
 
-/// A **Problem** **posted by** the **Member** `member`, which nothing can post through the
-/// site yet. Answers its id.
+/// A **Problem** **posted by** the **Member** `member`. Answers its id.
 async fn a_problem_posted_by(pool: &PgPool, member: &LoggedIn) -> Uuid {
-    sqlx::query_scalar(
-        "INSERT INTO problems (title, description, posted_by, place)
-         VALUES ('Sin agua', 'El barrio no tiene agua los fines de semana.', $1, 'Chillogallo')
-         RETURNING id",
-    )
-    .bind(member.member.id().as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    a_problem_titled(pool, member, "Sin agua").await.0
+}
+
+/// A **Problem** titled `title`, **posted by** the **Member** `member`, who cannot post the
+/// same Problem twice. Answers its id and its number.
+async fn a_problem_titled(pool: &PgPool, member: &LoggedIn, title: &str) -> (Uuid, i64) {
+    let problem = NewProblem::titled(title)
+        .described("El barrio no tiene agua los fines de semana.")
+        .at_place("Chillogallo");
+    let id = problem.id();
+    (id, with_problem(pool, member, problem).await)
 }
 
 /// Who posted each **Problem**, by id.
@@ -112,7 +114,7 @@ async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(po
     let jose = logged_in_member(&pool, "José").await;
     let bea = logged_in_member(&pool, "bea").await;
     let first = a_problem_posted_by(&pool, &jose).await;
-    let second = a_problem_posted_by(&pool, &jose).await;
+    let (second, _) = a_problem_titled(&pool, &jose, "Sin luz").await;
     let beas = a_problem_posted_by(&pool, &bea).await;
 
     leave_the_site_as(&pool, &jose).await;
@@ -151,17 +153,6 @@ async fn a_release_that_predates_posting_can_still_erase_a_member_who_posted(poo
     assert_eq!(posters(&pool).await, [(problem, None)]);
 }
 
-/// A **Vote** by the **Member** `member` on the **Problem** `problem`, which nothing can cast
-/// through the site yet.
-async fn a_vote(pool: &PgPool, member: &LoggedIn, problem: Uuid) {
-    sqlx::query("INSERT INTO votes (problem_id, member_id, cast_at) VALUES ($1, $2, now())")
-        .bind(problem)
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// Who holds each **Vote**, as (**Problem**, **Member**).
 async fn votes(pool: &PgPool) -> Vec<(Uuid, Uuid)> {
     sqlx::query_as("SELECT problem_id, member_id FROM votes ORDER BY problem_id, member_id")
@@ -172,11 +163,11 @@ async fn votes(pool: &PgPool) -> Vec<(Uuid, Uuid)> {
 
 /// Two **Problems**, each with a **Vote** by `jose` and one by `bea`. Answers the Problems.
 async fn votes_by_both(pool: &PgPool, jose: &LoggedIn, bea: &LoggedIn) -> [Uuid; 2] {
-    let first = a_problem_posted_by(pool, bea).await;
-    let second = a_problem_posted_by(pool, jose).await;
-    for problem in [first, second] {
-        a_vote(pool, jose, problem).await;
-        a_vote(pool, bea, problem).await;
+    let (first, first_number) = a_problem_titled(pool, bea, "Sin agua").await;
+    let (second, second_number) = a_problem_titled(pool, jose, "Sin agua").await;
+    for number in [first_number, second_number] {
+        with_vote(pool, jose, number).await;
+        with_vote(pool, bea, number).await;
     }
     [first, second]
 }

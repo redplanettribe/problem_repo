@@ -14,7 +14,10 @@ use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, check_repository_as, logged_in_member, read};
+use common::{
+    Buffer, LoggedIn, NewProblem, check_repository_as, logged_in_member, read,
+    with_problem_by_nobody,
+};
 
 /// `member` gives the sample **Repository** at `path` on GitHub on the page of the **Problem**
 /// numbered 1, then opens the second step with it.
@@ -31,13 +34,9 @@ async fn propose(pool: &PgPool, member: &LoggedIn, path: &str) {
 async fn no_line_holds_a_repositorys_path_and_a_cap_or_a_block_that_refuses_names_the_member(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO problems (title, description)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem_by_nobody(&pool, problem).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
     let buffer = Buffer::default();

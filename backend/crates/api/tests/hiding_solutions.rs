@@ -13,12 +13,12 @@ use api::{
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, check_repository_as, edit_solution_as, hide_the_first,
-    logged_in_member, percent_encoded, post_solution_as, read_as, remove_solution_as,
-    say_addresses_as,
+    LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, edit_solution_as,
+    hide_the_first, logged_in_member, percent_encoded, post_solution_as, read_as,
+    remove_solution_as, say_addresses_as, with_problem,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -50,15 +50,10 @@ impl People {
 async fn two_solutions(pool: &PgPool) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     for title in ["Falta alumbrado en el parque", "No pasa el bus", "Sin agua"] {
-        sqlx::query(
-            "INSERT INTO problems (title, description, posted_by, created_at)
-             VALUES ($1, 'Así.', $2, now() - interval '9 days')",
-        )
-        .bind(title)
-        .bind(ana.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+        let problem = NewProblem::titled(title)
+            .described("Así.")
+            .posted_ago(Duration::days(9));
+        with_problem(pool, &ana, problem).await;
     }
     let jose = logged_in_member(pool, "José").await;
     let vecina = logged_in_member(pool, "Vecina").await;

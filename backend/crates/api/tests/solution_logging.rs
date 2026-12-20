@@ -14,7 +14,7 @@ use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, logged_in_member, press, read};
+use common::{Buffer, LoggedIn, NewProblem, logged_in_member, press, read, with_problem_by_nobody};
 
 const POST: &str = "/api/v1/problems/1/solutions";
 const REPOSITORY: &str = "repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura";
@@ -29,14 +29,13 @@ async fn presses(pool: &PgPool, member: &LoggedIn, uri: &str, body: String) {
 async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_the_solution_is(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO problems (title, description)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.'),
-                ('No pasa el bus', 'Desde mayo.'), ('Sin agua', 'Desde ayer.')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    for (title, description) in [
+        ("Falta alumbrado en el parque", "Desde marzo no hay luz."),
+        ("No pasa el bus", "Desde mayo."),
+        ("Sin agua", "Desde ayer."),
+    ] {
+        with_problem_by_nobody(&pool, NewProblem::titled(title).described(description)).await;
+    }
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
     let buffer = Buffer::default();

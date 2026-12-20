@@ -14,8 +14,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, assert_sent_to, check_repository_as, edit_solution_as, logged_in_member,
+    LoggedIn, NewProblem, assert_sent_to, check_repository_as, edit_solution_as, logged_in_member,
     post_solution_as, press, press_from_another_site, read, until_a_statement_waits,
+    with_problem_by_nobody,
 };
 
 /// The page of the **Solution** each test edits, numbered 1, and its edit page.
@@ -361,11 +362,8 @@ async fn of_two_edits_at_once_the_last_one_wins_whole(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_edit_counts_toward_no_cap(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO problems (title, description) VALUES ('No pasa el bus', 'Desde mayo.')",
-    )
-    .await;
+    let bus = NewProblem::titled("No pasa el bus").described("Desde mayo.");
+    with_problem_by_nobody(&pool, bus).await;
     edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
     edit_solution_as(&pool, &jose, 1, AS_STORED).await;
 

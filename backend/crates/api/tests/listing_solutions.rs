@@ -17,26 +17,20 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{TestResponse, empty_store, logged_in_member, read};
+use common::{
+    NewProblem, TestResponse, empty_store, logged_in_member, read, reassign_problem_to,
+    with_problem_by_nobody, with_problem_under_no_category,
+};
 
-/// Stores a Problem titled `title`, posted by nobody and filed under `categories`. Problems are
-/// numbered in the order stored, from 1.
+/// Stores a Problem titled `title`, posted by nobody and filed under `categories`, or under
+/// none as from before Categories existed when there are none. Problems are numbered in the
+/// order stored, from 1.
 async fn store_problem(pool: &PgPool, title: &str, categories: &[&str]) {
-    sqlx::query("INSERT INTO problems (title, description) VALUES ($1, 'Lo cuenta un vecino.')")
-        .bind(title)
-        .execute(pool)
-        .await
-        .unwrap();
-    for slug in categories {
-        sqlx::query(
-            "INSERT INTO problem_categories (problem_id, category_slug)
-             SELECT id, $2 FROM problems WHERE title = $1",
-        )
-        .bind(title)
-        .bind(slug)
-        .execute(pool)
-        .await
-        .unwrap();
+    let problem = NewProblem::titled(title).under(categories);
+    if categories.is_empty() {
+        with_problem_under_no_category(pool, None, problem).await;
+    } else {
+        with_problem_by_nobody(pool, problem).await;
     }
 }
 
@@ -420,11 +414,7 @@ async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_li
     store_a_catalogue(&pool).await;
     // Ana posted both the Problem and its Solution: she sees her Hidden Problem elsewhere, and
     // the list is narrowed for her as for anyone.
-    sqlx::query("UPDATE problems SET posted_by = $1 WHERE number = 1")
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_problem_to(&pool, 1, &ana).await;
     sqlx::query("UPDATE solutions SET posted_by = $1 WHERE number = 1")
         .bind(ana.member.id().as_uuid())
         .execute(&pool)

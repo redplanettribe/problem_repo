@@ -14,8 +14,8 @@ use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, add_image_as, from_the_site, hide_the_first,
-    image_form, leave_the_site_as, logged_in_member, picture, read,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, from_the_site,
+    hide_the_first, image_form, leave_the_site_as, logged_in_member, picture, read, with_problem,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -25,14 +25,9 @@ const SIZES: [&str; 2] = ["1600", "400"];
 /// through the upload route; and the **Image's** key.
 async fn ana_and_her_image(site: &Site) -> (LoggedIn, String) {
     let ana = logged_in_member(&site.pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&site.pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&site.pool, &ana, problem).await;
     let body = image_form("", "foto.jpg", &picture("sideways-with-gps.jpg"));
     let response = add_image_as(site, &ana, "/api/v1/problems/1", body).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);

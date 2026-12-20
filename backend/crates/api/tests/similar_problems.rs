@@ -15,7 +15,7 @@ use api::SIMILAR_PROBLEMS_THRESHOLD;
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{TestResponse, read};
+use common::{NewProblem, TestResponse, read, with_problem_by_nobody};
 
 /// The titles, each with its **Place** when it has one.
 const TITLES: [(&str, Option<&str>); 32] = [
@@ -153,12 +153,7 @@ const MISSED: [(&str, &str); 12] = [
 
 async fn store_the_titles(pool: &PgPool) {
     for (title, place) in TITLES {
-        sqlx::query("INSERT INTO problems (title, place, description) VALUES ($1, $2, '')")
-            .bind(title)
-            .bind(place)
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem_by_nobody(pool, NewProblem::titled(title).at(place)).await;
     }
 }
 

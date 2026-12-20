@@ -16,8 +16,9 @@ use time::{Duration, OffsetDateTime};
 
 use api::EmailToOperator;
 use common::{
-    NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, let_reports_age,
-    logged_in_member, press_from, press_from_another_site,
+    NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, from_the_site, let_reports_age,
+    logged_in_member, press_from, press_from_another_site, with_problem_by_nobody,
+    with_problems_by_nobody,
 };
 
 /// The visitor's address, as Cloudflare names it to Node.
@@ -30,13 +31,7 @@ const REPORT_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque/reportar";
 
 /// Stores the **Problem** the tests report, which takes the number 1.
 async fn a_problem(pool: &PgPool) {
-    let number: i64 = sqlx::query_scalar(
-        "INSERT INTO problems (title, description) VALUES ($1, '') RETURNING number",
-    )
-    .bind(TITLE)
-    .fetch_one(pool)
-    .await
-    .unwrap();
+    let number = with_problem_by_nobody(pool, NewProblem::titled(TITLE)).await;
     assert_eq!(number, 1);
 }
 
@@ -474,15 +469,8 @@ async fn a_reports_reason_cannot_take_another_value_in_the_schema(pool: PgPool) 
 
 /// Stores `count` more **Problems** with the same title as [`a_problem`]'s, numbered from 2,
 /// so one client can report several without a repeat.
-async fn more_problems(pool: &PgPool, count: i64) {
-    sqlx::query(
-        "INSERT INTO problems (title, description) SELECT $1, '' FROM generate_series(1, $2)",
-    )
-    .bind(TITLE)
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
+async fn more_problems(pool: &PgPool, count: usize) {
+    with_problems_by_nobody(pool, count, &NewProblem::titled(TITLE)).await;
 }
 
 /// The Report form of the **Problem** numbered `number`, where a refusal sends the browser.

@@ -18,8 +18,8 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, assert_sent_to, check_repository_as, logged_in_member, press, read,
-    remove_solution_as, said, withdraw_addresses_as,
+    LoggedIn, NewProblem, assert_sent_to, check_repository_as, logged_in_member, press, read,
+    remove_solution_as, said, with_problem, withdraw_addresses_as,
 };
 
 /// The page of the **Problem** numbered 1.
@@ -46,15 +46,10 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         (&ana, "Sin agua"),
         (&jose, "Calle rota"),
     ] {
-        sqlx::query(
-            "INSERT INTO problems (title, description, posted_by, created_at)
-             VALUES ($1, 'Así.', $2, now() - interval '9 days')",
-        )
-        .bind(title)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+        let problem = NewProblem::titled(title)
+            .described("Así.")
+            .posted_ago(Duration::days(9));
+        with_problem(pool, poster, problem).await;
     }
     for (number, poster, name) in [
         (1, &ana, "Alertas"),

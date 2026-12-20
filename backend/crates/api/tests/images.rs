@@ -13,12 +13,13 @@ use axum::http::{StatusCode, header};
 use domain::images::application::ObjectStore;
 use serde_json::Value;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of, found_problem,
-    hide_the_first, image_form, image_form_up_to_the_file, logged_in_member, picture,
-    post_problem_as, press, read, stored_keys, until_a_statement_waits, upload, upload_in_pieces,
-    uploading,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of,
+    found_problem, hide_the_first, image_form, image_form_up_to_the_file, logged_in_member,
+    picture, post_problem_as, press, read, reassign_problems_to, stored_keys,
+    until_a_statement_waits, upload, upload_in_pieces, uploading, with_problem,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -39,16 +40,10 @@ const JPEG: &str = "sideways-with-gps.jpg";
 /// Ana, logged in, and the **Problem** numbered 1, titled [`TITLE`], posted by her an hour ago.
 async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
     let ana = logged_in_member(pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ($1, 'Desde marzo no hay luz.', $2, now() - interval '1 hour',
-                 now() - interval '1 hour')",
-    )
-    .bind(TITLE)
-    .bind(ana.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::hours(1));
+    with_problem(pool, &ana, problem).await;
     ana
 }
 
@@ -814,11 +809,7 @@ async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_rea
     let beto = logged_in_member(&pool, "Beto").await;
     let carla = logged_in_member(&pool, "Carla").await;
     block(&pool, "Carla").await;
-    sqlx::query("UPDATE problems SET posted_by = $1")
-        .bind(carla.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_problems_to(&pool, &carla).await;
     let body = image_form("La esquina", "foto.jpg", &picture(JPEG));
     let site = Site::new(&pool);
 

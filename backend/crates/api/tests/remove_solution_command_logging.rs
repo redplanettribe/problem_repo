@@ -18,7 +18,7 @@ use api::{
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member};
+use common::{Buffer, NewProblem, logged_in_member, with_problems};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_who_said_it(
@@ -26,9 +26,9 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let id = ana.member.id().as_uuid();
+    let problem = NewProblem::titled("Falta alumbrado").described("Desde marzo.");
+    with_problems(&pool, &ana, 2, &problem).await;
     for statement in [
-        "INSERT INTO problems (title, description, posted_by)
-         SELECT 'Falta alumbrado', 'Desde marzo.', $1 FROM generate_series(1, 2)",
         "INSERT INTO solutions (host, host_repository_id, path, name, description, where_to_use,
                                 posted_by, created_at, updated_at)
          SELECT 'github.com', n, 'minka-ec/mapa-basura', 'Mapita', 'Camiones de la zona.',

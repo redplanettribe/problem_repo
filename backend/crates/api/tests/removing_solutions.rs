@@ -19,10 +19,10 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, check_repository_as, date_record_of, hide_the_first,
-    let_solutions_age, logged_in_member, percent_encoded, post_solution_as, press,
+    LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, date_record_of,
+    hide_the_first, let_solutions_age, logged_in_member, percent_encoded, post_solution_as, press,
     press_from_another_site, read_as, remove_problem_as, remove_solution_as, say_addresses_as,
-    until_a_statement_waits,
+    until_a_statement_waits, with_problem,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -45,15 +45,10 @@ struct People {
 async fn joses_solution_of_anas_problem(pool: &PgPool) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     for title in TITLES {
-        sqlx::query(
-            "INSERT INTO problems (title, description, posted_by, created_at)
-             VALUES ($1, 'Así.', $2, now() - interval '9 days')",
-        )
-        .bind(title)
-        .bind(ana.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+        let problem = NewProblem::titled(title)
+            .described("Así.")
+            .posted_ago(Duration::days(9));
+        with_problem(pool, &ana, problem).await;
     }
     let jose = logged_in_member(pool, "José").await;
     let posted = propose(pool, &jose, 1, MAP).await;

@@ -16,7 +16,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, let_sessions_age, logged_in_member, read};
+use common::{LoggedIn, NewProblem, let_sessions_age, logged_in_member, read, with_problem};
 
 /// The key of the **Image** a row points at.
 const IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -62,18 +62,16 @@ async fn clean_up(pool: &PgPool, store: &MemoryStore) -> Result<(), api::CleanUp
 /// Stores the **Problem** numbered 1, posted by `poster` an hour ago, with the **Image** keyed
 /// [`IMAGE`].
 async fn problem_with_an_image(pool: &PgPool, poster: &LoggedIn) {
+    let problem = NewProblem::titled("Falta alumbrado en el parque")
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::hours(1));
+    let number = with_problem(pool, poster, problem).await;
     sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-             VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $2,
-                     now() - interval '1 hour', now() - interval '1 hour')
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problem",
+        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = $2",
     )
     .bind(IMAGE)
-    .bind(poster.member.id().as_uuid())
+    .bind(number)
     .execute(pool)
     .await
     .unwrap();

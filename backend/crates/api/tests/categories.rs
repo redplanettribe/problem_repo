@@ -10,7 +10,10 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{assert_sent_to, logged_in_member, post_problem_as, read};
+use common::{
+    NewProblem, assert_sent_to, logged_in_member, post_problem_as, read,
+    with_problem_under_no_category,
+};
 
 /// A Problem's text, which every post here adds its Categories to.
 const TEXT: &str = "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.";
@@ -140,10 +143,8 @@ async fn the_list_and_the_search_carry_each_problems_categories_and_the_public_p
     let ana = logged_in_member(&pool, "Ana").await;
     let body = format!("{TEXT}&category=seguridad&category=movilidad&tags=parque");
     post_problem_as(&pool, &ana, &body).await;
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Sin agua', 'Desde ayer.')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let sin_agua = NewProblem::titled("Sin agua").described("Desde ayer.");
+    with_problem_under_no_category(&pool, None, sin_agua).await;
 
     let list = read(&pool, "/api/v1/problems", None).await;
     let search = read(&pool, "/api/v1/problems/search?q=alumbrado", None).await;

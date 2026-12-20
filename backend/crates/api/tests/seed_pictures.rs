@@ -14,7 +14,9 @@ use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{Site, add_image_as, image_form, picture, read, seeded_vecina, stored_keys};
+use common::{
+    Site, add_image_as, delete_problem_row, image_form, picture, read, seeded_vecina, stored_keys,
+};
 
 /// Seeds the sample pictures into `site`, as `just seed` does after `dev.sql`.
 async fn seed(site: &Site) -> SeededPictures {
@@ -313,10 +315,7 @@ async fn a_sample_post_that_is_gone_or_full_and_an_avatar_already_chosen_leave_n
     pool: PgPool,
 ) {
     let site = Site::new(&pool);
-    sqlx::query("DELETE FROM problems WHERE number = 4")
-        .execute(&pool)
-        .await
-        .unwrap();
+    delete_problem_row(&pool, 4).await;
     sqlx::query("DELETE FROM solutions WHERE number = 2")
         .execute(&pool)
         .await

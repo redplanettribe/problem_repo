@@ -13,7 +13,7 @@ use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, read};
+use common::{Buffer, NewProblem, read, with_problem_by_nobody};
 
 /// The key of the **Image** whose objects the store never received.
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -21,16 +21,15 @@ const KEY: &str = "0123456789abcdef0123456789abcdef";
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_image_the_store_lacks_is_logged_with_its_key(pool: PgPool) {
     // A row whose objects are gone, as after a database restored from before they were deleted.
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    let number = with_problem_by_nobody(&pool, problem).await;
     sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description)
-             VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.')
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problem",
+        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = $2",
     )
     .bind(KEY)
+    .bind(number)
     .execute(&pool)
     .await
     .unwrap();

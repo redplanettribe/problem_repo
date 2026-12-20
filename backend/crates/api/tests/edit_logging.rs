@@ -14,7 +14,7 @@ use api::{LogFormat, subscriber};
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 
-use common::{Buffer, edit_problem_as, logged_in_member};
+use common::{Buffer, NewProblem, edit_problem_as, logged_in_member, with_problem};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -25,16 +25,10 @@ async fn an_edit_is_logged_with_the_member_and_the_number_and_never_the_text_bef
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(TITLE)
-    .bind(DESCRIPTION)
-    .bind(PLACE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described(DESCRIPTION)
+        .at_place(PLACE);
+    with_problem(&pool, &ana, problem).await;
     let buffer = Buffer::default();
     let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing an edit logs at any level holds text.

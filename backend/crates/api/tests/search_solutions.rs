@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{TestResponse, logged_in_member, percent_encoded, read};
+use common::{
+    NewProblem, TestResponse, logged_in_member, percent_encoded, read, with_problem_by_nobody,
+};
 
 /// A Solution as a test stores it; `days_ago` orders the Solutions by when they were posted.
 struct Stored<'a> {
@@ -212,13 +214,10 @@ async fn where_to_use_it_the_posters_username_and_a_problems_title_find_nothing(
         .posted_by(ana.member.id().as_uuid())
         .store(&pool)
         .await;
+    with_problem_by_nobody(&pool, NewProblem::titled("Madrugar por un cupo")).await;
     sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description) VALUES ('Madrugar por un cupo', '')
-             RETURNING id
-         )
-         INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-         SELECT solutions.id, problem.id, now() FROM solutions, problem",
+        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
+         SELECT solutions.id, problems.id, now() FROM solutions, problems",
     )
     .execute(&pool)
     .await

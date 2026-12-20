@@ -16,7 +16,7 @@ use axum::http::{Method, StatusCode};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
-use common::{Buffer, Site, logged_in_member, send};
+use common::{Buffer, NewProblem, Site, logged_in_member, send, with_problem};
 
 /// The key of the **Image** the test deletes.
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -24,17 +24,15 @@ const KEY: &str = "0123456789abcdef0123456789abcdef";
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_deletion_is_logged_and_so_is_each_object_a_failing_store_left(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    let number = with_problem(&pool, &ana, problem).await;
     sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description, posted_by)
-             VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $2)
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problem",
+        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = $2",
     )
     .bind(KEY)
-    .bind(ana.member.id().as_uuid())
+    .bind(number)
     .execute(&pool)
     .await
     .unwrap();

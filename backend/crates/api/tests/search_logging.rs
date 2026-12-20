@@ -18,7 +18,9 @@ use axum::http::{Method, StatusCode};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use common::{Buffer, NODE_PEER, Site, TestResponse, from_the_site};
+use common::{
+    Buffer, NODE_PEER, NewProblem, Site, TestResponse, from_the_site, with_problem_by_nobody,
+};
 
 /// Searches `query`, a query string, on the site whose database is `pool`.
 async fn search(pool: &PgPool, query: &str) -> TestResponse {
@@ -33,10 +35,7 @@ async fn search(pool: &PgPool, query: &str) -> TestResponse {
 async fn a_search_logs_how_many_it_matched_and_whether_it_fell_back_and_never_its_words(
     pool: PgPool,
 ) {
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Vidrio roto en la plaza', '')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_problem_by_nobody(&pool, NewProblem::titled("Vidrio roto en la plaza")).await;
     // A closed port: a search on it fails in the database.
     let unreachable = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(500))

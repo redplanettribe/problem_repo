@@ -22,9 +22,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
     from_the_site, leave_the_site_as, logged_in_member, picture, read, send, set_avatar_as,
-    stored_keys, upload, upload_in_pieces, uploading,
+    stored_keys, upload, upload_in_pieces, uploading, with_problem,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -519,14 +519,9 @@ async fn an_avatar_counts_toward_the_sites_caps_and_the_one_that_fills_one_tells
 async fn avatar_changes_fill_the_sites_cap_for_images_too(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     uploads_by_members_who_left(&pool, "avatar", 99).await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     let site = Site::new(&pool);
     set(&site, &ana, "small.webp").await;
 

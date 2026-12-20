@@ -14,22 +14,20 @@ use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, Site, leave_the_site_as, logged_in_member, post_problem_as, press_from, read,
+    LoggedIn, NewProblem, Site, leave_the_site_as, logged_in_member, post_problem_as, press_from,
+    read, with_problem, with_problem_by_nobody,
 };
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
 async fn three_problems(pool: &PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at)
-         SELECT 'Problema ' || n, '', now() - (4 - n) * interval '1 day'
-         FROM generate_series(1, 3) AS n",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+    for n in 1..=3 {
+        let problem =
+            NewProblem::titled(&format!("Problema {n}")).posted_ago(Duration::days(4 - n));
+        with_problem_by_nobody(pool, problem).await;
+    }
 }
 
 /// What `backend problem hide --number <number> --reason <reason> [--note <note>]` runs.
@@ -394,14 +392,10 @@ async fn hiding_says_whether_a_note_was_recorded_for_the_log(pool: PgPool) {
 /// Stores the **Problem** numbered 1, **posted by** `poster`, and hides it for personal data
 /// with a note.
 async fn a_hidden_problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by)
-         VALUES ('Sin agua en el barrio', 'Desde el lunes.', 'Quito', $1)",
-    )
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled("Sin agua en el barrio")
+        .described("Desde el lunes.")
+        .at_place("Quito");
+    with_problem(pool, poster, problem).await;
     hide(pool, "1", "personal-data", Some("Names a neighbour"))
         .await
         .unwrap();

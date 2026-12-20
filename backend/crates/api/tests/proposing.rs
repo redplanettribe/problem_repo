@@ -18,8 +18,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, check_repository_as, empty_store, hide_the_first,
-    let_repository_checks_age, logged_in_member, percent_encoded, press, read, send,
+    LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, empty_store,
+    hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press, read,
+    reassign_problem_to, send, with_problem,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -38,24 +39,10 @@ const NOT_ASKED: &str = "https://github.com/minka-ec/limite-agotado";
 /// José, logged in, and the **Problem** numbered 1, posted by Ana.
 async fn jose_and_anas_problem(pool: &PgPool) -> LoggedIn {
     let ana = logged_in_member(pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(pool, &ana, problem).await;
     logged_in_member(pool, "José").await
-}
-
-/// Makes `member` the one the **Problem** numbered 1 was posted by.
-async fn give_the_problem_to(pool: &PgPool, member: &LoggedIn) {
-    sqlx::query("UPDATE problems SET posted_by = $1 WHERE number = 1")
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// `member` gives `repository` in the block on the page of the **Problem** numbered 1.
@@ -146,7 +133,7 @@ async fn a_public_repository_leads_to_step_two_and_keeps_one_check_for_the_membe
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_may_check_a_repository_for_a_problem_they_posted(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    give_the_problem_to(&pool, &jose).await;
+    reassign_problem_to(&pool, 1, &jose).await;
 
     let response = check(&pool, &jose, PUBLIC).await;
 
@@ -245,7 +232,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_nobody_can_see_is_not_found_and_no_host_is_asked(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    give_the_problem_to(&pool, &jose).await;
+    reassign_problem_to(&pool, 1, &jose).await;
     let body = format!("repository={}", percent_encoded(PUBLIC));
     let asked_for = |number: &str| format!("/api/v1/problems/{number}/solutions/check");
 

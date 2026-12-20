@@ -14,19 +14,23 @@ use api::{
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
-use common::{LoggedIn, hide_the_first, logged_in_member, read_as, send};
+use common::{
+    LoggedIn, NewProblem, hide_the_first, logged_in_member, read_as, send, with_problem,
+    with_problems,
+};
+
+/// The **Problem** each poster posts, long ago.
+fn sin_luz() -> NewProblem {
+    NewProblem::titled("Sin luz")
+        .described("Así.")
+        .posted_ago(Duration::days(9))
+}
 
 /// `poster` posts the next **Problem**, long ago.
 async fn posts_a_problem(pool: &PgPool, poster: &LoggedIn) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at)
-         VALUES ('Sin luz', 'Así.', $1, now() - interval '9 days')",
-    )
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    with_problem(pool, poster, sin_luz()).await;
 }
 
 /// `poster` posts the next **Solution**, named `name`, with no licence.
@@ -221,8 +225,8 @@ async fn a_removed_solution_is_in_nobodys_list_and_no_count(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_list_counts_the_members_problems_as_their_own_list_does(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    posts_a_problem(&pool, &ana).await;
-    posts_a_problem(&pool, &ana).await;
+    // Two of them: a Member cannot post the same Problem twice.
+    with_problems(&pool, &ana, 2, &sin_luz()).await;
     hide_the_first(&pool).await;
 
     for (reader, count) in [(None, 1), (Some(&ana), 2)] {

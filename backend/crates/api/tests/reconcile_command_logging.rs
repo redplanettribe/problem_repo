@@ -14,7 +14,7 @@ use api::{LogFormat, MemoryStore, StoreAdapter, reconcile_images, subscriber};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member};
+use common::{Buffer, NewProblem, logged_in_member, with_problem};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -29,15 +29,8 @@ const AVATAR_KEY: &str = "fedcba9876543210fedcba9876543210";
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ($1, 'Desde marzo no hay luz.', $2)",
-    )
-    .bind(TITLE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE).described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     sqlx::query(
         "INSERT INTO problem_images (key, problem_id, width, height, added_at)
          SELECT $1, id, 1600, 1200, now() FROM problems",

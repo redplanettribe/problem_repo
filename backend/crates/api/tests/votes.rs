@@ -22,9 +22,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, leave_the_site_as,
-    let_blocks_lapse_in, logged_in_member, press, press_from_another_site, vote_as,
-    withdraw_vote_as,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, from_the_site,
+    leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
+    vote_as, with_problem, withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -36,15 +36,10 @@ const ITS_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
 /// Stores the **Problem** numbered 1, titled [`TITLE`], posted by `poster`, last changed a day
 /// ago.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ($1, 'Desde marzo no hay luz.', $2, now() - interval '1 day', now() - interval '1 day')",
-    )
-    .bind(TITLE)
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::days(1));
+    with_problem(pool, poster, problem).await;
 }
 
 async fn hide_the_problem(pool: &PgPool) {
@@ -292,10 +287,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_not
         .unwrap();
 
     let withdrawn = withdraw_vote_as(&pool, &jose, 1, "").await;
-    sqlx::query("DELETE FROM votes")
-        .execute(&pool)
-        .await
-        .unwrap();
+    without_vote(&pool, &jose, 1).await;
     let cast = vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&withdrawn, "/privacidad/aceptar");
@@ -417,20 +409,16 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 // Reading **Votes**: the count and whether the **Member** asking holds one, in the read of one
 // **Problem** and in the list, and the list ordered by **Votes**.
 
-/// Stores `count` more **Problems** posted by `poster`, titled `Problema <number>`, the newest
-/// last, a day apart and all older than a day.
-async fn problems_posted_by(pool: &PgPool, poster: &LoggedIn, count: i32) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         SELECT 'Problema', '', $1, now() - ($2 + 2 - n) * interval '1 day',
-                now() - ($2 + 2 - n) * interval '1 day'
-         FROM generate_series(1, $2) AS n",
-    )
-    .bind(poster.member.id().as_uuid())
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Stores `count` more **Problems** posted by `poster`, titled `Problema`, the newest last, a
+/// day apart and all older than a day, each described apart, as one Member cannot post the same
+/// Problem twice.
+async fn problems_posted_by(pool: &PgPool, poster: &LoggedIn, count: i64) {
+    for n in 1..=count {
+        let problem = NewProblem::titled("Problema")
+            .described(&format!("Lo cuenta un vecino. ({n})"))
+            .posted_ago(Duration::days(count + 2 - n));
+        with_problem(pool, poster, problem).await;
+    }
 }
 
 /// `member` casts a **Vote** on the **Problem** numbered `number`, from its page.

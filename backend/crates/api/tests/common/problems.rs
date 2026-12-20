@@ -13,7 +13,7 @@ use domain::problems::{
     CapsInForce, CategoryChoice, NewTagCap, OTHER_CATEGORY, PostingCaps, Problem, Tag, Tags,
 };
 use serde_json::Value;
-use sqlx::{PgConnection, PgPool, Postgres, QueryBuilder};
+use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, QueryBuilder};
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
@@ -425,6 +425,26 @@ pub async fn leave_problems_posted_by_nobody(pool: &PgPool) {
         .unwrap();
 }
 
+/// Leaves every **Problem** never edited, its edit mark cleared, whatever was done to it since
+/// it was posted.
+pub async fn leave_problems_never_edited(pool: &PgPool) {
+    sqlx::query("UPDATE problems SET edited_at = NULL")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Deletes the row of the **Problem** numbered `number` on `executor`, a pool or a
+/// transaction, and nothing else: what a removal deletes, without the record it leaves, as in a
+/// database the record never reached. A test that needs the record writes it itself.
+pub async fn delete_problem_row(executor: impl PgExecutor<'_>, number: i64) {
+    sqlx::query("DELETE FROM problems WHERE number = $1")
+        .bind(number)
+        .execute(executor)
+        .await
+        .unwrap();
+}
+
 /// Casts a **Vote** by `voter` on the **Problem** numbered `number` just now, through the
 /// adapter a **Member's** pill casts with. A **Hidden** Problem takes none, and fails the test.
 pub async fn with_vote(pool: &PgPool, voter: &LoggedIn, number: i64) {
@@ -436,6 +456,15 @@ pub async fn with_vote(pool: &PgPool, voter: &LoggedIn, number: i64) {
         matches!(voting, Voting::Done(_)),
         "the Vote on {number} was not cast: {voting:?}"
     );
+}
+
+/// Deletes the **Vote** of `voter` on the **Problem** numbered `number`, through the adapter a
+/// **Member's** withdraw goes through, without the Member asking.
+pub async fn without_vote(pool: &PgPool, voter: &LoggedIn, number: i64) {
+    PgVoteRepository::new(pool)
+        .withdraw(number, voter.member.id())
+        .await
+        .unwrap();
 }
 
 /// Logs `count` **Tags** created by `member` `ago` before now, as earlier forms would have: a
@@ -451,4 +480,16 @@ pub async fn with_tags_created(pool: &PgPool, member: &LoggedIn, count: i32, ago
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// Stores the **Tag** spelled `display`, folded as `folded`, carried by no **Problem**, as a
+/// release rolled back to leaves one: a Problem's removal deletes its links and not the row.
+pub async fn with_tag_no_problem_carries(pool: &PgPool, folded: &str, display: &str) {
+    sqlx::query("INSERT INTO tags (id, folded, display) VALUES ($1, $2, $3)")
+        .bind(Uuid::now_v7())
+        .bind(folded)
+        .bind(display)
+        .execute(pool)
+        .await
+        .unwrap();
 }

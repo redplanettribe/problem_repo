@@ -18,9 +18,9 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, let_problem_edits_age,
+    LoggedIn, NewProblem, assert_sent_to, edit_problem_as, hide_the_first, let_problem_edits_age,
     logged_in_member, post_problem_as, press, press_from_another_site, problem_edited_at, read,
-    vote_as,
+    vote_as, with_problem, with_problem_by_nobody, with_problem_under_no_category,
 };
 
 /// The title of the **Problem** each test edits, numbered 1.
@@ -51,21 +51,19 @@ const RETITLED_SAVED: &str = "/problemas/1-baches-en-la-calle-larga?aviso=editad
 /// Stores the next **Problem**, titled `title` with [`DESCRIPTION`] and [`PLACE`], filed under
 /// `salud`, posted by `poster` (nobody when `None`) an hour ago.
 async fn problem_titled(pool: &PgPool, poster: Option<&LoggedIn>, title: &str) {
-    sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description, place, posted_by, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, now() - interval '1 hour', now() - interval '1 hour')
-             RETURNING id)
-         INSERT INTO problem_categories (problem_id, category_slug)
-         SELECT id, 'salud' FROM problem",
-    )
-    .bind(title)
-    .bind(DESCRIPTION)
-    .bind(PLACE)
-    .bind(poster.map(|poster| poster.member.id().as_uuid()))
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem = the_problem_titled(title).under(&["salud"]);
+    match poster {
+        Some(poster) => with_problem(pool, poster, problem).await,
+        None => with_problem_by_nobody(pool, problem).await,
+    };
+}
+
+/// The **Problem** titled `title` with [`DESCRIPTION`] and [`PLACE`], posted an hour ago.
+fn the_problem_titled(title: &str) -> NewProblem {
+    NewProblem::titled(title)
+        .described(DESCRIPTION)
+        .at_place(PLACE)
+        .posted_ago(Duration::hours(1))
 }
 
 /// Ana, logged in, and the **Problem** numbered 1, titled [`TITLE`], posted by her an hour ago.
@@ -358,11 +356,8 @@ async fn tag_rows(pool: &PgPool) -> i64 {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_from_before_categories_reads_with_none_and_its_edit_waits_for_one(pool: PgPool) {
-    let ana = ana_and_her_problem(&pool).await;
-    sqlx::query("DELETE FROM problem_categories")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let ana = logged_in_member(&pool, "Ana").await;
+    with_problem_under_no_category(&pool, Some(&ana), the_problem_titled(TITLE)).await;
     let before = stored(&pool).await;
 
     assert_eq!(filed(&pool, &ana).await, (json!([]), json!([])));

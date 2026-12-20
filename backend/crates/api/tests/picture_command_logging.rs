@@ -16,7 +16,7 @@ use api::{
 };
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member};
+use common::{Buffer, NewProblem, logged_in_member, with_problem};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -32,13 +32,12 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, $2, $3)")
-        .bind(TITLE)
-        .bind(DESCRIPTION)
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_problem(
+        &pool,
+        &ana,
+        NewProblem::titled(TITLE).described(DESCRIPTION),
+    )
+    .await;
     sqlx::query(
         "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
          SELECT $1, id, $2, 1600, 1200, now() FROM problems",

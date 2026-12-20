@@ -16,20 +16,22 @@ use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
-use uuid::Uuid;
 
 use common::{
-    LoggedIn, TestResponse, date_problem_titled, edit_problem_as, logged_in_member,
-    percent_encoded, post_problem_as, read, seeded_vecina,
+    LoggedIn, NewProblem, TestResponse, date_problem_titled, edit_problem_as, logged_in_member,
+    percent_encoded, post_problem_as, read, seeded_vecina, with_problem, with_problem_by_nobody,
+    with_vote,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
+/// Filed under the catch-all Category, as posting files one, and described as
+/// [`NewProblem::titled`] describes it unless `described` says otherwise.
 struct Stored<'a> {
     title: &'a str,
     place: Option<&'a str>,
-    description: &'a str,
-    days_ago: i32,
-    posted_by: Option<Uuid>,
+    description: Option<&'a str>,
+    days_ago: i64,
+    posted_by: Option<&'a LoggedIn>,
 }
 
 impl<'a> Stored<'a> {
@@ -37,7 +39,7 @@ impl<'a> Stored<'a> {
         Self {
             title,
             place: None,
-            description: "",
+            description: None,
             days_ago: 0,
             posted_by: None,
         }
@@ -52,36 +54,34 @@ impl<'a> Stored<'a> {
 
     fn described(self, description: &'a str) -> Self {
         Self {
-            description,
+            description: Some(description),
             ..self
         }
     }
 
-    fn posted_days_ago(self, days_ago: i32) -> Self {
+    fn posted_days_ago(self, days_ago: i64) -> Self {
         Self { days_ago, ..self }
     }
 
-    fn posted_by(self, member: Uuid) -> Self {
+    fn posted_by(self, member: &'a LoggedIn) -> Self {
         Self {
             posted_by: Some(member),
             ..self
         }
     }
 
-    /// Stores it, numbered after those stored before it.
+    /// Stores it, numbered after those stored before it: posted by its Member, or by nobody.
     async fn store(self, pool: &PgPool) {
-        sqlx::query(
-            "INSERT INTO problems (title, place, description, posted_by, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, now() - $5 * interval '1 day', now() - $5 * interval '1 day')",
-        )
-        .bind(self.title)
-        .bind(self.place)
-        .bind(self.description)
-        .bind(self.posted_by)
-        .bind(self.days_ago)
-        .execute(pool)
-        .await
-        .unwrap();
+        let mut problem = NewProblem::titled(self.title)
+            .at(self.place)
+            .posted_ago(Duration::days(self.days_ago));
+        if let Some(description) = self.description {
+            problem = problem.described(description);
+        }
+        match self.posted_by {
+            Some(poster) => with_problem(pool, poster, problem).await,
+            None => with_problem_by_nobody(pool, problem).await,
+        };
     }
 }
 
@@ -176,7 +176,7 @@ async fn a_word_of_the_description_finds_the_problem(pool: PgPool) {
 async fn a_word_of_the_posters_username_does_not_find_the_problem(pool: PgPool) {
     let gaviota = logged_in_member(&pool, "Gaviota").await;
     Stored::titled("Baches en la calle")
-        .posted_by(gaviota.member.id().as_uuid())
+        .posted_by(&gaviota)
         .store(&pool)
         .await;
 
@@ -361,15 +361,13 @@ async fn equal_matches_are_newest_first(pool: PgPool) {
 /// Stores 25 Problems that hold `vidrio`, `Vidrio 1` the oldest and `Vidrio 25` the newest, and
 /// one that does not.
 async fn twenty_five_with_vidrio(pool: &PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Vidrio ' || n, '', now() - (30 - n) * interval '1 day',
-                now() - (30 - n) * interval '1 day'
-         FROM generate_series(1, 25) AS n",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+    for n in 1..=25 {
+        let title = format!("Vidrio {n}");
+        Stored::titled(&title)
+            .posted_days_ago(30 - n)
+            .store(pool)
+            .await;
+    }
     Stored::titled("Baches en la calle").store(pool).await;
 }
 
@@ -463,7 +461,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     Stored::titled("Vidrio roto en la plaza")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::titled("Vidrio roto en el parque")
@@ -510,7 +508,7 @@ async fn an_edited_problem_is_found_by_its_new_title_and_not_by_its_old(pool: Pg
     let ana = logged_in_member(&pool, "Ana").await;
     Stored::titled("Falta alumbrado en el parque")
         .described("Desde marzo no hay luz.")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     let edited = edit_problem_as(
@@ -533,21 +531,14 @@ async fn voted_by_me_follows_the_session_and_nothing_else_does(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     Stored::titled("Vidrio roto en la plaza")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::titled("Vidrio roto en el parque")
         .posted_days_ago(1)
         .store(&pool)
         .await;
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $1, now() FROM problems WHERE number = 2",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_vote(&pool, &ana, 2).await;
 
     let logged_out = search(&pool, "vidrio").await;
     let as_ana = search_as(&pool, "vidrio", Some(&ana.cookie)).await;
@@ -774,15 +765,13 @@ async fn filler_words_are_similar_to_nothing(pool: PgPool) {
 async fn at_most_twenty_similar_problems_come_back_on_one_page_whatever_page_and_per_page_say(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Semáforo ' || n, '', now() - (30 - n) * interval '1 day',
-                now() - (30 - n) * interval '1 day'
-         FROM generate_series(1, 25) AS n",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    for n in 1..=25 {
+        let title = format!("Semáforo {n}");
+        Stored::titled(&title)
+            .posted_days_ago(30 - n)
+            .store(&pool)
+            .await;
+    }
     let newest: Vec<String> = (6..=25).rev().map(|n| format!("Semáforo {n}")).collect();
 
     for query in ["", "&page=2", "&perPage=5", "&page=3&perPage=100"] {
@@ -805,7 +794,7 @@ async fn at_most_twenty_similar_problems_come_back_on_one_page_whatever_page_and
 async fn a_hidden_problem_is_similar_to_nothing_for_its_poster_either(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     Stored::titled("Semáforo dañado en la esquina")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::titled("Semáforo apagado").store(&pool).await;

@@ -18,10 +18,11 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, check_repository_as, date_logged_statements,
-    empty_store, end_first_day_of, hide_the_first, leave_the_site_as, let_logged_statements_age,
-    let_statements_age, logged_in_member, percent_encoded, post_solution_as, press, read,
-    say_addresses_as, send, until_a_statement_waits, withdraw_addresses_as,
+    LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as,
+    date_logged_statements, empty_store, end_first_day_of, hide_the_first, leave_the_site_as,
+    let_logged_statements_age, let_statements_age, logged_in_member, percent_encoded,
+    post_solution_as, press, read, say_addresses_as, send, until_a_statement_waits, with_problem,
+    with_problem_by_nobody, withdraw_addresses_as,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -42,12 +43,7 @@ struct People {
 async fn a_solution_of_the_second_problem(pool: &PgPool) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     for title in ["Falta alumbrado en el parque", "No pasa el bus"] {
-        sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Así.', $2)")
-            .bind(title)
-            .bind(ana.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
     sqlx::query(
         "INSERT INTO solutions (host, host_repository_id, path, licence, name, description,
@@ -517,11 +513,7 @@ async fn posting_a_solution_logs_no_statement_and_no_posting_cap_stops_one(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_statements_at_once_do_not_both_take_a_members_last_place(pool: PgPool) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO problems (title, description) VALUES ('Otro', 'Así.')",
-    )
-    .await;
+    with_problem_by_nobody(&pool, NewProblem::titled("Otro").described("Así.")).await;
     // Held as a statement holds it, so both arrive before either is judged.
     let mut held = pool.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM members WHERE id = $1 FOR NO KEY UPDATE")

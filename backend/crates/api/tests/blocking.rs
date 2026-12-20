@@ -23,8 +23,8 @@ use sqlx::postgres::PgQueryResult;
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, Site, TestResponse, leave_the_site_as, let_block_of_lapse_in, logged_in_member,
-    press, press_from, read,
+    LoggedIn, NewProblem, Site, TestResponse, leave_the_site_as, let_block_of_lapse_in,
+    logged_in_member, press, press_from, read, with_problem, with_problem_by_nobody,
 };
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
@@ -328,10 +328,7 @@ async fn a_blocked_member_is_sent_login_codes_and_logs_in(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn blocking_ends_no_session_and_the_member_reads_as_before(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Falta alumbrado', '')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_problem_by_nobody(&pool, NewProblem::titled("Falta alumbrado")).await;
     let me_before = read(&pool, "/api/v1/me", Some(&jose.cookie)).await;
 
     block(&pool, "jose", "spam", None).await.unwrap();
@@ -381,10 +378,7 @@ async fn a_blocked_member_accepts_a_changed_privacy_notice(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_sends_a_report(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Falta alumbrado', '')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_problem_by_nobody(&pool, NewProblem::titled("Falta alumbrado")).await;
     block(&pool, "jose", "spam", None).await.unwrap();
 
     let reported = press_from(
@@ -492,15 +486,7 @@ async fn a_login_is_blocked_until_a_date_exactly_when_it_is_blocked_for_a_reason
 
 /// Stores a **Problem** titled `title`, **posted by** `poster`, and answers its number.
 async fn posted_by(pool: &PgPool, poster: &LoggedIn, title: &str) -> i64 {
-    sqlx::query_scalar(
-        "INSERT INTO problems (title, description, posted_by) VALUES ($1, '', $2)
-         RETURNING number",
-    )
-    .bind(title)
-    .bind(poster.member.id().as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    with_problem(pool, poster, NewProblem::titled(title)).await
 }
 
 /// What each **Problem** records of a hide, by its number: when, why and the note.

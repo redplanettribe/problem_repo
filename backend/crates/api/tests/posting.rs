@@ -17,9 +17,9 @@ use uuid::Uuid;
 
 use api::EmailToOperator;
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, end_first_day_of, from_the_site,
-    let_problems_age, logged_in_member, post_problem_as, press, press_from_another_site, pressing,
-    read,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, end_first_day_of,
+    from_the_site, let_problems_age, logged_in_member, post_problem_as, press,
+    press_from_another_site, pressing, read, with_problems_by_nobody,
 };
 
 const POST: &str = "/api/v1/problems";
@@ -432,19 +432,13 @@ async fn a_hidden_problem_still_counts_toward_its_posters_caps(pool: PgPool) {
     assert_eq!(problem_count(&pool).await, 2);
 }
 
-/// Stores `count` Problems posted by nobody `ago` (Postgres syntax), as other Members' posts
-/// the site-wide caps count.
-async fn posted_across_the_site(pool: &PgPool, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Otro ' || n, 'Otro.', now() - $2::interval, now() - $2::interval
-         FROM generate_series(1, $1) AS n",
-    )
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Stores `count` Problems posted by nobody `ago`, as other Members' posts the site-wide caps
+/// count.
+async fn posted_across_the_site(pool: &PgPool, count: usize, ago: Duration) {
+    let another = NewProblem::titled("Otro")
+        .described("Otro.")
+        .posted_ago(ago);
+    with_problems_by_nobody(pool, count, &another).await;
 }
 
 /// The email that tells the Operator the Problem numbered `number` filled the site's hourly
@@ -472,7 +466,7 @@ async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_postin
 ) {
     let jose = logged_in_member(&pool, "José").await;
     let ana = logged_in_member(&pool, "ana").await;
-    posted_across_the_site(&pool, 59, "30 minutes").await;
+    posted_across_the_site(&pool, 59, Duration::minutes(30)).await;
     let site = Site::new(&pool);
 
     let sixtieth = post_problem_as(&site, &jose, STREETLIGHTS).await;
@@ -491,7 +485,7 @@ async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_postin
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_sites_daily_cap_closes_posting_until_the_oldest_problem_leaves_the_day(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 200, "3 hours").await;
+    posted_across_the_site(&pool, 200, Duration::hours(3)).await;
     let site = Site::new(&pool);
 
     let response = post_problem_as(&site, &jose, STREETLIGHTS).await;
@@ -504,7 +498,7 @@ async fn the_sites_daily_cap_closes_posting_until_the_oldest_problem_leaves_the_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 59, "30 minutes").await;
+    posted_across_the_site(&pool, 59, Duration::minutes(30)).await;
     let site = Site::new(&pool);
     site.emails.refuse_emails_to_operator();
 
@@ -594,7 +588,7 @@ async fn the_forms_read_answers_the_daily_cap_with_its_wait(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_sites_cap_over_the_members_own(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 59, "30 minutes").await;
+    posted_across_the_site(&pool, 59, Duration::minutes(30)).await;
     post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     let response = posting_state_of(&pool, &jose).await;
@@ -606,7 +600,7 @@ async fn the_forms_read_answers_the_sites_cap_over_the_members_own(pool: PgPool)
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 200, "3 hours").await;
+    posted_across_the_site(&pool, 200, Duration::hours(3)).await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -616,7 +610,7 @@ async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_block_over_the_sites_cap(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 200, "3 hours").await;
+    posted_across_the_site(&pool, 200, Duration::hours(3)).await;
     let block = MemberToBlock::read("jose", "other", None).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await

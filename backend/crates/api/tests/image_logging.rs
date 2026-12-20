@@ -14,7 +14,9 @@ use axum::http::StatusCode;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{Buffer, Site, add_image_as, image_form, logged_in_member, picture};
+use common::{
+    Buffer, NewProblem, Site, add_image_as, image_form, logged_in_member, picture, with_problem,
+};
 
 /// A file name that names a person, as a phone's may.
 const FILE_NAME: &str = "IMG_ana-maria-perez-en-su-casa.jpg";
@@ -27,14 +29,9 @@ async fn an_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_never_it
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     let buffer = Buffer::default();
     let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing an upload logs at any level holds them.

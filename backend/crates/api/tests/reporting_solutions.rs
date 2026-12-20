@@ -17,8 +17,9 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, let_reports_age,
-    logged_in_member, press_from, press_from_another_site, reports_for_reason_received_at,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, from_the_site,
+    let_reports_age, logged_in_member, press_from, press_from_another_site,
+    reports_for_reason_received_at, with_problems,
 };
 
 /// The visitor's address, as Cloudflare names it to Node, and somebody else's.
@@ -35,20 +36,23 @@ const SPAM: &str = "reason=spam&text=Es+publicidad+de+una+tienda.&reply_address=
 /// José, who posted three **Problems** and three **Solutions**, each kind numbered from 1.
 async fn joses_posts(pool: &PgPool) -> LoggedIn {
     let jose = logged_in_member(pool, "José").await;
-    for statement in [
-        "INSERT INTO problems (title, description, posted_by)
-         SELECT 'Falta alumbrado en el parque', '', $1 FROM generate_series(1, 3)",
+    with_problems(
+        pool,
+        &jose,
+        3,
+        &NewProblem::titled("Falta alumbrado en el parque"),
+    )
+    .await;
+    sqlx::query(
         "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
                                 created_at, updated_at)
          SELECT 'github.com', i, 'minka-ec/mapa-' || i, 'Mapa de la basura', '', $1, now(), now()
          FROM generate_series(1, 3) AS i",
-    ] {
-        sqlx::query(statement)
-            .bind(jose.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
-    }
+    )
+    .bind(jose.member.id().as_uuid())
+    .execute(pool)
+    .await
+    .unwrap();
     jose
 }
 

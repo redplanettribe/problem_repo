@@ -23,8 +23,10 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, assert_sent_to, date_record_of, end_first_day_of, let_problems_age, let_records_age,
-    logged_in_member, post_problem_as, press, press_from_another_site, read, remove_problem_as,
+    LoggedIn, NewProblem, assert_sent_to, date_record_of, end_first_day_of, let_problems_age,
+    let_records_age, logged_in_member, post_problem_as, press, press_from_another_site, read,
+    remove_problem_as, with_problem, with_problem_by_nobody, with_problems,
+    with_problems_by_nobody, with_vote,
 };
 
 /// The title of the **Problem** each test removes, numbered 1.
@@ -39,41 +41,28 @@ const PLACE: &str = "Parque de Chillogallo";
 /// Where the browser is sent once the **Problem** is removed.
 const REMOVED: &str = "/?aviso=problema-eliminado";
 
-/// Stores the next **Problem**, titled [`TITLE`], posted by `poster` (nobody when `None`)
-/// `age` ago (Postgres syntax, such as `1 hour`).
-async fn problem_posted_by(pool: &PgPool, poster: Option<&LoggedIn>, age: &str) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, now() - $5::interval, now() - $5::interval)",
-    )
-    .bind(TITLE)
-    .bind(DESCRIPTION)
-    .bind(PLACE)
-    .bind(poster.map(|poster| poster.member.id().as_uuid()))
-    .bind(age)
-    .execute(pool)
-    .await
-    .unwrap();
+/// The **Problem** titled [`TITLE`], with [`DESCRIPTION`] and [`PLACE`], posted `age` ago.
+fn the_problem(age: Duration) -> NewProblem {
+    NewProblem::titled(TITLE)
+        .described(DESCRIPTION)
+        .at_place(PLACE)
+        .posted_ago(age)
+}
+
+/// Stores the next **Problem**, [`the_problem`] posted by `poster` (nobody when `None`) `age`
+/// ago.
+async fn problem_posted_by(pool: &PgPool, poster: Option<&LoggedIn>, age: Duration) {
+    match poster {
+        Some(poster) => with_problem(pool, poster, the_problem(age)).await,
+        None => with_problem_by_nobody(pool, the_problem(age)).await,
+    };
 }
 
 /// Ana, logged in, and the **Problem** numbered 1, posted by her an hour ago.
 async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
     let ana = logged_in_member(pool, "Ana").await;
-    problem_posted_by(pool, Some(&ana), "1 hour").await;
+    problem_posted_by(pool, Some(&ana), Duration::hours(1)).await;
     ana
-}
-
-/// A **Vote** by `voter` on the **Problem** numbered `number`.
-async fn vote(pool: &PgPool, voter: &LoggedIn, number: i64) {
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $2, now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .bind(voter.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 /// A **Report** about the **Problem** numbered `number`, quoting it.
@@ -173,8 +162,8 @@ async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_cou
 ) {
     let ana = ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    problem_posted_by(&pool, Some(&jose), "2 hours").await;
-    vote(&pool, &jose, 1).await;
+    problem_posted_by(&pool, Some(&jose), Duration::hours(2)).await;
+    with_vote(&pool, &jose, 1).await;
 
     remove_problem_as(&pool, &ana, 1).await;
 
@@ -210,10 +199,10 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
 ) {
     let ana = ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    problem_posted_by(&pool, Some(&jose), "2 hours").await;
-    vote(&pool, &jose, 1).await;
-    vote(&pool, &ana, 1).await;
-    vote(&pool, &jose, 2).await;
+    problem_posted_by(&pool, Some(&jose), Duration::hours(2)).await;
+    with_vote(&pool, &jose, 1).await;
+    with_vote(&pool, &ana, 1).await;
+    with_vote(&pool, &jose, 2).await;
     report(&pool, 1).await;
     report(&pool, 2).await;
 
@@ -313,7 +302,7 @@ async fn a_problem_posted_more_than_a_day_before_its_removal_is_recorded_with_no
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, Some(&ana), "25 hours").await;
+    problem_posted_by(&pool, Some(&ana), Duration::hours(25)).await;
 
     let response = remove_problem_as(&pool, &ana, 1).await;
 
@@ -339,7 +328,7 @@ async fn a_second_press_once_the_record_forgot_the_poster_is_sent_to_the_bare_ad
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, Some(&ana), "25 hours").await;
+    problem_posted_by(&pool, Some(&ana), Duration::hours(25)).await;
     remove_problem_as(&pool, &ana, 1).await;
 
     let again = remove_problem_as(&pool, &ana, 1).await;
@@ -404,7 +393,7 @@ async fn the_poster_removes_a_hidden_problem_and_the_record_keeps_the_hide_but_n
 async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    vote(&pool, &jose, 1).await;
+    with_vote(&pool, &jose, 1).await;
 
     let response = remove_problem_as(&pool, &jose, 1).await;
 
@@ -414,7 +403,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
-    problem_posted_by(&pool, None, "1 hour").await;
+    problem_posted_by(&pool, None, Duration::hours(1)).await;
     let jose = logged_in_member(&pool, "José").await;
 
     let response = remove_problem_as(&pool, &jose, 1).await;
@@ -569,15 +558,10 @@ async fn five_problems_posted_and_removed_in_a_day_still_hold_the_daily_cap(pool
 async fn a_removed_problem_still_counts_toward_the_sites_cap(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Otro ' || n, 'Otro.', now() - interval '30 minutes',
-                now() - interval '30 minutes'
-         FROM generate_series(1, 59) AS n",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let another = NewProblem::titled("Otro")
+        .described("Otro.")
+        .posted_ago(Duration::minutes(30));
+    with_problems_by_nobody(&pool, 59, &another).await;
     // The site's 60th Problem this hour, which Ana removes.
     posts_and_removes(&pool, &ana, 60).await;
 
@@ -626,8 +610,8 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, Some(&ana), "1 hour").await;
-    problem_posted_by(&pool, Some(&ana), "1 hour").await;
+    // Two copies, since Ana cannot post the same Problem twice.
+    with_problems(&pool, &ana, 2, &the_problem(Duration::hours(1))).await;
     for number in [1, 2] {
         remove_problem_as(&pool, &ana, number).await;
     }
@@ -671,8 +655,8 @@ async fn maintainer_removes(
 async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    vote(&pool, &jose, 1).await;
-    vote(&pool, &ana, 1).await;
+    with_vote(&pool, &jose, 1).await;
+    with_vote(&pool, &ana, 1).await;
     report(&pool, 1).await;
 
     let removed = maintainer_removes(&pool, "1", "offensive-or-illegal").await;
@@ -715,7 +699,7 @@ async fn a_maintainer_removes_a_hidden_problem_and_the_record_keeps_the_hide_and
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_maintainer_removes_a_problem_posted_by_nobody(pool: PgPool) {
-    problem_posted_by(&pool, None, "3 days").await;
+    problem_posted_by(&pool, None, Duration::days(3)).await;
 
     let removed = maintainer_removes(&pool, "1", "personal-data").await;
 
@@ -750,7 +734,7 @@ async fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps(poo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_maintainer_removing_a_number_no_problem_has_changes_nothing_and_says_so(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    vote(&pool, &ana, 1).await;
+    with_vote(&pool, &ana, 1).await;
 
     let removed = maintainer_removes(&pool, "2", "spam").await;
 
@@ -765,8 +749,8 @@ async fn a_maintainer_removing_a_number_no_problem_has_changes_nothing_and_says_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_maintainer_removing_a_removed_problem_changes_nothing_and_says_so(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, Some(&ana), "1 hour").await;
-    problem_posted_by(&pool, Some(&ana), "1 hour").await;
+    // Two copies, since Ana cannot post the same Problem twice.
+    with_problems(&pool, &ana, 2, &the_problem(Duration::hours(1))).await;
     remove_problem_as(&pool, &ana, 1).await;
     maintainer_removes(&pool, "2", "spam").await.unwrap();
     let before = records(&pool).await;

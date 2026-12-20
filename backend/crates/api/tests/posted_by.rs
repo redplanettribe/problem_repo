@@ -10,15 +10,17 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{LoggedIn, logged_in_member, read, read_as};
+use common::{
+    LoggedIn, NewProblem, logged_in_member, read, read_as, with_problem, with_problem_by_nobody,
+};
 
 /// Stores the next **Problem**, posted by `poster`, or by nobody when `None`.
 async fn posted_by(pool: &PgPool, poster: Option<&LoggedIn>) {
-    sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ('Sin luz', '', $1)")
-        .bind(poster.map(|poster| poster.member.id().as_uuid()))
-        .execute(pool)
-        .await
-        .unwrap();
+    let problem = NewProblem::titled("Sin luz");
+    match poster {
+        Some(poster) => with_problem(pool, poster, problem).await,
+        None => with_problem_by_nobody(pool, problem).await,
+    };
 }
 
 /// What `reader` (nobody when `None`) reads of the **Problem** numbered `number`.

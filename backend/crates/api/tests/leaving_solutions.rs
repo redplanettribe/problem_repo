@@ -17,9 +17,9 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, assert_sent_to, check_repository_as, logged_in_member, pending_login,
+    LoggedIn, NewProblem, assert_sent_to, check_repository_as, logged_in_member, pending_login,
     post_solution_as, press, read, remove_problem_as, remove_solution_as, said, say_addresses_as,
-    session_cookie_from, until_a_statement_waits,
+    session_cookie_from, until_a_statement_waits, with_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -42,12 +42,7 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     let jose = logged_in_member(pool, "José").await;
     for title in ["Falta alumbrado", "Sin agua", "Calle rota"] {
-        sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Así.', $2)")
-            .bind(title)
-            .bind(ana.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
     a_solution_by(pool, &ana, "Alertas").await;
     said(pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
@@ -236,12 +231,7 @@ async fn jose_said(pool: &PgPool, statements: [(i64, i64); 3]) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     let jose = logged_in_member(pool, "José").await;
     for name in ["Uno", "Dos", "Tres"] {
-        sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Así.', $2)")
-            .bind(name)
-            .bind(ana.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem(pool, &ana, NewProblem::titled(name).described("Así.")).await;
         a_solution_by(pool, &ana, name).await;
     }
     for (solution, problem) in statements {

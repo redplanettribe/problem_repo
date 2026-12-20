@@ -13,21 +13,16 @@ use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member, vote_as, withdraw_vote_as};
+use common::{Buffer, NewProblem, logged_in_member, vote_as, with_problem, withdraw_vote_as};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_their_id(
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
     let buffer = Buffer::default();

@@ -14,16 +14,14 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use common::{LoggedIn, TestResponse, logged_in_member, read, seeded_vecina, send};
+use common::{
+    LoggedIn, NewProblem, TestResponse, logged_in_member, read, seeded_vecina, send, with_problem,
+    with_vote,
+};
 
 /// `poster` posts the next **Problem**, titled `title`.
 async fn posts(pool: &PgPool, poster: &LoggedIn, title: &str) {
-    sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, '', $2)")
-        .bind(title)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+    with_problem(pool, poster, NewProblem::titled(title)).await;
 }
 
 /// What `backend problem hide --number <number>` leaves behind.
@@ -37,15 +35,7 @@ async fn hide(pool: &PgPool, number: i64) {
 
 /// `voter` holds a **Vote** on the **Problem** numbered `number`.
 async fn votes_for(pool: &PgPool, voter: &LoggedIn, number: i64) {
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $2, now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .bind(voter.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    with_vote(pool, voter, number).await;
 }
 
 /// The **Public page's** read at `path`, after `/api/v1/members/`, as `reader` asks it, or as

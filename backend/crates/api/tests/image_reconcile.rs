@@ -14,8 +14,9 @@ mod common;
 use api::{MemoryStore, ReconcileCommandError, StoreAdapter, reconcile_images};
 use domain::images::application::{DroppedPictures, ObjectStore};
 use sqlx::PgPool;
+use time::Duration;
 
-use common::{LoggedIn, logged_in_member};
+use common::{LoggedIn, NewProblem, logged_in_member, with_problem};
 
 /// The **Image** whose objects the store holds.
 const KEPT_IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -53,18 +54,17 @@ fn avatar_object(key: &str) -> String {
 /// Stores the **Problem** numbered 1, posted by `poster` an hour ago, holding an **Image**
 /// keyed each of `keys`.
 async fn problem_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
+    let problem = NewProblem::titled("Falta alumbrado en el parque")
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::hours(1));
+    let number = with_problem(pool, poster, problem).await;
     sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-             VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $2,
-                     now() - interval '1 hour', now() - interval '1 hour')
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT key, id, 1600, 1200, now() FROM problem, unnest($1::text[]) AS key",
+        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
+         SELECT key, id, 1600, 1200, now() FROM problems, unnest($1::text[]) AS key
+         WHERE number = $2",
     )
     .bind(keys)
-    .bind(poster.member.id().as_uuid())
+    .bind(number)
     .execute(pool)
     .await
     .unwrap();

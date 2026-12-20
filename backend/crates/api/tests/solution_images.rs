@@ -24,9 +24,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, check_repository_as, image_form,
-    let_solutions_age, logged_in_member, percent_encoded, picture, post_solution_as, read, send,
-    stored_keys, upload,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, check_repository_as,
+    image_form, let_solutions_age, logged_in_member, percent_encoded, picture, post_solution_as,
+    read, send, stored_keys, upload, with_problem,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -64,15 +64,10 @@ async fn joses_solution(pool: &PgPool) -> People {
         ("Falta alumbrado en el parque", &ana),
         ("No pasa el bus", &jose),
     ] {
-        sqlx::query(
-            "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-             VALUES ($1, 'Así.', $2, now() - interval '9 days', now() - interval '9 days')",
-        )
-        .bind(title)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+        let problem = NewProblem::titled(title)
+            .described("Así.")
+            .posted_ago(Duration::days(9));
+        with_problem(pool, poster, problem).await;
     }
     let form = format!(
         "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
