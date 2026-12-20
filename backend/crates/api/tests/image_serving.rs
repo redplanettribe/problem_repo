@@ -15,7 +15,7 @@ use sqlx::PgPool;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
-    logged_in_member, multipart_type, picture, send,
+    logged_in_member, picture, read, send, upload,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -33,16 +33,8 @@ async fn ana_and_her_image(site: &Site) -> (LoggedIn, String) {
     .execute(&site.pool)
     .await
     .unwrap();
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-        .header(header::CONTENT_TYPE, multipart_type())
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(image_form(
-            "",
-            "foto.jpg",
-            &picture("sideways-with-gps.jpg"),
-        )))
-        .unwrap();
-    let response = site.send_from(NODE_PEER, request).await;
+    let body = image_form("", "foto.jpg", &picture("sideways-with-gps.jpg"));
+    let response = upload(site, "/api/v1/problems/1/images", body, Some(&ana.cookie)).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     let key: String = sqlx::query_scalar("SELECT key FROM problem_images")
         .fetch_one(&site.pool)
@@ -58,11 +50,11 @@ fn address(key: &str, size: &str) -> String {
 
 /// `cookie`'s Member, or nobody, fetches the **Image** `key` at `size`.
 async fn fetch(site: &Site, key: &str, size: &str, cookie: Option<&str>) -> TestResponse {
-    fetch_holding(site, key, size, cookie, None).await
+    read(site, &address(key, size), cookie).await
 }
 
 /// `cookie`'s Member, or nobody, fetches the **Image** `key` at `size` again, holding a copy
-/// whose entity tag is `etag`.
+/// whose entity tag is `etag` as its `If-None-Match`.
 async fn fetch_again(
     site: &Site,
     key: &str,
@@ -70,22 +62,8 @@ async fn fetch_again(
     cookie: Option<&str>,
     etag: &str,
 ) -> TestResponse {
-    fetch_holding(site, key, size, cookie, Some(etag)).await
-}
-
-/// `cookie`'s Member, or nobody, fetches the **Image** `key` at `size`, with `etag` as its
-/// `If-None-Match` when there is one.
-async fn fetch_holding(
-    site: &Site,
-    key: &str,
-    size: &str,
-    cookie: Option<&str>,
-    etag: Option<&str>,
-) -> TestResponse {
-    let mut request = from_the_site(Method::GET, &address(key, size));
-    if let Some(etag) = etag {
-        request = request.header(header::IF_NONE_MATCH, etag);
-    }
+    let mut request =
+        from_the_site(Method::GET, &address(key, size)).header(header::IF_NONE_MATCH, etag);
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }

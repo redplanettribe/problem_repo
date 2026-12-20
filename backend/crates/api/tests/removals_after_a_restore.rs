@@ -15,12 +15,11 @@ use api::{
     StoreAdapter, hide_problem_by_number, list_removals, problem_removals_since, reapply_removals,
     remove_problem_by_number,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{LoggedIn, logged_in_member, press};
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) -> i64 {
@@ -58,12 +57,8 @@ async fn vote_and_report(pool: &PgPool, voter: &LoggedIn, number: i64) {
 
 /// `poster` presses "Sí, eliminar" on the **Problem** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/remove"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &poster.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+    let uri = format!("/api/v1/problems/{number}/remove");
+    let response = press(pool, &uri, "", Some(&poster.cookie)).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(
         response.header(header::LOCATION),

@@ -20,15 +20,13 @@ use api::{
     reapply_solution_removals, remove_problem_by_number, remove_solution_by_number,
     solution_removals_since, stop_addressing,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, assert_sent_to, from_the_site, logged_in_member, said, send,
-    until_a_statement_waits,
+    LoggedIn, assert_sent_to, logged_in_member, press, read, said, until_a_statement_waits,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -82,24 +80,19 @@ async fn run(pool: &PgPool, statement: &'static str) {
 }
 
 /// `member` presses the button that posts to `path` under the API, and is sent to `location`.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str, location: &str) {
-    let request = from_the_site(Method::POST, &format!("/api/v1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+async fn presses(pool: &PgPool, member: &LoggedIn, path: &str, location: &str) {
+    let response = press(pool, &format!("/api/v1/{path}"), "", Some(&member.cookie)).await;
     assert_sent_to(&response, location);
 }
 
 /// The poster presses "Sí, eliminar" on the **Solution** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
     let path = format!("solutions/{number}/remove");
-    press(pool, poster, &path, "/?aviso=solucion-eliminada").await;
+    presses(pool, poster, &path, "/?aviso=solucion-eliminada").await;
 }
 
 async fn leave(pool: &PgPool, member: &LoggedIn) {
-    press(pool, member, "me/leave", "/?aviso=despedida").await;
+    presses(pool, member, "me/leave", "/?aviso=despedida").await;
 }
 
 /// What `backend solution remove --number <number> --reason <reason>` runs.
@@ -147,8 +140,8 @@ async fn remove_the_problem(pool: &PgPool, number: i64) {
 }
 
 /// The numbers of the `posts` that the read at `path` under the API answers a stranger.
-async fn read(pool: &PgPool, path: &str, posts: &str) -> Vec<i64> {
-    let read = send(pool, Method::GET, &format!("/api/v1/{path}"), None).await;
+async fn numbers_at(pool: &PgPool, path: &str, posts: &str) -> Vec<i64> {
+    let read = read(pool, &format!("/api/v1/{path}"), None).await;
     assert_eq!(read.status, StatusCode::OK, "{path}");
     let posts = read.body[posts].as_array().unwrap();
     posts
@@ -159,17 +152,17 @@ async fn read(pool: &PgPool, path: &str, posts: &str) -> Vec<i64> {
 
 /// The numbers of the **Problems** the **Solution** numbered `number` says it addresses.
 async fn addressed_by(pool: &PgPool, number: i64) -> Vec<i64> {
-    read(pool, &format!("solutions/{number}"), "problems").await
+    numbers_at(pool, &format!("solutions/{number}"), "problems").await
 }
 
 /// The numbers of the **Solutions** the **Problem** numbered `number` lists.
 async fn solutions_of(pool: &PgPool, number: i64) -> Vec<i64> {
-    read(pool, &format!("problems/{number}/solutions"), "solutions").await
+    numbers_at(pool, &format!("problems/{number}/solutions"), "solutions").await
 }
 
 async fn status_of(pool: &PgPool, number: i64) -> StatusCode {
     let uri = format!("/api/v1/solutions/{number}");
-    send(pool, Method::GET, &uri, None).await.status
+    read(pool, &uri, None).await.status
 }
 
 /// The record of the **Removed** **Solution** numbered `number`, as a JSON object of its
@@ -557,7 +550,7 @@ async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included
     assert_eq!(solutions_of(&pool, 2).await, Vec::<i64>::new());
 
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
-    let solution = send(&pool, Method::GET, "/api/v1/solutions/1", None).await;
+    let solution = read(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(solution.status, StatusCode::OK);
     assert_eq!(solution.body["problems"], json!([]));
     assert_eq!(solution.body["problemCount"], 0);

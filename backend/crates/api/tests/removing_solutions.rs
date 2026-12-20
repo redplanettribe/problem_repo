@@ -13,17 +13,14 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    logged_in_member, percent_encoded, send, until_a_statement_waits,
+    LoggedIn, TestResponse, assert_sent_to, hide_the_first, logged_in_member, percent_encoded,
+    press, press_from_another_site, read, until_a_statement_waits,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// Where the browser is sent once the **Solution** is removed.
 const REMOVED: &str = "/?aviso=solucion-eliminada";
@@ -74,16 +71,6 @@ async fn run(pool: &PgPool, statement: &'static str) {
     sqlx::query(statement).execute(pool).await.unwrap();
 }
 
-/// `member` posts the form `body` to `uri`.
-async fn press(pool: &PgPool, member: &LoggedIn, uri: &str, body: String) -> TestResponse {
-    let request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
 /// `member` takes both steps of proposing `repository` for the **Problem** numbered `problem`,
 /// and is answered by the second.
 async fn propose(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
@@ -92,15 +79,21 @@ async fn propose(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &st
         "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
         percent_encoded(repository)
     );
-    press(pool, member, &format!("{uri}/check"), form.clone()).await;
-    press(pool, member, &uri, form).await
+    press(
+        pool,
+        &format!("{uri}/check"),
+        form.clone(),
+        Some(&member.cookie),
+    )
+    .await;
+    press(pool, &uri, form, Some(&member.cookie)).await
 }
 
 /// `member` says that the **Solution** numbered `solution` addresses the **Problem** numbered
 /// `problem`.
 async fn say(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
     let uri = format!("/api/v1/problems/{problem}/solutions/{solution}/address");
-    let said = press(pool, member, &uri, String::new()).await;
+    let said = press(pool, &uri, "", Some(&member.cookie)).await;
     assert!(
         said.header(header::LOCATION)
             .ends_with("?aviso=solucion-enlazada")
@@ -109,39 +102,40 @@ async fn say(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
 
 /// `member` presses "Sí, eliminar" on the **Solution** numbered 1.
 async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    press(pool, member, "/api/v1/solutions/1/remove", String::new()).await
+    press(pool, "/api/v1/solutions/1/remove", "", Some(&member.cookie)).await
 }
 
 /// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
 async fn remove_the_problem(pool: &PgPool, member: &LoggedIn) {
-    let removed = press(pool, member, "/api/v1/problems/1/remove", String::new()).await;
+    let removed = press(pool, "/api/v1/problems/1/remove", "", Some(&member.cookie)).await;
     assert_sent_to(&removed, "/?aviso=problema-eliminado");
 }
 
-async fn read(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
+/// `reader`'s browser reading `uri`, or nobody's.
+async fn read_by(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
     let cookie = reader.map(|reader| reader.cookie.as_str());
-    send(pool, Method::GET, uri, cookie).await
+    read(pool, uri, cookie).await
 }
 
 /// The numbers of the **Solutions** the **Problem** numbered `problem` lists, and how many its own
 /// read counts, as `reader` is answered.
 async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
     let uri = format!("/api/v1/problems/{problem}");
-    let list = read(pool, &format!("{uri}/solutions"), reader).await;
+    let list = read_by(pool, &format!("{uri}/solutions"), reader).await;
     let numbers = list.body["solutions"]
         .as_array()
         .unwrap()
         .iter()
         .map(|solution| solution["number"].as_i64().unwrap())
         .collect();
-    let problem = read(pool, &uri, reader).await;
+    let problem = read_by(pool, &uri, reader).await;
     (numbers, problem.body["solutionCount"].as_i64().unwrap())
 }
 
 /// The numbers of the **Problems** the **Solution** numbered 1 addresses, and how many its read
 /// counts, as `reader` is answered.
 async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let solution = read(pool, "/api/v1/solutions/1", reader).await;
+    let solution = read_by(pool, "/api/v1/solutions/1", reader).await;
     assert_eq!(solution.status, StatusCode::OK);
     let numbers = solution.body["problems"]
         .as_array()
@@ -187,7 +181,7 @@ async fn the_poster_removes_it_and_it_is_gone_from_its_page_and_every_problem_it
 
     assert_sent_to(&response, REMOVED);
     for reader in [None, Some(&people.jose)] {
-        let page = read(&pool, "/api/v1/solutions/1", reader).await;
+        let page = read_by(&pool, "/api/v1/solutions/1", reader).await;
         assert_eq!(page.status, StatusCode::NOT_FOUND);
         for problem in 1..=3 {
             assert_eq!(solutions_of(&pool, problem, reader).await, (vec![], 0));
@@ -244,7 +238,7 @@ async fn its_repository_is_posted_again_right_after_and_takes_a_new_number(pool:
         "/problemas/1-falta-alumbrado-en-el-parque?aviso=solucion-publicada",
     );
     assert_eq!(solutions_of(&pool, 1, None).await, (vec![2], 1));
-    let first = read(&pool, "/api/v1/solutions/1", None).await;
+    let first = read_by(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(first.status, StatusCode::NOT_FOUND);
 }
 
@@ -322,9 +316,9 @@ async fn one_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool
     // The Problem with the same number does not stand in for a Solution.
     let none = press(
         &pool,
-        &people.ana,
         "/api/v1/solutions/2/remove",
-        String::new(),
+        "",
+        Some(&people.ana.cookie),
     )
     .await;
     run(&pool, "UPDATE solutions SET posted_by = NULL").await;
@@ -340,21 +334,9 @@ async fn one_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool
 async fn logged_out_it_leads_to_the_login_and_from_another_origin_it_is_refused(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
     let uri = "/api/v1/solutions/1/remove";
-    let logged_out = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, FORM)
-        .body(Body::empty())
-        .unwrap();
-    let cross_site = Request::builder()
-        .method(Method::POST)
-        .uri(uri)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &people.jose.cookie)
-        .body(Body::empty())
-        .unwrap();
 
-    let logged_out = Site::new(&pool).send_from(NODE_PEER, logged_out).await;
-    let cross_site = Site::new(&pool).send_from(NODE_PEER, cross_site).await;
+    let logged_out = press(&pool, uri, "", None).await;
+    let cross_site = press_from_another_site(&pool, uri, "", Some(&people.jose.cookie)).await;
 
     assert_sent_to(&logged_out, "/entrar?destino=solucion-1");
     assert_eq!(cross_site.status, StatusCode::FORBIDDEN);
@@ -367,7 +349,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
 
     for number in ["uno", "01", "-1", "1-mapa-de-la-basura"] {
         let uri = format!("/api/v1/solutions/{number}/remove");
-        let response = press(&pool, &people.jose, &uri, String::new()).await;
+        let response = press(&pool, &uri, "", Some(&people.jose.cookie)).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
     }
@@ -408,7 +390,7 @@ async fn one_removed_while_a_member_says_what_it_addresses_is_not_available(pool
         .unwrap();
 
     let uri = "/api/v1/problems/2/solutions/1/address";
-    let (said, ()) = tokio::join!(press(&pool, &people.ana, uri, String::new()), async {
+    let (said, ()) = tokio::join!(press(&pool, uri, "", Some(&people.ana.cookie)), async {
         until_a_statement_waits(&pool).await;
         removal.commit().await.unwrap();
     });
@@ -437,9 +419,9 @@ async fn one_posted_and_removed_still_counts_toward_the_daily_cap(pool: PgPool) 
     .await;
     press(
         &pool,
-        &people.jose,
         "/api/v1/solutions/2/remove",
-        String::new(),
+        "",
+        Some(&people.jose.cookie),
     )
     .await;
 
@@ -462,9 +444,9 @@ async fn the_cleanup_forgets_the_poster_once_the_solution_was_posted_more_than_a
     remove(&pool, &people.jose).await;
     press(
         &pool,
-        &people.ana,
         "/api/v1/solutions/2/remove",
-        String::new(),
+        "",
+        Some(&people.ana.cookie),
     )
     .await;
     run(
@@ -499,7 +481,7 @@ async fn removing_a_problem_takes_the_statements_about_it_and_leaves_its_solutio
     remove_the_problem(&pool, &people.ana).await;
 
     assert_eq!(problems_of(&pool, None).await, (vec![], 0));
-    let second = read(&pool, "/api/v1/solutions/2", None).await;
+    let second = read_by(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(second.body["problemCount"], 1);
     assert_eq!(second.body["problems"][0]["number"], 2);
 }

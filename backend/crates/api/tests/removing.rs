@@ -17,16 +17,14 @@ use api::{
     MemberToBlock, MemoryStore, ProblemCommandError, ProblemToHide, ProblemToRemove, StoreAdapter,
     UnreadableProblemCommand, block_by_username, hide_problem_by_number, remove_problem_by_number,
 };
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, send,
+    LoggedIn, TestResponse, assert_sent_to, logged_in_member, post_problem_as, press,
+    press_from_another_site, read,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The title of the **Problem** each test removes, numbered 1.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -107,17 +105,6 @@ fn remove_path(number: &str) -> String {
     format!("/api/v1/problems/{number}/remove")
 }
 
-/// A browser on the site pressing "Sí, eliminar" on the **Problem** at `number`, as
-/// `cookie`'s Member, or as nobody.
-fn pressing(number: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request =
-        from_the_site(Method::POST, &remove_path(number)).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::empty()).unwrap()
-}
-
 /// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
 async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
     remove_number(pool, member, "1").await
@@ -125,18 +112,7 @@ async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
 
 /// `member` presses "Sí, eliminar" on the **Problem** at `number`.
 async fn remove_number(pool: &PgPool, member: &LoggedIn, number: &str) -> TestResponse {
-    let request = pressing(number, Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-/// `member` posts the form at `/publicar` with `body`.
-async fn post(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body.to_owned()))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
+    press(pool, &remove_path(number), "", Some(&member.cookie)).await
 }
 
 async fn count(pool: &PgPool, query: &'static str) -> i64 {
@@ -212,11 +188,11 @@ async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_cou
     remove(&pool, &ana).await;
 
     for reader in [None, Some(ana.cookie.as_str())] {
-        let read = send(&pool, Method::GET, "/api/v1/problems/1", reader).await;
+        let read = read(&pool, "/api/v1/problems/1", reader).await;
         assert_eq!(read.status, StatusCode::NOT_FOUND);
         for order in ["newest", "votes"] {
             let uri = format!("/api/v1/problems?order={order}");
-            let list = send(&pool, Method::GET, &uri, reader).await;
+            let list = common::read(&pool, &uri, reader).await;
             let numbers: Vec<&Value> = list.body["items"]
                 .as_array()
                 .unwrap()
@@ -227,7 +203,7 @@ async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_cou
             assert_eq!(list.body["total"], 1, "{order}");
         }
     }
-    let sitemap = send(&pool, Method::GET, "/api/v1/problems/sitemap", None).await;
+    let sitemap = read(&pool, "/api/v1/problems/sitemap", None).await;
     let numbers: Vec<&Value> = sitemap.body["problems"]
         .as_array()
         .unwrap()
@@ -279,14 +255,14 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
 async fn a_removal_leaves_none_of_its_links_and_no_row_for_a_tag_it_alone_carried(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
-    post(
+    post_problem_as(
         &pool,
         &ana,
         "title=Sin+luz&description=Nada.&category=seguridad&category=servicios-basicos\
          &tags=Chillogallo%2C+buses",
     )
     .await;
-    post(
+    post_problem_as(
         &pool,
         &jose,
         "title=Sin+buses&description=Nada.&category=movilidad&tags=Buses",
@@ -316,7 +292,7 @@ async fn a_removal_leaves_none_of_its_links_and_no_row_for_a_tag_it_alone_carrie
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_maintainers_removal_of_a_hidden_problem_deletes_the_tag_only_it_carried(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    post(
+    post_problem_as(
         &pool,
         &ana,
         "title=Sin+luz&description=Nada.&category=seguridad&tags=Chillogallo",
@@ -460,9 +436,7 @@ async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
 async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     ana_and_her_problem(&pool).await;
 
-    let response = Site::new(&pool)
-        .send_from(NODE_PEER, pressing("1", None))
-        .await;
+    let response = press(&pool, &remove_path("1"), "", None).await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
     assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
@@ -471,16 +445,8 @@ async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_removal_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri(remove_path("1"))
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::empty())
-        .unwrap();
 
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(&pool, &remove_path("1"), "", Some(&ana.cookie)).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
@@ -491,8 +457,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
     for number in ["uno", "01", "-1", "1-falta-alumbrado"] {
-        let request = pressing(number, Some(&ana.cookie));
-        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+        let response = press(&pool, &remove_path(number), "", Some(&ana.cookie)).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
     }
@@ -506,7 +471,7 @@ async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool
     let ana = ana_and_her_problem(&pool).await;
     remove(&pool, &ana).await;
 
-    let response = post(
+    let response = post_problem_as(
         &pool,
         &ana,
         "title=Baches+en+la+calle&description=Desde+enero.&category=salud",
@@ -551,7 +516,7 @@ async fn let_posts_age(pool: &PgPool, interval: &str) {
 
 /// `member` posts the **Problem** numbered `n`, titled `Problema <n>`, and removes it.
 async fn posts_and_removes(pool: &PgPool, member: &LoggedIn, n: u32) {
-    let posted = post(pool, member, &problem_form(n)).await;
+    let posted = post_problem_as(pool, member, &problem_form(n)).await;
     assert_sent_to(
         &posted,
         &format!("/problemas/{n}-problema-{n}?aviso=publicado"),
@@ -580,13 +545,7 @@ async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
 
 /// What the posting form reads before it is written: the refusal and the wait, if any.
 async fn posting_state_of(pool: &PgPool, member: &LoggedIn) -> Value {
-    let response = send(
-        pool,
-        Method::GET,
-        "/api/v1/problems/posting",
-        Some(&member.cookie),
-    )
-    .await;
+    let response = read(pool, "/api/v1/problems/posting", Some(&member.cookie)).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
@@ -598,7 +557,7 @@ async fn a_problem_posted_and_removed_within_the_minute_still_holds_the_minutes_
     let_posts_age(&pool, "59 seconds").await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let second = post(&pool, &jose, &problem_form(2)).await;
+    let second = post_problem_as(&pool, &jose, &problem_form(2)).await;
 
     assert_eq!(
         state,
@@ -614,7 +573,7 @@ async fn two_problems_posted_and_removed_on_the_first_day_still_hold_its_cap(poo
     posted_and_removed_hourly(&pool, &jose, 2).await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let third = post(&pool, &jose, &problem_form(3)).await;
+    let third = post_problem_as(&pool, &jose, &problem_form(3)).await;
 
     // The first was posted 2 hours ago, so it leaves the day in 22.
     assert_eq!(
@@ -632,7 +591,7 @@ async fn five_problems_posted_and_removed_in_a_day_still_hold_the_daily_cap(pool
     posted_and_removed_hourly(&pool, &jose, 5).await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let sixth = post(&pool, &jose, &problem_form(6)).await;
+    let sixth = post_problem_as(&pool, &jose, &problem_form(6)).await;
 
     // The first was posted 5 hours ago, so it leaves the day in 19.
     assert_eq!(
@@ -660,7 +619,7 @@ async fn a_removed_problem_still_counts_toward_the_sites_cap(pool: PgPool) {
     posts_and_removes(&pool, &ana, 60).await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let response = post(&pool, &jose, &problem_form(61)).await;
+    let response = post_problem_as(&pool, &jose, &problem_form(61)).await;
 
     // The 59 others were posted 30 minutes ago, so the hour lets one more in 30 minutes.
     assert_eq!(
@@ -678,7 +637,7 @@ async fn the_same_problem_is_posted_again_after_its_removal_and_counts_toward_th
     let ana = ana_and_her_problem(&pool).await;
     remove(&pool, &ana).await;
 
-    let again = post(
+    let again = post_problem_as(
         &pool,
         &ana,
         "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
@@ -767,7 +726,7 @@ async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(po
 
     assert_eq!(removed, Ok((2, 1)));
     assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(read.status, StatusCode::NOT_FOUND);
     let records = records(&pool).await;
     assert_eq!(records[0]["kind"], "problem");
@@ -818,13 +777,13 @@ async fn a_maintainer_removes_a_problem_posted_by_nobody(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let posted = post(&pool, &jose, &problem_form(1)).await;
+    let posted = post_problem_as(&pool, &jose, &problem_form(1)).await;
     assert_sent_to(&posted, "/problemas/1-problema-1?aviso=publicado");
     maintainer_removes(&pool, "1", "spam").await.unwrap();
     let_posts_age(&pool, "59 seconds").await;
 
     let state = posting_state_of(&pool, &jose).await;
-    let second = post(&pool, &jose, &problem_form(2)).await;
+    let second = post_problem_as(&pool, &jose, &problem_form(2)).await;
 
     assert_eq!(
         state,

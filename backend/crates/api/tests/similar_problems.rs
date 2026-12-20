@@ -12,10 +12,10 @@
 mod common;
 
 use api::SIMILAR_PROBLEMS_THRESHOLD;
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{TestResponse, send};
+use common::{TestResponse, read};
 
 /// The titles, each with its **Place** when it has one.
 const TITLES: [(&str, Option<&str>); 32] = [
@@ -175,7 +175,7 @@ async fn search(pool: &PgPool, word: &str) -> TestResponse {
         })
         .collect();
     let uri = format!("/api/v1/problems/search?q={encoded}");
-    let response = send(pool, Method::GET, &uri, None).await;
+    let response = read(pool, &uri, None).await;
     assert_eq!(response.status, StatusCode::OK, "{word}: {}", response.body);
     response
 }

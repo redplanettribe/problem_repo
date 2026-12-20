@@ -9,17 +9,9 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::TestResponse;
+use common::{read, send};
 
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
-
-async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
-    common::send(&pool, method, uri, None).await
-}
-
-async fn get(pool: PgPool, uri: &str) -> TestResponse {
-    request(pool, Method::GET, uri).await
-}
 
 /// Inserts `count` Problems titled `Problem 1` (oldest) to `Problem <count>` (newest), one day apart.
 async fn insert_problems(pool: &PgPool, count: i32) {
@@ -47,7 +39,7 @@ fn titles(body: &Value) -> Vec<&str> {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_empty_table_lists_no_problems(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
@@ -66,7 +58,7 @@ async fn an_empty_table_lists_no_problems(pool: PgPool) {
 async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     // 7 to 26, the sample search needs (spec #268), fill the first page, so 1 to 6 are on the
     // second: four of vecina's and tendera's one; vecina's Hidden 3 is not listed.
-    let response = get(pool, "/api/v1/problems?page=2").await;
+    let response = read(&pool, "/api/v1/problems?page=2", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -87,7 +79,7 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems?order=votes").await;
+    let response = read(&pool, "/api/v1/problems?order=votes", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     let listed: Vec<(i64, i64)> = response.body["items"]
@@ -121,7 +113,7 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
     .await
     .unwrap();
 
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(
         response.body["items"][0],
@@ -149,7 +141,7 @@ async fn new_problems_get_a_uuid_v7_id_and_timestamps_by_default(pool: PgPool) {
         .await
         .unwrap();
 
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     let item = &response.body["items"][0];
     let id = item["id"].as_str().unwrap();
@@ -175,9 +167,9 @@ async fn a_blank_title_is_rejected_by_the_schema(pool: PgPool) {
 async fn pages_split_the_list_newest_first(pool: PgPool) {
     insert_problems(&pool, 5).await;
 
-    let first = get(pool.clone(), "/api/v1/problems?page=1&perPage=2").await;
-    let last = get(pool.clone(), "/api/v1/problems?page=3&perPage=2").await;
-    let past_the_end = get(pool, "/api/v1/problems?page=4&perPage=2").await;
+    let first = read(&pool, "/api/v1/problems?page=1&perPage=2", None).await;
+    let last = read(&pool, "/api/v1/problems?page=3&perPage=2", None).await;
+    let past_the_end = read(&pool, "/api/v1/problems?page=4&perPage=2", None).await;
 
     assert_eq!(titles(&first.body), ["Problem 5", "Problem 4"]);
     assert_eq!(
@@ -209,7 +201,7 @@ async fn equal_timestamps_are_ordered_by_id_newest_first(pool: PgPool) {
     .await
     .unwrap();
 
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(titles(&response.body), ["Newer", "Older"]);
 }
@@ -218,7 +210,7 @@ async fn equal_timestamps_are_ordered_by_id_newest_first(pool: PgPool) {
 async fn per_page_is_capped_at_100(pool: PgPool) {
     insert_problems(&pool, 101).await;
 
-    let response = get(pool, "/api/v1/problems?perPage=1000").await;
+    let response = read(&pool, "/api/v1/problems?perPage=1000", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body["perPage"], 100);
@@ -236,7 +228,7 @@ async fn invalid_query_params_are_problem_details(pool: PgPool) {
         "perPage=1.5",
         "page=99999999999",
     ] {
-        let response = get(pool.clone(), &format!("/api/v1/problems?{query}")).await;
+        let response = read(&pool, &format!("/api/v1/problems?{query}"), None).await;
 
         assert_eq!(response.status, StatusCode::BAD_REQUEST, "{query}");
         assert_eq!(
@@ -253,7 +245,7 @@ async fn invalid_query_params_are_problem_details(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_unknown_route_is_a_not_found_problem(pool: PgPool) {
-    let response = get(pool, "/api/v1/nothing-here").await;
+    let response = read(&pool, "/api/v1/nothing-here", None).await;
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -266,7 +258,7 @@ async fn an_unknown_route_is_a_not_found_problem(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_unsupported_method_is_a_method_not_allowed_problem(pool: PgPool) {
-    let response = request(pool, Method::DELETE, "/api/v1/problems").await;
+    let response = send(&pool, Method::DELETE, "/api/v1/problems", None).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(
@@ -482,7 +474,7 @@ fn posted_by(username: &str) -> Value {
 )]
 async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
     // The first page holds 26 to 7, the sample search needs; 1 to 6 are on the second.
-    let response = get(pool, "/api/v1/problems?page=2").await;
+    let response = read(&pool, "/api/v1/problems?page=2", None).await;
     let (vecina, tendera) = (posted_by("vecina"), posted_by("tendera"));
 
     let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
@@ -508,8 +500,8 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
-    let with_a_place = get(pool.clone(), "/api/v1/problems/1").await;
-    let without_one = get(pool, "/api/v1/problems/4").await;
+    let with_a_place = read(&pool, "/api/v1/problems/1", None).await;
+    let without_one = read(&pool, "/api/v1/problems/4", None).await;
 
     assert_eq!(with_a_place.body["place"], "Quito");
     assert_eq!(with_a_place.body["postedBy"], posted_by("vecina"));
@@ -561,7 +553,7 @@ async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
     .await
     .unwrap();
 
-    let response = get(pool, "/api/v1/problems/7").await;
+    let response = read(&pool, "/api/v1/problems/7", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
@@ -609,7 +601,7 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
         "99999999999999999999",
         "9223372036854775807",
     ] {
-        let response = get(pool.clone(), &format!("/api/v1/problems/{number}")).await;
+        let response = read(&pool, &format!("/api/v1/problems/{number}"), None).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(
@@ -626,7 +618,7 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_sitemap_read_of_an_empty_table_lists_no_problem_and_no_category(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems/sitemap").await;
+    let response = read(&pool, "/api/v1/problems/sitemap", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
@@ -656,7 +648,7 @@ async fn the_sitemap_read_has_every_problems_number_slug_and_last_change_in_orde
     .await
     .unwrap();
 
-    let response = get(pool, "/api/v1/problems/sitemap").await;
+    let response = read(&pool, "/api/v1/problems/sitemap", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     let entries = response.body["problems"].as_array().unwrap();

@@ -6,17 +6,17 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
 
-use common::send;
+use common::read;
 
 const SITEMAP: &str = "/api/v1/solutions/sitemap";
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn with_no_solutions_the_sitemap_read_lists_none(pool: PgPool) {
-    let response = send(&pool, Method::GET, SITEMAP, None).await;
+    let response = read(&pool, SITEMAP, None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body, json!({ "solutions": [], "categories": [] }));
@@ -50,7 +50,7 @@ async fn the_sitemap_read_has_every_solutions_number_slug_and_last_change_in_ord
     .await
     .unwrap();
 
-    let response = send(&pool, Method::GET, SITEMAP, None).await;
+    let response = read(&pool, SITEMAP, None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     let entries = response.body["solutions"].as_array().unwrap();

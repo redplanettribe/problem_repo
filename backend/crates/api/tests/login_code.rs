@@ -9,18 +9,19 @@
 mod common;
 
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{
+    NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, press, press_from_another_site,
+    read,
+};
 
 const SEND: &str = "/api/v1/login/codes";
 const CHECK: &str = "/api/v1/login/attempt/code";
 const ATTEMPT: &str = "/api/v1/login/attempt";
 const ME: &str = "/api/v1/me";
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// A code nobody was sent: the tests that type it check first that it is not the right one.
 const WRONG: &str = "000000";
@@ -42,11 +43,13 @@ impl Asked {
 
 /// A browser with no cookies asks for a code for `email` (lowercase, as it is stored).
 async fn ask_for_code(site: &Site, email: &str) -> Asked {
-    let request = from_the_site(Method::POST, SEND)
-        .header(header::CONTENT_TYPE, FORM)
-        .body(Body::from(format!("email={}", email.replace('@', "%40"))))
-        .unwrap();
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(
+        site,
+        SEND,
+        format!("email={}", email.replace('@', "%40")),
+        None,
+    )
+    .await;
     assert_eq!(response.header(header::LOCATION), "/entrar/codigo");
     let set_cookie = response.header(header::SET_COOKIE);
     let pair = set_cookie.split(';').next().unwrap();
@@ -59,20 +62,7 @@ async fn ask_for_code(site: &Site, email: &str) -> Asked {
 
 /// The browser whose cookies are `cookie` posts the form with `code` typed in it.
 async fn type_code(site: &Site, cookie: Option<&str>, code: &str) -> TestResponse {
-    let mut request = from_the_site(Method::POST, CHECK).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    let body = Body::from(format!("code={code}"));
-    site.send_from(NODE_PEER, request.body(body).unwrap()).await
-}
-
-async fn get(site: &Site, uri: &str, cookie: &str) -> TestResponse {
-    let request = from_the_site(Method::GET, uri)
-        .header(header::COOKIE, cookie)
-        .body(Body::empty())
-        .unwrap();
-    site.send_from(NODE_PEER, request).await
+    press(site, CHECK, format!("code={code}"), cookie).await
 }
 
 /// The cookies `response` set, each as `name=value; attributes`.
@@ -147,7 +137,7 @@ async fn a_returning_member_who_types_their_code_is_logged_in_and_lands_on_the_h
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
     let session = assert_logged_in(&response);
-    let me = get(&site, ME, &session).await;
+    let me = read(&site, ME, Some(&session)).await;
     assert_eq!(me.status, StatusCode::OK);
     assert_eq!(me.body["username"], "Vecina");
     assert_eq!(me.body["email"], "vecina@example.test");
@@ -165,11 +155,14 @@ async fn a_returning_member_gets_a_fresh_session_and_no_pending_login(pool: PgPo
     assert_ne!(session, vecina.cookie);
     // The helper's session and this one: logging in on one device leaves the other logged in.
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 2);
-    assert_eq!(get(&site, ME, &vecina.cookie).await.status, StatusCode::OK);
+    assert_eq!(
+        read(&site, ME, Some(&vecina.cookie)).await.status,
+        StatusCode::OK
+    );
     // Asserted on the table: the attempt is deleted, so nothing is left to become a Pending
     // login.
     assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 0);
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.status, StatusCode::NOT_FOUND);
 }
 
@@ -209,7 +202,7 @@ async fn a_wrong_code_is_refused_and_takes_one_of_the_5_tries(pool: PgPool) {
     let response = type_code(&site, Some(&asked.cookie), asked.wrong_code()).await;
 
     assert_refused(&response, "incorrecto");
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(
         read.body,
         json!({ "email": "vecina@example.test", "triesLeft": 4, "codeCanBeTried": true, "pendingLogin": "none" })
@@ -226,7 +219,7 @@ async fn the_right_code_is_accepted_after_4_wrong_ones(pool: PgPool) {
         let wrong = type_code(&site, Some(&asked.cookie), asked.wrong_code()).await;
         assert_refused(&wrong, "incorrecto");
     }
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.body["triesLeft"], 1);
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
@@ -248,7 +241,7 @@ async fn a_sixth_try_is_refused_even_with_the_right_code(pool: PgPool) {
 
     assert_refused(&fifth, "caducado");
     assert_refused(&sixth, "caducado");
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(
         read.body,
         json!({ "email": "vecina@example.test", "triesLeft": 0, "codeCanBeTried": false, "pendingLogin": "none" })
@@ -279,7 +272,7 @@ async fn an_expired_code_is_refused_and_its_attempt_still_says_whose_it_was(pool
 
     assert_refused(&response, "caducado");
     // The page can still name the address and offer another code.
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(
         read.body,
         json!({ "email": "vecina@example.test", "triesLeft": 5, "codeCanBeTried": false, "pendingLogin": "none" })
@@ -317,7 +310,7 @@ async fn a_code_typed_without_a_login_cookie_is_refused_and_takes_no_try(pool: P
     for response in [&without_cookie, &with_the_session] {
         assert_refused(response, "navegador");
     }
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.body["triesLeft"], 5);
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
 }
@@ -333,7 +326,7 @@ async fn a_code_typed_with_a_login_cookie_that_names_no_attempt_takes_no_try(poo
 
     // The API cannot tell a forged cookie from one whose attempt is gone.
     assert_refused(&response, "caducado");
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.body["triesLeft"], 5);
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
 }
@@ -354,7 +347,7 @@ async fn a_code_typed_in_another_browser_spends_only_that_browsers_tries(pool: P
         type_code(&site, Some(&stranger.cookie), stranger.wrong_code()).await;
     }
 
-    let read = get(&site, ATTEMPT, &first.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&first.cookie)).await;
     assert_eq!(read.body["triesLeft"], 5);
     let response = type_code(&site, Some(&first.cookie), &first.code).await;
     assert_logged_in(&response);
@@ -371,7 +364,7 @@ async fn what_is_not_6_digits_is_refused_and_takes_no_try(pool: PgPool) {
 
         assert_refused(&response, "formato");
     }
-    let read = get(&site, ATTEMPT, &asked.cookie).await;
+    let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.body["triesLeft"], 5);
 }
 
@@ -379,13 +372,7 @@ async fn what_is_not_6_digits_is_refused_and_takes_no_try(pool: PgPool) {
 async fn a_form_without_the_code_is_answered_like_one_that_is_not_6_digits(pool: PgPool) {
     let site = Site::new(&pool);
     let asked = ask_for_code(&site, "ana@example.test").await;
-    let request = from_the_site(Method::POST, CHECK)
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &asked.cookie)
-        .body(Body::empty())
-        .unwrap();
-
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(&site, CHECK, "", Some(&asked.cookie)).await;
 
     assert_refused(&response, "formato");
 }
@@ -401,9 +388,9 @@ async fn the_right_code_for_an_unknown_address_makes_a_pending_login_and_no_sess
     assert_eq!(response.header(header::LOCATION), "/entrar/nombre");
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
-    let me = get(&site, ME, &asked.cookie).await;
+    let me = read(&site, ME, Some(&asked.cookie)).await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
-    let attempt = get(&site, ATTEMPT, &asked.cookie).await;
+    let attempt = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(
         attempt.body,
         json!({
@@ -454,7 +441,7 @@ async fn a_code_typed_again_while_the_pending_login_is_held_goes_on_to_the_usern
     let again = type_code(&site, Some(&asked.cookie), asked.wrong_code()).await;
 
     assert_eq!(again.header(header::LOCATION), "/entrar/nombre");
-    let attempt = get(&site, ATTEMPT, &asked.cookie).await;
+    let attempt = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(attempt.body["triesLeft"], 4);
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
 }
@@ -466,14 +453,15 @@ async fn a_new_code_asked_for_from_the_same_browser_discards_its_pending_login(p
     type_code(&site, Some(&asked.cookie), &asked.code).await;
     let_time_pass_for_the_caps(&pool).await;
 
-    let request = from_the_site(Method::POST, SEND)
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &asked.cookie)
-        .body(Body::from("email=nadie%40example.test"))
-        .unwrap();
-    site.send_from(NODE_PEER, request).await;
+    press(
+        &site,
+        SEND,
+        "email=nadie%40example.test",
+        Some(&asked.cookie),
+    )
+    .await;
 
-    let earlier = get(&site, ATTEMPT, &asked.cookie).await;
+    let earlier = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(earlier.status, StatusCode::NOT_FOUND);
     assert_eq!(
         count(
@@ -524,7 +512,7 @@ async fn typing_a_code_refuses_get(pool: PgPool) {
     let asked = ask_for_code(&site, &vecina.email).await;
 
     let uri = format!("{CHECK}?code={}", asked.code);
-    let response = get(&site, &uri, &asked.cookie).await;
+    let response = read(&site, &uri, Some(&asked.cookie)).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
@@ -535,14 +523,14 @@ async fn a_code_typed_on_another_site_logs_nobody_in(pool: PgPool) {
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
-    let request = Request::post(CHECK)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &asked.cookie)
-        .body(Body::from(format!("code={}", asked.code)))
-        .unwrap();
 
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(
+        &site,
+        CHECK,
+        format!("code={}", asked.code),
+        Some(&asked.cookie),
+    )
+    .await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
@@ -559,7 +547,7 @@ async fn the_seeded_member_vecina_logs_in_with_the_code_sent_to_her_address(pool
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
     let session = assert_logged_in(&response);
-    let me = get(&site, ME, &session).await;
+    let me = read(&site, ME, Some(&session)).await;
     assert_eq!(me.body["username"], "vecina");
     assert_eq!(me.body["email"], "vecina@example.test");
     // The seed is SQL, so it writes the consent version as a number: this is what holds it to

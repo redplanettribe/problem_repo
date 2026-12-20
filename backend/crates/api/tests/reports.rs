@@ -10,12 +10,15 @@
 mod common;
 
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use api::EmailToOperator;
-use common::{NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member};
+use common::{
+    NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, press_from,
+    press_from_another_site,
+};
 
 /// The visitor's address, as Cloudflare names it to Node.
 const VISITOR: &str = "203.0.113.7";
@@ -23,7 +26,7 @@ const VISITOR: &str = "203.0.113.7";
 /// The title of the **Problem** the tests report, and the page its slug gives.
 const TITLE: &str = "Falta alumbrado en el parque";
 const PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
-const FORM: &str = "/problemas/1-falta-alumbrado-en-el-parque/reportar";
+const REPORT_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque/reportar";
 
 /// Stores the **Problem** the tests report, which takes the number 1.
 async fn a_problem(pool: &PgPool) {
@@ -75,27 +78,14 @@ impl<'a> Post<'a> {
         }
     }
 
-    fn request(&self) -> axum::http::request::Builder {
-        let mut request = from_the_site(
-            Method::POST,
-            &format!("/api/v1/problems/{}/reports", self.number),
-        )
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header("cf-connecting-ip", self.connecting_ip);
-        if let Some(cookie) = self.cookie {
-            request = request.header(header::COOKIE, cookie);
-        }
-        request
-    }
-
     async fn send(self, pool: &PgPool) -> TestResponse {
         self.send_to(&Site::new(pool)).await
     }
 
     /// Sends it to `site`, whose emails the test reads.
     async fn send_to(self, site: &Site) -> TestResponse {
-        let request = self.request().body(Body::from(self.body)).unwrap();
-        site.send_from(NODE_PEER, request).await
+        let uri = format!("/api/v1/problems/{}/reports", self.number);
+        press_from(site, self.connecting_ip, &uri, self.body, self.cookie).await
     }
 }
 
@@ -326,7 +316,7 @@ async fn each_refusal_is_answered_with_the_form_and_its_outcome_and_stores_nothi
     ] {
         let response = Post::form(&body).send_to(&site).await;
 
-        assert_sent_to(&response, &format!("{FORM}?error={outcome}"));
+        assert_sent_to(&response, &format!("{REPORT_PAGE}?error={outcome}"));
     }
     assert_eq!(report_count(&pool).await, 0);
     assert_eq!(site.emails.sent_to_operator(), []);
@@ -447,15 +437,8 @@ async fn a_report_of_what_cannot_be_a_number_is_a_not_found_problem(pool: PgPool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_report_from_another_origin_is_refused_and_stores_nothing(pool: PgPool) {
     a_problem(&pool).await;
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri("/api/v1/problems/1/reports")
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(SPAM))
-        .unwrap();
 
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(&pool, "/api/v1/problems/1/reports", SPAM, None).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(report_count(&pool).await, 0);

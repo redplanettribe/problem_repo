@@ -13,11 +13,11 @@ use api::{
     remove_solution_by_number, solution_number_given, unhide_problem_by_number,
     unhide_solution_by_number,
 };
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{TestResponse, empty_store, logged_in_member, send};
+use common::{TestResponse, empty_store, logged_in_member, read};
 
 /// Stores a Problem titled `title`, posted by nobody and filed under `categories`. Problems are
 /// numbered in the order stored, from 1.
@@ -88,13 +88,7 @@ async fn store_a_catalogue(pool: &PgPool) {
 
 /// The list with `query`, read by whoever `cookie` logs in, or by nobody.
 async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
-    send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/solutions?{query}"),
-        cookie,
-    )
-    .await
+    read(pool, &format!("/api/v1/solutions?{query}"), cookie).await
 }
 
 async fn list(pool: &PgPool, query: &str) -> TestResponse {
@@ -113,7 +107,7 @@ fn names(response: &TestResponse) -> Vec<&str> {
 
 /// The slugs the sitemap read lists for the Solutions' lists.
 async fn categories_in_the_sitemap(pool: &PgPool) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/solutions/sitemap", None).await;
+    let response = read(pool, "/api/v1/solutions/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["categories"].clone()
 }

@@ -6,11 +6,10 @@
 mod common;
 
 use api::openapi_json;
-use axum::body::Body;
-use axum::http::{Request, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 
-use common::{NODE_PEER, Site};
+use common::{Site, read};
 
 const COMMITTED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../openapi.json");
 
@@ -29,14 +28,7 @@ fn the_committed_document_is_up_to_date() {
 #[tokio::test]
 async fn the_api_serves_the_committed_document() {
     // Serving the document never touches the database.
-    let response = Site::without_a_database()
-        .send_from(
-            NODE_PEER,
-            Request::get("/api/v1/openapi.json")
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await;
+    let response = read(&Site::without_a_database(), "/api/v1/openapi.json", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header(header::CONTENT_TYPE), "application/json");

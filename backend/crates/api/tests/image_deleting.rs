@@ -14,15 +14,14 @@ use api::{
     ImageCommandError, ImageToRemove, MemberToBlock, ProblemToRemove, StoreAdapter,
     block_by_username, remove_image_by_key, remove_problem_by_number,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    image_form, logged_in_member, multipart_type, picture, send, stored_keys,
+    LoggedIn, Site, TestResponse, assert_sent_to, hide_the_first, image_form, logged_in_member,
+    picture, press, read, stored_keys, upload,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -71,27 +70,21 @@ async fn add(site: &Site, member: &LoggedIn) -> String {
 
 /// `member` sends a small picture to the **Problem** numbered 1 of `site`.
 async fn send_add(site: &Site, member: &LoggedIn) -> TestResponse {
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-        .header(header::CONTENT_TYPE, multipart_type())
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(image_form("", "foto.webp", &picture(WEBP))))
-        .unwrap();
-    site.send_from(NODE_PEER, request).await
+    let body = image_form("", "foto.webp", &picture(WEBP));
+    upload(
+        site,
+        "/api/v1/problems/1/images",
+        body,
+        Some(&member.cookie),
+    )
+    .await
 }
 
 /// `cookie`'s Member, or nobody, presses "Sí, eliminar" on the **Image** keyed `key` of the
 /// **Problem** at `number`.
 async fn delete_at(site: &Site, number: &str, key: &str, cookie: Option<&str>) -> TestResponse {
-    let mut request = from_the_site(
-        Method::POST,
-        &format!("/api/v1/problems/{number}/images/{key}/delete"),
-    )
-    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::empty()).unwrap())
-        .await
+    let uri = format!("/api/v1/problems/{number}/images/{key}/delete");
+    press(site, &uri, "", cookie).await
 }
 
 /// `cookie`'s Member, or nobody, presses "Sí, eliminar" on the **Image** keyed `key` of the
@@ -101,15 +94,15 @@ async fn delete(site: &Site, key: &str, cookie: Option<&str>) -> TestResponse {
 }
 
 /// The **Problem** numbered 1 as `cookie`'s Member, or nobody, reads it.
-async fn read(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/problems/1", cookie).await;
+async fn the_problem(pool: &PgPool, cookie: Option<&str>) -> Value {
+    let response = read(pool, "/api/v1/problems/1", cookie).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
 
 /// The keys of the **Images** the read of the **Problem** numbered 1 names, in upload order.
 async fn keys_read(pool: &PgPool, cookie: Option<&str>) -> Vec<String> {
-    read(pool, cookie).await["images"]
+    the_problem(pool, cookie).await["images"]
         .as_array()
         .unwrap()
         .iter()
@@ -129,12 +122,7 @@ fn objects_of(key: &str) -> Vec<String> {
 async fn addresses_answer(site: &Site, key: &str, cookie: Option<&str>) -> [StatusCode; 2] {
     let mut answers = [StatusCode::OK; 2];
     for (answer, size) in answers.iter_mut().zip(["1600", "400"]) {
-        let mut request = from_the_site(Method::GET, &format!("/api/v1/images/{key}/{size}.jpg"));
-        if let Some(cookie) = cookie {
-            request = request.header(header::COOKIE, cookie);
-        }
-        *answer = site
-            .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
+        *answer = read(site, &format!("/api/v1/images/{key}/{size}.jpg"), cookie)
             .await
             .status;
     }
@@ -213,7 +201,7 @@ async fn deleting_an_image_marks_the_problem_edited(pool: PgPool) {
     delete(&site, &key, Some(&ana.cookie)).await;
 
     assert!(edited_at(&pool).await.is_some());
-    assert!(read(&pool, None).await["editedAt"].is_string());
+    assert!(the_problem(&pool, None).await["editedAt"].is_string());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -420,12 +408,8 @@ async fn two_problems_with_images(site: &Site) -> (LoggedIn, Vec<String>, String
     let jose = logged_in_member(&site.pool, "José").await;
     problem_posted_by(&site.pool, Some(&jose)).await;
     let anas = vec![add(site, &ana).await, add(site, &ana).await];
-    let request = from_the_site(Method::POST, "/api/v1/problems/2/images")
-        .header(header::CONTENT_TYPE, multipart_type())
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::from(image_form("", "foto.webp", &picture(WEBP))))
-        .unwrap();
-    site.send_from(NODE_PEER, request).await;
+    let body = image_form("", "foto.webp", &picture(WEBP));
+    upload(site, "/api/v1/problems/2/images", body, Some(&jose.cookie)).await;
     let joses = stored_keys(site)
         .await
         .into_iter()
@@ -458,12 +442,7 @@ async fn the_poster_removing_a_problem_erases_its_images_at_once(pool: PgPool) {
     let site = Site::new(&pool);
     let (ana, anas, joses) = two_problems_with_images(&site).await;
 
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/remove")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(&site, "/api/v1/problems/1/remove", "", Some(&ana.cookie)).await;
 
     assert_sent_to(&response, "/?aviso=problema-eliminado");
     assert_erased(&site, &anas, &joses).await;
@@ -546,7 +525,7 @@ async fn a_maintainer_erasing_an_image_leaves_the_edit_mark_as_it_was(pool: PgPo
     maintainer_removes(&site, &first).await.unwrap();
 
     assert_eq!(edited_at(&pool).await, None);
-    assert_eq!(read(&pool, None).await["editedAt"], Value::Null);
+    assert_eq!(the_problem(&pool, None).await["editedAt"], Value::Null);
 
     sqlx::query("UPDATE problems SET edited_at = '2026-12-01T10:00:00Z'")
         .execute(&pool)

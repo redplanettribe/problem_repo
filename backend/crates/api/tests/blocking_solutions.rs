@@ -11,17 +11,13 @@
 mod common;
 
 use api::{MemberCommandError, MemberToBlock, block_by_username, unblock_by_username};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use domain::members::application::PostsHidden;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
-use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, said,
-    send,
-};
+use common::{LoggedIn, assert_sent_to, logged_in_member, press, read, said};
 
 /// The page of the **Problem** numbered 1.
 const PROBLEM_PAGE: &str = "/problemas/1-falta-alumbrado";
@@ -99,21 +95,11 @@ async fn block_jose(
     block_by_username(pool, &common::block_list_key(), &member).await
 }
 
-/// `member` posts the form `body` to `path` under the API.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str, body: &'static str) -> TestResponse {
-    let request = from_the_site(Method::POST, &format!("/api/v1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
 /// The numbers of the **Solutions** the **Problem** numbered `problem` lists for `reader`.
 async fn listed(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Vec<i64> {
     let uri = format!("/api/v1/problems/{problem}/solutions");
     let cookie = reader.map(|reader| reader.cookie.as_str());
-    let list = send(pool, Method::GET, &uri, cookie).await;
+    let list = read(pool, &uri, cookie).await;
     assert_eq!(list.status, StatusCode::OK);
     let solutions = list.body["solutions"].as_array().unwrap().iter();
     solutions
@@ -170,7 +156,13 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
 ) {
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
     // Checked before the block, so that only the block stands between them and posting.
-    let checked = press(&pool, &jose, "problems/1/solutions/check", PROPOSED).await;
+    let checked = press(
+        &pool,
+        "/api/v1/problems/1/solutions/check",
+        PROPOSED,
+        Some(&jose.cookie),
+    )
+    .await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
     assert_eq!(block_jose(&pool, false).await, Ok(None));
     let before = stored(&pool).await;
@@ -190,7 +182,7 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
             "/soluciones/2-cortes/editar?error=bloqueado",
         ),
     ] {
-        let refused = press(&pool, &jose, path, form).await;
+        let refused = press(&pool, &format!("/api/v1/{path}"), form, Some(&jose.cookie)).await;
 
         assert_sent_to(&refused, sent_to);
         assert_eq!(stored(&pool).await, before, "{path}");
@@ -204,8 +196,14 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
     block_jose(&pool, false).await.unwrap();
 
-    let undone = press(&pool, &jose, "problems/2/solutions/1/withdraw", "").await;
-    let removed = press(&pool, &jose, "solutions/2/remove", "").await;
+    let undone = press(
+        &pool,
+        "/api/v1/problems/2/solutions/1/withdraw",
+        "",
+        Some(&jose.cookie),
+    )
+    .await;
+    let removed = press(&pool, "/api/v1/solutions/2/remove", "", Some(&jose.cookie)).await;
 
     assert_sent_to(&undone, "/problemas/2-sin-agua?aviso=solucion-desenlazada");
     assert_eq!(listed(&pool, 2, None).await, Vec::<i64>::new());
@@ -213,7 +211,8 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     assert_eq!(listed(&pool, 1, None).await, [1, 3]);
 
     block_jose(&pool, true).await.unwrap();
-    let removed_while_hidden = press(&pool, &jose, "solutions/3/remove", "").await;
+    let removed_while_hidden =
+        press(&pool, "/api/v1/solutions/3/remove", "", Some(&jose.cookie)).await;
 
     assert_sent_to(&removed_while_hidden, "/?aviso=solucion-eliminada");
     let [_, solutions] = hides(&pool).await;
@@ -296,7 +295,7 @@ async fn without_hide_posts_their_solutions_stay_visible(pool: PgPool) {
 
     assert_eq!(blocked, Ok(None));
     assert_eq!(listed(&pool, 1, None).await, [1, 2, 3]);
-    let page = send(&pool, Method::GET, "/api/v1/solutions/2", None).await;
+    let page = read(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(page.status, StatusCode::OK);
 }
 

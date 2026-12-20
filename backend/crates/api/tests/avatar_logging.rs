@@ -10,14 +10,11 @@
 mod common;
 
 use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{
-    Buffer, NODE_PEER, Site, avatar_form, from_the_site, logged_in_member, multipart_type, picture,
-};
+use common::{Buffer, Site, avatar_form, logged_in_member, picture, upload};
 
 /// A file name that names a person, as a phone's may.
 const FILE_NAME: &str = "IMG_ana-maria-perez-en-su-casa.jpg";
@@ -37,12 +34,9 @@ async fn an_avatar_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_n
     let site = Site::new(&pool);
     let mut statuses = Vec::new();
     for file in ["small.webp", "not-a-picture.jpg"] {
-        let request = from_the_site(Method::POST, "/api/v1/me/avatar")
-            .header(header::CONTENT_TYPE, multipart_type())
-            .header(header::COOKIE, &ana.cookie)
-            .body(Body::from(avatar_form(FILE_NAME, &picture(file))))
-            .unwrap();
-        statuses.push(site.send_from(NODE_PEER, request).await.status);
+        let body = avatar_form(FILE_NAME, &picture(file));
+        let response = upload(&site, "/api/v1/me/avatar", body, Some(&ana.cookie)).await;
+        statuses.push(response.status);
     }
     drop(guard);
 

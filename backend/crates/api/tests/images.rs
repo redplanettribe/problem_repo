@@ -9,16 +9,15 @@
 mod common;
 
 use api::{EmailToOperator, MemberToBlock, StoreAdapter, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{StatusCode, header};
 use domain::images::application::ObjectStore;
 use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    image_form, image_form_up_to_the_file, logged_in_member, multipart_type, picture, send,
-    stored_keys, until_a_statement_waits, upload_in_pieces,
+    LoggedIn, Site, TestResponse, assert_sent_to, hide_the_first, image_form,
+    image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
+    stored_keys, until_a_statement_waits, upload, upload_in_pieces, uploading,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -52,36 +51,18 @@ async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
     ana
 }
 
-/// A browser on the site sending the form that adds an **Image** to the **Problem** at
-/// `number`, with `body`, as `cookie`'s Member, or as nobody.
-fn uploading(number: &str, body: Body, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/images"))
-        .header(header::CONTENT_TYPE, multipart_type());
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(body).unwrap()
-}
-
-/// `cookie`'s Member, or nobody, sends `body` to the **Problem** numbered 1 of `site`.
-async fn upload(site: &Site, cookie: Option<&str>, body: Vec<u8>) -> TestResponse {
-    let request = uploading("1", Body::from(body), cookie);
-    site.send_from(NODE_PEER, request).await
-}
+/// Where the form that adds an **Image** to the **Problem** numbered 1 posts.
+const IMAGES: &str = "/api/v1/problems/1/images";
 
 /// `member` adds `file`, described as `description`, to the **Problem** numbered 1 of `site`.
 async fn add(site: &Site, member: &LoggedIn, description: &str, file: &[u8]) -> TestResponse {
-    upload(
-        site,
-        Some(&member.cookie),
-        image_form(description, "foto.jpg", file),
-    )
-    .await
+    let body = image_form(description, "foto.jpg", file);
+    upload(site, IMAGES, body, Some(&member.cookie)).await
 }
 
 /// The **Problem** numbered 1 as `cookie`'s Member, or nobody, reads it.
-async fn read(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/problems/1", cookie).await;
+async fn the_problem(pool: &PgPool, cookie: Option<&str>) -> Value {
+    let response = read(pool, "/api/v1/problems/1", cookie).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
@@ -215,7 +196,7 @@ async fn each_of_the_three_formats_is_added_and_kept_twice_under_the_key_the_rea
         assert_sent_to(&response, ADDED);
     }
 
-    let images = read(&pool, Some(&ana.cookie)).await["images"].clone();
+    let images = the_problem(&pool, Some(&ana.cookie)).await["images"].clone();
     let images = images.as_array().unwrap();
     assert_eq!(images.len(), files.len());
     let mut expected_keys = Vec::new();
@@ -250,7 +231,7 @@ async fn the_read_lists_the_images_in_upload_order_with_the_description_or_none(
     add(&site, &ana, "", &picture("small.webp")).await;
     add(&site, &ana, " \t ", &picture("transparent.png")).await;
 
-    let problem = read(&pool, None).await;
+    let problem = the_problem(&pool, None).await;
     let descriptions: Vec<&Value> = problem["images"]
         .as_array()
         .unwrap()
@@ -288,7 +269,7 @@ async fn images_of_the_same_moment_are_read_in_the_order_of_their_keys(pool: PgP
         .unwrap();
     }
 
-    let problem = read(&pool, None).await;
+    let problem = the_problem(&pool, None).await;
 
     let keys: Vec<&str> = problem["images"]
         .as_array()
@@ -305,7 +286,7 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
     add(&Site::new(&pool), &ana, "La esquina", &picture(JPEG)).await;
 
     for uri in ["/api/v1/problems", "/api/v1/problems/search?q=alumbrado"] {
-        let response = send(&pool, Method::GET, uri, Some(&ana.cookie)).await;
+        let response = read(&pool, uri, Some(&ana.cookie)).await;
 
         let item = response.body["items"][0].as_object().unwrap();
         let mut fields: Vec<&str> = item.keys().map(String::as_str).collect();
@@ -334,12 +315,12 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn adding_an_image_marks_the_problem_edited(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = read(&pool, None).await;
+    let before = the_problem(&pool, None).await;
     assert_eq!(before["editedAt"], Value::Null);
 
     add(&Site::new(&pool), &ana, "", &picture(JPEG)).await;
 
-    let after = read(&pool, None).await;
+    let after = the_problem(&pool, None).await;
     assert!(after["editedAt"].is_string());
     assert_eq!(after["updatedAt"], after["editedAt"]);
     assert_ne!(after["updatedAt"], before["updatedAt"]);
@@ -351,7 +332,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
     let site = Site::new(&pool);
 
     for _ in 0..3 {
-        let problem = read(&pool, Some(&ana.cookie)).await;
+        let problem = the_problem(&pool, Some(&ana.cookie)).await;
         assert_eq!(
             problem["imageAdding"],
             serde_json::json!({ "refusal": null, "wait": null })
@@ -359,7 +340,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
         add(&site, &ana, "", &picture("small.webp")).await;
     }
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = the_problem(&pool, Some(&ana.cookie)).await;
     assert_eq!(
         problem["imageAdding"],
         serde_json::json!({ "refusal": "three", "wait": null })
@@ -371,7 +352,7 @@ async fn the_posters_read_of_a_hidden_problem_says_it_takes_no_image(pool: PgPoo
     let ana = ana_and_her_problem(&pool).await;
     hide_the_first(&pool).await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = the_problem(&pool, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -385,7 +366,7 @@ async fn nobody_but_the_poster_is_told_whether_one_more_may_be_added(pool: PgPoo
     let beto = logged_in_member(&pool, "Beto").await;
 
     for cookie in [None, Some(beto.cookie.as_str())] {
-        let problem = read(&pool, cookie).await;
+        let problem = the_problem(&pool, cookie).await;
         assert_eq!(problem["imageAdding"], Value::Null);
         assert_eq!(problem["images"], serde_json::json!([]));
     }
@@ -609,14 +590,12 @@ async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool
     let site = Site::new(&pool);
 
     let refused = add(&site, &ana, "", &picture("small.webp")).await;
-    let posting = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &beto.cookie)
-        .body(Body::from(
-            "title=Un+bache&description=En+la+esquina.&category=salud",
-        ))
-        .unwrap();
-    let posted = site.send_from(NODE_PEER, posting).await;
+    let posted = post_problem_as(
+        &pool,
+        &beto,
+        "title=Un+bache&description=En+la+esquina.&category=salud",
+    )
+    .await;
 
     assert_sent_to(&refused, &format!("{FORM_PAGE}?error=limite-sitio"));
     assert_sent_to(&posted, "/problemas/2-un-bache?aviso=publicado");
@@ -628,7 +607,7 @@ async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPo
     end_first_day_of(&pool, &ana).await;
     uploads_logged(&pool, Some(&ana), "image", 10, "2 hours").await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = the_problem(&pool, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -641,7 +620,7 @@ async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool:
     let ana = ana_and_her_problem(&pool).await;
     uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = the_problem(&pool, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -656,7 +635,7 @@ async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgP
     uploads_logged(&pool, Some(&ana), "image", 3, "30 minutes").await;
     uploads_logged(&pool, None, "avatar", 97, "30 minutes").await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = the_problem(&pool, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -670,7 +649,7 @@ async fn the_posters_read_says_three_before_any_cap(pool: PgPool) {
     images_already_there(&pool, 3).await;
     uploads_logged(&pool, None, "image", 300, "3 hours").await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = the_problem(&pool, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -685,7 +664,13 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem(pool: PgPool
     ana_and_her_problem(&pool).await;
     let site = Site::new(&pool);
 
-    let response = upload(&site, None, image_form("", "foto.jpg", &picture(JPEG))).await;
+    let response = upload(
+        &site,
+        IMAGES,
+        image_form("", "foto.jpg", &picture(JPEG)),
+        None,
+    )
+    .await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
     assert_nothing_kept(&site).await;
@@ -773,7 +758,7 @@ async fn a_body_that_ends_in_the_middle_of_the_file_is_sent_back_as_too_heavy(po
     let mut cut = image_form_up_to_the_file("La esquina", "foto.jpg");
     cut.extend_from_slice(&file[..file.len() / 2]);
 
-    let response = upload(&site, Some(&ana.cookie), cut).await;
+    let response = upload(&site, IMAGES, cut, Some(&ana.cookie)).await;
 
     assert_sent_to(&response, &format!("{FORM_PAGE}?error=pesada"));
     assert_nothing_kept(&site).await;
@@ -805,7 +790,7 @@ async fn a_description_of_201_characters_is_sent_back_and_one_of_200_is_kept(poo
     let kept = add(&site, &ana, &"ñ".repeat(200), &picture(JPEG)).await;
 
     assert_sent_to(&kept, ADDED);
-    let problem = read(&pool, None).await;
+    let problem = the_problem(&pool, None).await;
     assert_eq!(problem["images"][0]["description"], "ñ".repeat(200));
 }
 
@@ -813,13 +798,8 @@ async fn a_description_of_201_characters_is_sent_back_and_one_of_200_is_kept(poo
 async fn a_body_that_is_not_a_multipart_form_is_a_bad_request(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let site = Site::new(&pool);
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from("description=La+esquina"))
-        .unwrap();
 
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(&site, IMAGES, "description=La+esquina", Some(&ana.cookie)).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_nothing_kept(&site).await;
@@ -834,7 +814,7 @@ async fn a_form_with_no_file_is_a_bad_request(pool: PgPool) {
         b = common::BOUNDARY
     );
 
-    let response = upload(&site, Some(&ana.cookie), body.into_bytes()).await;
+    let response = upload(&site, IMAGES, body.into_bytes(), Some(&ana.cookie)).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_nothing_kept(&site).await;
@@ -867,7 +847,7 @@ async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_rea
     ];
     for (cookie, location) in cases {
         let (response, read) = upload_in_pieces(&site, body.clone(), |body| {
-            uploading("1", body, cookie.map(String::as_str))
+            uploading(IMAGES, body, cookie.map(String::as_str))
         })
         .await;
 
@@ -886,7 +866,7 @@ async fn the_refusals_of_consent_and_of_a_hidden_problem_come_with_the_whole_bod
 
     hide_the_first(&pool).await;
     let (hidden, read) = upload_in_pieces(&site, body.clone(), |body| {
-        uploading("1", body, Some(&ana.cookie))
+        uploading(IMAGES, body, Some(&ana.cookie))
     })
     .await;
     assert_sent_to(&hidden, &format!("{PAGE}?error=edicion-oculto"));
@@ -894,7 +874,7 @@ async fn the_refusals_of_consent_and_of_a_hidden_problem_come_with_the_whole_bod
 
     consent_to_the_older_notice(&pool).await;
     let (consent, read) = upload_in_pieces(&site, body.clone(), |body| {
-        uploading("1", body, Some(&ana.cookie))
+        uploading(IMAGES, body, Some(&ana.cookie))
     })
     .await;
     assert_sent_to(&consent, "/privacidad/aceptar");
@@ -908,7 +888,7 @@ async fn a_body_cut_short_by_a_visitor_logged_out_is_answered_as_logged_out(pool
     let mut cut = image_form_up_to_the_file("", "foto.jpg");
     cut.extend_from_slice(&picture(JPEG)[..1000]);
 
-    let response = upload(&site, None, cut).await;
+    let response = upload(&site, IMAGES, cut, None).await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
 }

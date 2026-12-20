@@ -12,14 +12,13 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, empty_store, from_the_site,
-    hide_the_first, logged_in_member, percent_encoded, send, until_a_statement_waits,
+    LoggedIn, TestResponse, assert_sent_to, empty_store, hide_the_first, logged_in_member,
+    percent_encoded, press, read, send, until_a_statement_waits,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -84,35 +83,33 @@ async fn run(pool: &PgPool, statement: &'static str) {
     sqlx::query(statement).execute(pool).await.unwrap();
 }
 
-/// `member` posts the form `body` to `path` under the **Problems'** routes.
-async fn press_with(pool: &PgPool, member: &LoggedIn, path: &str, body: String) -> TestResponse {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-/// `member` presses a button with no fields.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str) -> TestResponse {
-    press_with(pool, member, path, String::new()).await
-}
-
 /// `member` says that the **Solution** numbered 1 addresses the **Problem** numbered 1.
 async fn say(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    press(pool, member, "1/solutions/1/address").await
+    press(
+        pool,
+        "/api/v1/problems/1/solutions/1/address",
+        "",
+        Some(&member.cookie),
+    )
+    .await
 }
 
 /// `member` undoes it.
 async fn withdraw(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    press(pool, member, "1/solutions/1/withdraw").await
+    press(
+        pool,
+        "/api/v1/problems/1/solutions/1/withdraw",
+        "",
+        Some(&member.cookie),
+    )
+    .await
 }
 
 /// `member` takes the first step with `repository` on the **Problem** numbered `problem`.
 async fn check(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
     let body = format!("repository={}", percent_encoded(repository));
-    press_with(pool, member, &format!("{problem}/solutions/check"), body).await
+    let uri = format!("/api/v1/problems/{problem}/solutions/check");
+    press(pool, &uri, body, Some(&member.cookie)).await
 }
 
 /// What the second step of proposing `repository` for the **Problem** numbered 1 shows `member`.
@@ -121,7 +118,7 @@ async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> Value {
         "/api/v1/problems/1/solutions/proposal?repository={}",
         percent_encoded(repository)
     );
-    let read = send(pool, Method::GET, &uri, Some(&member.cookie)).await;
+    let read = read(pool, &uri, Some(&member.cookie)).await;
     assert_eq!(read.status, StatusCode::OK);
     read.body
 }
@@ -129,13 +126,7 @@ async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> Value {
 /// The **Solutions** of the **Problem** numbered `problem`, as `reader` is answered.
 async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Value {
     let uri = format!("/api/v1/problems/{problem}/solutions");
-    let read = send(
-        pool,
-        Method::GET,
-        &uri,
-        reader.map(|reader| reader.cookie.as_str()),
-    )
-    .await;
+    let read = read(pool, &uri, reader.map(|reader| reader.cookie.as_str())).await;
     assert_eq!(read.status, StatusCode::OK);
     read.body
 }
@@ -331,7 +322,7 @@ async fn a_solution_said_to_address_another_problem_is_on_both_and_nobody_reads_
     .unwrap();
     assert_eq!(said, (jose.member.id().as_uuid(), true));
     assert_eq!(stored(&pool).await, (2, 1));
-    let one = send(&pool, Method::GET, "/api/v1/solutions/1", Some(&ana.cookie)).await;
+    let one = read(&pool, "/api/v1/solutions/1", Some(&ana.cookie)).await;
     let problems: Vec<_> = one.body["problems"]
         .as_array()
         .unwrap()
@@ -417,10 +408,13 @@ async fn saying_it_needs_a_member_who_may_write_and_a_problem_and_a_solution_any
 ) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
 
-    let logged_out = from_the_site(Method::POST, "/api/v1/problems/1/solutions/1/address")
-        .body(Body::empty())
-        .unwrap();
-    let logged_out = Site::new(&pool).send_from(NODE_PEER, logged_out).await;
+    let logged_out = send(
+        &pool,
+        Method::POST,
+        "/api/v1/problems/1/solutions/1/address",
+        None,
+    )
+    .await;
     run(
         &pool,
         "UPDATE members SET consent_version = consent_version - 1",
@@ -432,8 +426,20 @@ async fn saying_it_needs_a_member_who_may_write_and_a_problem_and_a_solution_any
         "UPDATE members SET consent_version = consent_version + 1",
     )
     .await;
-    let no_solution = press(&pool, &jose, "1/solutions/7/address").await;
-    let no_problem = press(&pool, &jose, "7/solutions/1/address").await;
+    let no_solution = press(
+        &pool,
+        "/api/v1/problems/1/solutions/7/address",
+        "",
+        Some(&jose.cookie),
+    )
+    .await;
+    let no_problem = press(
+        &pool,
+        "/api/v1/problems/7/solutions/1/address",
+        "",
+        Some(&jose.cookie),
+    )
+    .await;
     block_jose(&pool).await;
     let while_blocked = say(&pool, &jose).await;
     hide_the_first(&pool).await;
@@ -450,7 +456,13 @@ async fn saying_it_needs_a_member_who_may_write_and_a_problem_and_a_solution_any
         "1/solutions/uno/address",
         "1/solutions/0/withdraw",
     ] {
-        let no_number = press(&pool, &ana, path).await;
+        let no_number = press(
+            &pool,
+            &format!("/api/v1/problems/{path}"),
+            "",
+            Some(&ana.cookie),
+        )
+        .await;
         assert_eq!(no_number.status, StatusCode::NOT_FOUND, "{path}");
     }
     assert_eq!(stored(&pool).await, (1, 0));
@@ -517,7 +529,13 @@ async fn posting_a_solution_logs_no_statement_and_no_posting_cap_stops_one(pool:
         percent_encoded(new)
     );
 
-    let posted = press_with(&pool, &jose, "2/solutions", form).await;
+    let posted = press(
+        &pool,
+        "/api/v1/problems/2/solutions",
+        form,
+        Some(&jose.cookie),
+    )
+    .await;
     let logged_by_posting = stored(&pool).await;
     let checked = check(&pool, &jose, 1, NEW_NAME).await;
 
@@ -545,7 +563,12 @@ async fn two_statements_at_once_do_not_both_take_a_members_last_place(pool: PgPo
 
     let (one, other, ()) = tokio::join!(
         say(&pool, &jose),
-        press(&pool, &jose, "3/solutions/1/address"),
+        press(
+            &pool,
+            "/api/v1/problems/3/solutions/1/address",
+            "",
+            Some(&jose.cookie)
+        ),
         async {
             until_a_statement_waits(&pool).await;
             held.commit().await.unwrap();
@@ -607,10 +630,10 @@ async fn the_last_statement_of_a_solution_stays_and_one_about_a_hidden_problem_c
     pool: PgPool,
 ) {
     let People { ana, .. } = a_solution_of_the_second_problem(&pool).await;
-    let of_the_second = "2/solutions/1/withdraw";
+    let of_the_second = "/api/v1/problems/2/solutions/1/withdraw";
 
     assert_eq!(may_withdraw(&pool, 2, Some(&ana)).await, false);
-    let last = press(&pool, &ana, of_the_second).await;
+    let last = press(&pool, of_the_second, "", Some(&ana.cookie)).await;
     assert_sent_to(&last, &format!("{SECOND_PAGE}?error=desenlazar-ultima"));
     assert_eq!(stored(&pool).await, (1, 0));
 
@@ -618,7 +641,7 @@ async fn the_last_statement_of_a_solution_stays_and_one_about_a_hidden_problem_c
     say_directly(&pool, &ana, 1, "1 day").await;
     hide_the_first(&pool).await;
     assert_eq!(may_withdraw(&pool, 2, Some(&ana)).await, true);
-    let one_of_two = press(&pool, &ana, of_the_second).await;
+    let one_of_two = press(&pool, of_the_second, "", Some(&ana.cookie)).await;
     assert_sent_to(
         &one_of_two,
         &format!("{SECOND_PAGE}?aviso=solucion-desenlazada"),
@@ -639,7 +662,12 @@ async fn two_statements_withdrawn_at_once_leave_the_solution_one(pool: PgPool) {
 
     let (one, other, ()) = tokio::join!(
         withdraw(&pool, &jose),
-        press(&pool, &ana, "2/solutions/1/withdraw"),
+        press(
+            &pool,
+            "/api/v1/problems/2/solutions/1/withdraw",
+            "",
+            Some(&ana.cookie)
+        ),
         async {
             until_a_statement_waits(&pool).await;
             held.commit().await.unwrap();
@@ -710,12 +738,21 @@ async fn nothing_is_undone_logged_out_nor_where_the_problem_or_the_solution_is_n
 ) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
     say_directly(&pool, &ana, 1, "1 day").await;
-    let logged_out = from_the_site(Method::POST, "/api/v1/problems/1/solutions/1/withdraw")
-        .body(Body::empty())
-        .unwrap();
 
-    let logged_out = Site::new(&pool).send_from(NODE_PEER, logged_out).await;
-    let no_solution = press(&pool, &jose, "1/solutions/7/withdraw").await;
+    let logged_out = send(
+        &pool,
+        Method::POST,
+        "/api/v1/problems/1/solutions/1/withdraw",
+        None,
+    )
+    .await;
+    let no_solution = press(
+        &pool,
+        "/api/v1/problems/1/solutions/7/withdraw",
+        "",
+        Some(&jose.cookie),
+    )
+    .await;
     hide_the_first(&pool).await;
     let may = may_withdraw(&pool, 1, Some(&ana)).await;
     let on_a_hidden_problem = withdraw(&pool, &ana).await;
@@ -735,11 +772,7 @@ async fn what_a_member_said_stays_once_they_left_and_their_log_goes(pool: PgPool
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
     say(&pool, &jose).await;
 
-    let leave = from_the_site(Method::POST, "/api/v1/me/leave")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::empty())
-        .unwrap();
-    Site::new(&pool).send_from(NODE_PEER, leave).await;
+    send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
 
     assert_eq!(stored(&pool).await, (2, 0));
     let by_another = withdraw(&pool, &ana).await;

@@ -11,13 +11,13 @@ use api::{
     TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,
 };
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
 
 use common::{
     LoggedIn, TestResponse, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
-    send,
+    read,
 };
 
 /// A Problem's text and Category, titled `title` (with `+` for spaces), to which a post adds
@@ -49,13 +49,7 @@ async fn posted(pool: &PgPool, username: &str, title: &str, tags: &str) -> Logge
 
 /// The **Tags** the **Problem** numbered `number` is read with.
 async fn tags_of(pool: &PgPool, number: i64) -> serde_json::Value {
-    let read = send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/problems/{number}"),
-        None,
-    )
-    .await;
+    let read = read(pool, &format!("/api/v1/problems/{number}"), None).await;
     read.body["tags"].clone()
 }
 

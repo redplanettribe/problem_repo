@@ -11,17 +11,14 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    logged_in_member, send,
+    LoggedIn, TestResponse, assert_sent_to, hide_the_first, logged_in_member, post_problem_as,
+    press, press_from_another_site, read,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The title of the **Problem** each test edits, numbered 1.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -75,21 +72,9 @@ async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
     ana
 }
 
-/// A browser on the site saving the edit form of the **Problem** at `number` with `body`, as
-/// `cookie`'s Member, or as nobody.
-fn saving(number: &str, body: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/edit"))
-        .header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(body.to_owned())).unwrap()
-}
-
 /// `member` saves the edit form of the **Problem** numbered 1 with `body`.
 async fn edit(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = saving("1", body, Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
+    press(pool, "/api/v1/problems/1/edit", body, Some(&member.cookie)).await
 }
 
 /// The **Problem** numbered 1 as stored: its texts, edit date and both timestamps.
@@ -119,7 +104,7 @@ async fn edited_just_now(pool: &PgPool) -> bool {
 
 /// The `updatedAt` of the **Problem** numbered 1 in the sitemap.
 async fn sitemap_change(pool: &PgPool) -> Value {
-    let sitemap = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
+    let sitemap = read(pool, "/api/v1/problems/sitemap", None).await;
     sitemap.body["problems"]
         .as_array()
         .unwrap()
@@ -130,14 +115,8 @@ async fn sitemap_change(pool: &PgPool) -> Value {
 }
 
 /// What `member` reads of the **Problem** numbered 1.
-async fn read(pool: &PgPool, member: &LoggedIn) -> Value {
-    let read = send(
-        pool,
-        Method::GET,
-        "/api/v1/problems/1",
-        Some(&member.cookie),
-    )
-    .await;
+async fn the_problem(pool: &PgPool, member: &LoggedIn) -> Value {
+    let read = read(pool, "/api/v1/problems/1", Some(&member.cookie)).await;
     assert_eq!(read.status, StatusCode::OK);
     read.body
 }
@@ -158,7 +137,7 @@ async fn the_poster_saves_and_is_sent_to_the_address_of_the_new_title_with_the_n
     .await;
 
     assert_sent_to(&response, RETITLED_SAVED);
-    let problem = read(&pool, &ana).await;
+    let problem = the_problem(&pool, &ana).await;
     assert_eq!(problem["title"], "Baches en la calle Larga");
     assert_eq!(problem["description"], "Hay baches.\n\nGrandes.");
     assert_eq!(problem["place"], "Quito");
@@ -170,17 +149,18 @@ async fn the_poster_saves_and_is_sent_to_the_address_of_the_new_title_with_the_n
 async fn a_problem_with_votes_is_edited_and_keeps_them(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    let vote = from_the_site(Method::POST, "/api/v1/problems/1/vote")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::from("desde="))
-        .unwrap();
-    Site::new(&pool).send_from(NODE_PEER, vote).await;
+    press(
+        &pool,
+        "/api/v1/problems/1/vote",
+        "desde=",
+        Some(&jose.cookie),
+    )
+    .await;
 
     let response = edit(&pool, &ana, RETITLED).await;
 
     assert_sent_to(&response, RETITLED_SAVED);
-    assert_eq!(read(&pool, &ana).await["votes"], 1);
+    assert_eq!(the_problem(&pool, &ana).await["votes"], 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -197,7 +177,7 @@ async fn a_saved_edit_sets_the_edit_date_and_moves_the_last_change_and_the_sitem
     let after = stored(&pool).await;
     assert_eq!(after["created_at"], before["created_at"]);
     assert_ne!(sitemap_change(&pool).await, sitemap_before);
-    let problem = read(&pool, &ana).await;
+    let problem = the_problem(&pool, &ana).await;
     assert_eq!(problem["updatedAt"], sitemap_change(&pool).await);
     assert_eq!(problem["editedAt"], problem["updatedAt"]);
 }
@@ -206,7 +186,7 @@ async fn a_saved_edit_sets_the_edit_date_and_moves_the_last_change_and_the_sitem
 async fn a_problem_never_edited_is_read_with_no_edit_date(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    assert_eq!(read(&pool, &ana).await["editedAt"], Value::Null);
+    assert_eq!(the_problem(&pool, &ana).await["editedAt"], Value::Null);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -220,7 +200,10 @@ async fn the_read_carries_the_date_of_the_last_edit(pool: PgPool) {
     .await
     .unwrap();
 
-    assert_eq!(read(&pool, &ana).await["editedAt"], "2027-01-03T15:15:00Z");
+    assert_eq!(
+        the_problem(&pool, &ana).await["editedAt"],
+        "2027-01-03T15:15:00Z"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -257,7 +240,7 @@ async fn the_last_save_wins(pool: PgPool) {
     .await;
 
     assert_sent_to(&response, "/problemas/1-sin-luz-en-el-parque?aviso=editado");
-    let problem = read(&pool, &ana).await;
+    let problem = the_problem(&pool, &ana).await;
     assert_eq!(problem["title"], "Sin luz en el parque");
     assert_eq!(problem["description"], "Desde abril.");
     assert_eq!(problem["place"], Value::Null);
@@ -267,7 +250,7 @@ async fn the_last_save_wins(pool: PgPool) {
 
 /// The **Categories** and **Tags** of the **Problem** numbered 1, as `member` reads them.
 async fn filed(pool: &PgPool, member: &LoggedIn) -> (Value, Value) {
-    let problem = read(pool, member).await;
+    let problem = the_problem(pool, member).await;
     (problem["categories"].clone(), problem["tags"].clone())
 }
 
@@ -470,9 +453,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     let before = stored(&pool).await;
 
-    let response = Site::new(&pool)
-        .send_from(NODE_PEER, saving("1", RETITLED, None))
-        .await;
+    let response = press(&pool, "/api/v1/problems/1/edit", RETITLED, None).await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
     assert_eq!(stored(&pool).await, before);
@@ -638,8 +619,13 @@ async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
 async fn a_number_no_problem_has_sends_the_member_to_the_bare_address(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    let request = saving("2", RETITLED, Some(&ana.cookie));
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press(
+        &pool,
+        "/api/v1/problems/2/edit",
+        RETITLED,
+        Some(&ana.cookie),
+    )
+    .await;
 
     assert_sent_to(&response, "/problemas/2");
 }
@@ -648,16 +634,14 @@ async fn a_number_no_problem_has_sends_the_member_to_the_bare_address(pool: PgPo
 async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let before = stored(&pool).await;
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri("/api/v1/problems/1/edit")
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(RETITLED))
-        .unwrap();
 
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(
+        &pool,
+        "/api/v1/problems/1/edit",
+        RETITLED,
+        Some(&ana.cookie),
+    )
+    .await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(stored(&pool).await, before);
@@ -669,8 +653,8 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
     let before = stored(&pool).await;
 
     for number in ["uno", "01", "-1", "1-falta-alumbrado"] {
-        let request = saving(number, RETITLED, Some(&ana.cookie));
-        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+        let uri = format!("/api/v1/problems/{number}/edit");
+        let response = press(&pool, &uri, RETITLED, Some(&ana.cookie)).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
     }
@@ -685,12 +669,13 @@ async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alo
     let jose = logged_in_member(&pool, "José").await;
     let before = stored(&pool).await;
 
-    let vote = from_the_site(Method::POST, "/api/v1/problems/1/vote")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::from("desde="))
-        .unwrap();
-    let voted = Site::new(&pool).send_from(NODE_PEER, vote).await;
+    let voted = press(
+        &pool,
+        "/api/v1/problems/1/vote",
+        "desde=",
+        Some(&jose.cookie),
+    )
+    .await;
     assert_eq!(voted.status, StatusCode::SEE_OTHER);
     let after_the_vote = stored(&pool).await;
     hide_the_first(&pool).await;
@@ -713,21 +698,13 @@ async fn an_edit_counts_toward_no_posting_cap(pool: PgPool) {
     )
     .await;
 
-    let state = send(
+    let state = read(&pool, "/api/v1/problems/posting", Some(&ana.cookie)).await;
+    let posted = post_problem_as(
         &pool,
-        Method::GET,
-        "/api/v1/problems/posting",
-        Some(&ana.cookie),
+        &ana,
+        "title=Basura+en+la+esquina&description=Cada+lunes.&category=salud",
     )
     .await;
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(
-            "title=Basura+en+la+esquina&description=Cada+lunes.&category=salud",
-        ))
-        .unwrap();
-    let posted = Site::new(&pool).send_from(NODE_PEER, request).await;
 
     // One Problem in her first day, posted an hour ago: one more fits, and the minute is free.
     assert_eq!(state.body["refusal"], Value::Null, "{}", state.body);

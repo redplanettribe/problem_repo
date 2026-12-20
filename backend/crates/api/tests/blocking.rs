@@ -15,7 +15,6 @@ use api::{
     MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
     unblock_by_username,
 };
-use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::members::application::PostsHidden;
 use domain::members::{Block, MemberId};
@@ -23,9 +22,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::{Date, Month, OffsetDateTime};
 
-use common::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, send};
-
-const FORM: &str = "application/x-www-form-urlencoded";
+use common::{LoggedIn, Site, TestResponse, logged_in_member, press, press_from, read, send};
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
 /// runs.
@@ -288,31 +285,23 @@ fn blocking_until_what_is_not_a_date_is_refused() {
 /// A browser with no cookies asks for a **Login code** for `email` and types the code it was
 /// sent; answers what typing it was answered.
 async fn log_in_with_a_code(site: &Site, email: &str) -> TestResponse {
-    let request = from_the_site(Method::POST, "/api/v1/login/codes")
-        .header(header::CONTENT_TYPE, FORM)
-        .body(Body::from(format!("email={}", email.replace('@', "%40"))))
-        .unwrap();
-    let asked = site.send_from(NODE_PEER, request).await;
+    let asked = press(
+        site,
+        "/api/v1/login/codes",
+        format!("email={}", email.replace('@', "%40")),
+        None,
+    )
+    .await;
     assert_eq!(asked.header(header::LOCATION), "/entrar/codigo");
     let cookie = asked.header(header::SET_COOKIE).split(';').next().unwrap();
     let code = site.emails.last_code_sent_to(email).unwrap();
-    let request = from_the_site(Method::POST, "/api/v1/login/attempt/code")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, cookie)
-        .body(Body::from(format!("code={code}")))
-        .unwrap();
-    site.send_from(NODE_PEER, request).await
-}
-
-/// A browser on the site posts a form with `body` to `uri`, with `cookie` as its cookies.
-async fn post_form(pool: &PgPool, uri: &str, cookie: &str, body: &'static str) -> TestResponse {
-    let request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, cookie)
-        .header("cf-connecting-ip", "203.0.113.7")
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
+    press(
+        site,
+        "/api/v1/login/attempt/code",
+        format!("code={code}"),
+        Some(cookie),
+    )
+    .await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -340,11 +329,11 @@ async fn blocking_ends_no_session_and_the_member_reads_as_before(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    let me_before = send(&pool, Method::GET, "/api/v1/me", Some(&jose.cookie)).await;
+    let me_before = read(&pool, "/api/v1/me", Some(&jose.cookie)).await;
 
     block(&pool, "jose", "spam", None).await.unwrap();
 
-    let me = send(&pool, Method::GET, "/api/v1/me", Some(&jose.cookie)).await;
+    let me = read(&pool, "/api/v1/me", Some(&jose.cookie)).await;
     assert_eq!(me.status, StatusCode::OK);
     // Only what `/perfil` needs to hide the Avatar's file control changes (spec #281).
     let mut me_body = me.body.clone();
@@ -356,7 +345,7 @@ async fn blocking_ends_no_session_and_the_member_reads_as_before(pool: PgPool) {
     before["avatarSetting"].take();
     assert_eq!(me_body, before);
     for read in ["/api/v1/problems", "/api/v1/problems/1"] {
-        let response = send(&pool, Method::GET, read, Some(&jose.cookie)).await;
+        let response = common::read(&pool, read, Some(&jose.cookie)).await;
         assert_eq!(response.status, StatusCode::OK, "{read}");
     }
 }
@@ -371,17 +360,18 @@ async fn a_blocked_member_accepts_a_changed_privacy_notice(pool: PgPool) {
         .unwrap();
     block(&pool, "jose", "spam", None).await.unwrap();
 
-    let accepted = post_form(
+    let accepted = press_from(
         &pool,
+        "203.0.113.7",
         "/api/v1/me/consent",
-        &jose.cookie,
         "accepts_privacy_notice=on",
+        Some(&jose.cookie),
     )
     .await;
 
     assert_eq!(accepted.status, StatusCode::SEE_OTHER);
     assert_eq!(accepted.header(header::LOCATION), "/");
-    let me = send(&pool, Method::GET, "/api/v1/me", Some(&jose.cookie)).await;
+    let me = read(&pool, "/api/v1/me", Some(&jose.cookie)).await;
     assert_eq!(me.body["consentIsCurrent"], true);
 }
 
@@ -394,11 +384,12 @@ async fn a_blocked_member_sends_a_report(pool: PgPool) {
         .unwrap();
     block(&pool, "jose", "spam", None).await.unwrap();
 
-    let reported = post_form(
+    let reported = press_from(
         &pool,
+        "203.0.113.7",
         "/api/v1/problems/1/reports",
-        &jose.cookie,
         "reason=spam&text=Es+publicidad.&reply_address=",
+        Some(&jose.cookie),
     )
     .await;
 

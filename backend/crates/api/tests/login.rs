@@ -15,7 +15,10 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{
+    NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, press, press_from_another_site,
+    pressing, read,
+};
 
 const SEND: &str = "/api/v1/login/codes";
 const ATTEMPT: &str = "/api/v1/login/attempt";
@@ -67,17 +70,14 @@ impl<'a> Ask<'a> {
     }
 
     async fn send(self, site: &Site) -> TestResponse {
-        let mut request = from_the_site(Method::POST, SEND)
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-        if let Some(cookie) = self.cookie {
-            request = request.header(header::COOKIE, cookie);
-        }
-        if let Some(connecting_ip) = self.connecting_ip {
-            request = request.header("cf-connecting-ip", connecting_ip);
-        }
         let body = format!("email={}", form_encoded(self.email));
-        site.send_from(self.peer, request.body(Body::from(body)).unwrap())
-            .await
+        let mut request = pressing(SEND, body, self.cookie);
+        if let Some(connecting_ip) = self.connecting_ip {
+            request
+                .headers_mut()
+                .insert("cf-connecting-ip", connecting_ip.parse().unwrap());
+        }
+        site.send_from(self.peer, request).await
     }
 }
 
@@ -116,15 +116,6 @@ fn assert_sent_back(response: &TestResponse, outcome: &str) {
         format!("/entrar?{outcome}")
     );
     assert!(response.headers.get(header::SET_COOKIE).is_none());
-}
-
-async fn attempt(site: &Site, cookie: Option<&str>) -> TestResponse {
-    let mut request = from_the_site(Method::GET, ATTEMPT);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::empty()).unwrap())
-        .await
 }
 
 fn assert_no_login_attempt(response: &TestResponse) {
@@ -269,12 +260,7 @@ async fn what_is_not_an_email_address_sends_the_browser_back_to_the_form(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_form_without_the_address_is_answered_like_one_that_is_not_valid(pool: PgPool) {
     let site = Site::new(&pool);
-    let request = from_the_site(Method::POST, SEND)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::empty())
-        .unwrap();
-
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(&site, SEND, "", None).await;
 
     assert_sent_back(&response, "error=correo");
 }
@@ -300,11 +286,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn asking_for_a_code_refuses_get(pool: PgPool) {
     let site = Site::new(&pool);
-    let request = from_the_site(Method::GET, "/api/v1/login/codes?email=ana%40example.test")
-        .body(Body::empty())
-        .unwrap();
-
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = read(&site, "/api/v1/login/codes?email=ana%40example.test", None).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert!(site.emails.sent().is_empty());
@@ -313,13 +295,8 @@ async fn asking_for_a_code_refuses_get(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_code_asked_for_from_another_site_is_not_sent(pool: PgPool) {
     let site = Site::new(&pool);
-    let request = axum::http::Request::post(SEND)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from("email=ana%40example.test"))
-        .unwrap();
 
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(&site, SEND, "email=ana%40example.test", None).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert!(site.emails.sent().is_empty());
@@ -355,7 +332,7 @@ async fn the_page_reads_the_address_the_code_went_to_through_the_browsers_cookie
     let site = Site::new(&pool);
     let sent = Ask::for_code("Ana@example.test").send(&site).await;
 
-    let response = attempt(&site, Some(&login_cookie(&sent))).await;
+    let response = read(&site, ATTEMPT, Some(&login_cookie(&sent))).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -370,7 +347,7 @@ async fn the_login_cookie_is_read_from_among_the_browsers_other_cookies(pool: Pg
     let sent = Ask::for_code("ana@example.test").send(&site).await;
     let cookies = format!("theme=dark; __Host-session=abc; {}", login_cookie(&sent));
 
-    let response = attempt(&site, Some(&cookies)).await;
+    let response = read(&site, ATTEMPT, Some(&cookies)).await;
 
     assert_eq!(response.status, StatusCode::OK);
 }
@@ -380,7 +357,7 @@ async fn a_browser_without_a_login_cookie_has_no_login_attempt(pool: PgPool) {
     let site = Site::new(&pool);
     Ask::for_code("ana@example.test").send(&site).await;
 
-    assert_no_login_attempt(&attempt(&site, None).await);
+    assert_no_login_attempt(&read(&site, ATTEMPT, None).await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -389,8 +366,8 @@ async fn a_login_cookie_that_names_no_attempt_reads_none(pool: PgPool) {
     Ask::for_code("ana@example.test").send(&site).await;
     let forged = format!("__Host-login={}", "ab".repeat(32));
 
-    assert_no_login_attempt(&attempt(&site, Some(&forged)).await);
-    assert_no_login_attempt(&attempt(&site, Some("__Host-login=not-a-token")).await);
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some(&forged)).await);
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some("__Host-login=not-a-token")).await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -410,8 +387,8 @@ async fn a_new_request_from_the_same_browser_voids_its_earlier_code(pool: PgPool
         second.header(header::LOCATION),
         "/entrar/codigo?aviso=reenviado"
     );
-    assert_no_login_attempt(&attempt(&site, Some(&earlier)).await);
-    let replaced = attempt(&site, Some(&login_cookie(&second))).await;
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some(&earlier)).await);
+    let replaced = read(&site, ATTEMPT, Some(&login_cookie(&second))).await;
     assert_eq!(replaced.status, StatusCode::OK);
     assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 1);
 }
@@ -431,8 +408,8 @@ async fn a_new_request_from_the_same_browser_for_another_address_voids_its_earli
 
     // Not a resend: the person corrected the address.
     assert_code_was_sent(&second);
-    assert_no_login_attempt(&attempt(&site, Some(&earlier)).await);
-    let now = attempt(&site, Some(&login_cookie(&second))).await;
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some(&earlier)).await);
+    let now = read(&site, ATTEMPT, Some(&login_cookie(&second))).await;
     assert_eq!(now.body["email"], "ana.perez@example.test");
 }
 
@@ -446,7 +423,7 @@ async fn a_request_from_another_browser_leaves_the_first_browsers_code_alone(poo
 
     assert_code_was_sent(&other_browser);
     for response in [&first, &other_browser] {
-        let read = attempt(&site, Some(&login_cookie(response))).await;
+        let read = read(&site, ATTEMPT, Some(&login_cookie(response))).await;
         assert_eq!(read.status, StatusCode::OK);
     }
     assert_ne!(login_cookie(&first), login_cookie(&other_browser));
@@ -480,7 +457,10 @@ async fn a_send_over_a_cap_sends_nothing_and_leaves_the_browsers_code_working(po
 
     assert_sent_back(&capped, "error=limite&minutos=1");
     assert_eq!(site.emails.sent().len(), 1);
-    assert_eq!(attempt(&site, Some(&cookie)).await.status, StatusCode::OK);
+    assert_eq!(
+        read(&site, ATTEMPT, Some(&cookie)).await.status,
+        StatusCode::OK
+    );
     assert_eq!(
         count(&pool, "SELECT count(*) FROM sent_login_codes").await,
         1
@@ -736,7 +716,7 @@ async fn the_cleanup_leaves_the_login_attempt_whose_code_was_sent(pool: PgPool) 
         .await
         .unwrap();
 
-    let read = attempt(&site, Some(&login_cookie(&sent))).await;
+    let read = read(&site, ATTEMPT, Some(&login_cookie(&sent))).await;
     assert_eq!(read.status, StatusCode::OK);
     assert_eq!(
         count(&pool, "SELECT count(*) FROM sent_login_codes").await,

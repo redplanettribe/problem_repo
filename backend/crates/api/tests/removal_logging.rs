@@ -10,11 +10,10 @@
 mod common;
 
 use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{Buffer, logged_in_member, press};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -40,12 +39,9 @@ async fn a_removal_is_logged_with_the_member_and_the_number_and_never_the_text(p
         writer.clone()
     }));
 
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/remove")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let status = Site::new(&pool).send_from(NODE_PEER, request).await.status;
+    let status = press(&pool, "/api/v1/problems/1/remove", "", Some(&ana.cookie))
+        .await
+        .status;
     drop(guard);
 
     assert_eq!(status, StatusCode::SEE_OTHER);

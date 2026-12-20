@@ -95,7 +95,9 @@ pub fn empty_store() -> StoreAdapter {
 }
 
 /// The site as one test sees it: its database, the emails it was asked to send, **Login
-/// codes** and those to the **Operator**, and the store its pictures are kept in.
+/// codes** and those to the **Operator**, and the store its pictures are kept in. A clone is
+/// the same site: it shares the emails, the store and the cleaner.
+#[derive(Clone)]
 pub struct Site {
     pub pool: PgPool,
     pub emails: RecordingSender,
@@ -220,16 +222,104 @@ pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder 
         .header("sec-fetch-site", "same-origin")
 }
 
-/// Sends a request as a browser on the site's own pages does, with `cookie` as its `Cookie`
-/// header when there is one.
-pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>) -> TestResponse {
+/// Where a test sends a request: its [`Site`], or only its database, for a test that reads no
+/// email and no picture.
+pub trait OnTheSite {
+    /// The site the request reaches.
+    fn site(&self) -> Site;
+}
+
+impl OnTheSite for PgPool {
+    fn site(&self) -> Site {
+        Site::new(self)
+    }
+}
+
+impl OnTheSite for Site {
+    fn site(&self) -> Site {
+        self.clone()
+    }
+}
+
+/// The `Content-Type` of the body a browser sends when it presses a form of the site.
+pub const FORM: &str = "application/x-www-form-urlencoded";
+
+/// Sends a request with no body as a browser on the site's own pages does, with `cookie` as its
+/// `Cookie` header when there is one.
+pub async fn send(
+    on: &impl OnTheSite,
+    method: Method,
+    uri: &str,
+    cookie: Option<&str>,
+) -> TestResponse {
     let mut request = from_the_site(method, uri);
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }
-    Site::new(pool)
+    on.site()
         .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
         .await
+}
+
+/// A browser on the site reading `uri`, with `cookie` as its `Cookie` header: a **Member's**
+/// session, a **Pending login**, or none for nobody.
+pub async fn read(on: &impl OnTheSite, uri: &str, cookie: Option<&str>) -> TestResponse {
+    send(on, Method::GET, uri, cookie).await
+}
+
+/// A browser on the site pressing a form that posts to `uri`, with `body` as the browser writes
+/// it and `cookie` as its `Cookie` header: a **Member's** session, a **Pending login**, or none
+/// for nobody.
+pub async fn press(
+    on: &impl OnTheSite,
+    uri: &str,
+    body: impl Into<String>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    on.site()
+        .send_from(NODE_PEER, pressing(uri, body, cookie))
+        .await
+}
+
+/// [`press`] by the visitor at `client`, whom Cloudflare names to Node in `cf-connecting-ip`,
+/// for a route that counts or keeps who sent it.
+pub async fn press_from(
+    on: &impl OnTheSite,
+    client: &str,
+    uri: &str,
+    body: impl Into<String>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    let mut request = pressing(uri, body, cookie);
+    request
+        .headers_mut()
+        .insert("cf-connecting-ip", client.parse().unwrap());
+    on.site().send_from(NODE_PEER, request).await
+}
+
+/// [`press`] from a page of another site, as `sec-fetch-site: cross-site` says, which the CSRF
+/// check refuses (ADR 0011).
+pub async fn press_from_another_site(
+    on: &impl OnTheSite,
+    uri: &str,
+    body: impl Into<String>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    let mut request = pressing(uri, body, cookie);
+    request
+        .headers_mut()
+        .insert("sec-fetch-site", "cross-site".parse().unwrap());
+    on.site().send_from(NODE_PEER, request).await
+}
+
+/// The request [`press`] sends, for a test that sends it itself: several at once, from another
+/// peer, or with a header of its own.
+pub fn pressing(uri: &str, body: impl Into<String>, cookie: Option<&str>) -> Request<Body> {
+    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.body(Body::from(body.into())).unwrap()
 }
 
 /// Sends `body` from Node in pieces of 4 KiB, inside the request `request` builds around it,

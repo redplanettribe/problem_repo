@@ -12,12 +12,11 @@
 mod common;
 
 use api::{LogFormat, StoreAdapter, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{Method, StatusCode};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
-use common::{Buffer, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{Buffer, Site, logged_in_member, send};
 
 /// The key of the **Image** the test deletes.
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -52,14 +51,13 @@ async fn a_deletion_is_logged_and_so_is_each_object_a_failing_store_left(pool: P
         writer.clone()
     }));
 
-    let request = from_the_site(
+    let response = send(
+        &site,
         Method::POST,
         &format!("/api/v1/problems/1/images/{KEY}/delete"),
+        Some(&ana.cookie),
     )
-    .header(header::COOKIE, &ana.cookie)
-    .body(Body::empty())
-    .unwrap();
-    let response = site.send_from(NODE_PEER, request).await;
+    .await;
     drop(guard);
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);

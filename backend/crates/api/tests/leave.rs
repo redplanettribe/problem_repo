@@ -17,16 +17,14 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, log_in, logged_in_member,
-    pending_login, post_problem_as, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, log_in, logged_in_member, pending_login,
+    post_problem_as, press, read, send,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
 const SEND_CODE: &str = "/api/v1/login/codes";
 const BECOME_MEMBER: &str = "/api/v1/members";
 const ME: &str = "/api/v1/me";
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// How many rows each table of Member login holds: `members`, `logins`, `sessions`,
 /// `login_attempts` and `sent_login_codes`, which can name a **Member** or their address,
@@ -57,23 +55,13 @@ fn set_cookies(response: &TestResponse) -> Vec<&str> {
     values.iter().map(|value| value.to_str().unwrap()).collect()
 }
 
-/// A browser on the site posts a form with `body` to `uri`, with `cookie` as its cookies.
-async fn post_form(pool: &PgPool, uri: &str, cookie: Option<&str>, body: &str) -> TestResponse {
-    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    let request = request.body(Body::from(body.to_owned())).unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
 /// The **Member** `username`, logged in on two devices, who also asked for a **Login code**
 /// from a third browser and proved their address in a fourth: every kind of row that names
 /// them or their address exists. Answers the Member as the first device knows them.
 async fn member_with_a_row_in_every_table(pool: &PgPool, username: &str) -> LoggedIn {
     let member = logged_in_member(pool, username).await;
     log_in(pool, &member.member).await;
-    let asked = post_form(pool, SEND_CODE, None, &format!("email={}", member.email)).await;
+    let asked = press(pool, SEND_CODE, format!("email={}", member.email), None).await;
     assert_eq!(asked.header(header::LOCATION), "/entrar/codigo");
     pending_login(pool, &member.email).await;
     member
@@ -88,7 +76,7 @@ async fn leave(pool: &PgPool, cookie: &str) -> TestResponse {
 /// both boxes ticked.
 async fn pick(pool: &PgPool, cookie: &str, username: &str) -> TestResponse {
     let body = format!("username={username}&is_15_or_older=on&accepts_privacy_notice=on");
-    post_form(pool, BECOME_MEMBER, Some(cookie), &body).await
+    press(pool, BECOME_MEMBER, body, Some(cookie)).await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -249,7 +237,7 @@ async fn a_release_that_predates_votes_can_still_erase_a_member_who_voted(pool: 
 /// `member` removes the **Problem** numbered `number`, which they posted.
 async fn removes(pool: &PgPool, member: &LoggedIn, number: i64) {
     let uri = format!("/api/v1/problems/{number}/remove");
-    let response = post_form(pool, &uri, Some(&member.cookie), "").await;
+    let response = press(pool, &uri, "", Some(&member.cookie)).await;
     assert_eq!(
         response.header(header::LOCATION),
         "/?aviso=problema-eliminado"
@@ -312,13 +300,13 @@ async fn a_release_that_predates_removing_can_still_erase_a_member_who_removed(p
 async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     a_problem_posted_by(&pool, &jose).await;
-    let before = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let before = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(before.body["postedBy"]["username"], "José");
 
     leave(&pool, &jose.cookie).await;
 
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
-    let listed = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
+    let listed = common::read(&pool, "/api/v1/problems", None).await;
     assert_eq!(read.status, StatusCode::OK);
     assert_eq!(read.body["postedBy"], serde_json::Value::Null);
     assert_eq!(read.body["place"], "Chillogallo");
@@ -338,8 +326,8 @@ async fn a_problem_keeps_its_categories_and_tags_once_its_member_leaves(pool: Pg
 
     leave(&pool, &jose.cookie).await;
 
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
-    let listed = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
+    let listed = common::read(&pool, "/api/v1/problems", None).await;
     assert_eq!(read.body["postedBy"], serde_json::Value::Null);
     let filed = serde_json::json!([
         { "slug": "servicios-basicos", "name": "Agua y servicios básicos" }
@@ -402,8 +390,8 @@ async fn leaving_ends_the_session_on_every_device(pool: PgPool) {
 
     leave(&pool, &jose.cookie).await;
 
-    let here = send(&pool, Method::GET, ME, Some(&jose.cookie)).await;
-    let on_the_phone = send(&pool, Method::GET, ME, Some(&phone)).await;
+    let here = read(&pool, ME, Some(&jose.cookie)).await;
+    let on_the_phone = read(&pool, ME, Some(&phone)).await;
     assert_eq!(here.status, StatusCode::UNAUTHORIZED);
     assert_eq!(on_the_phone.status, StatusCode::UNAUTHORIZED);
 }
@@ -433,7 +421,7 @@ async fn leaving_touches_nothing_of_another_member(pool: PgPool) {
     leave(&pool, &jose.cookie).await;
 
     assert_eq!(rows(&pool).await, [1, 1, 2, 2, 2, 1, 1]);
-    let me = send(&pool, Method::GET, ME, Some(&bea.cookie)).await;
+    let me = read(&pool, ME, Some(&bea.cookie)).await;
     assert_eq!(me.body["username"], "bea");
     assert_eq!(me.body["email"], "bea@example.test");
     let foreign_rows = count(
@@ -537,7 +525,7 @@ async fn leaving_from_another_site_is_refused_and_changes_nothing(pool: PgPool) 
 async fn leaving_refuses_get(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 
-    let response = send(&pool, Method::GET, LEAVE, Some(&jose.cookie)).await;
+    let response = read(&pool, LEAVE, Some(&jose.cookie)).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);

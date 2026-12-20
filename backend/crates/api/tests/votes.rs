@@ -15,7 +15,7 @@ use api::{
     problem_number_given, remove_votes_by_username, unhide_problem_by_number,
 };
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -23,9 +23,8 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+    press, press_from_another_site,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The title of the **Problem** each test votes on, numbered 1.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -61,15 +60,6 @@ async fn block(pool: &PgPool, username: &str) {
         .unwrap();
 }
 
-/// A browser on the site posting `body` to `uri`, as `cookie`'s Member.
-fn pressing(uri: &str, body: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(body.to_owned())).unwrap()
-}
-
 fn cast_path(number: &str) -> String {
     format!("/api/v1/problems/{number}/vote")
 }
@@ -81,8 +71,7 @@ fn withdraw_path(number: &str) -> String {
 /// `member` presses the pill of the **Problem** numbered 1 to cast a **Vote**, from the place
 /// `body` names.
 async fn cast_from(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = pressing(&cast_path("1"), body, Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
+    press(pool, &cast_path("1"), body, Some(&member.cookie)).await
 }
 
 /// `member` presses the pill of the **Problem** numbered 1 on its page, to cast a **Vote**.
@@ -93,8 +82,7 @@ async fn cast(pool: &PgPool, member: &LoggedIn) -> TestResponse {
 /// `member` presses the filled pill of the **Problem** numbered 1 on its page, to withdraw
 /// their **Vote**.
 async fn withdraw(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    let request = pressing(&withdraw_path("1"), "", Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
+    press(pool, &withdraw_path("1"), "", Some(&member.cookie)).await
 }
 
 /// Who holds a **Vote** on the **Problem** numbered 1, in no particular order.
@@ -267,14 +255,10 @@ async fn withdrawing_never_removes_another_members_vote(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_withdraw_from_the_list_is_sent_back_to_the_problems_card(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    let from = |body: &str| pressing(&withdraw_path("1"), body, Some(&jose.cookie));
+    let path = withdraw_path("1");
 
-    let newest_first = Site::new(&pool)
-        .send_from(NODE_PEER, from("desde=lista"))
-        .await;
-    let most_voted = Site::new(&pool)
-        .send_from(NODE_PEER, from("desde=mas-votados"))
-        .await;
+    let newest_first = press(&pool, &path, "desde=lista", Some(&jose.cookie)).await;
+    let most_voted = press(&pool, &path, "desde=mas-votados", Some(&jose.cookie)).await;
 
     assert_sent_to(&newest_first, "/#problema-1");
     assert_sent_to(&most_voted, "/?orden=votos#problema-1");
@@ -289,9 +273,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem_and_stores_n
     jose_and_anas_problem(&pool).await;
 
     for path in [cast_path("1"), withdraw_path("1")] {
-        let response = Site::new(&pool)
-            .send_from(NODE_PEER, pressing(&path, "desde=lista", None))
-            .await;
+        let response = press(&pool, &path, "desde=lista", None).await;
 
         assert_sent_to(&response, "/entrar?destino=problema-1");
     }
@@ -370,9 +352,7 @@ async fn a_blocked_member_voting_on_a_problem_nobody_sees_is_sent_to_its_bare_nu
     let jose = logged_in_member(&pool, "José").await;
     block(&pool, "jose").await;
 
-    let response = Site::new(&pool)
-        .send_from(NODE_PEER, pressing(&cast_path("7"), "", Some(&jose.cookie)))
-        .await;
+    let response = press(&pool, &cast_path("7"), "", Some(&jose.cookie)).await;
 
     assert_sent_to(&response, "/problemas/7");
 }
@@ -402,9 +382,7 @@ async fn a_number_nobody_has_answers_its_bare_number(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
 
     for path in [cast_path("2"), withdraw_path("2")] {
-        let response = Site::new(&pool)
-            .send_from(NODE_PEER, pressing(&path, "", Some(&jose.cookie)))
-            .await;
+        let response = press(&pool, &path, "", Some(&jose.cookie)).await;
 
         assert_sent_to(&response, "/problemas/2");
     }
@@ -417,9 +395,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_not_found(pool: PgPool) {
 
     for number in ["uno", "01", "-1", "1-falta-alumbrado-en-el-parque"] {
         for path in [cast_path(number), withdraw_path(number)] {
-            let response = Site::new(&pool)
-                .send_from(NODE_PEER, pressing(&path, "", Some(&jose.cookie)))
-                .await;
+            let response = press(&pool, &path, "", Some(&jose.cookie)).await;
 
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
         }
@@ -433,16 +409,7 @@ async fn a_vote_from_another_origin_is_refused_and_changes_nothing(pool: PgPool)
     cast(&pool, &jose).await;
 
     for path in [cast_path("1"), withdraw_path("1")] {
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri(path)
-            .header("sec-fetch-site", "cross-site")
-            .header(header::CONTENT_TYPE, FORM)
-            .header(header::COOKIE, &jose.cookie)
-            .body(Body::empty())
-            .unwrap();
-
-        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+        let response = press_from_another_site(&pool, &path, "", Some(&jose.cookie)).await;
 
         assert_eq!(response.status, StatusCode::FORBIDDEN);
     }
@@ -485,14 +452,19 @@ async fn problems_posted_by(pool: &PgPool, poster: &LoggedIn, count: i32) {
 
 /// `member` casts a **Vote** on the **Problem** numbered `number`, from its page.
 async fn cast_on(pool: &PgPool, member: &LoggedIn, number: i64) {
-    let request = pressing(&cast_path(&number.to_string()), "", Some(&member.cookie));
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+    let response = press(
+        pool,
+        &cast_path(&number.to_string()),
+        "",
+        Some(&member.cookie),
+    )
+    .await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
 }
 
 /// The read of the **Problem** numbered 1, by whoever's `cookie` it is.
 async fn read_as(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
-    common::send(pool, Method::GET, "/api/v1/problems/1", cookie).await
+    common::read(pool, "/api/v1/problems/1", cookie).await
 }
 
 /// `votes` and `votedByMe` of a **Problem** as a read answers it.
@@ -506,7 +478,7 @@ fn votes_of(problem: &Value) -> (i64, bool) {
 /// The list at `query`, by whoever's `cookie` it is.
 async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
     let uri = format!("/api/v1/problems{query}");
-    common::send(pool, Method::GET, &uri, cookie).await
+    common::read(pool, &uri, cookie).await
 }
 
 /// Each listed **Problem's** number, `votes` and `votedByMe`, in the list's order.

@@ -11,23 +11,17 @@
 mod common;
 
 use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, send};
+use common::{Buffer, LoggedIn, logged_in_member, press, read};
 
 const POST: &str = "/api/v1/problems/1/solutions";
 const REPOSITORY: &str = "repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura";
 
 /// `member` posts `body` to `uri`, a form of the site.
-async fn press(pool: &PgPool, member: &LoggedIn, uri: &str, body: String) {
-    let request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body))
-        .unwrap();
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+async fn presses(pool: &PgPool, member: &LoggedIn, uri: &str, body: String) {
+    let response = press(pool, uri, body, Some(&member.cookie)).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
 }
 
@@ -55,7 +49,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     let filled =
         format!("{REPOSITORY}&name=Mapita&description=Camiones&where_to_use=uso.example.org");
 
-    press(
+    presses(
         &pool,
         &jose,
         &format!("{POST}/check"),
@@ -65,10 +59,10 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     // Refused for its address, posted, and repeated.
     let refused = filled.replace("uso.", "ftp%3A%2F%2Fuso.");
     for form in [&refused, &filled, &filled] {
-        press(&pool, &jose, POST, form.clone()).await;
+        presses(&pool, &jose, POST, form.clone()).await;
     }
     for uri in [POST, "/api/v1/solutions/1"] {
-        let read = send(&pool, Method::GET, uri, None).await;
+        let read = read(&pool, uri, None).await;
         assert_eq!(read.status, StatusCode::OK);
     }
     // Edited, refused for its address, and left as it is.
@@ -79,14 +73,14 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         &edited.replace("ahora.", "ftp%3A%2F%2Fahora."),
         edited,
     ] {
-        press(&pool, &jose, edit, form.to_owned()).await;
+        presses(&pool, &jose, edit, form.to_owned()).await;
     }
     // Another Repository within the minute is refused by the cap, at both steps.
     let another = filled
         .replace("github.com", "codeberg.org")
         .replace("mapa-basura", "cortes-de-agua");
-    press(&pool, &jose, &format!("{POST}/check"), another.clone()).await;
-    press(&pool, &jose, POST, another).await;
+    presses(&pool, &jose, &format!("{POST}/check"), another.clone()).await;
+    presses(&pool, &jose, POST, another).await;
     // Said of the second Problem and undone, then refused by the cap within the minute.
     for action in [
         "2/solutions/1/address",
@@ -94,20 +88,20 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         "3/solutions/1/address",
     ] {
         let uri = format!("/api/v1/problems/{action}");
-        press(&pool, &jose, &uri, String::new()).await;
+        presses(&pool, &jose, &uri, String::new()).await;
     }
     let block = MemberToBlock::read("jose", "spam", None).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)
         .await
         .unwrap();
-    press(&pool, &jose, POST, filled).await;
+    presses(&pool, &jose, POST, filled).await;
     let say = "/api/v1/problems/3/solutions/1/address";
-    press(&pool, &jose, say, String::new()).await;
-    press(&pool, &jose, edit, edited.to_owned()).await;
+    presses(&pool, &jose, say, String::new()).await;
+    presses(&pool, &jose, edit, edited.to_owned()).await;
     // A Blocked Member still removes theirs; the second press finds it removed.
     for _ in 0..2 {
         let remove = "/api/v1/solutions/1/remove";
-        press(&pool, &jose, remove, String::new()).await;
+        presses(&pool, &jose, remove, String::new()).await;
     }
     drop(guard);
 

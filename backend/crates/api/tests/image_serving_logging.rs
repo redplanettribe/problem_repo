@@ -10,11 +10,10 @@
 mod common;
 
 use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, NODE_PEER, Site, from_the_site};
+use common::{Buffer, read};
 
 /// The key of the **Image** whose objects the store never received.
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -41,10 +40,7 @@ async fn an_image_the_store_lacks_is_logged_with_its_key(pool: PgPool) {
         writer.clone()
     }));
 
-    let request = from_the_site(Method::GET, &format!("/api/v1/images/{KEY}/1600.jpg"))
-        .body(Body::empty())
-        .unwrap();
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = read(&pool, &format!("/api/v1/images/{KEY}/1600.jpg"), None).await;
     drop(guard);
 
     assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);

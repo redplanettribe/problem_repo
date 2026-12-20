@@ -16,7 +16,6 @@ use api::{
     ImageToRemove, MemberToBlock, SolutionToHide, SolutionToRemove, StoreAdapter,
     block_by_username, hide_solution_by_number, remove_image_by_key, remove_solution_by_number,
 };
-use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
 use domain::problems::PostNumber;
@@ -25,8 +24,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, image_form,
-    logged_in_member, multipart_type, percent_encoded, picture, send, stored_keys,
+    LoggedIn, Site, TestResponse, assert_sent_to, image_form, logged_in_member, percent_encoded,
+    picture, press, read, send, stored_keys, upload,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -82,12 +81,7 @@ async fn joses_solution(pool: &PgPool) -> People {
         "/api/v1/problems/1/solutions/check",
         "/api/v1/problems/1/solutions",
     ] {
-        let request = from_the_site(Method::POST, uri)
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .header(header::COOKIE, &jose.cookie)
-            .body(Body::from(form.clone()))
-            .unwrap();
-        Site::new(pool).send_from(NODE_PEER, request).await;
+        press(pool, uri, form.clone(), Some(&jose.cookie)).await;
     }
     sqlx::query(
         "UPDATE solutions SET created_at = created_at - interval '1 hour',
@@ -108,14 +102,8 @@ async fn add_to(
     description: &str,
     file: &[u8],
 ) -> TestResponse {
-    let mut request = from_the_site(Method::POST, &format!("{post}/images"))
-        .header(header::CONTENT_TYPE, multipart_type());
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
     let body = image_form(description, "captura.jpg", file);
-    site.send_from(NODE_PEER, request.body(Body::from(body)).unwrap())
-        .await
+    upload(site, &format!("{post}/images"), body, cookie).await
 }
 
 /// `member` adds [`JPEG`], with no description, to the **Solution** numbered 1.
@@ -146,24 +134,19 @@ async fn add_to_the_problem(site: &Site, member: &LoggedIn) -> TestResponse {
 /// **Solution** numbered 1.
 async fn delete(site: &Site, cookie: Option<&str>, key: &str) -> TestResponse {
     let uri = format!("/api/v1/solutions/1/images/{key}/delete");
-    let mut request = from_the_site(Method::POST, &uri);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::empty()).unwrap())
-        .await
+    send(site, Method::POST, &uri, cookie).await
 }
 
 /// The **Solution** numbered 1 as `cookie`'s Member, or nobody, reads it.
-async fn read(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/solutions/1", cookie).await;
+async fn the_solution(pool: &PgPool, cookie: Option<&str>) -> Value {
+    let response = read(pool, "/api/v1/solutions/1", cookie).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
 
 /// The key of each **Image** the read of the **Solution** lists to its poster, in its order.
 async fn keys(pool: &PgPool, poster: &LoggedIn) -> Vec<String> {
-    read(pool, Some(&poster.cookie)).await["images"]
+    the_solution(pool, Some(&poster.cookie)).await["images"]
         .as_array()
         .unwrap()
         .iter()
@@ -175,13 +158,7 @@ async fn keys(pool: &PgPool, poster: &LoggedIn) -> Vec<String> {
 /// keyed `key`.
 async fn fetch(site: &Site, key: &str, cookie: Option<&str>) -> StatusCode {
     let uri = format!("/api/v1/images/{key}/1600.jpg");
-    let mut request = from_the_site(Method::GET, &uri);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::empty()).unwrap())
-        .await
-        .status
+    read(site, &uri, cookie).await.status
 }
 
 /// How many **Images** and how many logged uploads the database holds.
@@ -225,7 +202,7 @@ async fn the_poster_adds_an_image_and_the_read_lists_it_with_no_description_of_i
     let added = add(&site, &jose).await;
 
     assert_sent_to(&added, ADDED);
-    let solution = read(&pool, Some(&jose.cookie)).await;
+    let solution = the_solution(&pool, Some(&jose.cookie)).await;
     let images = solution["images"].as_array().unwrap();
     assert_eq!(images.len(), 1);
     let key = images[0]["key"].as_str().unwrap();
@@ -249,7 +226,7 @@ async fn the_poster_adds_an_image_and_the_read_lists_it_with_no_description_of_i
     );
     // Anyone reads it and fetches it, and only the poster is told about adding.
     for cookie in [None, Some(ana.cookie.as_str())] {
-        let read = read(&pool, cookie).await;
+        let read = the_solution(&pool, cookie).await;
         assert_eq!(read["images"], solution["images"]);
         assert_eq!(read["imageAdding"], Value::Null);
         assert_eq!(fetch(&site, key, cookie).await, StatusCode::OK);
@@ -272,7 +249,7 @@ async fn a_description_is_kept_as_one_line_and_the_images_are_listed_in_upload_o
     .await;
 
     assert_sent_to(&added, ADDED);
-    let solution = read(&pool, None).await;
+    let solution = the_solution(&pool, None).await;
     let images = solution["images"].as_array().unwrap();
     assert_eq!(images[0]["key"], format!("{:032x}", 0));
     assert_eq!(images[1]["description"], "El mapa con las rutas");
@@ -290,7 +267,7 @@ async fn a_fourth_image_is_refused_and_the_read_says_three(pool: PgPool) {
     assert_eq!(rows(&pool).await, (3, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
     assert_eq!(
-        read(&pool, Some(&jose.cookie)).await["imageAdding"],
+        the_solution(&pool, Some(&jose.cookie)).await["imageAdding"],
         json!({ "refusal": "three", "wait": null })
     );
 }
@@ -431,7 +408,7 @@ async fn uploads_to_a_problem_and_to_a_solution_count_toward_the_one_cap_of_the_
     assert_eq!(stored_keys(&site).await.len(), 6);
     // Both reads say so before he picks a file.
     for post in ["/api/v1/solutions/1", "/api/v1/problems/2"] {
-        let read = send(&pool, Method::GET, post, Some(&jose.cookie)).await;
+        let read = read(&pool, post, Some(&jose.cookie)).await;
         assert_eq!(read.body["imageAdding"]["refusal"], "firstDay", "{post}");
     }
 }
@@ -468,7 +445,7 @@ async fn uploads_to_a_problem_and_to_a_solution_count_toward_the_one_site_wide_c
     );
     assert_eq!(rows(&pool).await, (2, 100));
     assert_eq!(
-        read(&pool, Some(&jose.cookie)).await["imageAdding"],
+        the_solution(&pool, Some(&jose.cookie)).await["imageAdding"],
         json!({ "refusal": "siteWide", "wait": null })
     );
 }
@@ -487,7 +464,7 @@ async fn the_poster_deletes_an_image_and_its_addresses_answer_404(pool: PgPool) 
     assert_eq!(keys(&pool, &jose).await, held[1..]);
     for size in ["1600", "400"] {
         let uri = format!("/api/v1/images/{}/{size}.jpg", held[0]);
-        let gone = send(&pool, Method::GET, &uri, Some(&jose.cookie)).await;
+        let gone = read(&pool, &uri, Some(&jose.cookie)).await;
         assert_eq!(gone.status, StatusCode::NOT_FOUND, "{size}");
     }
     assert_eq!(
@@ -530,7 +507,7 @@ async fn an_image_of_a_problem_is_not_deleted_through_the_solution_of_its_poster
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
     add_to_the_problem(&site, &jose).await;
-    let problem = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    let problem = read(&pool, "/api/v1/problems/2", None).await;
     let key = problem.body["images"][0]["key"].as_str().unwrap();
 
     let refused = delete(&site, Some(&jose.cookie), key).await;
@@ -561,7 +538,7 @@ async fn an_image_of_a_hidden_solution_answers_its_poster_alone_who_cannot_add_a
     assert_sent_to(&another, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(rows(&pool).await, (1, 1));
     assert_eq!(stored_keys(&site).await.len(), 2);
-    let solution = read(&pool, Some(&jose.cookie)).await;
+    let solution = the_solution(&pool, Some(&jose.cookie)).await;
     assert_eq!(solution["images"][0]["key"], key);
     assert_eq!(
         solution["imageAdding"],
@@ -627,7 +604,7 @@ async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_a
     let removed = maintainer_removes(&site, &held[0]).await;
 
     assert_eq!(removed, PostNumber::solution(1));
-    let solution = read(&pool, None).await;
+    let solution = the_solution(&pool, None).await;
     assert_eq!(solution["images"].as_array().unwrap().len(), 1);
     assert_eq!(solution["images"][0]["key"], held[1]);
     // The poster did not edit.
@@ -670,7 +647,7 @@ async fn images_on_both(site: &Site, jose: &LoggedIn) -> String {
     add(site, jose).await;
     add(site, jose).await;
     add_to_the_problem(site, jose).await;
-    let problem = send(&site.pool, Method::GET, "/api/v1/problems/2", None).await;
+    let problem = read(&site.pool, "/api/v1/problems/2", None).await;
     problem.body["images"][0]["key"]
         .as_str()
         .unwrap()
@@ -700,11 +677,13 @@ async fn the_poster_removing_a_solution_leaves_no_row_and_no_object_of_its_image
     let of_the_problem = images_on_both(&site, &jose).await;
     let of_the_solution = keys(&pool, &jose).await;
 
-    let request = from_the_site(Method::POST, "/api/v1/solutions/1/remove")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let removed = site.send_from(NODE_PEER, request).await;
+    let removed = send(
+        &site,
+        Method::POST,
+        "/api/v1/solutions/1/remove",
+        Some(&jose.cookie),
+    )
+    .await;
 
     assert_sent_to(&removed, "/?aviso=solucion-eliminada");
     assert_only_left(&site, &of_the_problem).await;

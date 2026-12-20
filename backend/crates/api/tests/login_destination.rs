@@ -12,37 +12,24 @@
 
 mod common;
 
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{Site, TestResponse, logged_in_member, press};
 
 const SEND: &str = "/api/v1/login/codes";
 const CHECK: &str = "/api/v1/login/attempt/code";
 const BECOME_MEMBER: &str = "/api/v1/members";
 
-const FORM: &str = "application/x-www-form-urlencoded";
-
 /// Both boxes ticked, as a browser posts them.
 const BOTH_BOXES: &str = "&is_15_or_older=on&accepts_privacy_notice=on";
-
-/// The browser whose cookies are `cookie`, if any, posts `body` to `uri`.
-async fn post(site: &Site, uri: &str, cookie: Option<&str>, body: String) -> TestResponse {
-    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::from(body)).unwrap())
-        .await
-}
 
 /// A browser with no cookies asks for a code for `email` with `fields` after the address, as
 /// the login form posts them, and answers the `Cookie` header it sends from then on.
 async fn ask_for_code(site: &Site, email: &str, fields: &str) -> String {
     let body = format!("email={}{fields}", email.replace('@', "%40"));
-    let response = post(site, SEND, None, body).await;
+    let response = press(site, SEND, body, None).await;
     assert_eq!(response.header(header::LOCATION), "/entrar/codigo");
     let pair = response
         .header(header::SET_COOKIE)
@@ -55,13 +42,13 @@ async fn ask_for_code(site: &Site, email: &str, fields: &str) -> String {
 /// The browser whose login cookie is `cookie` types the code that was sent to `email`.
 async fn type_the_code(site: &Site, cookie: &str, email: &str) -> TestResponse {
     let code = site.emails.last_code_sent_to(email).unwrap();
-    post(site, CHECK, Some(cookie), format!("code={code}")).await
+    press(site, CHECK, format!("code={code}"), Some(cookie)).await
 }
 
 /// The browser whose login cookie is `cookie` picks `username` and ticks both boxes.
 async fn pick(site: &Site, cookie: &str, username: &str) -> TestResponse {
     let body = format!("username={username}{BOTH_BOXES}");
-    post(site, BECOME_MEMBER, Some(cookie), body).await
+    press(site, BECOME_MEMBER, body, Some(cookie)).await
 }
 
 /// The browser is logged in and sent to `location`.
@@ -204,7 +191,7 @@ async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
         .await
         .unwrap();
     let vecina = logged_in_member(&pool, "Vecina").await;
-    let pressed = post(&site, "/api/v1/problems/1/vote", None, String::new()).await;
+    let pressed = press(&site, "/api/v1/problems/1/vote", "", None).await;
     assert_eq!(
         pressed.header(header::LOCATION),
         "/entrar?destino=problema-1"
@@ -229,7 +216,7 @@ async fn asking_for_the_code_again_from_the_same_browser_keeps_the_destination(p
     let_time_pass_for_the_caps(&pool).await;
     // The code page's "send it again" posts the address alone, with the browser's cookie.
     let body = format!("email={}", vecina.email.replace('@', "%40"));
-    let again = post(&site, SEND, Some(&first), body).await;
+    let again = press(&site, SEND, body, Some(&first)).await;
     let second = again.header(header::SET_COOKIE).split(';').next().unwrap();
 
     let response = type_the_code(&site, second, &vecina.email).await;
@@ -359,14 +346,14 @@ async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool:
         "solucion-para-12",
         "solucion-12",
     ] {
-        let on_the_list = post(&site, SEND, None, format!("email=no&destination={code}")).await;
+        let on_the_list = press(&site, SEND, format!("email=no&destination={code}"), None).await;
 
         assert_eq!(
             on_the_list.header(header::LOCATION),
             format!("/entrar?error=correo&destino={code}")
         );
     }
-    let off_the_list = post(&site, SEND, None, "email=no&destination=perfil".to_owned()).await;
+    let off_the_list = press(&site, SEND, "email=no&destination=perfil", None).await;
 
     assert_eq!(
         off_the_list.header(header::LOCATION),

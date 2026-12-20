@@ -16,17 +16,13 @@ use api::{
     LoginToUnblock, MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
     unblock_login_by_email,
 };
-use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use common::{
-    NODE_PEER, Site, block_list_key, from_the_site, logged_in_member, pending_login, send,
-    session_cookie_from,
-};
+use common::{block_list_key, logged_in_member, pending_login, press, send, session_cookie_from};
 
 /// What `backend member block --username <username> --reason <reason>` runs.
 async fn block(pool: &PgPool, username: &str, reason: &str) {
@@ -53,14 +49,13 @@ async fn leave(pool: &PgPool, cookie: &str) {
 /// `Cookie` header their browser sends from then on.
 async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
     let cookie = pending_login(pool, email).await;
-    let request = from_the_site(Method::POST, "/api/v1/members")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, cookie)
-        .body(Body::from(format!(
-            "username={username}&is_15_or_older=on&accepts_privacy_notice=on"
-        )))
-        .unwrap();
-    let became = Site::new(pool).send_from(NODE_PEER, request).await;
+    let became = press(
+        pool,
+        "/api/v1/members",
+        format!("username={username}&is_15_or_older=on&accepts_privacy_notice=on"),
+        Some(&cookie),
+    )
+    .await;
     assert_eq!(became.status, StatusCode::SEE_OTHER);
     assert_eq!(became.header(header::LOCATION), "/?aviso=bienvenida");
     session_cookie_from(&became)
@@ -69,14 +64,13 @@ async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
 /// The **Member** logged in with `cookie` posts a **Problem** from the form at `/publicar`;
 /// answers where their browser is sent.
 async fn post_a_problem(pool: &PgPool, cookie: &str) -> String {
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, cookie)
-        .body(Body::from(
-            "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
-        ))
-        .unwrap();
-    let posted = Site::new(pool).send_from(NODE_PEER, request).await;
+    let posted = press(
+        pool,
+        "/api/v1/problems",
+        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
+        Some(cookie),
+    )
+    .await;
     assert_eq!(posted.status, StatusCode::SEE_OTHER);
     posted.header(header::LOCATION).to_owned()
 }

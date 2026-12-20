@@ -7,12 +7,12 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;
 
 use common::{
-    assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as, send,
+    assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as, read,
 };
 
 /// A Problem's text and Category, which every post here adds its Tags to.
@@ -50,7 +50,7 @@ async fn a_problems_tags_are_stored_and_read_in_lowercase_alphabetical_by_folded
     let response = post_problem_as(&pool, &ana, &body).await;
 
     assert_sent_to(&response, FIRST_PAGE);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(
         read.body["tags"],
         json!(["árbol caído", "buses", "la floresta"])
@@ -72,7 +72,7 @@ async fn a_problem_with_no_tags_is_posted_and_read_with_none(pool: PgPool) {
     let without_field = post_problem_as(&pool, &ana, FILED).await;
 
     assert_sent_to(&without_field, FIRST_PAGE);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(read.body["tags"], json!([]));
     assert_eq!(count(&pool, "tags").await, 0);
 }
@@ -97,7 +97,7 @@ async fn a_tag_typed_in_another_spelling_of_one_that_exists_reuses_it_and_its_fi
         stored_tags(&pool).await,
         [("ciclovia".to_owned(), "ciclovía".to_owned())]
     );
-    let read = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    let read = read(&pool, "/api/v1/problems/2", None).await;
     assert_eq!(read.body["tags"], json!(["ciclovía"]));
     assert_eq!(count(&pool, "problem_tags").await, 2);
 }
@@ -220,7 +220,7 @@ async fn an_edit_taking_a_tag_off_the_last_problem_that_carried_it_deletes_its_r
             ("parque".to_owned(), "parque".to_owned()),
         ]
     );
-    let read = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    let read = read(&pool, "/api/v1/problems/2", None).await;
     assert_eq!(read.body["tags"], json!(["buses"]));
 }
 
@@ -255,7 +255,7 @@ async fn an_edit_typing_a_tag_in_another_spelling_keeps_it_and_its_display_form(
     let response = edit_problem_as(&pool, &ana, 1, &tagged("CICLOVIA%2C+buses")).await;
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(read.body["tags"], json!(["buses", "ciclovía"]));
     assert_eq!(count(&pool, "tags").await, 2);
 }
@@ -276,7 +276,7 @@ async fn an_edit_and_a_post_at_once_over_the_same_tag_leave_its_row_for_the_post
     assert_eq!(edited.status, StatusCode::SEE_OTHER);
     assert_eq!(posted.status, StatusCode::SEE_OTHER);
     assert_eq!(count(&pool, "tags").await, 1);
-    let read = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    let read = read(&pool, "/api/v1/problems/2", None).await;
     assert_eq!(read.body["tags"], json!(["buses"]));
 }
 

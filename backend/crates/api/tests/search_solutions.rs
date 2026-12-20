@@ -10,12 +10,12 @@ use api::{
     SolutionToHide, SolutionToRemove, hide_solution_by_number, remove_solution_by_number,
     solution_number_given, unhide_solution_by_number,
 };
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{TestResponse, logged_in_member, percent_encoded, send};
+use common::{TestResponse, logged_in_member, percent_encoded, read};
 
 /// A Solution as a test stores it; `days_ago` orders the Solutions by when they were posted.
 struct Stored<'a> {
@@ -92,7 +92,7 @@ impl<'a> Stored<'a> {
 /// Searches `words` as `cookie`'s browser, or logged out.
 async fn search_as(pool: &PgPool, words: &str, cookie: Option<&str>) -> TestResponse {
     let uri = format!("/api/v1/solutions/search?q={}", percent_encoded(words));
-    send(pool, Method::GET, &uri, cookie).await
+    read(pool, &uri, cookie).await
 }
 
 /// Searches `words` logged out.
@@ -334,13 +334,7 @@ async fn twenty_are_found_to_a_page_with_the_count_of_exact_matches_across_pages
     assert_eq!(first.body["total"], 25);
     assert_eq!(first.body["similar"], false);
 
-    let second = send(
-        &pool,
-        Method::GET,
-        "/api/v1/solutions/search?q=mapa&page=2",
-        None,
-    )
-    .await;
+    let second = read(&pool, "/api/v1/solutions/search?q=mapa&page=2", None).await;
     assert_eq!(
         names(&second),
         ["Mapa 5", "Mapa 4", "Mapa 3", "Mapa 2", "Mapa 1"]
@@ -353,9 +347,8 @@ async fn twenty_are_found_to_a_page_with_the_count_of_exact_matches_across_pages
 async fn per_page_sets_the_size_of_a_page_and_a_page_past_the_last_keeps_the_count(pool: PgPool) {
     twenty_five_maps(&pool).await;
 
-    let small = send(
+    let small = read(
         &pool,
-        Method::GET,
         "/api/v1/solutions/search?q=mapa&perPage=2&page=2",
         None,
     )
@@ -363,13 +356,7 @@ async fn per_page_sets_the_size_of_a_page_and_a_page_past_the_last_keeps_the_cou
     assert_eq!(names(&small), ["Mapa 23", "Mapa 22"]);
     assert_eq!(small.body["perPage"], 2);
 
-    let past = send(
-        &pool,
-        Method::GET,
-        "/api/v1/solutions/search?q=mapa&page=9",
-        None,
-    )
-    .await;
+    let past = read(&pool, "/api/v1/solutions/search?q=mapa&page=9", None).await;
     assert_eq!(names(&past), Vec::<&str>::new());
     assert_eq!(past.body["total"], 25);
     assert_eq!(past.body["similar"], false);
@@ -377,13 +364,7 @@ async fn per_page_sets_the_size_of_a_page_and_a_page_past_the_last_keeps_the_cou
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn page_zero_is_a_bad_request(pool: PgPool) {
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/solutions/search?q=mapa&page=0",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/solutions/search?q=mapa&page=0", None).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
 }
@@ -456,7 +437,7 @@ async fn each_item_is_the_card_a_public_page_shows(pool: PgPool) {
         .await;
 
     let response = search(&pool, "mapa").await;
-    let on_her_page = send(&pool, Method::GET, "/api/v1/members/ana/solutions", None).await;
+    let on_her_page = read(&pool, "/api/v1/members/ana/solutions", None).await;
 
     let mut card = on_her_page.body["solutions"]["items"][0].clone();
     // A search never answers a Hidden one, so it does not say that it is not.
@@ -488,7 +469,7 @@ async fn the_answer_holds_the_cleaned_words_cut_to_a_hundred_characters(pool: Pg
 async fn missing_empty_and_filler_words_find_nothing(pool: PgPool) {
     Stored::named("Mapa de la basura").store(&pool).await;
 
-    let missing = send(&pool, Method::GET, "/api/v1/solutions/search", None).await;
+    let missing = read(&pool, "/api/v1/solutions/search", None).await;
     assert_eq!(missing.body, nothing_found(""));
     assert_eq!(search(&pool, "").await.body, nothing_found(""));
     assert_eq!(search(&pool, " \n ").await.body, nothing_found(""));
@@ -585,9 +566,8 @@ async fn at_most_twenty_similar_solutions_come_back_on_one_page_whatever_page_an
 ) {
     twenty_five_maps(&pool).await;
 
-    let response = send(
+    let response = read(
         &pool,
-        Method::GET,
         "/api/v1/solutions/search?q=mappa&page=3&perPage=5",
         None,
     )

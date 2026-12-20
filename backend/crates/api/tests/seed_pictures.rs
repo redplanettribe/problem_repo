@@ -10,14 +10,11 @@
 mod common;
 
 use api::{SeededPictures, StoreAdapter, seed_pictures};
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{
-    NODE_PEER, Site, from_the_site, image_form, multipart_type, picture, seeded_vecina, send,
-    stored_keys,
-};
+use common::{Site, image_form, picture, read, seeded_vecina, stored_keys, upload};
 
 /// Seeds the sample pictures into `site`, as `just seed` does after `dev.sql`.
 async fn seed(site: &Site) -> SeededPictures {
@@ -31,17 +28,17 @@ async fn seed(site: &Site) -> SeededPictures {
 }
 
 /// The read of the **Problem** numbered `number`, as `cookie`'s **Member** or nobody reads it.
-async fn read(site: &Site, number: i64, cookie: Option<&str>) -> Value {
+async fn the_problem(site: &Site, number: i64, cookie: Option<&str>) -> Value {
     read_at(site, &format!("/api/v1/problems/{number}"), cookie).await
 }
 
-/// The read of the **Solution** numbered `number`, as [`read`] is a **Problem's**.
+/// The read of the **Solution** numbered `number`, as [`the_problem`] is a **Problem's**.
 async fn read_solution(site: &Site, number: i64, cookie: Option<&str>) -> Value {
     read_at(site, &format!("/api/v1/solutions/{number}"), cookie).await
 }
 
 async fn read_at(site: &Site, uri: &str, cookie: Option<&str>) -> Value {
-    let response = send(&site.pool, Method::GET, uri, cookie).await;
+    let response = read(&site.pool, uri, cookie).await;
     assert_eq!(response.status, StatusCode::OK, "{uri}");
     response.body
 }
@@ -58,13 +55,7 @@ fn keys(post: &Value) -> Vec<String> {
 
 /// What the address `uri` answers `cookie`'s **Member**, or nobody, from `site`'s store.
 async fn fetch(site: &Site, uri: &str, cookie: Option<&str>) -> StatusCode {
-    let mut request = from_the_site(Method::GET, uri);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(axum::body::Body::empty()).unwrap())
-        .await
-        .status
+    read(site, uri, cookie).await.status
 }
 
 /// The name of every object a row points at now, in order.
@@ -116,9 +107,9 @@ async fn the_sample_problems_read_three_one_and_one_images_and_each_address_answ
             avatars: 1
         }
     );
-    let three = read(&site, 1, None).await;
-    let one = read(&site, 4, None).await;
-    let hidden = read(&site, 3, Some(&vecina.cookie)).await;
+    let three = the_problem(&site, 1, None).await;
+    let one = the_problem(&site, 4, None).await;
+    let hidden = the_problem(&site, 3, Some(&vecina.cookie)).await;
     assert_eq!(
         (keys(&three).len(), keys(&one).len(), keys(&hidden).len()),
         (3, 1, 1)
@@ -147,7 +138,7 @@ async fn the_problem_with_three_holds_a_tall_one_and_a_wide_one_and_the_one_a_de
     let site = Site::new(&pool);
     seed(&site).await;
 
-    let three = read(&site, 1, None).await;
+    let three = the_problem(&site, 1, None).await;
     let shapes: Vec<(i64, i64)> = three["images"]
         .as_array()
         .unwrap()
@@ -167,7 +158,7 @@ async fn the_problem_with_three_holds_a_tall_one_and_a_wide_one_and_the_one_a_de
         shapes.iter().any(|(width, height)| width > height),
         "{shapes:?}"
     );
-    let one = read(&site, 4, None).await;
+    let one = the_problem(&site, 4, None).await;
     assert!(one["images"][0]["description"].is_string(), "{one}");
 }
 
@@ -214,7 +205,7 @@ async fn the_hidden_sample_problems_image_answers_404_logged_out(pool: PgPool) {
     let vecina = seeded_vecina(&pool).await;
     seed(&site).await;
 
-    let key = keys(&read(&site, 3, Some(&vecina.cookie)).await).remove(0);
+    let key = keys(&the_problem(&site, 3, Some(&vecina.cookie)).await).remove(0);
 
     for size in ["1600", "400"] {
         let uri = format!("/api/v1/images/{key}/{size}.jpg");
@@ -234,7 +225,7 @@ async fn vecinas_public_page_carries_an_avatar_whose_address_answers(pool: PgPoo
     let site = Site::new(&pool);
     seed(&site).await;
 
-    let page = send(&pool, Method::GET, "/api/v1/members/vecina/problems", None).await;
+    let page = read(&pool, "/api/v1/members/vecina/problems", None).await;
     let key = page.body["avatarKey"]
         .as_str()
         .expect("an Avatar")
@@ -243,13 +234,7 @@ async fn vecinas_public_page_carries_an_avatar_whose_address_answers(pool: PgPoo
     let uri = format!("/api/v1/avatars/{key}.jpg");
     assert_eq!(fetch(&site, &uri, None).await, StatusCode::OK);
     for other in ["tendera", "ciclista"] {
-        let page = send(
-            &pool,
-            Method::GET,
-            &format!("/api/v1/members/{other}/problems"),
-            None,
-        )
-        .await;
+        let page = read(&pool, &format!("/api/v1/members/{other}/problems"), None).await;
         assert_eq!(page.body["avatarKey"], Value::Null, "{other}");
     }
 }
@@ -392,21 +377,19 @@ async fn vecina_can_still_add_an_image_to_her_problem_with_one(pool: PgPool) {
     let vecina = seeded_vecina(&pool).await;
     seed(&site).await;
 
-    let problem = read(&site, 4, Some(&vecina.cookie)).await;
+    let problem = the_problem(&site, 4, Some(&vecina.cookie)).await;
     assert_eq!(
         problem["imageAdding"],
         serde_json::json!({ "refusal": null, "wait": null })
     );
-    let request = from_the_site(Method::POST, "/api/v1/problems/4/images")
-        .header(header::CONTENT_TYPE, multipart_type())
-        .header(header::COOKIE, &vecina.cookie)
-        .body(axum::body::Body::from(image_form(
-            "",
-            "small.webp",
-            &picture("small.webp"),
-        )))
-        .unwrap();
-    let response = site.send_from(NODE_PEER, request).await;
+    let body = image_form("", "small.webp", &picture("small.webp"));
+    let response = upload(
+        &site,
+        "/api/v1/problems/4/images",
+        body,
+        Some(&vecina.cookie),
+    )
+    .await;
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert!(
@@ -416,7 +399,7 @@ async fn vecina_can_still_add_an_image_to_her_problem_with_one(pool: PgPool) {
         "{}",
         response.header(header::LOCATION)
     );
-    assert_eq!(keys(&read(&site, 4, None).await).len(), 2);
+    assert_eq!(keys(&the_problem(&site, 4, None).await).len(), 2);
 }
 
 #[sqlx::test(

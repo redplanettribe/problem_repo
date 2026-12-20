@@ -2,9 +2,35 @@
 //! site's store holds.
 
 use api::StoreAdapter;
+use axum::body::Body;
+use axum::http::{Method, Request, header};
 use domain::images::application::ObjectStore;
 
-use super::{BOUNDARY, Site};
+use super::{BOUNDARY, NODE_PEER, OnTheSite, Site, TestResponse, from_the_site, multipart_type};
+
+/// A browser on the site sending a form that holds a picture to `uri`, with `body` as
+/// [`image_form`] or [`avatar_form`] writes it and `cookie` as its `Cookie` header, or none
+/// for nobody.
+pub async fn upload(
+    on: &impl OnTheSite,
+    uri: &str,
+    body: Vec<u8>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    on.site()
+        .send_from(NODE_PEER, uploading(uri, body, cookie))
+        .await
+}
+
+/// The request [`upload`] sends, for a test that sends it itself, such as in pieces.
+pub fn uploading(uri: &str, body: impl Into<Body>, cookie: Option<&str>) -> Request<Body> {
+    let mut request =
+        from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, multipart_type());
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.body(body.into()).unwrap()
+}
 
 /// The key of every object `site`'s store holds, in order.
 pub async fn stored_keys(site: &Site) -> Vec<String> {

@@ -11,15 +11,14 @@
 
 mod common;
 
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
-    pending_login, said, send, session_cookie_from, until_a_statement_waits,
+    LoggedIn, assert_sent_to, logged_in_member, pending_login, press, read, said,
+    session_cookie_from, until_a_statement_waits,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -52,14 +51,26 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
     a_solution_by(pool, &ana, "Alertas").await;
     said(pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
     for step in ["problems/1/solutions/check", "problems/1/solutions"] {
-        press(pool, &jose.cookie, step, PROPOSED).await;
+        press(
+            pool,
+            &format!("/api/v1/{step}"),
+            PROPOSED,
+            Some(&jose.cookie),
+        )
+        .await;
     }
-    press(pool, &ana.cookie, "problems/3/solutions/check", PROPOSED).await;
+    press(
+        pool,
+        "/api/v1/problems/3/solutions/check",
+        PROPOSED,
+        Some(&ana.cookie),
+    )
+    .await;
     for (member, path) in [
         (&ana, "problems/3/solutions/2/address"),
         (&jose, "problems/2/solutions/1/address"),
     ] {
-        let said = press(pool, &member.cookie, path, "").await;
+        let said = press(pool, &format!("/api/v1/{path}"), "", Some(&member.cookie)).await;
         let location = said.header(header::LOCATION);
         assert!(location.ends_with("?aviso=solucion-enlazada"), "{location}");
     }
@@ -81,19 +92,9 @@ async fn a_solution_by(pool: &PgPool, poster: &LoggedIn, name: &str) {
     .unwrap();
 }
 
-/// The browser whose cookies are `cookie` posts the form `body` to `path` under the API.
-async fn press(pool: &PgPool, cookie: &str, path: &str, body: &'static str) -> TestResponse {
-    let request = from_the_site(Method::POST, &format!("/api/v1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, cookie)
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
 /// `member` presses "Sí, dejar el sitio".
 async fn leave(pool: &PgPool, member: &LoggedIn) {
-    let left = press(pool, &member.cookie, "me/leave", "").await;
+    let left = press(pool, "/api/v1/me/leave", "", Some(&member.cookie)).await;
     assert_sent_to(&left, "/?aviso=despedida");
 }
 
@@ -102,14 +103,14 @@ async fn leave(pool: &PgPool, member: &LoggedIn) {
 async fn come_back(pool: &PgPool, member: &LoggedIn) -> String {
     let pending = pending_login(pool, &member.email).await;
     let form = "username=pepe&is_15_or_older=on&accepts_privacy_notice=on";
-    let back = press(pool, &pending, "members", form).await;
+    let back = press(pool, "/api/v1/members", form, Some(&pending)).await;
     assert_sent_to(&back, "/?aviso=bienvenida");
     session_cookie_from(&back)
 }
 
 /// What the read at `path` under the API answers the browser whose cookies are `cookie`.
-async fn read(pool: &PgPool, path: &str, cookie: Option<&str>) -> Value {
-    let read = send(pool, Method::GET, &format!("/api/v1/{path}"), cookie).await;
+async fn the_read_at(pool: &PgPool, path: &str, cookie: Option<&str>) -> Value {
+    let read = read(pool, &format!("/api/v1/{path}"), cookie).await;
     assert_eq!(read.status, StatusCode::OK, "{path}");
     read.body
 }
@@ -117,7 +118,7 @@ async fn read(pool: &PgPool, path: &str, cookie: Option<&str>) -> Value {
 /// Whether the browser whose cookies are `cookie` is offered to undo that Ana's **Solution**
 /// addresses the **Problem** numbered 2.
 async fn may_withdraw(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let list = read(pool, "problems/2/solutions", cookie).await;
+    let list = the_read_at(pool, "problems/2/solutions", cookie).await;
     assert_eq!(list["solutions"].as_array().unwrap().len(), 1);
     assert_eq!(list["solutions"][0]["number"], 1);
     list["solutions"][0]["mayWithdraw"].clone()
@@ -141,8 +142,8 @@ async fn rows_naming(pool: &PgPool, member: &LoggedIn) -> (i64, i64, i64, i64) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_solution_stays_as_it_was_with_nobody_as_its_poster(pool: PgPool) {
     let people = ana_and_jose_posted(&pool).await;
-    let mut page = read(&pool, "solutions/2", None).await;
-    let mut listed = read(&pool, "problems/1/solutions", None).await;
+    let mut page = the_read_at(&pool, "solutions/2", None).await;
+    let mut listed = the_read_at(&pool, "problems/1/solutions", None).await;
     assert_eq!(page["postedBy"]["username"], "José");
     assert_eq!(page["problemCount"], 2);
     assert_eq!(listed["solutions"][1]["postedBy"]["username"], "José");
@@ -151,8 +152,11 @@ async fn a_solution_stays_as_it_was_with_nobody_as_its_poster(pool: PgPool) {
 
     page["postedBy"] = Value::Null;
     listed["solutions"][1]["postedBy"] = Value::Null;
-    assert_eq!(read(&pool, "solutions/2", None).await, page);
-    assert_eq!(read(&pool, "problems/1/solutions", None).await, listed);
+    assert_eq!(the_read_at(&pool, "solutions/2", None).await, page);
+    assert_eq!(
+        the_read_at(&pool, "problems/1/solutions", None).await,
+        listed
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -179,7 +183,13 @@ async fn what_they_said_stands_and_no_member_may_undo_it(pool: PgPool) {
     assert_eq!(may_withdraw(&pool, None).await, false);
     for cookie in [&people.ana.cookie, &pepe] {
         assert_eq!(may_withdraw(&pool, Some(cookie)).await, false);
-        let undone = press(&pool, cookie, "problems/2/solutions/1/withdraw", "").await;
+        let undone = press(
+            &pool,
+            "/api/v1/problems/2/solutions/1/withdraw",
+            "",
+            Some(cookie),
+        )
+        .await;
         assert_sent_to(&undone, NOT_THEIRS);
     }
     assert_eq!(may_withdraw(&pool, None).await, false);
@@ -188,20 +198,23 @@ async fn what_they_said_stands_and_no_member_may_undo_it(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn one_who_comes_back_is_not_the_poster_and_neither_edits_nor_removes_it(pool: PgPool) {
     let people = ana_and_jose_posted(&pool).await;
-    let before = read(&pool, "solutions/2", Some(&people.jose.cookie)).await;
+    let before = the_read_at(&pool, "solutions/2", Some(&people.jose.cookie)).await;
     assert_eq!(before["postedByMe"], true);
     leave(&pool, &people.jose).await;
-    let nobodys = read(&pool, "solutions/2", None).await;
+    let nobodys = the_read_at(&pool, "solutions/2", None).await;
 
     let pepe = come_back(&pool, &people.jose).await;
 
     assert_eq!(nobodys["postedByMe"], json!(false));
-    assert_eq!(read(&pool, "solutions/2", Some(&pepe)).await, nobodys);
-    let edited = press(&pool, &pepe, "solutions/2/edit", PROPOSED).await;
-    let removed = press(&pool, &pepe, "solutions/2/remove", "").await;
+    assert_eq!(
+        the_read_at(&pool, "solutions/2", Some(&pepe)).await,
+        nobodys
+    );
+    let edited = press(&pool, "/api/v1/solutions/2/edit", PROPOSED, Some(&pepe)).await;
+    let removed = press(&pool, "/api/v1/solutions/2/remove", "", Some(&pepe)).await;
     assert_sent_to(&edited, "/soluciones/2");
     assert_sent_to(&removed, "/soluciones/2");
-    assert_eq!(read(&pool, "solutions/2", None).await, nobodys);
+    assert_eq!(the_read_at(&pool, "solutions/2", None).await, nobodys);
 }
 
 // Every write that takes several statements takes them in one order, so that a leave and a removal
@@ -266,7 +279,13 @@ async fn removing_a_solution_takes_its_statements_in_the_order_of_their_key(pool
     let people = jose_said(&pool, [(1, 3), (1, 2), (1, 1)]).await;
 
     assert_takes_statements_in_order(&pool, async {
-        let removed = press(&pool, &people.ana.cookie, "solutions/1/remove", "").await;
+        let removed = press(
+            &pool,
+            "/api/v1/solutions/1/remove",
+            "",
+            Some(&people.ana.cookie),
+        )
+        .await;
         assert_sent_to(&removed, "/?aviso=solucion-eliminada");
     })
     .await;
@@ -279,7 +298,13 @@ async fn removing_a_problem_takes_its_statements_in_the_order_of_their_key(pool:
     let people = jose_said(&pool, [(3, 1), (2, 1), (1, 1)]).await;
 
     assert_takes_statements_in_order(&pool, async {
-        let removed = press(&pool, &people.ana.cookie, "problems/1/remove", "").await;
+        let removed = press(
+            &pool,
+            "/api/v1/problems/1/remove",
+            "",
+            Some(&people.ana.cookie),
+        )
+        .await;
         assert_sent_to(&removed, "/?aviso=problema-eliminado");
     })
     .await;

@@ -10,14 +10,13 @@ use api::{
     ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
     problem_number_given, unhide_problem_by_number,
 };
-use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::OffsetDateTime;
 
-use common::{LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, post_problem_as, send};
+use common::{LoggedIn, Site, logged_in_member, post_problem_as, press_from, read, send};
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
 async fn three_problems(pool: &PgPool) {
@@ -61,7 +60,7 @@ async fn recorded(
 
 /// The numbers the list shows, newest first, and the total it gives.
 async fn listed(pool: &PgPool) -> (Vec<i64>, i64) {
-    let response = send(pool, Method::GET, "/api/v1/problems", None).await;
+    let response = read(pool, "/api/v1/problems", None).await;
     assert_eq!(response.status, StatusCode::OK);
     let numbers = numbers(&response.body["items"]);
     (numbers, response.body["total"].as_i64().unwrap())
@@ -69,7 +68,7 @@ async fn listed(pool: &PgPool) -> (Vec<i64>, i64) {
 
 /// The numbers the sitemap's source gives.
 async fn in_the_sitemap(pool: &PgPool) -> Vec<i64> {
-    let response = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
+    let response = read(pool, "/api/v1/problems/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     numbers(&response.body["problems"])
 }
@@ -85,14 +84,9 @@ fn numbers(entries: &Value) -> Vec<i64> {
 
 /// What the read of the Problem numbered `number` answers.
 async fn read_status(pool: &PgPool, number: i64) -> StatusCode {
-    send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/problems/{number}"),
-        None,
-    )
-    .await
-    .status
+    read(pool, &format!("/api/v1/problems/{number}"), None)
+        .await
+        .status
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -278,8 +272,8 @@ async fn a_hidden_problem_answers_the_same_not_found_as_a_number_never_given(poo
     three_problems(&pool).await;
     hide(&pool, "2", "spam", None).await.unwrap();
 
-    let hidden = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
-    let never_given = send(&pool, Method::GET, "/api/v1/problems/9", None).await;
+    let hidden = read(&pool, "/api/v1/problems/2", None).await;
+    let never_given = read(&pool, "/api/v1/problems/9", None).await;
 
     assert_eq!(hidden.status, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -319,7 +313,7 @@ async fn a_hidden_problem_keeps_its_tags_and_carries_them_again_once_unhidden(po
     unhide(&pool, "1").await.unwrap();
 
     assert_eq!(tag_rows, 1);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(read.body["tags"], serde_json::json!(["chillogallo"]));
     assert_eq!(read.body["categories"][0]["slug"], "seguridad");
 }
@@ -413,7 +407,7 @@ async fn a_hidden_problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
 
 /// What the read of the Problem numbered 1 answers to the browser whose cookies are `cookie`.
 async fn read_as(pool: &PgPool, cookie: Option<&str>) -> common::TestResponse {
-    send(pool, Method::GET, "/api/v1/problems/1", cookie).await
+    read(pool, "/api/v1/problems/1", cookie).await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -480,7 +474,7 @@ async fn another_member_and_a_logged_out_person_get_the_plain_not_found(pool: Pg
     let poster = logged_in_member(&pool, "vecina").await;
     let neighbour = logged_in_member(&pool, "vecino").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
-    let never_given = send(&pool, Method::GET, "/api/v1/problems/9", None).await;
+    let never_given = read(&pool, "/api/v1/problems/9", None).await;
 
     for cookie in [Some(neighbour.cookie.as_str()), None] {
         let response = read_as(&pool, cookie).await;
@@ -513,8 +507,8 @@ async fn a_hidden_problem_stays_out_of_the_list_its_count_and_the_sitemap_for_it
     a_hidden_problem_posted_by(&pool, &poster).await;
     let cookie = Some(poster.cookie.as_str());
 
-    let list = send(&pool, Method::GET, "/api/v1/problems", cookie).await;
-    let sitemap = send(&pool, Method::GET, "/api/v1/problems/sitemap", cookie).await;
+    let list = read(&pool, "/api/v1/problems", cookie).await;
+    let sitemap = read(&pool, "/api/v1/problems/sitemap", cookie).await;
 
     assert_eq!(list.status, StatusCode::OK);
     assert_eq!(list.body["items"], serde_json::json!([]));
@@ -530,14 +524,15 @@ async fn its_posters_report_of_a_hidden_problem_is_answered_with_its_address_and
     let poster = logged_in_member(&pool, "vecina").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
     let site = Site::new(&pool);
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/reports")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header("cf-connecting-ip", "203.0.113.7")
-        .header(header::COOKIE, &poster.cookie)
-        .body(Body::from("reason=spam"))
-        .unwrap();
 
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press_from(
+        &site,
+        "203.0.113.7",
+        "/api/v1/problems/1/reports",
+        "reason=spam",
+        Some(&poster.cookie),
+    )
+    .await;
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(response.header(header::LOCATION), "/problemas/1");

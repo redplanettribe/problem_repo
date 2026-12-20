@@ -10,20 +10,15 @@
 mod common;
 
 use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{Buffer, LoggedIn, logged_in_member, press};
 
 /// `member` presses the pill of the **Problem** numbered 1 on its page, at `path` under it.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str) -> StatusCode {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::empty())
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await.status
+async fn press_the_pill(pool: &PgPool, member: &LoggedIn, path: &str) -> StatusCode {
+    let uri = format!("/api/v1/problems/1/{path}");
+    press(pool, &uri, "", Some(&member.cookie)).await.status
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -49,7 +44,10 @@ async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_
     }));
 
     for path in ["vote", "vote", "vote/withdraw", "vote/withdraw"] {
-        assert_eq!(press(&pool, &jose, path).await, StatusCode::SEE_OTHER);
+        assert_eq!(
+            press_the_pill(&pool, &jose, path).await,
+            StatusCode::SEE_OTHER
+        );
     }
     let voting = buffer.text();
     let block = MemberToBlock::read("jose", "spam", None).unwrap();
@@ -57,7 +55,10 @@ async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_
         .await
         .unwrap();
     let before_refusal = buffer.text().len();
-    assert_eq!(press(&pool, &jose, "vote").await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        press_the_pill(&pool, &jose, "vote").await,
+        StatusCode::SEE_OTHER
+    );
     drop(guard);
 
     assert_eq!(

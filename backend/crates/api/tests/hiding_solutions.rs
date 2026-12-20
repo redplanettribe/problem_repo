@@ -10,15 +10,14 @@ use api::{
     SolutionCommandError, SolutionToHide, UnreadableSolutionCommand, hide_solution_by_number,
     solution_number_given, unhide_solution_by_number,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    logged_in_member, percent_encoded, send,
+    LoggedIn, TestResponse, assert_sent_to, hide_the_first, logged_in_member, percent_encoded,
+    press, read,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -76,12 +75,18 @@ async fn two_solutions(pool: &PgPool) -> People {
         );
         press(
             pool,
-            member,
             "/api/v1/problems/1/solutions/check",
             form.clone(),
+            Some(&member.cookie),
         )
         .await;
-        let posted = press(pool, member, "/api/v1/problems/1/solutions", form).await;
+        let posted = press(
+            pool,
+            "/api/v1/problems/1/solutions",
+            form,
+            Some(&member.cookie),
+        )
+        .await;
         assert!(
             posted
                 .header(header::LOCATION)
@@ -96,20 +101,10 @@ async fn two_solutions(pool: &PgPool) -> People {
     People { ana, jose, vecina }
 }
 
-/// `member` posts the form `body` to `uri`.
-async fn press(pool: &PgPool, member: &LoggedIn, uri: &str, body: String) -> TestResponse {
-    let request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
 /// `member` says that the **Solution** numbered 1 addresses the **Problem** numbered `problem`.
 async fn say(pool: &PgPool, member: &LoggedIn, problem: i64) -> TestResponse {
     let uri = format!("/api/v1/problems/{problem}/solutions/1/address");
-    press(pool, member, &uri, String::new()).await
+    press(pool, &uri, "", Some(&member.cookie)).await
 }
 
 /// `member` takes the first step of proposing [`REPOSITORY`] for the **Problem** numbered
@@ -117,7 +112,7 @@ async fn say(pool: &PgPool, member: &LoggedIn, problem: i64) -> TestResponse {
 async fn check(pool: &PgPool, member: &LoggedIn, problem: i64) -> TestResponse {
     let uri = format!("/api/v1/problems/{problem}/solutions/check");
     let body = format!("repository={}", percent_encoded(REPOSITORY));
-    press(pool, member, &uri, body).await
+    press(pool, &uri, body, Some(&member.cookie)).await
 }
 
 /// What `backend solution hide --number <number> --reason <reason> [--note <note>]` runs.
@@ -153,9 +148,10 @@ async fn recorded(
         .unwrap()
 }
 
-async fn read(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
+/// `reader`'s browser reading `uri`, or nobody's.
+async fn read_by(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
     let cookie = reader.map(|reader| reader.cookie.as_str());
-    send(pool, Method::GET, uri, cookie).await
+    read(pool, uri, cookie).await
 }
 
 fn numbers(posts: &Value) -> Vec<i64> {
@@ -171,8 +167,8 @@ fn numbers(posts: &Value) -> Vec<i64> {
 /// read counts, as `reader` is answered.
 async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
     let uri = format!("/api/v1/problems/{problem}");
-    let list = read(pool, &format!("{uri}/solutions"), reader).await;
-    let problem = read(pool, &uri, reader).await;
+    let list = read_by(pool, &format!("{uri}/solutions"), reader).await;
+    let problem = read_by(pool, &uri, reader).await;
     (
         numbers(&list.body["solutions"]),
         problem.body["solutionCount"].as_i64().unwrap(),
@@ -182,7 +178,7 @@ async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) ->
 /// The numbers of the **Problems** the **Solution** numbered 1 addresses, and how many its read
 /// counts, as `reader` is answered.
 async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let solution = read(pool, "/api/v1/solutions/1", reader).await;
+    let solution = read_by(pool, "/api/v1/solutions/1", reader).await;
     assert_eq!(solution.status, StatusCode::OK);
     (
         numbers(&solution.body["problems"]),
@@ -192,7 +188,7 @@ async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64
 
 /// The numbers the **Solutions'** sitemap read gives `reader`, in order.
 async fn in_the_sitemap(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
-    let sitemap = read(pool, "/api/v1/solutions/sitemap", reader).await;
+    let sitemap = read_by(pool, "/api/v1/solutions/sitemap", reader).await;
     assert_eq!(sitemap.status, StatusCode::OK);
     numbers(&sitemap.body["solutions"])
 }
@@ -310,10 +306,10 @@ fn a_reason_or_a_number_the_commands_cannot_read_is_refused() {
 async fn a_hidden_solution_is_a_number_never_given_to_everyone_but_its_poster(pool: PgPool) {
     let people = two_solutions(&pool).await;
     hide(&pool).await;
-    let never_given = read(&pool, "/api/v1/solutions/9", None).await;
+    let never_given = read_by(&pool, "/api/v1/solutions/9", None).await;
 
     for reader in [None, Some(&people.ana), Some(&people.vecina)] {
-        let answered = read(&pool, "/api/v1/solutions/1", reader).await;
+        let answered = read_by(&pool, "/api/v1/solutions/1", reader).await;
 
         assert_eq!(answered.status, StatusCode::NOT_FOUND);
         assert_eq!(answered.body, never_given.body);
@@ -325,7 +321,7 @@ async fn its_poster_reads_it_marked_hidden_and_never_why(pool: PgPool) {
     let people = two_solutions(&pool).await;
     hide(&pool).await;
 
-    let hidden = read(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
+    let hidden = read_by(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
     unhide(&pool, "1").await.unwrap();
 
     assert_eq!(hidden.status, StatusCode::OK);
@@ -335,7 +331,7 @@ async fn its_poster_reads_it_marked_hidden_and_never_why(pool: PgPool) {
     assert!(!body.contains("spam"), "{body}");
     assert!(!body.contains(NOTE), "{body}");
     for reader in people.every_reader() {
-        let shown = read(&pool, "/api/v1/solutions/1", reader).await;
+        let shown = read_by(&pool, "/api/v1/solutions/1", reader).await;
         assert_eq!(shown.status, StatusCode::OK);
         assert_eq!(shown.body["hidden"], false);
     }
@@ -348,24 +344,24 @@ async fn its_poster_is_refused_an_edit_and_removes_it(pool: PgPool) {
 
     let edited = press(
         &pool,
-        &people.jose,
         "/api/v1/solutions/1/edit",
-        "name=Otro&description=Otra".to_owned(),
+        "name=Otro&description=Otra",
+        Some(&people.jose.cookie),
     )
     .await;
-    let after_the_edit = read(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
+    let after_the_edit = read_by(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
     let removed = press(
         &pool,
-        &people.jose,
         "/api/v1/solutions/1/remove",
-        String::new(),
+        "",
+        Some(&people.jose.cookie),
     )
     .await;
 
     assert_sent_to(&edited, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(after_the_edit.body["name"], "Mapa de la basura");
     assert_sent_to(&removed, "/?aviso=solucion-eliminada");
-    let gone = read(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
+    let gone = read_by(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
     assert_eq!(
         unhide(&pool, "1").await,
@@ -423,7 +419,7 @@ async fn a_hidden_problem_leaves_every_solution_that_addresses_it_for_everybody_
     for reader in people.every_reader() {
         assert_eq!(problems_of(&pool, reader).await, (vec![2], 1));
         // The only one it addresses: the Solution stays, and reads as addressing none.
-        let second = read(&pool, "/api/v1/solutions/2", reader).await;
+        let second = read_by(&pool, "/api/v1/solutions/2", reader).await;
         assert_eq!(second.status, StatusCode::OK);
         assert_eq!(second.body["hidden"], false);
         assert_eq!(second.body["problems"], json!([]));

@@ -11,11 +11,10 @@
 mod common;
 
 use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 
-use common::{Buffer, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{Buffer, edit_problem_as, logged_in_member};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -43,24 +42,23 @@ async fn an_edit_is_logged_with_the_member_and_the_number_and_never_the_text_bef
         writer.clone()
     }));
 
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/edit")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(
-            "title=Baches+en+la+calle+Larga&description=Hay+baches+grandes.&place=Quito+Sur\
-             &category=medio-ambiente&category=tramites&tags=Ciclov%C3%ADa+Norte%2C+Floresta",
-        ))
-        .unwrap();
-    let status = Site::new(&pool).send_from(NODE_PEER, request).await.status;
-    let refused = from_the_site(Method::POST, "/api/v1/problems/1/edit")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(
-            "title=Baches&description=Hay+baches.&category=tramites\
-             &tags=Rinc%C3%B3n+Sur%2C+%23Mariscal",
-        ))
-        .unwrap();
-    let refused = Site::new(&pool).send_from(NODE_PEER, refused).await;
+    let status = edit_problem_as(
+        &pool,
+        &ana,
+        1,
+        "title=Baches+en+la+calle+Larga&description=Hay+baches+grandes.&place=Quito+Sur\
+         &category=medio-ambiente&category=tramites&tags=Ciclov%C3%ADa+Norte%2C+Floresta",
+    )
+    .await
+    .status;
+    let refused = edit_problem_as(
+        &pool,
+        &ana,
+        1,
+        "title=Baches&description=Hay+baches.&category=tramites\
+         &tags=Rinc%C3%B3n+Sur%2C+%23Mariscal",
+    )
+    .await;
     drop(guard);
 
     assert_eq!(status, StatusCode::SEE_OTHER);

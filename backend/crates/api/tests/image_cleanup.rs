@@ -10,13 +10,13 @@
 mod common;
 
 use api::{MemoryStore, StoreAdapter};
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use domain::images::application::ObjectStore;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, let_time_pass, logged_in_member, send};
+use common::{LoggedIn, let_time_pass, logged_in_member, read};
 
 /// The key of the **Image** a row points at.
 const IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -103,13 +103,7 @@ async fn logged_uploads(pool: &PgPool) -> i64 {
 
 /// What the poster of the **Problem** numbered 1 reads of adding one more **Image** to it.
 async fn image_adding(pool: &PgPool, poster: &LoggedIn) -> Value {
-    let response = send(
-        pool,
-        Method::GET,
-        "/api/v1/problems/1",
-        Some(&poster.cookie),
-    )
-    .await;
+    let response = read(pool, "/api/v1/problems/1", Some(&poster.cookie)).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["imageAdding"].clone()
 }

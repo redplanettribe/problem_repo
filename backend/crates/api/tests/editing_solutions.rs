@@ -9,13 +9,12 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, send,
+    LoggedIn, TestResponse, assert_sent_to, logged_in_member, press, press_from_another_site, read,
     until_a_statement_waits,
 };
 
@@ -47,21 +46,9 @@ async fn jose_and_his_solution(pool: &PgPool) -> LoggedIn {
     jose
 }
 
-/// A browser on the site saving the edit form of the **Solution** at `number` with `body`, as
-/// `cookie`'s Member, or as nobody.
-fn saving(number: &str, body: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, &format!("/api/v1/solutions/{number}/edit"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(body.to_owned())).unwrap()
-}
-
 /// `member` saves the edit form of the **Solution** numbered 1 with `body`.
 async fn edit(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = saving("1", body, Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
+    press(pool, "/api/v1/solutions/1/edit", body, Some(&member.cookie)).await
 }
 
 async fn run(pool: &PgPool, statement: &'static str) {
@@ -92,16 +79,16 @@ async fn stored(pool: &PgPool) -> Value {
 }
 
 /// What `member` reads of the **Solution**.
-async fn read(pool: &PgPool, member: &LoggedIn) -> Value {
+async fn the_solution(pool: &PgPool, member: &LoggedIn) -> Value {
     let uri = "/api/v1/solutions/1";
-    let read = send(pool, Method::GET, uri, Some(&member.cookie)).await;
+    let read = read(pool, uri, Some(&member.cookie)).await;
     assert_eq!(read.status, StatusCode::OK);
     read.body
 }
 
 /// What the sitemap lists of the **Solution**, the only one there is.
 async fn in_the_sitemap(pool: &PgPool) -> Value {
-    let sitemap = send(pool, Method::GET, "/api/v1/solutions/sitemap", None).await;
+    let sitemap = read(pool, "/api/v1/solutions/sitemap", None).await;
     assert_eq!(sitemap.status, StatusCode::OK);
     sitemap.body["solutions"][0].clone()
 }
@@ -109,12 +96,12 @@ async fn in_the_sitemap(pool: &PgPool) -> Value {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_saves_and_the_read_shows_the_new_text_and_when_it_was_edited(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
-    let before = read(&pool, &jose).await;
+    let before = the_solution(&pool, &jose).await;
 
     let response = edit(&pool, &jose, REWRITTEN).await;
 
     assert_sent_to(&response, "/soluciones/1-plano-de-la-basura?aviso=editado");
-    let after = read(&pool, &jose).await;
+    let after = the_solution(&pool, &jose).await;
     assert_eq!(after["name"], "Plano de la basura");
     assert_eq!(after["slug"], "plano-de-la-basura");
     assert_eq!(after["description"], "Uno.\n\nDos.");
@@ -142,7 +129,10 @@ async fn a_saved_edit_moves_the_sitemaps_entry_to_the_new_address_and_last_chang
     assert_eq!(before["slug"], "mapa-de-la-basura");
     assert_eq!(after["slug"], "plano-de-la-basura");
     assert_ne!(after["updatedAt"], before["updatedAt"]);
-    assert_eq!(after["updatedAt"], read(&pool, &jose).await["editedAt"]);
+    assert_eq!(
+        after["updatedAt"],
+        the_solution(&pool, &jose).await["editedAt"]
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -166,7 +156,11 @@ async fn where_to_use_it_is_cleared_added_and_changed(pool: PgPool) {
         let response = edit(&pool, &jose, &body).await;
 
         assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-        assert_eq!(read(&pool, &jose).await["whereToUse"], stored, "{field}");
+        assert_eq!(
+            the_solution(&pool, &jose).await["whereToUse"],
+            stored,
+            "{field}"
+        );
     }
 }
 
@@ -181,7 +175,7 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
     assert_eq!(stored(&pool).await, before);
-    assert_eq!(read(&pool, &jose).await["editedAt"], Value::Null);
+    assert_eq!(the_solution(&pool, &jose).await["editedAt"], Value::Null);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -243,8 +237,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     jose_and_his_solution(&pool).await;
     let before = stored(&pool).await;
 
-    let request = saving("1", REWRITTEN, None);
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press(&pool, "/api/v1/solutions/1/edit", REWRITTEN, None).await;
 
     assert_sent_to(&response, "/entrar?destino=solucion-1");
     assert_eq!(stored(&pool).await, before);
@@ -308,8 +301,8 @@ async fn a_solution_posted_by_nobody_and_a_number_none_has_are_no_solution(pool:
     let before = stored(&pool).await;
 
     for number in ["1", "2"] {
-        let request = saving(number, REWRITTEN, Some(&jose.cookie));
-        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+        let uri = format!("/api/v1/solutions/{number}/edit");
+        let response = press(&pool, &uri, REWRITTEN, Some(&jose.cookie)).await;
 
         assert_sent_to(&response, &format!("/soluciones/{number}"));
     }
@@ -365,7 +358,7 @@ async fn of_two_edits_at_once_the_last_one_wins_whole(pool: PgPool) {
     });
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-    let solution = read(&pool, &jose).await;
+    let solution = the_solution(&pool, &jose).await;
     assert_eq!(solution["name"], "Mapa de la basura");
     assert_eq!(solution["whereToUse"], "https://mapa.example.org");
 }
@@ -385,12 +378,8 @@ async fn an_edit_counts_toward_no_cap(pool: PgPool) {
     let form = format!("{repository}&name=Cortes&description=Avisa.");
     let mut posted = None;
     for step in ["solutions/check", "solutions"] {
-        let request = from_the_site(Method::POST, &format!("/api/v1/problems/1/{step}"))
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-            .header(header::COOKIE, &jose.cookie)
-            .body(Body::from(form.clone()))
-            .unwrap();
-        posted = Some(Site::new(&pool).send_from(NODE_PEER, request).await);
+        let uri = format!("/api/v1/problems/1/{step}");
+        posted = Some(press(&pool, &uri, form.clone(), Some(&jose.cookie)).await);
     }
 
     // One Solution in his first day, posted an hour ago: one more fits, and the minute is free.
@@ -404,16 +393,14 @@ async fn an_edit_counts_toward_no_cap(pool: PgPool) {
 async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
     let before = stored(&pool).await;
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri("/api/v1/solutions/1/edit")
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::from(REWRITTEN))
-        .unwrap();
 
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(
+        &pool,
+        "/api/v1/solutions/1/edit",
+        REWRITTEN,
+        Some(&jose.cookie),
+    )
+    .await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(stored(&pool).await, before);
@@ -424,8 +411,8 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
 
     for number in ["uno", "01", "-1", "1-mapa-de-la-basura"] {
-        let request = saving(number, REWRITTEN, Some(&jose.cookie));
-        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+        let uri = format!("/api/v1/solutions/{number}/edit");
+        let response = press(&pool, &uri, REWRITTEN, Some(&jose.cookie)).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
     }

@@ -7,13 +7,13 @@
 mod common;
 
 use api::{ProblemToHide, hide_problem_by_number, problem_number_given, unhide_problem_by_number};
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use domain::problems::Tag;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use common::{TestResponse, logged_in_member, post_problem_as, send};
+use common::{TestResponse, logged_in_member, post_problem_as, read};
 
 /// Stores a Problem titled `title`, posted `day` days into 2026 by nobody, filed under
 /// `categories` and carrying `tags` as typed, the way posting stores them: a Tag that folds
@@ -92,13 +92,7 @@ async fn vote_for(pool: &PgPool, number: i64, count: usize) {
 
 /// The list with `query`, read by whoever `cookie` logs in, or by nobody.
 async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
-    send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/problems?{query}"),
-        cookie,
-    )
-    .await
+    read(pool, &format!("/api/v1/problems?{query}"), cookie).await
 }
 
 async fn list(pool: &PgPool, query: &str) -> TestResponse {
@@ -392,7 +386,7 @@ async fn a_hidden_problem_is_in_no_narrowed_list_though_its_tag_is_carried_by_an
 }
 
 async fn popular(pool: &PgPool) -> Vec<String> {
-    let response = send(pool, Method::GET, "/api/v1/problems/tags/popular", None).await;
+    let response = read(pool, "/api/v1/problems/tags/popular", None).await;
     assert_eq!(response.status, StatusCode::OK);
     serde_json::from_value(response.body).unwrap()
 }
@@ -456,7 +450,7 @@ async fn with_no_tags_on_the_site_there_are_no_popular_ones(pool: PgPool) {
 }
 
 async fn sitemap_categories(pool: &PgPool) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
+    let response = read(pool, "/api/v1/problems/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["categories"].clone()
 }

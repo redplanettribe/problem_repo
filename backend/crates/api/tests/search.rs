@@ -12,15 +12,14 @@ use api::{
     merge_tag_by_name, problem_number_given, refuse_tag_by_name, remove_problem_by_number,
     tag_given, unhide_problem_by_number,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, edit_problem_as, from_the_site, logged_in_member,
-    percent_encoded, post_problem_as, seeded_vecina, send,
+    LoggedIn, TestResponse, edit_problem_as, logged_in_member, percent_encoded, post_problem_as,
+    read, seeded_vecina,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
@@ -88,7 +87,7 @@ impl<'a> Stored<'a> {
 /// Searches `words` as `cookie`'s browser, or logged out.
 async fn search_as(pool: &PgPool, words: &str, cookie: Option<&str>) -> TestResponse {
     let uri = format!("/api/v1/problems/search?q={}", percent_encoded(words));
-    send(pool, Method::GET, &uri, cookie).await
+    read(pool, &uri, cookie).await
 }
 
 /// Searches `words` logged out.
@@ -390,13 +389,7 @@ async fn twenty_are_found_to_a_page_with_the_total_across_pages(pool: PgPool) {
 async fn the_second_page_holds_the_rest(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=vidrio&page=2",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=vidrio&page=2", None).await;
 
     let expected: Vec<String> = (1..=5).rev().map(|n| format!("Vidrio {n}")).collect();
     assert_eq!(titles(&response), expected);
@@ -408,13 +401,7 @@ async fn the_second_page_holds_the_rest(pool: PgPool) {
 async fn a_page_past_the_last_finds_nothing_with_the_true_total(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=vidrio&page=3",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=vidrio&page=3", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -434,13 +421,7 @@ async fn a_page_past_the_last_finds_nothing_with_the_true_total(pool: PgPool) {
 async fn page_zero_is_a_bad_request(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=vidrio&page=0",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=vidrio&page=0", None).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -453,9 +434,8 @@ async fn page_zero_is_a_bad_request(pool: PgPool) {
 async fn per_page_sets_the_size_of_a_page(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
+    let response = read(
         &pool,
-        Method::GET,
         "/api/v1/problems/search?q=vidrio&page=2&perPage=10",
         None,
     )
@@ -532,14 +512,13 @@ async fn an_edited_problem_is_found_by_its_new_title_and_not_by_its_old(pool: Pg
         .posted_by(ana.member.id().as_uuid())
         .store(&pool)
         .await;
-    let edit = from_the_site(Method::POST, "/api/v1/problems/1/edit")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(
-            "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&category=salud",
-        ))
-        .unwrap();
-    let edited = Site::new(&pool).send_from(NODE_PEER, edit).await;
+    let edited = edit_problem_as(
+        &pool,
+        &ana,
+        1,
+        "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&category=salud",
+    )
+    .await;
     assert_eq!(edited.status, StatusCode::SEE_OTHER);
 
     assert_eq!(found(&pool, "baches").await, ["Baches en la calle Larga"]);
@@ -606,7 +585,7 @@ async fn each_item_is_what_the_list_sends_of_it(pool: PgPool) {
         .await;
 
     let searched = search(&pool, "vidrio").await;
-    let listed = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let listed = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(searched.body["items"], listed.body["items"]);
 }
@@ -642,7 +621,7 @@ async fn a_hundred_and_one_characters_are_searched_as_the_first_hundred(pool: Pg
 async fn an_empty_search_finds_nothing(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
-    let response = send(&pool, Method::GET, "/api/v1/problems/search?q=", None).await;
+    let response = read(&pool, "/api/v1/problems/search?q=", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body, nothing_found(""));
@@ -652,7 +631,7 @@ async fn an_empty_search_finds_nothing(pool: PgPool) {
 async fn a_search_with_no_words_finds_nothing(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
-    let response = send(&pool, Method::GET, "/api/v1/problems/search", None).await;
+    let response = read(&pool, "/api/v1/problems/search", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body, nothing_found(""));
@@ -806,9 +785,8 @@ async fn at_most_twenty_similar_problems_come_back_on_one_page_whatever_page_and
     let newest: Vec<String> = (6..=25).rev().map(|n| format!("Semáforo {n}")).collect();
 
     for query in ["", "&page=2", "&perPage=5", "&page=3&perPage=100"] {
-        let response = send(
+        let response = read(
             &pool,
-            Method::GET,
             &format!("/api/v1/problems/search?q=semafaro{query}"),
             None,
         )
@@ -849,7 +827,7 @@ async fn a_similar_problem_is_what_the_list_sends_of_it(pool: PgPool) {
         .await;
 
     let similar = search(&pool, "semafaro").await;
-    let list = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let list = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(similar.body["items"], list.body["items"]);
 }
@@ -1143,13 +1121,7 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
     let first = search(&pool, "barrio").await;
     assert_eq!(first.body["total"], 22, "{}", first.body);
     assert_eq!(first.body["items"].as_array().unwrap().len(), 20);
-    let second = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=barrio&page=2",
-        None,
-    )
-    .await;
+    let second = read(&pool, "/api/v1/problems/search?q=barrio&page=2", None).await;
     assert_eq!(second.body["items"].as_array().unwrap().len(), 2);
 }
 

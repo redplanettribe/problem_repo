@@ -11,14 +11,13 @@ mod common;
 
 use api::{SolutionToHide, hide_solution_by_number};
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+    press_from, press_from_another_site,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The visitor's address, as Cloudflare names it to Node, and somebody else's.
 const VISITOR: &str = "203.0.113.7";
@@ -51,34 +50,16 @@ async fn joses_posts(pool: &PgPool) -> LoggedIn {
     jose
 }
 
-/// A browser at `client`, logged in as `member` or not, posts the form `body` to `uri`.
-async fn post(
-    site: &Site,
-    uri: &str,
-    body: &str,
-    client: &str,
-    member: Option<&LoggedIn>,
-) -> TestResponse {
-    let mut request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, FORM)
-        .header("cf-connecting-ip", client);
-    if let Some(member) = member {
-        request = request.header(header::COOKIE, &member.cookie);
-    }
-    let request = request.body(Body::from(body.to_owned())).unwrap();
-    site.send_from(NODE_PEER, request).await
-}
-
 /// A logged-out [`VISITOR`] reports the **Solution** numbered `number` with the form `body`.
 async fn report_solution(site: &Site, number: &str, body: &str) -> TestResponse {
     let uri = format!("/api/v1/solutions/{number}/reports");
-    post(site, &uri, body, VISITOR, None).await
+    press_from(site, VISITOR, &uri, body, None).await
 }
 
 /// A logged-out [`VISITOR`] reports the **Problem** numbered `number` with the form `body`.
 async fn report_problem(site: &Site, number: &str, body: &str) -> TestResponse {
     let uri = format!("/api/v1/problems/{number}/reports");
-    post(site, &uri, body, VISITOR, None).await
+    press_from(site, VISITOR, &uri, body, None).await
 }
 
 fn assert_received(response: &TestResponse) {
@@ -122,7 +103,7 @@ async fn a_logged_out_person_and_a_member_each_report_a_solution_and_are_thanked
 
     let nobodys = report_solution(&site, "1", SPAM).await;
     let uri = "/api/v1/solutions/1/reports";
-    let anas = post(&site, uri, "reason=other", ANOTHER, Some(&ana)).await;
+    let anas = press_from(&site, ANOTHER, uri, "reason=other", Some(&ana.cookie)).await;
 
     assert_received(&nobodys);
     assert_received(&anas);
@@ -198,7 +179,14 @@ async fn a_hidden_or_unknown_solution_is_answered_with_its_numbers_address_even_
 
     for (number, reporter) in [("1", None), ("1", Some(&jose)), ("99", None)] {
         let uri = format!("/api/v1/solutions/{number}/reports");
-        let response = post(&site, &uri, SPAM, VISITOR, reporter).await;
+        let response = press_from(
+            &site,
+            VISITOR,
+            &uri,
+            SPAM,
+            reporter.map(|member| member.cookie.as_str()),
+        )
+        .await;
 
         assert_sent_to(&response, &format!("/soluciones/{number}"));
     }
@@ -217,13 +205,6 @@ async fn what_cannot_be_a_number_is_not_found_and_what_is_no_form_or_another_sit
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from("{}"))
         .unwrap();
-    let cross_site = Request::builder()
-        .method(Method::POST)
-        .uri(uri)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .body(Body::from(SPAM))
-        .unwrap();
 
     for number in ["01", "uno", "-1"] {
         let response = report_solution(&site, number, SPAM).await;
@@ -231,7 +212,7 @@ async fn what_cannot_be_a_number_is_not_found_and_what_is_no_form_or_another_sit
         assert_eq!(response.body["detail"], "no Solution has this number");
     }
     let not_a_form = site.send_from(NODE_PEER, not_a_form).await;
-    let cross_site = site.send_from(NODE_PEER, cross_site).await;
+    let cross_site = press_from_another_site(&site, uri, SPAM, None).await;
 
     assert_eq!(not_a_form.status, StatusCode::BAD_REQUEST);
     assert_eq!(cross_site.status, StatusCode::FORBIDDEN);
@@ -298,7 +279,7 @@ async fn reports_about_both_kinds_fill_the_sites_one_cap(pool: PgPool) {
 
     let thirtieth = report_solution(&site, "1", SPAM).await;
     let uri = "/api/v1/solutions/1/reports";
-    let thirty_first = post(&site, uri, SPAM, ANOTHER, None).await;
+    let thirty_first = press_from(&site, ANOTHER, uri, SPAM, None).await;
 
     assert_received(&thirtieth);
     assert_received(&thirty_first);
@@ -364,17 +345,17 @@ async fn removing_a_post_of_either_kind_takes_its_own_reports_off_the_list_alone
     report_solution(&site, "1", SPAM).await;
     report_solution(&site, "2", SPAM).await;
 
-    post(
+    press_from(
         &site,
+        VISITOR,
         "/api/v1/solutions/1/remove",
         "",
-        VISITOR,
-        Some(&jose),
+        Some(&jose.cookie),
     )
     .await;
     assert_eq!(listed(&pool).await, ["Problem 1", "Solution 2"]);
 
     let uri = "/api/v1/problems/1/remove";
-    post(&site, uri, "", VISITOR, Some(&jose)).await;
+    press_from(&site, VISITOR, uri, "", Some(&jose.cookie)).await;
     assert_eq!(listed(&pool).await, ["Solution 2"]);
 }

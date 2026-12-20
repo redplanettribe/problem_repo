@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use uuid::Uuid;
 
-use common::{TestResponse, let_time_pass, log_in, logged_in_member, send};
+use common::{TestResponse, let_time_pass, log_in, logged_in_member, read, send};
 
 const ANA: &str = "019af5a0-6c00-7000-8000-00000000000a";
 const BEA: &str = "019af5a0-6c00-7000-8000-00000000000b";
@@ -336,7 +336,7 @@ async fn a_departure_names_a_member_who_is_gone_and_can_forget_their_id(pool: Pg
 }
 
 async fn me(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
-    send(pool, Method::GET, "/api/v1/me", cookie).await
+    read(pool, "/api/v1/me", cookie).await
 }
 
 async fn log_out(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
@@ -618,13 +618,7 @@ async fn logging_out_when_nobody_is_logged_in_still_sends_the_browser_home(pool:
 async fn logging_out_refuses_get(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/session/logout",
-        Some(&vecina.cookie),
-    )
-    .await;
+    let response = read(&pool, "/api/v1/session/logout", Some(&vecina.cookie)).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(me(&pool, Some(&vecina.cookie)).await.status, StatusCode::OK);

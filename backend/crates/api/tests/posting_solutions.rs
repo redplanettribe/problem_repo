@@ -11,14 +11,13 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    logged_in_member, percent_encoded, post_problem_as, send, until_a_statement_waits,
+    LoggedIn, Site, TestResponse, assert_sent_to, hide_the_first, logged_in_member,
+    percent_encoded, post_problem_as, press, read, send, until_a_statement_waits,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -58,30 +57,16 @@ fn form(fields: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-fn posting(uri: &str, fields: &[(&str, &str)], cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(form(fields))).unwrap()
-}
-
-async fn press(
-    pool: &PgPool,
-    member: &LoggedIn,
-    uri: &str,
-    fields: &[(&str, &str)],
-) -> TestResponse {
-    Site::new(pool)
-        .send_from(NODE_PEER, posting(uri, fields, Some(&member.cookie)))
-        .await
-}
-
 /// `member` takes the first step with `repository` on the **Problem** numbered 1.
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) {
     let uri = format!("{POST}/check");
-    let checked = press(pool, member, &uri, &[("repository", repository)]).await;
+    let checked = press(
+        pool,
+        &uri,
+        form(&[("repository", repository)]),
+        Some(&member.cookie),
+    )
+    .await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
 }
 
@@ -97,7 +82,7 @@ fn filled(repository: &str) -> [(&str, &str); 4] {
 
 /// `member` posts the **Solution** `repository` for the **Problem** numbered 1.
 async fn post(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
-    press(pool, member, POST, &filled(repository)).await
+    press(pool, POST, form(&filled(repository)), Some(&member.cookie)).await
 }
 
 /// How many **Solutions** are stored, and how many statements that one addresses a **Problem**.
@@ -115,14 +100,15 @@ async fn run(pool: &PgPool, statement: &'static str) {
     sqlx::query(statement).execute(pool).await.unwrap();
 }
 
-async fn read(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
+/// `reader`'s browser reading `uri`, or nobody's.
+async fn read_by(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
     let cookie = reader.map(|reader| reader.cookie.as_str());
-    send(pool, Method::GET, uri, cookie).await
+    read(pool, uri, cookie).await
 }
 
 /// The numbers of the **Solutions** the page of the **Problem** numbered 1 lists, in order.
 async fn listed(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
-    let list = read(pool, POST, reader).await;
+    let list = read_by(pool, POST, reader).await;
     assert_eq!(list.status, StatusCode::OK);
     list.body["solutions"]
         .as_array()
@@ -150,8 +136,8 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
 
     assert_posted(&response);
     assert_eq!(stored(&pool).await, (1, 1));
-    let one = read(&pool, "/api/v1/solutions/1", None).await;
-    let list = read(&pool, POST, None).await;
+    let one = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let list = read_by(&pool, POST, None).await;
     assert_eq!(one.status, StatusCode::OK);
     // The times and the id are the post's own, so they are read back.
     let mut expected = json!({
@@ -208,13 +194,13 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
     check(&pool, &jose, UNLICENSED).await;
     let to_the_second = press(
         &pool,
-        &jose,
         "/api/v1/problems/2/solutions",
-        &[
+        form(&[
             ("repository", UNLICENSED),
             ("name", "Cortes"),
             ("description", "Avisa."),
-        ],
+        ]),
+        Some(&jose.cookie),
     )
     .await;
 
@@ -222,7 +208,7 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
         &to_the_second,
         "/problemas/2-no-pasa-el-bus?aviso=solucion-publicada",
     );
-    let one = read(&pool, "/api/v1/solutions/1", None).await;
+    let one = read_by(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["number"], 1);
     assert_eq!(one.body["problems"][0]["number"], 2);
     assert_eq!(one.body["repository"]["licence"], Value::Null);
@@ -241,7 +227,7 @@ async fn what_is_stored_of_the_repository_is_the_checks_whatever_the_form_sent(p
         ("host_repository_id", "7"),
     ]);
 
-    let response = press(&pool, &jose, POST, &fields).await;
+    let response = press(&pool, POST, form(&fields), Some(&jose.cookie)).await;
 
     assert_posted(&response);
     let repository: (String, i64, String, Option<String>) =
@@ -320,11 +306,17 @@ async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_reposi
             (name, value)
         });
 
-        let response = press(&pool, &jose, POST, &fields).await;
+        let response = press(&pool, POST, form(&fields), Some(&jose.cookie)).await;
 
         assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}"));
     }
-    let nothing_typed = press(&pool, &jose, POST, &[("repository", PUBLIC)]).await;
+    let nothing_typed = press(
+        &pool,
+        POST,
+        form(&[("repository", PUBLIC)]),
+        Some(&jose.cookie),
+    )
+    .await;
     assert_sent_to(&nothing_typed, &format!("{SECOND_STEP}&error=nombre"));
     assert_eq!(stored(&pool).await, (0, 0));
 }
@@ -482,9 +474,9 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
     let on_the_same_problem = post(&pool, &vecina, renamed).await;
     let on_another = press(
         &pool,
-        &vecina,
         "/api/v1/problems/2/solutions",
-        &filled(renamed),
+        form(&filled(renamed)),
+        Some(&vecina.cookie),
     )
     .await;
     run(
@@ -509,12 +501,15 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
 async fn the_checks_of_step_one_come_first(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
-    let site = Site::new(&pool);
 
-    let logged_out = site
-        .send_from(NODE_PEER, posting(POST, &filled(PUBLIC), None))
-        .await;
-    let no_number = press(&pool, &jose, "/api/v1/problems/uno/solutions", &[]).await;
+    let logged_out = press(&pool, POST, form(&filled(PUBLIC)), None).await;
+    let no_number = press(
+        &pool,
+        "/api/v1/problems/uno/solutions",
+        "",
+        Some(&jose.cookie),
+    )
+    .await;
     run(
         &pool,
         "UPDATE members SET consent_version = consent_version - 1",
@@ -575,11 +570,11 @@ async fn a_solution_lists_the_problems_it_addresses_in_the_order_said_with_their
     )
     .await;
 
-    let both = read(&pool, "/api/v1/solutions/1", None).await;
+    let both = read_by(&pool, "/api/v1/solutions/1", None).await;
     hide_the_first(&pool).await;
-    let one_hidden = read(&pool, "/api/v1/solutions/1", None).await;
+    let one_hidden = read_by(&pool, "/api/v1/solutions/1", None).await;
     run(&pool, "DELETE FROM problems WHERE number = 2").await;
-    let none_visible = read(&pool, "/api/v1/solutions/1", None).await;
+    let none_visible = read_by(&pool, "/api/v1/solutions/1", None).await;
 
     let numbers_and_votes = |read: &TestResponse| {
         read.body["problems"]
@@ -623,7 +618,7 @@ async fn a_problem_lists_its_solutions_oldest_statement_first(pool: PgPool) {
     .await;
 
     assert_eq!(listed(&pool, None).await, [2, 1, 3]);
-    let on_another = read(&pool, "/api/v1/problems/2/solutions", None).await;
+    let on_another = read_by(&pool, "/api/v1/problems/2/solutions", None).await;
     assert_eq!(
         on_another.body,
         json!({ "solutions": [], "proposing": null })
@@ -642,9 +637,9 @@ async fn a_hidden_solution_is_read_by_its_poster_alone_and_is_in_no_list(pool: P
     )
     .await;
 
-    let its_poster = read(&pool, "/api/v1/solutions/1", Some(&jose)).await;
-    let another = read(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
-    let nobody = read(&pool, "/api/v1/solutions/1", None).await;
+    let its_poster = read_by(&pool, "/api/v1/solutions/1", Some(&jose)).await;
+    let another = read_by(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
+    let nobody = read_by(&pool, "/api/v1/solutions/1", None).await;
 
     assert_eq!(its_poster.status, StatusCode::OK);
     assert_eq!(its_poster.body["hidden"], true);
@@ -667,7 +662,7 @@ async fn a_hidden_problems_solutions_are_listed_to_its_poster_alone(pool: PgPool
     hide_the_first(&pool).await;
 
     assert_eq!(listed(&pool, Some(&jose)).await, [1]);
-    let nobody = read(&pool, POST, None).await;
+    let nobody = read_by(&pool, POST, None).await;
     assert_eq!(nobody.status, StatusCode::NOT_FOUND);
 }
 
@@ -678,7 +673,7 @@ async fn a_number_no_solution_has_is_not_found(pool: PgPool) {
     post(&pool, &jose, PUBLIC).await;
 
     for number in ["2", "0", "01", "uno", "1-mapa-de-la-basura"] {
-        let read = read(&pool, &format!("/api/v1/solutions/{number}"), None).await;
+        let read = read_by(&pool, &format!("/api/v1/solutions/{number}"), None).await;
         assert_eq!(read.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(read.body["detail"], "no Solution has this number");
     }
@@ -690,13 +685,9 @@ async fn a_solution_stays_posted_by_nobody_once_its_member_left(pool: PgPool) {
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
 
-    let leave = from_the_site(Method::POST, "/api/v1/me/leave")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::empty())
-        .unwrap();
-    Site::new(&pool).send_from(NODE_PEER, leave).await;
+    send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
 
-    let one = read(&pool, "/api/v1/solutions/1", None).await;
+    let one = read_by(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["postedBy"], Value::Null);
     assert_eq!(listed(&pool, None).await, [1]);
 }
@@ -763,7 +754,13 @@ async fn assert_both_steps_refuse(pool: &PgPool, member: &LoggedIn, error: &str)
     let (solutions, checks) = (stored(pool).await, checks_kept(pool).await);
 
     let uri = format!("{POST}/check");
-    let first_step = press(pool, member, &uri, &[("repository", UNLICENSED)]).await;
+    let first_step = press(
+        pool,
+        &uri,
+        form(&[("repository", UNLICENSED)]),
+        Some(&member.cookie),
+    )
+    .await;
     let second_step = post(pool, member, UNLICENSED).await;
 
     assert_back_at_the_block(&first_step, error);
@@ -838,12 +835,7 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
         with_solutions(&pool, None, count, ago).await;
         check(&pool, &jose, PUBLIC).await;
 
-        let filling = site
-            .send_from(
-                NODE_PEER,
-                posting(POST, &filled(PUBLIC), Some(&jose.cookie)),
-            )
-            .await;
+        let filling = press(&site, POST, form(&filled(PUBLIC)), Some(&jose.cookie)).await;
 
         assert_posted(&filling);
         let told = site.emails.sent_to_operator();
@@ -943,7 +935,7 @@ async fn two_posts_at_once_do_not_both_take_a_members_last_place(pool: PgPool) {
 
 /// What the block on the **Problem** numbered 1 is told of `reader`.
 async fn proposing(pool: &PgPool, reader: Option<&LoggedIn>) -> Value {
-    let list = read(pool, POST, reader).await;
+    let list = read_by(pool, POST, reader).await;
     assert_eq!(list.status, StatusCode::OK);
     list.body["proposing"].clone()
 }

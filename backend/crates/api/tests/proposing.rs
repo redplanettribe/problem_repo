@@ -12,14 +12,13 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, empty_store, from_the_site,
-    hide_the_first, logged_in_member, percent_encoded, send,
+    LoggedIn, TestResponse, assert_sent_to, empty_store, hide_the_first, logged_in_member,
+    percent_encoded, press, read, send,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -58,26 +57,10 @@ async fn give_the_problem_to(pool: &PgPool, member: &LoggedIn) {
         .unwrap();
 }
 
-/// A browser on the site posting `repository` to `uri`, as `cookie`'s Member.
-fn giving(uri: &str, repository: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request
-        .body(Body::from(format!(
-            "repository={}",
-            percent_encoded(repository)
-        )))
-        .unwrap()
-}
-
 /// `member` gives `repository` in the block on the page of the **Problem** numbered 1.
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
-    Site::new(pool)
-        .send_from(NODE_PEER, giving(CHECK, repository, Some(&member.cookie)))
-        .await
+    let body = format!("repository={}", percent_encoded(repository));
+    press(pool, CHECK, body, Some(&member.cookie)).await
 }
 
 /// What step two of proposing `repository` shows `member`.
@@ -86,7 +69,7 @@ async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestRes
         "/api/v1/problems/1/solutions/proposal?repository={}",
         percent_encoded(repository)
     );
-    send(pool, Method::GET, &uri, Some(&member.cookie)).await
+    read(pool, &uri, Some(&member.cookie)).await
 }
 
 /// What step two shows when the **Member** must check the **Repository** again.
@@ -207,13 +190,8 @@ async fn each_refusal_of_a_repository_returns_to_the_block_with_its_code(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_form_with_no_address_is_text_that_is_no_address(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    let request = from_the_site(Method::POST, CHECK)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::empty())
-        .unwrap();
 
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press(&pool, CHECK, "", Some(&jose.cookie)).await;
 
     assert_refused(&response, "repositorio-otro-sitio");
 }
@@ -223,7 +201,6 @@ async fn a_form_with_no_address_is_text_that_is_no_address(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_first_check_that_fails_answers(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    let site = Site::new(&pool);
     with_checks(&pool, &jose, 20, "1 hour").await;
     sqlx::query("UPDATE members SET consent_version = consent_version - 1 WHERE id = $1")
         .bind(jose.member.id().as_uuid())
@@ -236,7 +213,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
         .unwrap();
     hide_the_first(&pool).await;
 
-    let logged_out = site.send_from(NODE_PEER, giving(CHECK, "no", None)).await;
+    let logged_out = press(&pool, CHECK, "repository=no", None).await;
     assert_sent_to(&logged_out, "/entrar?destino=solucion-para-1");
 
     let on_an_older_notice = check(&pool, &jose, "no").await;
@@ -277,24 +254,20 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
 async fn a_problem_nobody_can_see_is_not_found_and_no_host_is_asked(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     give_the_problem_to(&pool, &jose).await;
-    let asked_for = |number: &str| {
-        giving(
-            &format!("/api/v1/problems/{number}/solutions/check"),
-            PUBLIC,
-            Some(&jose.cookie),
-        )
-    };
-    let site = Site::new(&pool);
+    let body = format!("repository={}", percent_encoded(PUBLIC));
+    let asked_for = |number: &str| format!("/api/v1/problems/{number}/solutions/check");
 
-    let unknown = site.send_from(NODE_PEER, asked_for("2")).await;
-    let no_number = site.send_from(NODE_PEER, asked_for("uno")).await;
+    let unknown = press(&pool, &asked_for("2"), body.clone(), Some(&jose.cookie)).await;
+    let no_number = press(&pool, &asked_for("uno"), body, Some(&jose.cookie)).await;
     hide_the_first(&pool).await;
     let hidden_from_its_poster = check(&pool, &jose, PUBLIC).await;
-    let remove = from_the_site(Method::POST, "/api/v1/problems/1/remove")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::empty())
-        .unwrap();
-    site.send_from(NODE_PEER, remove).await;
+    send(
+        &pool,
+        Method::POST,
+        "/api/v1/problems/1/remove",
+        Some(&jose.cookie),
+    )
+    .await;
     let removed = check(&pool, &jose, PUBLIC).await;
 
     assert_sent_to(&unknown, "/problemas/2");
@@ -447,9 +420,8 @@ async fn step_two_needs_a_member_and_a_problem_anyone_can_see(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     check(&pool, &jose, PUBLIC).await;
 
-    let logged_out = send(
+    let logged_out = read(
         &pool,
-        Method::GET,
         "/api/v1/problems/1/solutions/proposal?repository=",
         None,
     )

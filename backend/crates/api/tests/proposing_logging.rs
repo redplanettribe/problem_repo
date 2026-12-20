@@ -11,25 +11,25 @@
 mod common;
 
 use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, send};
+use common::{Buffer, LoggedIn, logged_in_member, press, read};
 
 /// `member` gives the sample **Repository** at `path` on GitHub on the page of the **Problem**
 /// numbered 1, then opens the second step with it.
 async fn propose(pool: &PgPool, member: &LoggedIn, path: &str) {
     let address = format!("https%3A%2F%2Fgithub.com%2F{path}");
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/solutions/check")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(format!("repository={address}")))
-        .unwrap();
-    let checked = Site::new(pool).send_from(NODE_PEER, request).await;
+    let checked = press(
+        pool,
+        "/api/v1/problems/1/solutions/check",
+        format!("repository={address}"),
+        Some(&member.cookie),
+    )
+    .await;
     assert_eq!(checked.status, StatusCode::SEE_OTHER);
     let uri = format!("/api/v1/problems/1/solutions/proposal?repository={address}");
-    let read = send(pool, Method::GET, &uri, Some(&member.cookie)).await;
+    let read = read(pool, &uri, Some(&member.cookie)).await;
     assert_eq!(read.status, StatusCode::OK);
 }
 
