@@ -24,34 +24,45 @@ statements='INSERT INTO|UPDATE |DELETE FROM'
 # The allowlist's name as a reader finds it, from the repository's root when it is in one.
 shown="${allowlist}"
 if root="$(git -C "$(dirname "${allowlist}")" rev-parse --show-toplevel 2>/dev/null)"; then
-    absolute="$(cd "$(dirname "${allowlist}")" && pwd)/$(basename "${allowlist}")"
+    absolute="$(cd "$(dirname "${allowlist}")" && pwd -P)/$(basename "${allowlist}")"
     shown="${absolute#"${root}"/}"
 fi
 
-# The allowlist's entries, one per line; plain bash 3, as macOS ships it, has no associative array.
-allowed="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' "${allowlist}" | sort -u)"
+# The allowlist's entries, one per line, written as the scan below writes a path; plain bash 3,
+# as macOS ships it, has no associative array.
+allowed="$(sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's|^\./||' \
+    -e '/^$/d' "${allowlist}" | sort -u)"
 is_allowed() {
     grep -qxF -- "$1" <<<"${allowed}"
 }
 
 failures=0
 
-# Every test file outside the shared module, as a path relative to `tests`.
-while IFS= read -r -d '' file; do
-    file="${file#./}"
-    ! is_allowed "${file}" || continue
+# Every test file outside the shared module, relative to `tests` as the allowlist writes it.
+scanned="$(cd "${tests}" && find . -path ./common -prune -o -type f -name '*.rs' -print |
+    sed 's|^\./||' | sort)"
+
+while IFS= read -r file; do
+    if [[ -z "${file}" ]] || is_allowed "${file}"; then
+        continue
+    fi
     while IFS= read -r match; do
         echo "write-sql-check: ${file}:${match%%:*} writes SQL: ${match#*:}" >&2
         failures=$((failures + 1))
-    done < <(grep -nE -- "${statements}" "${tests}/${file}" || true)
-done < <(cd "${tests}" && find . -path ./common -prune -o -type f -name '*.rs' -print0 | sort -z)
+    done < <(grep -nE -- "${statements}" "${tests}/${file}" || [[ $? == 1 ]] ||
+        echo "0:cannot be read")
+done <<<"${scanned}"
 
 entries=0
 while IFS= read -r file; do
     [[ -n "${file}" ]] || continue
     entries=$((entries + 1))
-    if [[ ! -f "${tests}/${file}" ]]; then
-        echo "write-sql-check: ${shown} names ${file}, which no longer exists; remove the entry" >&2
+    if ! grep -qxF -- "${file}" <<<"${scanned}"; then
+        if [[ -f "${tests}/${file}" ]]; then
+            echo "write-sql-check: ${shown} names ${file}, which the check never reads; remove the entry" >&2
+        else
+            echo "write-sql-check: ${shown} names ${file}, which no longer exists; remove the entry" >&2
+        fi
         failures=$((failures + 1))
     elif ! grep -qE -- "${statements}" "${tests}/${file}"; then
         echo "write-sql-check: ${shown} names ${file}, which no longer writes SQL; remove the entry" >&2

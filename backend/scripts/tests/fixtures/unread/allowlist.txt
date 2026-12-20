@@ -1,0 +1,4 @@
+# Entries the check never reads, and one written with ./ and spaces.
+common/mod.rs
+../outside.rs
+  ./listed.rs  

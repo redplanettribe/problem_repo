@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # write-sql-check.sh against fixtures: each directory under fixtures/ holds a `tests` directory
-# standing in for the api crate's and the `allowlist.txt` the check reads with it. Last, the real
-# test directory against the real allowlist.
-# `just check-backend` runs it.
+# standing in for the api crate's and the `allowlist.txt` the check reads with it.
+# `just check-backend` runs it, after the check itself on the real tests and allowlist.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -63,13 +62,20 @@ expect fail "an allowlist entry whose file is gone" \
 expect fail "an allowlist entry whose file no longer writes SQL" \
     'allowlist.txt names reads.rs, which no longer writes SQL; remove the entry' -- \
     check no-longer-writes
+expect fail "an allowlist entry in the shared module" \
+    'names common/mod.rs, which the check never reads; remove the entry' -- \
+    check unread
+expect fail "an allowlist entry outside the tests" \
+    'names ../outside.rs, which the check never reads; remove the entry' -- \
+    check unread
+if grep -q 'listed.rs' <<<"$(check unread 2>&1 || true)"; then
+    echo "FAIL: an entry written with ./ and spaces does not hold its file" >&2
+    failures=$((failures + 1))
+else
+    echo "ok: an entry written with ./ and spaces holds its file"
+fi
 expect fail "a test directory that does not exist" 'no directory' -- \
     "${scripts}/write-sql-check.sh" "${fixtures}/none/tests" "${fixtures}/clean/allowlist.txt"
-
-# The real tests against the real allowlist.
-expect pass "the api crate's tests and backend/scripts/write-sql-allowlist.txt" \
-    'on backend/scripts/write-sql-allowlist.txt' -- \
-    "${scripts}/write-sql-check.sh"
 
 if ((failures > 0)); then
     echo "${failures} check(s) failed" >&2

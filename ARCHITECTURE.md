@@ -1093,17 +1093,13 @@ crates/api/src/
                            id, client_ip, status and duration_ms, and never the query string, for
                            every route, since a search's words travel in it (spec #268)
 crates/api/tests/          one file per feature or contract, driving the router
-  common/                  what the files share, a module per feature with one for time and
-                           one for logging, all re-exported by mod.rs, which keeps the site and
-                           the requests: a request as a browser on the site makes it,
+  common/mod.rs            what the files share: a request as a browser on the site makes it,
                            logged_in_member(), which hands a test a logged-in Member's cookie,
                            seeded_member(), which logs in a Member of the dev seed, and
                            seeded_vecina(), its vecina,
                            pending_login(), which hands it the cookie of a person who has yet to
                            pick a Username, Site, which keeps the Login codes a test's app
-                           was asked to send and the MemoryStore its pictures are kept in, or
-                           stands without a database, with its own public origin or version,
-                           the one application state of the tests, and
+                           was asked to send and the MemoryStore its pictures are kept in, and
                            restore_rows(), which puts a backup's rows
                            back as pg_restore does, leaving generated columns to the database,
                            the pictures' helpers: stored_keys(), upload_in_pieces() and
