@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{LoggedIn, logged_in_member, read};
+use common::{LoggedIn, logged_in_member, read, read_as};
 
 /// Stores the next **Problem**, posted by `poster`, or by nobody when `None`.
 async fn posted_by(pool: &PgPool, poster: Option<&LoggedIn>) {
@@ -24,7 +24,7 @@ async fn posted_by(pool: &PgPool, poster: Option<&LoggedIn>) {
 /// What `reader` (nobody when `None`) reads of the **Problem** numbered `number`.
 async fn the_problem(pool: &PgPool, number: i64, reader: Option<&LoggedIn>) -> Value {
     let uri = format!("/api/v1/problems/{number}");
-    let response = read(pool, &uri, reader.map(|reader| reader.cookie.as_str())).await;
+    let response = read_as(pool, &uri, reader).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }

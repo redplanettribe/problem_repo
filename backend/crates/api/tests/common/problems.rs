@@ -2,9 +2,11 @@
 //! maintainer.
 
 use api::{ProblemToHide, hide_problem_by_number};
+use axum::http::StatusCode;
+use serde_json::Value;
 use sqlx::PgPool;
 
-use super::{LoggedIn, OnTheSite, TestResponse, press};
+use super::{LoggedIn, OnTheSite, TestResponse, press, read};
 
 /// What `backend problem hide --number 1 --reason personal-data` runs.
 pub async fn hide_the_first(pool: &PgPool) {
@@ -62,4 +64,12 @@ pub async fn withdraw_vote_as(
 ) -> TestResponse {
     let uri = format!("/api/v1/problems/{number}/vote/withdraw");
     press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// The **Problem** numbered `number` as `cookie`'s browser reads it, a **Member's** or nobody's,
+/// which finds it.
+pub async fn found_problem(on: &impl OnTheSite, number: i64, cookie: Option<&str>) -> Value {
+    let response = read(on, &format!("/api/v1/problems/{number}"), cookie).await;
+    assert_eq!(response.status, StatusCode::OK);
+    response.body
 }

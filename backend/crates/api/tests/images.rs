@@ -15,8 +15,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, hide_the_first, image_form,
-    image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, found_problem, hide_the_first,
+    image_form, image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
     stored_keys, until_a_statement_waits, upload, upload_in_pieces, uploading,
 };
 
@@ -58,13 +58,6 @@ const IMAGES: &str = "/api/v1/problems/1/images";
 async fn add(site: &Site, member: &LoggedIn, description: &str, file: &[u8]) -> TestResponse {
     let body = image_form(description, "foto.jpg", file);
     add_image_as(site, member, "/api/v1/problems/1", body).await
-}
-
-/// The **Problem** numbered 1 as `cookie`'s Member, or nobody, reads it.
-async fn the_problem(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let response = read(pool, "/api/v1/problems/1", cookie).await;
-    assert_eq!(response.status, StatusCode::OK);
-    response.body
 }
 
 /// The bytes `site`'s store holds under `key`.
@@ -196,7 +189,7 @@ async fn each_of_the_three_formats_is_added_and_kept_twice_under_the_key_the_rea
         assert_sent_to(&response, ADDED);
     }
 
-    let images = the_problem(&pool, Some(&ana.cookie)).await["images"].clone();
+    let images = found_problem(&pool, 1, Some(&ana.cookie)).await["images"].clone();
     let images = images.as_array().unwrap();
     assert_eq!(images.len(), files.len());
     let mut expected_keys = Vec::new();
@@ -231,7 +224,7 @@ async fn the_read_lists_the_images_in_upload_order_with_the_description_or_none(
     add(&site, &ana, "", &picture("small.webp")).await;
     add(&site, &ana, " \t ", &picture("transparent.png")).await;
 
-    let problem = the_problem(&pool, None).await;
+    let problem = found_problem(&pool, 1, None).await;
     let descriptions: Vec<&Value> = problem["images"]
         .as_array()
         .unwrap()
@@ -269,7 +262,7 @@ async fn images_of_the_same_moment_are_read_in_the_order_of_their_keys(pool: PgP
         .unwrap();
     }
 
-    let problem = the_problem(&pool, None).await;
+    let problem = found_problem(&pool, 1, None).await;
 
     let keys: Vec<&str> = problem["images"]
         .as_array()
@@ -315,12 +308,12 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn adding_an_image_marks_the_problem_edited(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = the_problem(&pool, None).await;
+    let before = found_problem(&pool, 1, None).await;
     assert_eq!(before["editedAt"], Value::Null);
 
     add(&Site::new(&pool), &ana, "", &picture(JPEG)).await;
 
-    let after = the_problem(&pool, None).await;
+    let after = found_problem(&pool, 1, None).await;
     assert!(after["editedAt"].is_string());
     assert_eq!(after["updatedAt"], after["editedAt"]);
     assert_ne!(after["updatedAt"], before["updatedAt"]);
@@ -332,7 +325,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
     let site = Site::new(&pool);
 
     for _ in 0..3 {
-        let problem = the_problem(&pool, Some(&ana.cookie)).await;
+        let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
         assert_eq!(
             problem["imageAdding"],
             serde_json::json!({ "refusal": null, "wait": null })
@@ -340,7 +333,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
         add(&site, &ana, "", &picture("small.webp")).await;
     }
 
-    let problem = the_problem(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
     assert_eq!(
         problem["imageAdding"],
         serde_json::json!({ "refusal": "three", "wait": null })
@@ -352,7 +345,7 @@ async fn the_posters_read_of_a_hidden_problem_says_it_takes_no_image(pool: PgPoo
     let ana = ana_and_her_problem(&pool).await;
     hide_the_first(&pool).await;
 
-    let problem = the_problem(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -366,7 +359,7 @@ async fn nobody_but_the_poster_is_told_whether_one_more_may_be_added(pool: PgPoo
     let beto = logged_in_member(&pool, "Beto").await;
 
     for cookie in [None, Some(beto.cookie.as_str())] {
-        let problem = the_problem(&pool, cookie).await;
+        let problem = found_problem(&pool, 1, cookie).await;
         assert_eq!(problem["imageAdding"], Value::Null);
         assert_eq!(problem["images"], serde_json::json!([]));
     }
@@ -607,7 +600,7 @@ async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPo
     end_first_day_of(&pool, &ana).await;
     uploads_logged(&pool, Some(&ana), "image", 10, "2 hours").await;
 
-    let problem = the_problem(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -620,7 +613,7 @@ async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool:
     let ana = ana_and_her_problem(&pool).await;
     uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
 
-    let problem = the_problem(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -635,7 +628,7 @@ async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgP
     uploads_logged(&pool, Some(&ana), "image", 3, "30 minutes").await;
     uploads_logged(&pool, None, "avatar", 97, "30 minutes").await;
 
-    let problem = the_problem(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -649,7 +642,7 @@ async fn the_posters_read_says_three_before_any_cap(pool: PgPool) {
     images_already_there(&pool, 3).await;
     uploads_logged(&pool, None, "image", 300, "3 hours").await;
 
-    let problem = the_problem(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -790,7 +783,7 @@ async fn a_description_of_201_characters_is_sent_back_and_one_of_200_is_kept(poo
     let kept = add(&site, &ana, &"ñ".repeat(200), &picture(JPEG)).await;
 
     assert_sent_to(&kept, ADDED);
-    let problem = the_problem(&pool, None).await;
+    let problem = found_problem(&pool, 1, None).await;
     assert_eq!(problem["images"][0]["description"], "ñ".repeat(200));
 }
 

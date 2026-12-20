@@ -17,8 +17,9 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, assert_sent_to, check_repository_as, logged_in_member, pending_login, press, read,
-    remove_problem_as, remove_solution_as, said, session_cookie_from, until_a_statement_waits,
+    LoggedIn, assert_sent_to, check_repository_as, logged_in_member, pending_login,
+    post_solution_as, press, read, remove_problem_as, remove_solution_as, said, say_addresses_as,
+    session_cookie_from, until_a_statement_waits,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -50,21 +51,11 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
     }
     a_solution_by(pool, &ana, "Alertas").await;
     said(pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
-    for step in ["problems/1/solutions/check", "problems/1/solutions"] {
-        press(
-            pool,
-            &format!("/api/v1/{step}"),
-            PROPOSED,
-            Some(&jose.cookie),
-        )
-        .await;
-    }
+    check_repository_as(pool, &jose, 1, PROPOSED).await;
+    post_solution_as(pool, &jose, 1, PROPOSED).await;
     check_repository_as(pool, &ana, 3, PROPOSED).await;
-    for (member, path) in [
-        (&ana, "problems/3/solutions/2/address"),
-        (&jose, "problems/2/solutions/1/address"),
-    ] {
-        let said = press(pool, &format!("/api/v1/{path}"), "", Some(&member.cookie)).await;
+    for (member, problem, solution) in [(&ana, 3, 2), (&jose, 2, 1)] {
+        let said = say_addresses_as(pool, member, problem, solution).await;
         let location = said.header(header::LOCATION);
         assert!(location.ends_with("?aviso=solucion-enlazada"), "{location}");
     }

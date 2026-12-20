@@ -18,7 +18,7 @@ use sqlx::PgPool;
 use common::{
     LoggedIn, Site, TestResponse, assert_sent_to, check_repository_as, hide_the_first,
     leave_the_site_as, logged_in_member, percent_encoded, post_problem_as, post_solution_as, press,
-    read, until_a_statement_waits,
+    read_as, until_a_statement_waits,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -94,15 +94,9 @@ async fn run(pool: &PgPool, statement: &'static str) {
     sqlx::query(statement).execute(pool).await.unwrap();
 }
 
-/// `reader`'s browser reading `uri`, or nobody's.
-async fn read_by(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
-    let cookie = reader.map(|reader| reader.cookie.as_str());
-    read(pool, uri, cookie).await
-}
-
 /// The numbers of the **Solutions** the page of the **Problem** numbered 1 lists, in order.
 async fn listed(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
-    let list = read_by(pool, POST, reader).await;
+    let list = read_as(pool, POST, reader).await;
     assert_eq!(list.status, StatusCode::OK);
     list.body["solutions"]
         .as_array()
@@ -130,8 +124,8 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
 
     assert_posted(&response);
     assert_eq!(stored(&pool).await, (1, 1));
-    let one = read_by(&pool, "/api/v1/solutions/1", None).await;
-    let list = read_by(&pool, POST, None).await;
+    let one = read_as(&pool, "/api/v1/solutions/1", None).await;
+    let list = read_as(&pool, POST, None).await;
     assert_eq!(one.status, StatusCode::OK);
     // The times and the id are the post's own, so they are read back.
     let mut expected = json!({
@@ -202,7 +196,7 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
         &to_the_second,
         "/problemas/2-no-pasa-el-bus?aviso=solucion-publicada",
     );
-    let one = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let one = read_as(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["number"], 1);
     assert_eq!(one.body["problems"][0]["number"], 2);
     assert_eq!(one.body["repository"]["licence"], Value::Null);
@@ -552,11 +546,11 @@ async fn a_solution_lists_the_problems_it_addresses_in_the_order_said_with_their
     )
     .await;
 
-    let both = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let both = read_as(&pool, "/api/v1/solutions/1", None).await;
     hide_the_first(&pool).await;
-    let one_hidden = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let one_hidden = read_as(&pool, "/api/v1/solutions/1", None).await;
     run(&pool, "DELETE FROM problems WHERE number = 2").await;
-    let none_visible = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let none_visible = read_as(&pool, "/api/v1/solutions/1", None).await;
 
     let numbers_and_votes = |read: &TestResponse| {
         read.body["problems"]
@@ -600,7 +594,7 @@ async fn a_problem_lists_its_solutions_oldest_statement_first(pool: PgPool) {
     .await;
 
     assert_eq!(listed(&pool, None).await, [2, 1, 3]);
-    let on_another = read_by(&pool, "/api/v1/problems/2/solutions", None).await;
+    let on_another = read_as(&pool, "/api/v1/problems/2/solutions", None).await;
     assert_eq!(
         on_another.body,
         json!({ "solutions": [], "proposing": null })
@@ -619,9 +613,9 @@ async fn a_hidden_solution_is_read_by_its_poster_alone_and_is_in_no_list(pool: P
     )
     .await;
 
-    let its_poster = read_by(&pool, "/api/v1/solutions/1", Some(&jose)).await;
-    let another = read_by(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
-    let nobody = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let its_poster = read_as(&pool, "/api/v1/solutions/1", Some(&jose)).await;
+    let another = read_as(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
+    let nobody = read_as(&pool, "/api/v1/solutions/1", None).await;
 
     assert_eq!(its_poster.status, StatusCode::OK);
     assert_eq!(its_poster.body["hidden"], true);
@@ -644,7 +638,7 @@ async fn a_hidden_problems_solutions_are_listed_to_its_poster_alone(pool: PgPool
     hide_the_first(&pool).await;
 
     assert_eq!(listed(&pool, Some(&jose)).await, [1]);
-    let nobody = read_by(&pool, POST, None).await;
+    let nobody = read_as(&pool, POST, None).await;
     assert_eq!(nobody.status, StatusCode::NOT_FOUND);
 }
 
@@ -655,7 +649,7 @@ async fn a_number_no_solution_has_is_not_found(pool: PgPool) {
     post(&pool, &jose, PUBLIC).await;
 
     for number in ["2", "0", "01", "uno", "1-mapa-de-la-basura"] {
-        let read = read_by(&pool, &format!("/api/v1/solutions/{number}"), None).await;
+        let read = read_as(&pool, &format!("/api/v1/solutions/{number}"), None).await;
         assert_eq!(read.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(read.body["detail"], "no Solution has this number");
     }
@@ -669,7 +663,7 @@ async fn a_solution_stays_posted_by_nobody_once_its_member_left(pool: PgPool) {
 
     leave_the_site_as(&pool, &jose).await;
 
-    let one = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let one = read_as(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["postedBy"], Value::Null);
     assert_eq!(listed(&pool, None).await, [1]);
 }
@@ -911,7 +905,7 @@ async fn two_posts_at_once_do_not_both_take_a_members_last_place(pool: PgPool) {
 
 /// What the block on the **Problem** numbered 1 is told of `reader`.
 async fn proposing(pool: &PgPool, reader: Option<&LoggedIn>) -> Value {
-    let list = read_by(pool, POST, reader).await;
+    let list = read_as(pool, POST, reader).await;
     assert_eq!(list.status, StatusCode::OK);
     list.body["proposing"].clone()
 }

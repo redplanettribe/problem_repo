@@ -20,8 +20,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, hide_the_first, image_form,
-    logged_in_member, picture, press, read, remove_problem_as, stored_keys,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, found_problem, hide_the_first,
+    image_form, logged_in_member, picture, press, read, remove_problem_as, stored_keys,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -87,16 +87,9 @@ async fn delete(site: &Site, key: &str, cookie: Option<&str>) -> TestResponse {
     delete_at(site, "1", key, cookie).await
 }
 
-/// The **Problem** numbered 1 as `cookie`'s Member, or nobody, reads it.
-async fn the_problem(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let response = read(pool, "/api/v1/problems/1", cookie).await;
-    assert_eq!(response.status, StatusCode::OK);
-    response.body
-}
-
 /// The keys of the **Images** the read of the **Problem** numbered 1 names, in upload order.
 async fn keys_read(pool: &PgPool, cookie: Option<&str>) -> Vec<String> {
-    the_problem(pool, cookie).await["images"]
+    found_problem(pool, 1, cookie).await["images"]
         .as_array()
         .unwrap()
         .iter()
@@ -195,7 +188,7 @@ async fn deleting_an_image_marks_the_problem_edited(pool: PgPool) {
     delete(&site, &key, Some(&ana.cookie)).await;
 
     assert!(edited_at(&pool).await.is_some());
-    assert!(the_problem(&pool, None).await["editedAt"].is_string());
+    assert!(found_problem(&pool, 1, None).await["editedAt"].is_string());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -519,7 +512,7 @@ async fn a_maintainer_erasing_an_image_leaves_the_edit_mark_as_it_was(pool: PgPo
     maintainer_removes(&site, &first).await.unwrap();
 
     assert_eq!(edited_at(&pool).await, None);
-    assert_eq!(the_problem(&pool, None).await["editedAt"], Value::Null);
+    assert_eq!(found_problem(&pool, 1, None).await["editedAt"], Value::Null);
 
     sqlx::query("UPDATE problems SET edited_at = '2026-12-01T10:00:00Z'")
         .execute(&pool)

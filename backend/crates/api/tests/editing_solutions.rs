@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, assert_sent_to, edit_solution_as, logged_in_member, press, press_from_another_site,
-    read, until_a_statement_waits,
+    LoggedIn, assert_sent_to, check_repository_as, edit_solution_as, logged_in_member,
+    post_solution_as, press, press_from_another_site, read, until_a_statement_waits,
 };
 
 /// The page of the **Solution** each test edits, numbered 1, and its edit page.
@@ -371,15 +371,12 @@ async fn an_edit_counts_toward_no_cap(pool: PgPool) {
 
     let repository = "repository=https%3A%2F%2Fcodeberg.org%2Fminka-ec%2Fcortes-de-agua";
     let form = format!("{repository}&name=Cortes&description=Avisa.");
-    let mut posted = None;
-    for step in ["solutions/check", "solutions"] {
-        let uri = format!("/api/v1/problems/1/{step}");
-        posted = Some(press(&pool, &uri, form.clone(), Some(&jose.cookie)).await);
-    }
+    check_repository_as(&pool, &jose, 1, &form).await;
+    let posted = post_solution_as(&pool, &jose, 1, &form).await;
 
     // One Solution in his first day, posted an hour ago: one more fits, and the minute is free.
     assert_sent_to(
-        &posted.unwrap(),
+        &posted,
         "/problemas/1-no-pasa-el-bus?aviso=solucion-publicada",
     );
 }

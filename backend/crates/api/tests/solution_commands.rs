@@ -26,7 +26,8 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, assert_sent_to, logged_in_member, press, read, said, until_a_statement_waits,
+    LoggedIn, assert_sent_to, logged_in_member, press, read, remove_solution_as, said,
+    until_a_statement_waits,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -87,8 +88,8 @@ async fn presses(pool: &PgPool, member: &LoggedIn, path: &str, location: &str) {
 
 /// The poster presses "Sí, eliminar" on the **Solution** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
-    let path = format!("solutions/{number}/remove");
-    presses(pool, poster, &path, "/?aviso=solucion-eliminada").await;
+    let response = remove_solution_as(pool, poster, number).await;
+    assert_sent_to(&response, "/?aviso=solucion-eliminada");
 }
 
 async fn leave(pool: &PgPool, member: &LoggedIn) {

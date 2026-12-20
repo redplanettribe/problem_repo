@@ -16,13 +16,16 @@ use api::{
     LoginToUnblock, MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
     unblock_login_by_email,
 };
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use common::{block_list_key, logged_in_member, pending_login, press, send, session_cookie_from};
+use common::{
+    LoggedIn, block_list_key, leave_the_site_as, logged_in_member, pending_login, press,
+    session_cookie_from,
+};
 
 /// What `backend member block --username <username> --reason <reason>` runs.
 async fn block(pool: &PgPool, username: &str, reason: &str) {
@@ -38,9 +41,9 @@ async fn unblock_login(pool: &PgPool, email: &str) -> Result<(), MemberCommandEr
     unblock_login_by_email(pool, &block_list_key(), &login).await
 }
 
-/// The **Member** logged in with `cookie` presses "Sí, dejar el sitio".
-async fn leave(pool: &PgPool, cookie: &str) {
-    let left = send(pool, Method::POST, "/api/v1/me/leave", Some(cookie)).await;
+/// `member` presses "Sí, dejar el sitio".
+async fn leave(pool: &PgPool, member: &LoggedIn) {
+    let left = leave_the_site_as(pool, member).await;
     assert_eq!(left.status, StatusCode::SEE_OTHER);
 }
 
@@ -125,7 +128,7 @@ async fn jose_leaves_blocked(pool: &PgPool) -> (String, (OffsetDateTime, String)
     let jose = logged_in_member(pool, "José").await;
     block(pool, "José", "spam").await;
     let blocked = block_on(pool, &jose.email).await.unwrap();
-    leave(pool, &jose.cookie).await;
+    leave(pool, &jose).await;
     (jose.email, blocked)
 }
 
@@ -157,8 +160,8 @@ async fn a_member_who_leaves_without_a_block_in_force_adds_nothing_to_the_list(p
         .await
         .unwrap();
 
-    leave(&pool, &ana.cookie).await;
-    leave(&pool, &beto.cookie).await;
+    leave(&pool, &ana).await;
+    leave(&pool, &beto).await;
 
     assert_eq!(listed(&pool).await, []);
 }
@@ -242,7 +245,7 @@ async fn login_unblock_takes_that_address_alone_off_the_list(pool: PgPool) {
     let (email, _) = jose_leaves_blocked(&pool).await;
     let ana = logged_in_member(&pool, "Ana").await;
     block(&pool, "Ana", "other").await;
-    leave(&pool, &ana.cookie).await;
+    leave(&pool, &ana).await;
 
     // As the maintainer may type it: the address as the person wrote it to them.
     let unblocked = unblock_login(&pool, &format!("  {} ", email.to_uppercase())).await;
@@ -300,7 +303,7 @@ async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_befo
     for username in ["Ana", "Beto"] {
         let member = logged_in_member(&pool, username).await;
         block(&pool, username, "spam").await;
-        leave(&pool, &member.cookie).await;
+        leave(&pool, &member).await;
     }
     for (email, interval) in [
         ("ana@example.test", "-1 minute"),

@@ -19,7 +19,7 @@ use sqlx::PgPool;
 
 use common::{
     LoggedIn, TestResponse, assert_sent_to, check_repository_as, hide_the_first, logged_in_member,
-    percent_encoded, post_solution_as, press, press_from_another_site, read, remove_problem_as,
+    percent_encoded, post_solution_as, press, press_from_another_site, read_as, remove_problem_as,
     remove_solution_as, say_addresses_as, until_a_statement_waits,
 };
 
@@ -99,31 +99,25 @@ async fn remove_the_problem(pool: &PgPool, member: &LoggedIn) {
     assert_sent_to(&removed, "/?aviso=problema-eliminado");
 }
 
-/// `reader`'s browser reading `uri`, or nobody's.
-async fn read_by(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
-    let cookie = reader.map(|reader| reader.cookie.as_str());
-    read(pool, uri, cookie).await
-}
-
 /// The numbers of the **Solutions** the **Problem** numbered `problem` lists, and how many its own
 /// read counts, as `reader` is answered.
 async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
     let uri = format!("/api/v1/problems/{problem}");
-    let list = read_by(pool, &format!("{uri}/solutions"), reader).await;
+    let list = read_as(pool, &format!("{uri}/solutions"), reader).await;
     let numbers = list.body["solutions"]
         .as_array()
         .unwrap()
         .iter()
         .map(|solution| solution["number"].as_i64().unwrap())
         .collect();
-    let problem = read_by(pool, &uri, reader).await;
+    let problem = read_as(pool, &uri, reader).await;
     (numbers, problem.body["solutionCount"].as_i64().unwrap())
 }
 
 /// The numbers of the **Problems** the **Solution** numbered 1 addresses, and how many its read
 /// counts, as `reader` is answered.
 async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let solution = read_by(pool, "/api/v1/solutions/1", reader).await;
+    let solution = read_as(pool, "/api/v1/solutions/1", reader).await;
     assert_eq!(solution.status, StatusCode::OK);
     let numbers = solution.body["problems"]
         .as_array()
@@ -169,7 +163,7 @@ async fn the_poster_removes_it_and_it_is_gone_from_its_page_and_every_problem_it
 
     assert_sent_to(&response, REMOVED);
     for reader in [None, Some(&people.jose)] {
-        let page = read_by(&pool, "/api/v1/solutions/1", reader).await;
+        let page = read_as(&pool, "/api/v1/solutions/1", reader).await;
         assert_eq!(page.status, StatusCode::NOT_FOUND);
         for problem in 1..=3 {
             assert_eq!(solutions_of(&pool, problem, reader).await, (vec![], 0));
@@ -226,7 +220,7 @@ async fn its_repository_is_posted_again_right_after_and_takes_a_new_number(pool:
         "/problemas/1-falta-alumbrado-en-el-parque?aviso=solucion-publicada",
     );
     assert_eq!(solutions_of(&pool, 1, None).await, (vec![2], 1));
-    let first = read_by(&pool, "/api/v1/solutions/1", None).await;
+    let first = read_as(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(first.status, StatusCode::NOT_FOUND);
 }
 
@@ -453,7 +447,7 @@ async fn removing_a_problem_takes_the_statements_about_it_and_leaves_its_solutio
     remove_the_problem(&pool, &people.ana).await;
 
     assert_eq!(problems_of(&pool, None).await, (vec![], 0));
-    let second = read_by(&pool, "/api/v1/solutions/2", None).await;
+    let second = read_as(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(second.body["problemCount"], 1);
     assert_eq!(second.body["problems"][0]["number"], 2);
 }

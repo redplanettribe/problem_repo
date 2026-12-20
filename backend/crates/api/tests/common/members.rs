@@ -15,7 +15,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::{OnTheSite, TestResponse, send};
+use super::{OnTheSite, TestResponse, read, send};
 
 /// A **Member** logged in on one device.
 pub struct LoggedIn {
@@ -136,4 +136,9 @@ fn cookie_header(set_cookie: &str, name: &str) -> String {
 /// `member` leaves the site.
 pub async fn leave_the_site_as(on: &impl OnTheSite, member: &LoggedIn) -> TestResponse {
     send(on, Method::POST, "/api/v1/me/leave", Some(&member.cookie)).await
+}
+
+/// `reader`'s browser reading `uri`, or nobody's when there is no reader.
+pub async fn read_as(on: &impl OnTheSite, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
+    read(on, uri, reader.map(|reader| reader.cookie.as_str())).await
 }

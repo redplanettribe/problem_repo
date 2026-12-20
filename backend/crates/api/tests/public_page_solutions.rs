@@ -15,7 +15,7 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{LoggedIn, TestResponse, hide_the_first, logged_in_member, read, send};
+use common::{LoggedIn, hide_the_first, logged_in_member, read_as, send};
 
 /// `poster` posts the next **Problem**, long ago.
 async fn posts_a_problem(pool: &PgPool, poster: &LoggedIn) {
@@ -50,15 +50,9 @@ async fn hide(pool: &PgPool, number: &str) {
     hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
-/// `reader`'s browser reading `uri`, or nobody's.
-async fn read_by(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
-    let cookie = reader.map(|reader| reader.cookie.as_str());
-    read(pool, uri, cookie).await
-}
-
 /// The read at `path`, after `/api/v1/members/`, as `reader` asks it, which must be found.
 async fn page_at(pool: &PgPool, path: &str, reader: Option<&LoggedIn>) -> Value {
-    let response = read_by(pool, &format!("/api/v1/members/{path}"), reader).await;
+    let response = read_as(pool, &format!("/api/v1/members/{path}"), reader).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.body);
     response.body
 }
@@ -86,7 +80,7 @@ async fn assert_listed_and_counted(pool: &PgPool, reader: Option<&LoggedIn>, exp
 
 /// How many **Solutions** the **Member's** own read says they posted.
 async fn own_count(pool: &PgPool, member: &LoggedIn) -> Value {
-    let me = read_by(pool, "/api/v1/me", Some(member)).await;
+    let me = read_as(pool, "/api/v1/me", Some(member)).await;
     assert_eq!(me.status, StatusCode::OK, "{}", me.body);
     me.body["solutionCount"].clone()
 }
@@ -306,8 +300,8 @@ async fn what_the_list_of_problems_refuses_this_one_refuses_alike(pool: PgPool) 
         ("ana", "?perPage=abc", StatusCode::BAD_REQUEST),
     ] {
         let uri = |list: &str| format!("/api/v1/members/{username}/{list}{query}");
-        let solutions = read_by(&pool, &uri("solutions"), None).await;
-        let problems = read_by(&pool, &uri("problems"), None).await;
+        let solutions = read_as(&pool, &uri("solutions"), None).await;
+        let problems = read_as(&pool, &uri("problems"), None).await;
 
         assert_eq!(solutions.status, status, "{username}{query}");
         assert_eq!(solutions.status, problems.status, "{username}{query}");
