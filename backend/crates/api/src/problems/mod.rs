@@ -38,10 +38,10 @@ pub use http::{
     problem_path, public_page_routes, routes,
 };
 pub use infrastructure::{
-    AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
-    addressed_by, begin_search, by_number, category_by_slug, count_posted_by_member,
-    forget_posters_before, image_seen_by, lock_visible_problem, removals_since, removed,
-    removed_by, store_removal, stored_hiding, words_to_compare,
+    AddressedProblemReadModel, PgProblemRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX,
+    SIMILAR_PROBLEMS_THRESHOLD, addressed_by, begin_search, by_number, category_by_slug,
+    count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
+    removals_since, removed, removed_by, store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

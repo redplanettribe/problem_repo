@@ -32,12 +32,10 @@ listing_solutions.rs
 login.rs
 login_destination.rs
 members.rs
-narrowed_list.rs
 picture_command_logging.rs
 posted_by.rs
 posting.rs
 posting_solutions.rs
-problems.rs
 proposing.rs
 proposing_logging.rs
 public_page.rs

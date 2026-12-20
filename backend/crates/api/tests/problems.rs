@@ -8,24 +8,40 @@ mod common;
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
+use time::macros::datetime;
+use uuid::uuid;
 
-use common::{read, send};
+use common::{NewProblem, ProblemRow, insert_problem_row, read, send, with_problem_by_nobody};
 
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
-/// Inserts `count` Problems titled `Problem 1` (oldest) to `Problem <count>` (newest), one day apart.
-async fn insert_problems(pool: &PgPool, count: i32) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Problem ' || n, 'Description ' || n,
-                timestamptz '2026-01-01 00:00:00Z' + n * interval '1 day',
-                timestamptz '2026-01-01 00:00:00Z' + n * interval '1 day'
-         FROM generate_series(1, $1) AS n",
-    )
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Stores `count` Problems posted by nobody, titled `Problem 1` (oldest) to `Problem <count>`
+/// (newest), one day apart.
+async fn insert_problems(pool: &PgPool, count: i64) {
+    for n in 1..=count {
+        let problem = NewProblem::titled(&format!("Problem {n}"))
+            .described(&format!("Description {n}"))
+            .posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(n));
+        with_problem_by_nobody(pool, problem).await;
+    }
+}
+
+/// The row of a Problem titled `title` with a blank description, every other column at the
+/// schema's default.
+fn titled(title: &str) -> ProblemRow<'_> {
+    ProblemRow {
+        title,
+        ..ProblemRow::default()
+    }
+}
+
+/// The row of the Problem numbered 7, titled `title` with a blank description.
+fn numbered_7(title: &str) -> ProblemRow<'_> {
+    ProblemRow {
+        number: Some(7),
+        ..titled(title)
+    }
 }
 
 fn titles(body: &Value) -> Vec<&str> {
@@ -103,13 +119,17 @@ async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (id, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-0000000000aa', 'Niños sin agua, otra vez',
-                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
-                 '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
+    insert_problem_row(
+        &pool,
+        &ProblemRow {
+            id: Some(uuid!("019af5a0-6c00-7000-8000-0000000000aa")),
+            title: "Niños sin agua, otra vez",
+            description: "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
+            created_at: Some(datetime!(2026-11-02 08:30:00 -5)),
+            updated_at: Some(datetime!(2026-11-03 09:00:00.5 -5)),
+            ..ProblemRow::default()
+        },
     )
-    .execute(&pool)
     .await
     .unwrap();
 
@@ -136,10 +156,7 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn new_problems_get_a_uuid_v7_id_and_timestamps_by_default(pool: PgPool) {
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Title', '')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    insert_problem_row(&pool, &titled("Title")).await.unwrap();
 
     let response = read(&pool, "/api/v1/problems", None).await;
 
@@ -152,9 +169,7 @@ async fn new_problems_get_a_uuid_v7_id_and_timestamps_by_default(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blank_title_is_rejected_by_the_schema(pool: PgPool) {
-    let result = sqlx::query("INSERT INTO problems (title, description) VALUES ('  ', '')")
-        .execute(&pool)
-        .await;
+    let result = insert_problem_row(&pool, &titled("  ")).await;
 
     let error = result.unwrap_err();
     let constraint = error
@@ -192,14 +207,19 @@ async fn pages_split_the_list_newest_first(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn equal_timestamps_are_ordered_by_id_newest_first(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (id, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-000000000001', 'Older', '', '2026-01-01Z', '2026-01-01Z'),
-                ('019af5a0-6c00-7000-8000-000000000002', 'Newer', '', '2026-01-01Z', '2026-01-01Z')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    for (id, title) in [
+        (uuid!("019af5a0-6c00-7000-8000-000000000001"), "Older"),
+        (uuid!("019af5a0-6c00-7000-8000-000000000002"), "Newer"),
+    ] {
+        let at = Some(datetime!(2026-01-01 00:00 UTC));
+        let row = ProblemRow {
+            id: Some(id),
+            created_at: at,
+            updated_at: at,
+            ..titled(title)
+        };
+        insert_problem_row(&pool, &row).await.unwrap();
+    }
 
     let response = read(&pool, "/api/v1/problems", None).await;
 
@@ -279,11 +299,7 @@ async fn numbered(pool: &PgPool) -> Vec<(i64, String)> {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn new_problems_are_numbered_in_the_order_they_are_inserted(pool: PgPool) {
     for title in ["First", "Second", "Third"] {
-        sqlx::query("INSERT INTO problems (title, description) VALUES ($1, '')")
-            .bind(title)
-            .execute(&pool)
-            .await
-            .unwrap();
+        insert_problem_row(&pool, &titled(title)).await.unwrap();
     }
 
     assert_eq!(
@@ -298,15 +314,11 @@ async fn new_problems_are_numbered_in_the_order_they_are_inserted(pool: PgPool) 
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_problems_with_the_same_number_are_rejected_by_the_schema(pool: PgPool) {
-    sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'First', '')")
-        .execute(&pool)
+    insert_problem_row(&pool, &numbered_7("First"))
         .await
         .unwrap();
 
-    let result =
-        sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'Second', '')")
-            .execute(&pool)
-            .await;
+    let result = insert_problem_row(&pool, &numbered_7("Second")).await;
 
     let error = result.unwrap_err();
     let constraint = error
@@ -511,12 +523,9 @@ async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_dev_seed_loads_onto_a_database_where_problem_7_was_posted_locally(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (number, title, description) VALUES (7, 'Posted locally', '')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    insert_problem_row(&pool, &numbered_7("Posted locally"))
+        .await
+        .unwrap();
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
@@ -530,8 +539,7 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('After the seed', '')")
-        .execute(&pool)
+    insert_problem_row(&pool, &titled("After the seed"))
         .await
         .unwrap();
 
@@ -543,13 +551,17 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (id, number, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-0000000000bb', 7, 'Niños sin agua, otra vez',
-                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
-                 '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
+    insert_problem_row(
+        &pool,
+        &ProblemRow {
+            id: Some(uuid!("019af5a0-6c00-7000-8000-0000000000bb")),
+            number: Some(7),
+            title: "Niños sin agua, otra vez",
+            description: "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
+            created_at: Some(datetime!(2026-11-02 08:30:00 -5)),
+            updated_at: Some(datetime!(2026-11-03 09:00:00.5 -5)),
+        },
     )
-    .execute(&pool)
     .await
     .unwrap();
 
@@ -631,22 +643,31 @@ async fn the_sitemap_read_has_every_problems_number_slug_and_last_change_in_orde
 ) {
     // Inserted out of order, and more than a page of the list, so neither the order of
     // insertion nor paging can pass for the order of number.
-    sqlx::query(
-        "INSERT INTO problems (number, title, description, created_at, updated_at)
-         VALUES (3, 'Niños sin agua, otra vez', '', '2026-11-02 08:30:00-05',
-                 '2026-11-03 09:00:00.5-05'),
-                (1, '¿¿??', '', '2026-01-01Z', '2026-01-01Z')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO problems (number, title, description)
-         SELECT n, 'Problem ' || n, '' FROM generate_series(4, 103) AS n",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let new_year = Some(datetime!(2026-01-01 00:00 UTC));
+    for row in [
+        ProblemRow {
+            number: Some(3),
+            created_at: Some(datetime!(2026-11-02 08:30:00 -5)),
+            updated_at: Some(datetime!(2026-11-03 09:00:00.5 -5)),
+            ..titled("Niños sin agua, otra vez")
+        },
+        ProblemRow {
+            number: Some(1),
+            created_at: new_year,
+            updated_at: new_year,
+            ..titled("¿¿??")
+        },
+    ] {
+        insert_problem_row(&pool, &row).await.unwrap();
+    }
+    for n in 4..=103 {
+        let title = format!("Problem {n}");
+        let row = ProblemRow {
+            number: Some(n),
+            ..titled(&title)
+        };
+        insert_problem_row(&pool, &row).await.unwrap();
+    }
 
     let response = read(&pool, "/api/v1/problems/sitemap", None).await;
 

@@ -54,12 +54,14 @@ pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
-// The threshold of similar Problems is for the test that holds it within the spec's bounds.
+// The threshold of similar Problems is for the test that holds it within the spec's bounds, and
+// the repositories for the tests that arrange a Problem and a Vote as posting and voting store
+// them.
 pub use problems::{
-    ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
-    RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD, UnreadableProblemCommand,
-    hide_problem_by_number, list_removals, problem_number_given, problem_removals_since,
-    reapply_removals, remove_problem_by_number, unhide_problem_by_number,
+    ListRemovalsError, PgProblemRepository, PgVoteRepository, ProblemCommandError, ProblemToHide,
+    ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD,
+    UnreadableProblemCommand, hide_problem_by_number, list_removals, problem_number_given,
+    problem_removals_since, reapply_removals, remove_problem_by_number, unhide_problem_by_number,
 };
 pub use problems::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
