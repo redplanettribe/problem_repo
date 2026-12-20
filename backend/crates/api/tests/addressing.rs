@@ -15,10 +15,12 @@ use api::{MemberToBlock, block_by_username};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, check_repository_as, empty_store, hide_the_first,
-    leave_the_site_as, logged_in_member, percent_encoded, post_solution_as, press, read,
+    LoggedIn, TestResponse, assert_sent_to, check_repository_as, date_logged_statements,
+    empty_store, end_first_day_of, hide_the_first, leave_the_site_as, let_logged_statements_age,
+    let_statements_age, logged_in_member, percent_encoded, post_solution_as, press, read,
     say_addresses_as, send, until_a_statement_waits, withdraw_addresses_as,
 };
 
@@ -155,14 +157,6 @@ async fn with_solutions(pool: &PgPool, member: &LoggedIn, count: i32, ago: &str)
     .execute(pool)
     .await
     .unwrap();
-}
-
-async fn end_the_first_day(pool: &PgPool) {
-    run(
-        pool,
-        "UPDATE members SET consented_at = consented_at - interval '2 days'",
-    )
-    .await;
 }
 
 async fn block_jose(pool: &PgPool) {
@@ -330,17 +324,9 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_later_it_alread
 
     let first = say_addresses_as(&pool, &jose, 1, 1).await;
     let by_another = say_addresses_as(&pool, &ana, 1, 1).await;
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '9 minutes'",
-    )
-    .await;
+    let_statements_age(&pool, Duration::minutes(9)).await;
     let repeat = say_addresses_as(&pool, &jose, 1, 1).await;
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 minute'",
-    )
-    .await;
+    let_statements_age(&pool, Duration::minutes(1)).await;
     let later = say_addresses_as(&pool, &jose, 1, 1).await;
 
     assert_said(&first);
@@ -448,18 +434,14 @@ async fn assert_one_more_is_the_last(
     pool: &PgPool,
     jose: &LoggedIn,
     (logged, ago): (i32, &str),
-    passing: &str,
+    passing: Duration,
     error: &str,
 ) {
     with_logged(pool, jose, logged, ago).await;
 
     assert_said(&say_addresses_as(pool, jose, 1, 1).await);
     assert_withdrawn(&withdraw_addresses_as(pool, jose, 1, 1).await);
-    sqlx::query("UPDATE address_statements SET said_at = said_at - $1::interval")
-        .bind(passing)
-        .execute(pool)
-        .await
-        .unwrap();
+    let_logged_statements_age(pool, passing).await;
 
     assert_back_at_the_block(&check(pool, jose, 1, NEW_NAME).await, error);
     assert_back_at_the_block(&say_addresses_as(pool, jose, 1, 1).await, error);
@@ -471,7 +453,14 @@ async fn a_member_says_one_a_minute_and_one_undone_still_counts(pool: PgPool) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
     let error = "limite-enlazar-minuto&minutos=1";
 
-    assert_one_more_is_the_last(&pool, &jose, (1, "61 seconds"), "30 seconds", error).await;
+    assert_one_more_is_the_last(
+        &pool,
+        &jose,
+        (1, "61 seconds"),
+        Duration::seconds(30),
+        error,
+    )
+    .await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -479,16 +468,30 @@ async fn the_fifth_of_a_first_day_is_said_and_the_sixth_refused(pool: PgPool) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
     let error = "limite-enlazar-primer-dia&horas=21";
 
-    assert_one_more_is_the_last(&pool, &jose, (4, "3 hours 30 minutes"), "2 minutes", error).await;
+    assert_one_more_is_the_last(
+        &pool,
+        &jose,
+        (4, "3 hours 30 minutes"),
+        Duration::minutes(2),
+        error,
+    )
+    .await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_tenth_of_a_day_is_said_and_the_eleventh_refused(pool: PgPool) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
-    end_the_first_day(&pool).await;
+    end_first_day_of(&pool, &jose).await;
     let error = "limite-enlazar-diario&horas=21";
 
-    assert_one_more_is_the_last(&pool, &jose, (9, "3 hours 30 minutes"), "2 minutes", error).await;
+    assert_one_more_is_the_last(
+        &pool,
+        &jose,
+        (9, "3 hours 30 minutes"),
+        Duration::minutes(2),
+        error,
+    )
+    .await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -746,11 +749,7 @@ async fn the_block_closes_only_once_both_caps_are_reached_and_says_the_first_to_
         solutions_of(&pool, 1, Some(&jose)).await["proposing"],
         json!({ "refusal": "statementsFirstDay", "wait": { "hours": 19 } })
     );
-    run(
-        &pool,
-        "UPDATE address_statements SET said_at = now() - interval '2 hours'",
-    )
-    .await;
+    date_logged_statements(&pool, Duration::hours(2)).await;
     assert_eq!(
         solutions_of(&pool, 1, Some(&jose)).await["proposing"],
         json!({ "refusal": "firstDay", "wait": { "hours": 21 } })

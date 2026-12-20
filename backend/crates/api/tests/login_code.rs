@@ -12,10 +12,11 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, press, press_from_another_site,
-    read,
+    NODE_PEER, Site, TestResponse, from_the_site, let_login_code_sends_age, let_login_codes_age,
+    logged_in_member, press, press_from_another_site, read,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -106,24 +107,6 @@ fn assert_refused(response: &TestResponse, outcome: &str) {
 
 async fn count(pool: &PgPool, sql: &'static str) -> i64 {
     sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
-}
-
-/// Lets `interval` (Postgres syntax) of the 10 minutes of every code that was sent pass.
-/// Nothing sleeps.
-async fn let_the_codes_age(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE login_attempts SET code_expires_at = code_expires_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Lets the minute pass in which an address may be sent only one code. Nothing sleeps.
-async fn let_time_pass_for_the_caps(pool: &PgPool) {
-    sqlx::query("UPDATE sent_login_codes SET sent_at = sent_at - interval '2 minutes'")
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -254,7 +237,7 @@ async fn a_code_is_accepted_just_before_its_10_minutes_pass(pool: PgPool) {
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
-    let_the_codes_age(&pool, "9 minutes 50 seconds").await;
+    let_login_codes_age(&pool, Duration::minutes(9) + Duration::seconds(50)).await;
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
@@ -266,7 +249,7 @@ async fn an_expired_code_is_refused_and_its_attempt_still_says_whose_it_was(pool
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
-    let_the_codes_age(&pool, "10 minutes").await;
+    let_login_codes_age(&pool, Duration::minutes(10)).await;
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
@@ -285,7 +268,7 @@ async fn a_code_typed_after_the_cleanup_deleted_its_attempt_no_longer_works(pool
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "vecina").await;
     let asked = ask_for_code(&site, &vecina.email).await;
-    let_the_codes_age(&pool, "10 minutes").await;
+    let_login_codes_age(&pool, Duration::minutes(10)).await;
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
@@ -337,10 +320,7 @@ async fn a_code_typed_in_another_browser_spends_only_that_browsers_tries(pool: P
     let vecina = logged_in_member(&pool, "vecina").await;
     let first = ask_for_code(&site, &vecina.email).await;
     // The one-a-minute cap on the address: the stranger asks a minute later.
-    sqlx::query("UPDATE sent_login_codes SET sent_at = sent_at - interval '1 minute'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
     let stranger = ask_for_code(&site, &vecina.email).await;
 
     for _ in 0..5 {
@@ -451,7 +431,8 @@ async fn a_new_code_asked_for_from_the_same_browser_discards_its_pending_login(p
     let site = Site::new(&pool);
     let asked = ask_for_code(&site, "nadie@example.test").await;
     type_code(&site, Some(&asked.cookie), &asked.code).await;
-    let_time_pass_for_the_caps(&pool).await;
+    // The minute in which an address may be sent only one code.
+    let_login_code_sends_age(&pool, Duration::minutes(2)).await;
 
     press(
         &site,

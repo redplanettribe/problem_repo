@@ -18,12 +18,13 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, leave_the_site_as,
-    logged_in_member, press, press_from_another_site, vote_as, withdraw_vote_as,
+    let_blocks_lapse_in, logged_in_member, press, press_from_another_site, vote_as,
+    withdraw_vote_as,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -729,13 +730,7 @@ async fn removing_the_votes_of_a_member_whose_block_has_lapsed_but_is_not_lifted
 ) {
     four_problems_with_votes(&pool).await;
     block(&pool, "jose").await;
-    sqlx::query(
-        "UPDATE logins SET blocked_until = now() - interval '1 minute'
-         WHERE blocked_until IS NOT NULL",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let_blocks_lapse_in(&pool, -Duration::MINUTE).await;
     let before = every_vote(&pool).await;
 
     let removed = remove_votes_of(&pool, "jose").await;

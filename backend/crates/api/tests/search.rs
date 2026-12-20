@@ -15,11 +15,12 @@ use api::{
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, TestResponse, edit_problem_as, logged_in_member, percent_encoded, post_problem_as,
-    read, seeded_vecina,
+    LoggedIn, TestResponse, date_problem_titled, edit_problem_as, logged_in_member,
+    percent_encoded, post_problem_as, read, seeded_vecina,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
@@ -871,21 +872,6 @@ async fn posted(pool: &PgPool, username: &str, body: &str) -> LoggedIn {
     member
 }
 
-/// Backdates the **Problem** titled `title` to `days_ago` days back, to order the matches as
-/// `Stored::posted_days_ago` does.
-async fn backdate(pool: &PgPool, title: &str, days_ago: i32) {
-    sqlx::query(
-        "UPDATE problems
-         SET created_at = now() - $2 * interval '1 day', updated_at = now() - $2 * interval '1 day'
-         WHERE title = $1",
-    )
-    .bind(title)
-    .bind(days_ago)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_word_of_a_tag_finds_the_problem_with_and_without_its_accent(pool: PgPool) {
     posted(
@@ -972,7 +958,7 @@ async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_ma
         "title=Botellas+rotas&description=Nadie+recoge.&category=otro&tags=vidrio",
     )
     .await;
-    backdate(&pool, "Botellas rotas", 3).await;
+    date_problem_titled(&pool, "Botellas rotas", Duration::days(3)).await;
     Stored::titled("Basura en el parque")
         .at("Al lado del vidrio")
         .posted_days_ago(2)
@@ -984,7 +970,7 @@ async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_ma
         "title=Cristales+en+la+acera&description=Nadie+recoge.&category=otro&tags=vidrio",
     )
     .await;
-    backdate(&pool, "Cristales en la acera", 1).await;
+    date_problem_titled(&pool, "Cristales en la acera", Duration::DAY).await;
     Stored::titled("Botellas en la calle")
         .described("Nadie recoge el vidrio.")
         .store(&pool)

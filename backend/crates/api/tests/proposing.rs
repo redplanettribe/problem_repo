@@ -15,10 +15,11 @@ use api::{MemberToBlock, block_by_username};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
     LoggedIn, TestResponse, assert_sent_to, check_repository_as, empty_store, hide_the_first,
-    logged_in_member, percent_encoded, press, read, send,
+    let_repository_checks_age, logged_in_member, percent_encoded, press, read, send,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -103,15 +104,6 @@ async fn with_checks(pool: &PgPool, member: &LoggedIn, count: i32, ago: &str) {
 /// What `backend problem unhide --number 1` runs.
 async fn show_the_first(pool: &PgPool) {
     api::unhide_problem_by_number(pool, api::problem_number_given("1").unwrap())
-        .await
-        .unwrap();
-}
-
-/// Lets `interval` (Postgres syntax) pass for every check.
-async fn let_checks_age(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE repository_checks SET checked_at = checked_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
         .await
         .unwrap();
 }
@@ -243,7 +235,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
     );
     assert_eq!(checks_kept(&pool).await, 20, "no host was asked");
 
-    let_checks_age(&pool, "1 day").await;
+    let_repository_checks_age(&pool, Duration::DAY).await;
     assert_refused(
         &check(&pool, &jose, MISSING).await,
         "repositorio-no-encontrado",
@@ -405,12 +397,12 @@ async fn step_two_has_nothing_to_show_without_the_members_own_check_of_the_last_
             "{address:?}"
         );
     }
-    let_checks_age(&pool, "59 minutes").await;
+    let_repository_checks_age(&pool, Duration::minutes(59)).await;
     assert_eq!(
         proposal(&pool, &jose, PUBLIC).await.body["refusal"],
         Value::Null
     );
-    let_checks_age(&pool, "1 minute").await;
+    let_repository_checks_age(&pool, Duration::MINUTE).await;
     assert_eq!(proposal(&pool, &jose, PUBLIC).await.body, lapsed());
     assert_eq!(checks_kept(&pool).await, 3, "no read asked a host");
 }

@@ -15,9 +15,10 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, found_problem, hide_the_first,
-    image_form, image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
-    stored_keys, until_a_statement_waits, upload, upload_in_pieces, uploading,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of, found_problem,
+    hide_the_first, image_form, image_form_up_to_the_file, logged_in_member, picture,
+    post_problem_as, press, read, stored_keys, until_a_statement_waits, upload, upload_in_pieces,
+    uploading,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -110,15 +111,6 @@ async fn block(pool: &PgPool, username: &str) {
 async fn consent_to_the_older_notice(pool: &PgPool) {
     sqlx::query("UPDATE members SET consent_version = $1")
         .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Ends `member`'s first day, by moving when they consented two days into the past.
-async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
-    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
-        .bind(member.member.id().as_uuid())
         .execute(pool)
         .await
         .unwrap();

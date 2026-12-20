@@ -30,7 +30,6 @@ leave.rs
 leaving_solutions.rs
 listing_solutions.rs
 login.rs
-login_code.rs
 login_destination.rs
 members.rs
 narrowed_list.rs

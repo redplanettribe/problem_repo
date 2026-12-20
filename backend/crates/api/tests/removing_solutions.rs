@@ -16,11 +16,13 @@ use api::{MemberToBlock, block_by_username};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, check_repository_as, hide_the_first, logged_in_member,
-    percent_encoded, post_solution_as, press, press_from_another_site, read_as, remove_problem_as,
-    remove_solution_as, say_addresses_as, until_a_statement_waits,
+    LoggedIn, TestResponse, assert_sent_to, check_repository_as, date_record_of, hide_the_first,
+    let_solutions_age, logged_in_member, percent_encoded, post_solution_as, press,
+    press_from_another_site, read_as, remove_problem_as, remove_solution_as, say_addresses_as,
+    until_a_statement_waits,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -60,11 +62,7 @@ async fn joses_solution_of_anas_problem(pool: &PgPool) -> People {
             .header(header::LOCATION)
             .ends_with("?aviso=solucion-publicada")
     );
-    run(
-        pool,
-        "UPDATE solutions SET created_at = created_at - interval '1 hour'",
-    )
-    .await;
+    let_solutions_age(pool, Duration::HOUR).await;
     People { ana, jose }
 }
 
@@ -387,11 +385,7 @@ async fn one_posted_and_removed_still_counts_toward_the_daily_cap(pool: PgPool) 
     remove_solution_as(&pool, &people.jose, 1).await;
     // The second of his first day, posted an hour ago and removed too.
     propose(&pool, &people.jose, 1, CUTS).await;
-    run(
-        &pool,
-        "UPDATE solutions SET created_at = created_at - interval '1 hour'",
-    )
-    .await;
+    let_solutions_age(&pool, Duration::HOUR).await;
     remove_solution_as(&pool, &people.jose, 2).await;
 
     let third = propose(&pool, &people.jose, 1, MAP).await;
@@ -412,12 +406,8 @@ async fn the_cleanup_forgets_the_poster_once_the_solution_was_posted_more_than_a
     propose(&pool, &people.ana, 1, CUTS).await;
     remove_solution_as(&pool, &people.jose, 1).await;
     remove_solution_as(&pool, &people.ana, 2).await;
-    run(
-        &pool,
-        "UPDATE removed_posts SET posted_at = now() - CASE number
-             WHEN 1 THEN interval '24 hours 1 minute' ELSE interval '23 hours 59 minutes' END",
-    )
-    .await;
+    date_record_of(&pool, 1, Duration::hours(24) + Duration::MINUTE).await;
+    date_record_of(&pool, 2, Duration::hours(23) + Duration::minutes(59)).await;
     let mut expected = records(&pool).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())

@@ -13,10 +13,12 @@ use api::{SolutionToHide, hide_solution_by_number};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
+use time::Duration;
+use time::macros::datetime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
-    press_from, press_from_another_site,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, let_reports_age,
+    logged_in_member, press_from, press_from_another_site, reports_for_reason_received_at,
 };
 
 /// The visitor's address, as Cloudflare names it to Node, and somebody else's.
@@ -80,15 +82,6 @@ async fn listed(pool: &PgPool) -> Vec<String> {
         .filter(|line| line.starts_with("Received "))
         .map(|line| line.split_once(" about ").unwrap().1.to_owned())
         .collect()
-}
-
-/// Moves every stored **Report** `interval` back in time, as if it had been received earlier.
-async fn received_earlier(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE reports SET received_at = received_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 // Sending one.
@@ -236,7 +229,7 @@ async fn a_second_one_within_24_hours_is_not_stored_twice_and_the_same_numbers_p
     assert_received(&second);
     assert_eq!(listed(&pool).await, ["Problem 1", "Solution 1"]);
 
-    received_earlier(&pool, "24 hours").await;
+    let_reports_age(&pool, Duration::hours(24)).await;
     assert_received(&report_solution(&site, "1", SPAM).await);
     assert_eq!(listed(&pool).await.len(), 3);
 }
@@ -306,15 +299,10 @@ async fn report_list_says_which_kind_each_is_about_and_its_address_a_hidden_solu
     let hide = SolutionToHide::read("1", "spam", None).unwrap();
     hide_solution_by_number(&pool, &hide).await.unwrap();
     for (reason, at) in [
-        ("other", "2026-12-01T10:00:00Z"),
-        ("spam", "2026-12-02T11:30:05Z"),
+        ("other", datetime!(2026-12-01 10:00:00 UTC)),
+        ("spam", datetime!(2026-12-02 11:30:05 UTC)),
     ] {
-        sqlx::query("UPDATE reports SET received_at = $1::timestamptz WHERE reason = $2")
-            .bind(at)
-            .bind(reason)
-            .execute(&pool)
-            .await
-            .unwrap();
+        reports_for_reason_received_at(&pool, reason, at).await;
     }
 
     let list = report_list(&pool).await;

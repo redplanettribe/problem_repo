@@ -14,10 +14,11 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    NODE_PEER, Site, TestResponse, from_the_site, logged_in_member, press, press_from_another_site,
-    pressing, read,
+    NODE_PEER, Site, TestResponse, from_the_site, let_login_code_sends_age, logged_in_member,
+    press, press_from_another_site, pressing, read,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -152,15 +153,6 @@ async fn record_sends(pool: &PgPool, count: i32, address: &str, client: &str, la
     .execute(pool)
     .await
     .unwrap();
-}
-
-/// Lets `interval` (Postgres syntax) pass for every code on record. Nothing sleeps.
-async fn let_time_pass(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE sent_login_codes SET sent_at = sent_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 async fn count(pool: &PgPool, sql: &'static str) -> i64 {
@@ -375,7 +367,7 @@ async fn a_new_request_from_the_same_browser_voids_its_earlier_code(pool: PgPool
     let site = Site::new(&pool);
     let first = Ask::for_code("ana@example.test").send(&site).await;
     let earlier = login_cookie(&first);
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
 
     let second = Ask::for_code("ana@example.test")
         .with_cookie(&earlier)
@@ -417,7 +409,7 @@ async fn a_new_request_from_the_same_browser_for_another_address_voids_its_earli
 async fn a_request_from_another_browser_leaves_the_first_browsers_code_alone(pool: PgPool) {
     let site = Site::new(&pool);
     let first = Ask::for_code("ana@example.test").send(&site).await;
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
 
     let other_browser = Ask::for_code("ana@example.test").send(&site).await;
 
@@ -436,7 +428,7 @@ async fn an_address_is_sent_one_code_a_minute(pool: PgPool) {
     Ask::for_code("ana@example.test").send(&site).await;
 
     let too_soon = Ask::for_code("ANA@example.test").send(&site).await;
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
     let after_a_minute = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_sent_back(&too_soon, "error=limite&minutos=1");
@@ -473,7 +465,7 @@ async fn an_address_is_sent_5_codes_an_hour(pool: PgPool) {
     record_sends(&pool, 4, "ana@example.test", "198.51.100.{n}", "10 minutes").await;
 
     let fifth = Ask::for_code("ana@example.test").send(&site).await;
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
     let sixth = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_code_was_sent(&fifth);
@@ -488,7 +480,7 @@ async fn an_address_is_sent_10_codes_a_day(pool: PgPool) {
     record_sends(&pool, 9, "ana@example.test", "198.51.100.{n}", "2 hours").await;
 
     let tenth = Ask::for_code("ana@example.test").send(&site).await;
-    let_time_pass(&pool, "1 hour").await;
+    let_login_code_sends_age(&pool, Duration::HOUR).await;
     let eleventh = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_code_was_sent(&tenth);
@@ -667,7 +659,7 @@ async fn the_site_sends_again_once_its_window_rolls_over(pool: PgPool) {
     .await;
     let closed = Ask::for_code("ana@example.test").send(&site).await;
 
-    let_time_pass(&pool, "22 hours").await;
+    let_login_code_sends_age(&pool, Duration::hours(22)).await;
     let open = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_sent_back(&closed, "error=cerrado");

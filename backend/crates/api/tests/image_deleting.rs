@@ -18,10 +18,12 @@ use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
+use time::macros::datetime;
 
 use common::{
-    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, found_problem, hide_the_first,
-    image_form, logged_in_member, picture, press, read, remove_problem_as, stored_keys,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of, found_problem,
+    hide_the_first, image_form, logged_in_member, picture, press, problem_edited_at, read,
+    remove_problem_as, stored_keys,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -130,14 +132,6 @@ async fn edited_at(pool: &PgPool) -> Option<String> {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-/// Ends every **Member's** first day, by moving when they consented two days into the past.
-async fn past_the_first_day(pool: &PgPool) {
-    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days'")
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 async fn block(pool: &PgPool, username: &str) {
@@ -313,7 +307,7 @@ async fn an_address_that_names_no_number_or_no_key_is_a_404(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_deleted_image_still_counts_toward_the_members_day(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    past_the_first_day(&pool).await;
+    end_first_day_of(&pool, &ana).await;
     // Nine uploads already today.
     sqlx::query(
         "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
@@ -344,7 +338,7 @@ async fn a_deleted_image_still_counts_toward_the_members_day(pool: PgPool) {
 async fn one_more_is_added_in_the_place_of_one_deleted_from_three(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     // On her first day the fourth upload would meet the first day's cap of three.
-    past_the_first_day(&pool).await;
+    end_first_day_of(&pool, &ana).await;
     let site = Site::new(&pool);
     let first = add(&site, &ana).await;
     add(&site, &ana).await;
@@ -514,10 +508,7 @@ async fn a_maintainer_erasing_an_image_leaves_the_edit_mark_as_it_was(pool: PgPo
     assert_eq!(edited_at(&pool).await, None);
     assert_eq!(found_problem(&pool, 1, None).await["editedAt"], Value::Null);
 
-    sqlx::query("UPDATE problems SET edited_at = '2026-12-01T10:00:00Z'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    problem_edited_at(&pool, 1, datetime!(2026-12-01 10:00:00 UTC)).await;
     let before = edited_at(&pool).await;
 
     maintainer_removes(&site, &second).await.unwrap();

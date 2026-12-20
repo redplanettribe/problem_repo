@@ -14,10 +14,13 @@ use api::{MemberToBlock, block_by_username};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
+use time::macros::datetime;
 
 use common::{
-    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
-    press, press_from_another_site, read, vote_as,
+    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, let_problem_edits_age,
+    logged_in_member, post_problem_as, press, press_from_another_site, problem_edited_at, read,
+    vote_as,
 };
 
 /// The title of the **Problem** each test edits, numbered 1.
@@ -182,13 +185,7 @@ async fn a_problem_never_edited_is_read_with_no_edit_date(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_read_carries_the_date_of_the_last_edit(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    sqlx::query(
-        "UPDATE problems SET edited_at = '2027-01-03 10:15:00-05', updated_at = '2027-01-03 10:15:00-05'
-         WHERE number = 1",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    problem_edited_at(&pool, 1, datetime!(2027-01-03 10:15:00 -5)).await;
 
     assert_eq!(
         the_problem(&pool, &ana).await["editedAt"],
@@ -299,13 +296,7 @@ async fn the_same_categories_and_tags_in_another_order_or_spelling_write_nothing
     )
     .await;
     // As if the first edit was a day ago, so a second mark would show.
-    sqlx::query(
-        "UPDATE problems SET edited_at = edited_at - interval '1 day',
-                             updated_at = updated_at - interval '1 day'",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let_problem_edits_age(&pool, Duration::DAY).await;
     let before = stored(&pool).await;
 
     let response = edit_problem_as(

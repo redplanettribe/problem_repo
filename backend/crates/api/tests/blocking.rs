@@ -20,10 +20,11 @@ use domain::members::application::PostsHidden;
 use domain::members::{Block, MemberId};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
-use time::{Date, Month, OffsetDateTime};
+use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, Site, TestResponse, leave_the_site_as, logged_in_member, press, press_from, read,
+    LoggedIn, Site, TestResponse, leave_the_site_as, let_block_of_lapse_in, logged_in_member,
+    press, press_from, read,
 };
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
@@ -423,28 +424,14 @@ async fn a_blocked_member_leaves_the_site(pool: PgPool) {
     assert_eq!(counts, (0, 0));
 }
 
-/// Moves the block of every **Login** of the **Member** `username` so it lapses `interval`
-/// (Postgres syntax, such as `-1 minute`) from now.
-async fn let_block_lapse_in(pool: &PgPool, username: &str, interval: &str) {
-    sqlx::query(
-        "UPDATE logins SET blocked_until = now() + $2::interval
-         WHERE member_id = (SELECT id FROM members WHERE username = $1)",
-    )
-    .bind(username)
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_lifts_a_block_once_its_date_has_passed_and_not_before(pool: PgPool) {
     for username in ["Ana", "Beto"] {
         logged_in_member(&pool, username).await;
         block(&pool, username, "spam", None).await.unwrap();
     }
-    let_block_lapse_in(&pool, "Ana", "-1 minute").await;
-    let_block_lapse_in(&pool, "Beto", "1 minute").await;
+    let_block_of_lapse_in(&pool, "Ana", -Duration::MINUTE).await;
+    let_block_of_lapse_in(&pool, "Beto", Duration::MINUTE).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await

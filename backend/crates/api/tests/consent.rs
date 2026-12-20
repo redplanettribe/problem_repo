@@ -11,9 +11,12 @@ mod common;
 
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
-use common::{LoggedIn, leave_the_site_as, logged_in_member, press, press_from_another_site, read};
+use common::{
+    LoggedIn, leave_the_site_as, let_consent_of_age, logged_in_member, press,
+    press_from_another_site, read,
+};
 
 const ACCEPT: &str = "/api/v1/me/consent";
 const ME: &str = "/api/v1/me";
@@ -27,16 +30,13 @@ const UNTICKED: &str = "";
 /// before the one in force: the **Privacy notice** changed since.
 async fn member_with_an_older_consent(pool: &PgPool, username: &str) -> LoggedIn {
     let member = logged_in_member(pool, username).await;
-    sqlx::query(
-        "UPDATE members
-         SET consent_version = $2, consented_at = consented_at - interval '40 days'
-         WHERE id = $1",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(i64::from(api::CONSENT_VERSION) - 1)
-    .execute(pool)
-    .await
-    .unwrap();
+    sqlx::query("UPDATE members SET consent_version = $2 WHERE id = $1")
+        .bind(member.member.id().as_uuid())
+        .bind(i64::from(api::CONSENT_VERSION) - 1)
+        .execute(pool)
+        .await
+        .unwrap();
+    let_consent_of_age(pool, &member, Duration::days(40)).await;
     member
 }
 

@@ -18,8 +18,9 @@ use api::{
 use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
+use time::macros::datetime;
 
-use common::{LoggedIn, logged_in_member, remove_problem_as};
+use common::{LoggedIn, logged_in_member, remove_problem_as, removed_at};
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) -> i64 {
@@ -81,16 +82,6 @@ async fn maintainer_removes(pool: &PgPool, number: i64, reason: &str) {
 async fn hide(pool: &PgPool, number: i64) {
     let problem = ProblemToHide::read(&number.to_string(), "spam", Some("Vende algo")).unwrap();
     hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-/// Moves when the **Problem** numbered `number` was removed to `removed_at`.
-async fn removed_at(pool: &PgPool, number: i64, removed_at: &str) {
-    sqlx::query("UPDATE removed_posts SET removed_at = $2::timestamptz WHERE number = $1")
-        .bind(number)
-        .bind(removed_at)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// What `backend problem removals --since <since>` prints.
@@ -202,9 +193,9 @@ async fn the_list_holds_each_removal_since_the_date_with_a_maintainers_reason_an
     poster_removes(&pool, &ana, 1).await;
     maintainer_removes(&pool, 2, "spam").await;
     maintainer_removes(&pool, 3, "other").await;
-    removed_at(&pool, 1, "2026-12-01 10:00:00Z").await;
-    removed_at(&pool, 2, "2026-12-02 11:30:00.25Z").await;
-    removed_at(&pool, 3, "2026-11-30 23:59:59Z").await;
+    removed_at(&pool, "problem", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
+    removed_at(&pool, "problem", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
+    removed_at(&pool, "problem", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
 
     let list = removals(&pool, "2026-12-01").await;
 
@@ -219,7 +210,7 @@ async fn the_list_reaches_as_far_back_as_the_date_asks(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
     maintainer_removes(&pool, 1, "personal-data").await;
-    removed_at(&pool, 1, "2019-05-04 08:00:00Z").await;
+    removed_at(&pool, "problem", 1, datetime!(2019-05-04 08:00:00 UTC)).await;
 
     assert_eq!(
         removals(&pool, "2019-05-04").await,
@@ -274,7 +265,7 @@ async fn the_record_written_again_holds_the_listed_date_and_reason(pool: PgPool)
     problem_posted_by(&pool, &ana).await;
     let backup = back_up(&pool).await;
     maintainer_removes(&pool, 1, "offensive-or-illegal").await;
-    removed_at(&pool, 1, "2026-12-02 11:30:00Z").await;
+    removed_at(&pool, "problem", 1, datetime!(2026-12-02 11:30:00 UTC)).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
 
@@ -293,7 +284,7 @@ async fn a_posters_removal_written_again_holds_the_listed_date_no_reason_and_the
     problem_posted_by(&pool, &ana).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &ana, 1).await;
-    removed_at(&pool, 1, "2026-12-02 11:30:00Z").await;
+    removed_at(&pool, "problem", 1, datetime!(2026-12-02 11:30:00 UTC)).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
 

@@ -19,12 +19,12 @@ use api::{
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, block_list_key, leave_the_site_as, logged_in_member, pending_login, press,
-    session_cookie_from,
+    LoggedIn, block_list_key, leave_the_site_as, let_blocks_lapse_in, let_listed_block_of_lapse_in,
+    let_listed_blocks_lapse_in, logged_in_member, pending_login, press, session_cookie_from,
 };
 
 /// What `backend member block --username <username> --reason <reason>` runs.
@@ -155,10 +155,7 @@ async fn a_member_who_leaves_without_a_block_in_force_adds_nothing_to_the_list(p
     let beto = logged_in_member(&pool, "Beto").await;
     block(&pool, "Beto", "spam").await;
     // Lapsed, though the cleanup has yet to lift it.
-    sqlx::query("UPDATE logins SET blocked_until = now() - interval '1 minute' WHERE blocked_until IS NOT NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_blocks_lapse_in(&pool, -Duration::MINUTE).await;
 
     leave(&pool, &ana).await;
     leave(&pool, &beto).await;
@@ -229,10 +226,7 @@ async fn someone_who_leaves_blocked_and_becomes_a_member_again_through_another_a
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn someone_who_comes_back_once_the_date_has_passed_is_not_blocked(pool: PgPool) {
     let (email, _) = jose_leaves_blocked(&pool).await;
-    sqlx::query("UPDATE block_list SET blocked_until = now() - interval '1 minute'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_listed_blocks_lapse_in(&pool, -Duration::MINUTE).await;
 
     come_back(&pool, &email, "pepe").await;
 
@@ -305,18 +299,11 @@ async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_befo
         block(&pool, username, "spam").await;
         leave(&pool, &member).await;
     }
-    for (email, interval) in [
-        ("ana@example.test", "-1 minute"),
-        ("beto@example.test", "1 minute"),
+    for (email, from_now) in [
+        ("ana@example.test", -Duration::MINUTE),
+        ("beto@example.test", Duration::MINUTE),
     ] {
-        sqlx::query(
-            "UPDATE block_list SET blocked_until = now() + $2::interval WHERE login_hash = $1",
-        )
-        .bind(hash_of(email))
-        .bind(interval)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let_listed_block_of_lapse_in(&pool, &hash_of(email), from_now).await;
     }
 
     api::clean_up(&pool, &common::empty_store(), &block_list_key())

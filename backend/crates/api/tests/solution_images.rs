@@ -25,7 +25,8 @@ use time::Duration;
 
 use common::{
     LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, check_repository_as, image_form,
-    logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
+    let_solutions_age, logged_in_member, percent_encoded, picture, post_solution_as, read, send,
+    stored_keys, upload,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -79,13 +80,7 @@ async fn joses_solution(pool: &PgPool) -> People {
     );
     check_repository_as(pool, &jose, 1, &form).await;
     post_solution_as(pool, &jose, 1, &form).await;
-    sqlx::query(
-        "UPDATE solutions SET created_at = created_at - interval '1 hour',
-                              updated_at = updated_at - interval '1 hour'",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+    let_solutions_age(pool, Duration::HOUR).await;
     People { ana, jose }
 }
 

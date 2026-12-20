@@ -23,11 +23,12 @@ use api::{
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, assert_sent_to, logged_in_member, press, read, remove_solution_as, said,
-    until_a_statement_waits,
+    LoggedIn, assert_sent_to, date_solutions, logged_in_member, press, read, remove_solution_as,
+    removed_at, said, until_a_statement_waits,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -209,7 +210,7 @@ async fn a_maintainer_removes_a_solution_with_its_statements_and_reports_and_the
 async fn it_leaves_the_record_the_posters_removal_leaves_with_the_reason(pool: PgPool) {
     let people = three_of_each(&pool).await;
     // One moment for all, so that the records differ only in what the remover decides.
-    run(&pool, "UPDATE solutions SET created_at = now()").await;
+    date_solutions(&pool, Duration::ZERO).await;
 
     poster_removes(&pool, &people.jose, 1).await;
     remove(&pool, 2, "personal-data").await.unwrap();
@@ -393,19 +394,6 @@ async fn restore(pool: &PgPool, backup: &Backup) {
         .unwrap();
 }
 
-/// Moves when the post of `kind` numbered `number` was removed to `removed_at`.
-async fn removed_at(pool: &PgPool, kind: &str, number: i64, removed_at: &str) {
-    sqlx::query(
-        "UPDATE removed_posts SET removed_at = $3::timestamptz WHERE kind = $1 AND number = $2",
-    )
-    .bind(kind)
-    .bind(number)
-    .bind(removed_at)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_kinds_list_holds_its_own_removals_since_the_date(pool: PgPool) {
     let people = three_of_each(&pool).await;
@@ -413,10 +401,10 @@ async fn each_kinds_list_holds_its_own_removals_since_the_date(pool: PgPool) {
     remove(&pool, 2, "spam").await.unwrap();
     remove(&pool, 3, "other").await.unwrap();
     remove_the_problem(&pool, 1).await;
-    removed_at(&pool, "solution", 1, "2026-12-01 10:00:00Z").await;
-    removed_at(&pool, "solution", 2, "2026-12-02 11:30:00.25Z").await;
-    removed_at(&pool, "solution", 3, "2026-11-30 23:59:59Z").await;
-    removed_at(&pool, "problem", 1, "2026-12-03 09:00:00Z").await;
+    removed_at(&pool, "solution", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
+    removed_at(&pool, "solution", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
+    removed_at(&pool, "solution", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
+    removed_at(&pool, "problem", 1, datetime!(2026-12-03 09:00:00 UTC)).await;
 
     assert_eq!(
         removals(&pool, "2026-12-01").await,

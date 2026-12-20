@@ -11,12 +11,12 @@ mod common;
 
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
-    remove_problem_as,
+    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, let_problems_age, let_records_age,
+    logged_in_member, post_problem_as, remove_problem_as,
 };
 
 /// A Problem's text and Category, which every form here adds its Tags to.
@@ -74,16 +74,8 @@ async fn log_created(pool: &PgPool, member: &LoggedIn, count: i32, ago: &str) {
     .unwrap();
 }
 
-/// Moves every **Problem** posted, and every record of a **Removed** one, two minutes into
-/// the past, so the cap by the minute lets the next post in. Nothing sleeps.
-async fn let_posts_age(pool: &PgPool) {
-    for statement in [
-        "UPDATE problems SET created_at = created_at - interval '2 minutes'",
-        "UPDATE removed_posts SET posted_at = posted_at - interval '2 minutes'",
-    ] {
-        sqlx::query(statement).execute(pool).await.unwrap();
-    }
-}
+/// Long enough for the minute to pass in which a **Member** may post only one **Problem**.
+const PAST_THE_MINUTE_CAP: Duration = Duration::minutes(2);
 
 /// The folded form of every **Tag** that has a row, in order.
 async fn tag_rows(pool: &PgPool) -> Vec<String> {
@@ -108,7 +100,8 @@ async fn the_twentieth_new_tag_of_a_day_passes_and_the_twenty_first_is_refused_o
 
     let twentieth = edit_problem_as(&pool, &ana, 1, &tagged(FILED, &new_tags("d", 2))).await;
     let edited = edit_problem_as(&pool, &ana, 1, &tagged(FILED, "d1%2C+d2%2C+e1")).await;
-    let_posts_age(&pool).await;
+    let_problems_age(&pool, PAST_THE_MINUTE_CAP).await;
+    let_records_age(&pool, PAST_THE_MINUTE_CAP).await;
     let posted = post_problem_as(&pool, &ana, &tagged(ANOTHER, "e1")).await;
 
     assert_sent_to(
@@ -173,7 +166,8 @@ async fn a_tag_whose_problem_was_removed_still_counts_toward_the_day(pool: PgPoo
     let removed = remove_problem_as(&pool, &ana, 1).await;
     assert_eq!(removed.status, StatusCode::SEE_OTHER);
     assert_eq!(count(&pool, "tags").await, 0);
-    let_posts_age(&pool).await;
+    let_problems_age(&pool, PAST_THE_MINUTE_CAP).await;
+    let_records_age(&pool, PAST_THE_MINUTE_CAP).await;
 
     let posted = post_problem_as(&pool, &ana, &tagged(ANOTHER, "otro")).await;
 
@@ -240,7 +234,8 @@ async fn the_cleanup_deletes_every_tag_no_problem_carries_and_keeps_one_a_hidden
     let ana = logged_in_member(&pool, "Ana").await;
     post_problem_as(&pool, &ana, &tagged(FILED, "oculta")).await;
     hide_the_first(&pool).await;
-    let_posts_age(&pool).await;
+    let_problems_age(&pool, PAST_THE_MINUTE_CAP).await;
+    let_records_age(&pool, PAST_THE_MINUTE_CAP).await;
     post_problem_as(&pool, &ana, &tagged(ANOTHER, "visible")).await;
     // As a release rolled back to leaves one: its removal deletes the links by `ON DELETE`,
     // and not the row.

@@ -14,11 +14,13 @@ use api::{MemberToBlock, block_by_username};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, Site, TestResponse, assert_sent_to, check_repository_as, hide_the_first,
-    leave_the_site_as, logged_in_member, percent_encoded, post_problem_as, post_solution_as, press,
-    read_as, until_a_statement_waits,
+    LoggedIn, Site, TestResponse, assert_sent_to, check_repository_as, end_first_day_of,
+    hide_the_first, leave_the_site_as, let_repository_checks_age, let_solutions_age,
+    let_statements_age, let_statements_of_solution_age, logged_in_member, percent_encoded,
+    post_problem_as, post_solution_as, press, read_as, until_a_statement_waits,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -256,11 +258,7 @@ async fn without_the_members_own_check_of_the_last_hour_it_is_back_to_step_one(p
     check(&pool, &vecina, PUBLIC).await;
     let checked_by_another = post(&pool, &jose, PUBLIC).await;
     let no_address = post(&pool, &jose, "no").await;
-    run(
-        &pool,
-        "UPDATE repository_checks SET checked_at = checked_at - interval '1 hour'",
-    )
-    .await;
+    let_repository_checks_age(&pool, Duration::HOUR).await;
     let lapsed = post(&pool, &vecina, PUBLIC).await;
 
     for response in [unchecked, checked_by_another, no_address, lapsed] {
@@ -309,17 +307,9 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_leaves_one_solu
     check(&pool, &jose, PUBLIC).await;
 
     let first = post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '9 minutes'",
-    )
-    .await;
+    let_statements_age(&pool, Duration::minutes(9)).await;
     let repeat = post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 minute'",
-    )
-    .await;
+    let_statements_age(&pool, Duration::MINUTE).await;
     let later = post(&pool, &jose, PUBLIC).await;
 
     assert_posted(&first);
@@ -579,19 +569,10 @@ async fn a_problem_lists_its_solutions_oldest_statement_first(pool: PgPool) {
         check(&pool, &jose, repository).await;
         assert_posted(&post(&pool, &jose, repository).await);
         // Out of reach of the posting caps.
-        run(
-            &pool,
-            "UPDATE solutions SET created_at = created_at - interval '1 day'",
-        )
-        .await;
+        let_solutions_age(&pool, Duration::DAY).await;
     }
     // The second Solution was the first one said to address the Problem.
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 day'
-         WHERE solution_id = (SELECT id FROM solutions WHERE number = 2)",
-    )
-    .await;
+    let_statements_of_solution_age(&pool, 2, Duration::DAY).await;
 
     assert_eq!(listed(&pool, None).await, [2, 1, 3]);
     let on_another = read_as(&pool, "/api/v1/problems/2/solutions", None).await;
@@ -699,24 +680,6 @@ async fn remove_every_solution(pool: &PgPool) {
     run(pool, "DELETE FROM solutions").await;
 }
 
-/// Ends every **Member's** first day, by moving when they consented two days into the past.
-async fn end_the_first_day(pool: &PgPool) {
-    run(
-        pool,
-        "UPDATE members SET consented_at = consented_at - interval '2 days'",
-    )
-    .await;
-}
-
-/// Lets `interval` (Postgres syntax) pass for every **Solution**, as the caps count them.
-async fn let_solutions_age(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE solutions SET created_at = created_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 async fn checks_kept(pool: &PgPool) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM repository_checks WHERE path IS NOT NULL")
         .fetch_one(pool)
@@ -751,8 +714,8 @@ async fn a_member_posts_a_solution_a_minute(pool: PgPool) {
     with_solutions(&pool, Some(&jose), 1, "61 seconds").await;
 
     assert_both_steps_allow(&pool, &jose).await;
-    let_solutions_age(&pool, "30 seconds").await;
-    end_the_first_day(&pool).await;
+    let_solutions_age(&pool, Duration::seconds(30)).await;
+    end_first_day_of(&pool, &jose).await;
 
     assert_both_steps_refuse(&pool, &jose, "limite-minuto&minutos=1").await;
 }
@@ -763,7 +726,7 @@ async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool
     with_solutions(&pool, Some(&jose), 1, "3 hours 30 minutes").await;
 
     assert_both_steps_allow(&pool, &jose).await;
-    let_solutions_age(&pool, "2 minutes").await;
+    let_solutions_age(&pool, Duration::minutes(2)).await;
 
     assert_both_steps_refuse(&pool, &jose, "limite-primer-dia&horas=21").await;
 }
@@ -771,11 +734,11 @@ async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_fifth_solution_of_a_day_is_posted_and_the_sixth_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    end_the_first_day(&pool).await;
+    end_first_day_of(&pool, &jose).await;
     with_solutions(&pool, Some(&jose), 4, "3 hours 30 minutes").await;
 
     assert_both_steps_allow(&pool, &jose).await;
-    let_solutions_age(&pool, "2 minutes").await;
+    let_solutions_age(&pool, Duration::minutes(2)).await;
 
     assert_both_steps_refuse(&pool, &jose, "limite-diario&horas=21").await;
 }

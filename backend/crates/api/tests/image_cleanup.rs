@@ -16,7 +16,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, let_time_pass, logged_in_member, read};
+use common::{LoggedIn, let_sessions_age, logged_in_member, read};
 
 /// The key of the **Image** a row points at.
 const IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -214,7 +214,7 @@ async fn the_uploads_older_than_a_day_are_forgotten_and_the_caps_count_the_same(
 async fn a_store_that_fails_fails_the_cleanup_and_the_other_cleanups_still_run(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     uploads(&pool, &ana, 2, "2 days").await;
-    let_time_pass(&pool, "90 days").await;
+    let_sessions_age(&pool, Duration::days(90)).await;
     let store = MemoryStore::default();
     put(&store, &["avatars/old.jpg"]).await;
     store.let_time_pass(OVER_AN_HOUR);

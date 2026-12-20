@@ -10,11 +10,13 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use common::{TestResponse, let_time_pass, log_in, logged_in_member, read, send};
+use common::{
+    TestResponse, date_sessions_of, let_sessions_age, log_in, logged_in_member, read, send,
+};
 
 const ANA: &str = "019af5a0-6c00-7000-8000-00000000000a";
 const BEA: &str = "019af5a0-6c00-7000-8000-00000000000b";
@@ -476,7 +478,7 @@ fn the_session_cookie_lasts_90_days_and_is_kept_from_scripts_other_sites_and_pla
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_session_still_works_just_short_of_30_days_idle(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
-    let_time_pass(&pool, "30 days -1 minute").await;
+    let_sessions_age(&pool, Duration::days(30) - Duration::MINUTE).await;
 
     let response = me(&pool, Some(&vecina.cookie)).await;
 
@@ -486,7 +488,7 @@ async fn a_session_still_works_just_short_of_30_days_idle(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_session_ends_after_30_days_idle(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
-    let_time_pass(&pool, "30 days").await;
+    let_sessions_age(&pool, Duration::days(30)).await;
 
     let response = me(&pool, Some(&vecina.cookie)).await;
 
@@ -498,9 +500,9 @@ async fn any_authenticated_request_is_activity_so_the_30_days_count_from_the_las
     pool: PgPool,
 ) {
     let vecina = logged_in_member(&pool, "vecina").await;
-    let_time_pass(&pool, "29 days").await;
+    let_sessions_age(&pool, Duration::days(29)).await;
     me(&pool, Some(&vecina.cookie)).await;
-    let_time_pass(&pool, "29 days").await;
+    let_sessions_age(&pool, Duration::days(29)).await;
 
     let response = me(&pool, Some(&vecina.cookie)).await;
 
@@ -510,7 +512,7 @@ async fn any_authenticated_request_is_activity_so_the_30_days_count_from_the_las
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_request_within_the_hour_of_the_last_recorded_activity_writes_nothing(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
-    let_time_pass(&pool, "59 minutes").await;
+    let_sessions_age(&pool, Duration::minutes(59)).await;
     let last_seen_before = last_seen_at(&pool).await;
 
     let response = me(&pool, Some(&vecina.cookie)).await;
@@ -531,10 +533,10 @@ async fn last_seen_at(pool: &PgPool) -> OffsetDateTime {
 async fn an_active_session_still_works_just_short_of_90_days_after_login(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
     for _ in 0..3 {
-        let_time_pass(&pool, "29 days").await;
+        let_sessions_age(&pool, Duration::days(29)).await;
         me(&pool, Some(&vecina.cookie)).await;
     }
-    let_time_pass(&pool, "3 days -1 minute").await;
+    let_sessions_age(&pool, Duration::days(3) - Duration::MINUTE).await;
 
     let response = me(&pool, Some(&vecina.cookie)).await;
 
@@ -545,10 +547,10 @@ async fn an_active_session_still_works_just_short_of_90_days_after_login(pool: P
 async fn a_session_ends_90_days_after_login_however_active_the_member_is(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
     for _ in 0..3 {
-        let_time_pass(&pool, "29 days").await;
+        let_sessions_age(&pool, Duration::days(29)).await;
         me(&pool, Some(&vecina.cookie)).await;
     }
-    let_time_pass(&pool, "3 days").await;
+    let_sessions_age(&pool, Duration::days(3)).await;
 
     let response = me(&pool, Some(&vecina.cookie)).await;
 
@@ -603,7 +605,7 @@ async fn logging_out_leaves_every_other_member_logged_in(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn logging_out_when_nobody_is_logged_in_still_sends_the_browser_home(pool: PgPool) {
     let vecina = logged_in_member(&pool, "vecina").await;
-    let_time_pass(&pool, "30 days").await;
+    let_sessions_age(&pool, Duration::days(30)).await;
 
     for cookie in [None, Some(vecina.cookie.as_str())] {
         let response = log_out(&pool, cookie).await;
@@ -624,36 +626,38 @@ async fn logging_out_refuses_get(pool: PgPool) {
     assert_eq!(me(&pool, Some(&vecina.cookie)).await.status, StatusCode::OK);
 }
 
-/// Logs in a Member whose session started `started_ago` and was last seen `last_seen_ago`
-/// (Postgres intervals), and answers their id.
+/// Logs in a Member whose session started `started_ago` and was last seen `last_seen_ago`,
+/// and answers their id.
 async fn member_with_session(
     pool: &PgPool,
     username: &str,
-    started_ago: &str,
-    last_seen_ago: &str,
+    started_ago: Duration,
+    last_seen_ago: Duration,
 ) -> Uuid {
     let id = logged_in_member(pool, username).await.member.id().as_uuid();
-    sqlx::query(
-        "UPDATE sessions
-         SET created_at = now() - $2::interval, last_seen_at = now() - $3::interval
-         WHERE member_id = $1",
-    )
-    .bind(id)
-    .bind(started_ago)
-    .bind(last_seen_ago)
-    .execute(pool)
-    .await
-    .unwrap();
+    date_sessions_of(pool, id, started_ago, last_seen_ago).await;
     id
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_deletes_exactly_the_sessions_that_have_ended(pool: PgPool) {
-    member_with_session(&pool, "idle", "40 days", "30 days").await;
-    member_with_session(&pool, "old", "90 days", "0 days").await;
-    let almost_old = member_with_session(&pool, "almost_old", "90 days -1 minute", "0 days").await;
-    let resting = member_with_session(&pool, "resting", "40 days", "30 days -1 minute").await;
-    let fresh = member_with_session(&pool, "fresh", "0 days", "0 days").await;
+    member_with_session(&pool, "idle", Duration::days(40), Duration::days(30)).await;
+    member_with_session(&pool, "old", Duration::days(90), Duration::ZERO).await;
+    let almost_old = member_with_session(
+        &pool,
+        "almost_old",
+        Duration::days(90) - Duration::MINUTE,
+        Duration::ZERO,
+    )
+    .await;
+    let resting = member_with_session(
+        &pool,
+        "resting",
+        Duration::days(40),
+        Duration::days(30) - Duration::MINUTE,
+    )
+    .await;
+    let fresh = member_with_session(&pool, "fresh", Duration::ZERO, Duration::ZERO).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
@@ -669,7 +673,7 @@ async fn the_cleanup_deletes_exactly_the_sessions_that_have_ended(pool: PgPool) 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_leaves_the_members_whose_sessions_ended(pool: PgPool) {
     logged_in_member(&pool, "vecina").await;
-    let_time_pass(&pool, "90 days").await;
+    let_sessions_age(&pool, Duration::days(90)).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await

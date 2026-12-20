@@ -12,13 +12,14 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use api::EmailToOperator;
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
-    post_problem_as, press, press_from_another_site, pressing, read,
+    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, end_first_day_of, from_the_site,
+    let_problems_age, logged_in_member, post_problem_as, press, press_from_another_site, pressing,
+    read,
 };
 
 const POST: &str = "/api/v1/problems";
@@ -47,19 +48,6 @@ async fn problem_count(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-/// Lets `interval` (Postgres syntax, such as `10 minutes`) pass for every stored Problem, by
-/// moving when it was posted that far into the past.
-async fn let_problems_age(pool: &PgPool, interval: &str) {
-    sqlx::query(
-        "UPDATE problems
-         SET created_at = created_at - $1::interval, updated_at = updated_at - $1::interval",
-    )
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 /// The browser is sent to the first Problem's page, which says it was posted.
@@ -142,7 +130,7 @@ async fn a_problem_with_a_blank_or_absent_place_is_stored_with_no_place(pool: Pg
         "title=Uno&description=Uno.&place=+++&category=salud",
     )
     .await;
-    let_problems_age(&pool, "1 minute").await;
+    let_problems_age(&pool, Duration::MINUTE).await;
     post_problem_as(&pool, &jose, "title=Dos&description=Dos.&category=salud").await;
 
     let places: Vec<Option<String>> = stored_problems(&pool)
@@ -221,7 +209,7 @@ async fn the_same_problem_posted_again_within_ten_minutes_leads_to_the_first_and
 ) {
     let jose = logged_in_member(&pool, "José").await;
     post_problem_as(&pool, &jose, STREETLIGHTS).await;
-    let_problems_age(&pool, "9 minutes 59 seconds").await;
+    let_problems_age(&pool, Duration::minutes(9) + Duration::seconds(59)).await;
 
     let again = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
@@ -235,9 +223,9 @@ async fn the_same_problem_posted_again_later_is_refused_as_a_duplicate_with_its_
 ) {
     let jose = logged_in_member(&pool, "José").await;
     post_problem_as(&pool, &jose, "title=Otro&description=Otro.&category=salud").await;
-    let_problems_age(&pool, "1 minute").await;
+    let_problems_age(&pool, Duration::MINUTE).await;
     post_problem_as(&pool, &jose, STREETLIGHTS).await;
-    let_problems_age(&pool, "10 minutes").await;
+    let_problems_age(&pool, Duration::minutes(10)).await;
     let another_place = "title=Falta+alumbrado+en+el+parque\
                          &description=Desde+marzo+no+hay+luz.\
                          &place=Quitumbe\
@@ -253,7 +241,7 @@ async fn the_same_problem_posted_again_later_is_refused_as_a_duplicate_with_its_
 async fn a_hidden_problem_still_counts_as_a_duplicate(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     post_problem_as(&pool, &jose, STREETLIGHTS).await;
-    let_problems_age(&pool, "1 day").await;
+    let_problems_age(&pool, Duration::DAY).await;
     sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam'")
         .execute(&pool)
         .await
@@ -362,15 +350,6 @@ fn problem_number_of(n: u32) -> String {
     format!("title=Problema+{n}&description=Lo+que+pasa+{n}.&category=salud")
 }
 
-/// Ends `member`'s first day, by moving when they consented two days into the past.
-async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
-    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// `member` posts `count` Problems of their own, each an hour before the next, and the last
 /// an hour ago.
 async fn posted_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
@@ -383,7 +362,7 @@ async fn posted_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
             "{}",
             response.header(header::LOCATION)
         );
-        let_problems_age(pool, "1 hour").await;
+        let_problems_age(pool, Duration::HOUR).await;
     }
 }
 
@@ -430,7 +409,7 @@ async fn a_second_problem_within_a_minute_is_refused_with_the_wait_and_stores_no
 ) {
     let jose = logged_in_member(&pool, "José").await;
     post_problem_as(&pool, &jose, &problem_number_of(1)).await;
-    let_problems_age(&pool, "59 seconds").await;
+    let_problems_age(&pool, Duration::seconds(59)).await;
 
     let second = post_problem_as(&pool, &jose, &problem_number_of(2)).await;
 

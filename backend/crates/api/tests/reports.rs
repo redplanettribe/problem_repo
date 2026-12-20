@@ -12,12 +12,12 @@ mod common;
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 use api::EmailToOperator;
 use common::{
-    NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, press_from,
-    press_from_another_site,
+    NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, let_reports_age,
+    logged_in_member, press_from, press_from_another_site,
 };
 
 /// The visitor's address, as Cloudflare names it to Node.
@@ -343,10 +343,7 @@ async fn a_second_report_of_a_problem_from_a_client_within_24_hours_is_answered_
     a_problem(&pool).await;
     let site = Site::new(&pool);
     Post::form(SPAM).send_to(&site).await;
-    sqlx::query("UPDATE reports SET received_at = received_at - interval '23 hours 59 minutes'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_reports_age(&pool, Duration::hours(23) + Duration::minutes(59)).await;
 
     let response = Post::form("reason=other").send_to(&site).await;
 
@@ -369,10 +366,7 @@ async fn a_second_report_of_a_problem_from_a_client_within_24_hours_is_answered_
 async fn a_report_of_a_problem_24_hours_after_the_clients_last_one_is_stored(pool: PgPool) {
     a_problem(&pool).await;
     Post::form(SPAM).send(&pool).await;
-    sqlx::query("UPDATE reports SET received_at = received_at - interval '24 hours'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_reports_age(&pool, Duration::hours(24)).await;
 
     let response = Post::form("reason=other").send(&pool).await;
 
@@ -496,15 +490,6 @@ fn form_of(number: i64) -> String {
     format!("/problemas/{number}-falta-alumbrado-en-el-parque/reportar")
 }
 
-/// Moves every stored **Report** `interval` back in time, as if it had been received earlier.
-async fn received_earlier(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE reports SET received_at = received_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// Stores `count` **Reports** of the **Problem** 1, each from another client and none from
 /// [`VISITOR`], received `ago`.
 async fn reports_from_other_clients(pool: &PgPool, count: i32, ago: &str) {
@@ -562,7 +547,7 @@ async fn a_report_from_a_client_is_stored_once_its_hourly_window_has_rolled_over
     for number in ["1", "2", "3"] {
         Post::form(SPAM).of_number(number).send(&pool).await;
     }
-    received_earlier(&pool, "1 hour").await;
+    let_reports_age(&pool, Duration::HOUR).await;
 
     let response = Post::form(SPAM).of_number("4").send(&pool).await;
 
@@ -591,7 +576,7 @@ async fn a_clients_eleventh_report_of_a_day_is_refused_and_stores_nothing_while_
             "{number}"
         );
         // Out of the hourly window, still in the daily one.
-        received_earlier(&pool, "2 hours").await;
+        let_reports_age(&pool, Duration::hours(2)).await;
     }
 
     let refused = Post::form(SPAM).of_number("11").send(&pool).await;
@@ -618,10 +603,10 @@ async fn a_report_from_a_client_is_stored_once_its_daily_window_has_rolled_over(
             .of_number(&number.to_string())
             .send(&pool)
             .await;
-        received_earlier(&pool, "2 hours").await;
+        let_reports_age(&pool, Duration::hours(2)).await;
     }
     // Only the first leaves the daily window, which a Report exactly 24 hours old has left.
-    received_earlier(&pool, "4 hours").await;
+    let_reports_age(&pool, Duration::hours(4)).await;
 
     let response = Post::form(SPAM).of_number("11").send(&pool).await;
 
@@ -686,7 +671,7 @@ async fn emails_resume_once_the_sites_hourly_window_has_rolled_over(pool: PgPool
     let site = Site::new(&pool);
     Post::form(SPAM).send_to(&site).await;
     assert_eq!(site.emails.sent_to_operator(), []);
-    received_earlier(&pool, "1 hour").await;
+    let_reports_age(&pool, Duration::HOUR).await;
 
     let response = Post::form(SPAM)
         .through_cloudflare_from("192.0.2.1")
@@ -716,7 +701,7 @@ async fn at_the_sites_daily_cap_the_report_that_fills_it_warns_and_emails_resume
         .through_cloudflare_from("192.0.2.1")
         .send_to(&site)
         .await;
-    received_earlier(&pool, "22 hours").await;
+    let_reports_age(&pool, Duration::hours(22)).await;
     Post::form(SPAM)
         .through_cloudflare_from("192.0.2.2")
         .send_to(&site)
@@ -906,7 +891,7 @@ async fn after_the_cleanup_a_report_within_24_hours_of_the_clients_last_is_still
 ) {
     a_problem(&pool).await;
     Post::form(SPAM).send(&pool).await;
-    received_earlier(&pool, "23 hours").await;
+    let_reports_age(&pool, Duration::hours(23)).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await

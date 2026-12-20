@@ -15,6 +15,7 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
     NODE_PEER, Site, TestResponse, from_the_site, let_login_attempts_age, logged_in_member,
@@ -339,7 +340,7 @@ async fn a_login_attempt_whose_code_was_not_verified_cannot_become_a_member(pool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_pending_login_still_works_just_before_its_hour_has_passed(pool: PgPool) {
     let cookie = pending_login(&pool, "ana@example.test").await;
-    let_login_attempts_age(&pool, "59 minutes").await;
+    let_login_attempts_age(&pool, Duration::minutes(59)).await;
 
     let response = pick(&pool, &cookie, "ana").await;
 
@@ -349,7 +350,7 @@ async fn a_pending_login_still_works_just_before_its_hour_has_passed(pool: PgPoo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_pending_login_older_than_an_hour_no_longer_works(pool: PgPool) {
     let cookie = pending_login(&pool, "ana@example.test").await;
-    let_login_attempts_age(&pool, "1 hour").await;
+    let_login_attempts_age(&pool, Duration::HOUR).await;
 
     let response = pick(&pool, &cookie, "ana").await;
 

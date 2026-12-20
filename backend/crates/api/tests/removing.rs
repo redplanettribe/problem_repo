@@ -20,10 +20,11 @@ use api::{
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, assert_sent_to, logged_in_member, post_problem_as, press, press_from_another_site,
-    read, remove_problem_as,
+    LoggedIn, assert_sent_to, date_record_of, end_first_day_of, let_problems_age, let_records_age,
+    logged_in_member, post_problem_as, press, press_from_another_site, read, remove_problem_as,
 };
 
 /// The title of the **Problem** each test removes, numbered 1.
@@ -483,27 +484,6 @@ fn problem_form(n: u32) -> String {
     format!("title=Problema+{n}&description=Lo+que+pasa+{n}.&category=salud")
 }
 
-/// Lets `interval` (Postgres syntax, such as `1 hour`) pass for every **Problem** stored and
-/// every one removed, by moving when each was posted, and removed, that far into the past.
-async fn let_posts_age(pool: &PgPool, interval: &str) {
-    sqlx::query(
-        "UPDATE problems
-         SET created_at = created_at - $1::interval, updated_at = updated_at - $1::interval",
-    )
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "UPDATE removed_posts
-         SET posted_at = posted_at - $1::interval, removed_at = removed_at - $1::interval",
-    )
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 /// `member` posts the **Problem** numbered `n`, titled `Problema <n>`, and removes it.
 async fn posts_and_removes(pool: &PgPool, member: &LoggedIn, n: u32) {
     let posted = post_problem_as(pool, member, &problem_form(n)).await;
@@ -520,17 +500,9 @@ async fn posts_and_removes(pool: &PgPool, member: &LoggedIn, n: u32) {
 async fn posted_and_removed_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
     for n in 1..=count {
         posts_and_removes(pool, member, n).await;
-        let_posts_age(pool, "1 hour").await;
+        let_problems_age(pool, Duration::HOUR).await;
+        let_records_age(pool, Duration::HOUR).await;
     }
-}
-
-/// Ends `member`'s first day, by moving when they consented two days into the past.
-async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
-    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// What the posting form reads before it is written: the refusal and the wait, if any.
@@ -544,7 +516,8 @@ async fn posting_state_of(pool: &PgPool, member: &LoggedIn) -> Value {
 async fn a_problem_posted_and_removed_within_the_minute_still_holds_the_minutes_cap(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     posts_and_removes(&pool, &jose, 1).await;
-    let_posts_age(&pool, "59 seconds").await;
+    let_problems_age(&pool, Duration::seconds(59)).await;
+    let_records_age(&pool, Duration::seconds(59)).await;
 
     let state = posting_state_of(&pool, &jose).await;
     let second = post_problem_as(&pool, &jose, &problem_form(2)).await;
@@ -648,16 +621,6 @@ async fn the_same_problem_is_posted_again_after_its_removal_and_counts_toward_th
 
 // The hourly cleanup lets the records forget their posters (ADR 0022).
 
-/// Moves when the **Problem** numbered `number` was posted, as its record says, to `age` ago.
-async fn recorded_as_posted(pool: &PgPool, number: i64, age: &str) {
-    sqlx::query("UPDATE removed_posts SET posted_at = now() - $2::interval WHERE number = $1")
-        .bind(number)
-        .bind(age)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_day_ago(
     pool: PgPool,
@@ -668,8 +631,8 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     for number in [1, 2] {
         remove_problem_as(&pool, &ana, number).await;
     }
-    recorded_as_posted(&pool, 1, "24 hours 1 minute").await;
-    recorded_as_posted(&pool, 2, "23 hours 59 minutes").await;
+    date_record_of(&pool, 1, Duration::hours(24) + Duration::MINUTE).await;
+    date_record_of(&pool, 2, Duration::hours(23) + Duration::minutes(59)).await;
     let before = records(&pool).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
@@ -770,7 +733,8 @@ async fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps(poo
     let posted = post_problem_as(&pool, &jose, &problem_form(1)).await;
     assert_sent_to(&posted, "/problemas/1-problema-1?aviso=publicado");
     maintainer_removes(&pool, "1", "spam").await.unwrap();
-    let_posts_age(&pool, "59 seconds").await;
+    let_problems_age(&pool, Duration::seconds(59)).await;
+    let_records_age(&pool, Duration::seconds(59)).await;
 
     let state = posting_state_of(&pool, &jose).await;
     let second = post_problem_as(&pool, &jose, &problem_form(2)).await;

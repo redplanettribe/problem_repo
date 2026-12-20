@@ -15,8 +15,9 @@ mod common;
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
+use time::Duration;
 
-use common::{Site, TestResponse, logged_in_member, press};
+use common::{Site, TestResponse, let_login_code_sends_age, logged_in_member, press};
 
 const SEND: &str = "/api/v1/login/codes";
 const CHECK: &str = "/api/v1/login/attempt/code";
@@ -72,13 +73,8 @@ async fn stored_destinations(pool: &PgPool) -> Vec<Option<String>> {
         .unwrap()
 }
 
-/// Lets the minute pass in which an address may be sent only one code. Nothing sleeps.
-async fn let_time_pass_for_the_caps(pool: &PgPool) {
-    sqlx::query("UPDATE sent_login_codes SET sent_at = sent_at - interval '2 minutes'")
-        .execute(pool)
-        .await
-        .unwrap();
-}
+/// Long enough for the minute to pass in which an address may be sent only one code.
+const PAST_THE_ADDRESS_CAP: Duration = Duration::minutes(2);
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_returning_member_on_the_way_to_post_lands_on_the_posting_form(pool: PgPool) {
@@ -108,7 +104,7 @@ async fn a_person_another_browser_made_a_member_first_lands_on_the_posting_form(
     let site = Site::new(&pool);
     let first = ask_for_code(&site, "ana@example.test", "").await;
     type_the_code(&site, &first, "ana@example.test").await;
-    let_time_pass_for_the_caps(&pool).await;
+    let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
     let second = ask_for_code(&site, "ana@example.test", "&destination=publicar").await;
     type_the_code(&site, &second, "ana@example.test").await;
     let became = pick(&site, &first, "Ana").await;
@@ -136,7 +132,7 @@ async fn a_returning_member_on_the_way_to_vote_lands_where_the_vote_was(pool: Pg
         let response = type_the_code(&site, &cookie, &vecina.email).await;
 
         assert_logged_in_at(&response, page);
-        let_time_pass_for_the_caps(&pool).await;
+        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
     }
 }
 
@@ -213,7 +209,7 @@ async fn asking_for_the_code_again_from_the_same_browser_keeps_the_destination(p
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "Vecina").await;
     let first = ask_for_code(&site, &vecina.email, "&destination=publicar").await;
-    let_time_pass_for_the_caps(&pool).await;
+    let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
     // The code page's "send it again" posts the address alone, with the browser's cookie.
     let body = format!("email={}", vecina.email.replace('@', "%40"));
     let again = press(&site, SEND, body, Some(&first)).await;
@@ -278,7 +274,7 @@ async fn a_destination_off_the_list_is_ignored_not_refused_and_the_login_lands_h
         let response = type_the_code(&site, &cookie, &vecina.email).await;
 
         assert_logged_in_at(&response, "/");
-        let_time_pass_for_the_caps(&pool).await;
+        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
     }
 }
 
@@ -304,7 +300,7 @@ async fn a_problems_page_with_no_number_as_the_site_writes_it_is_ignored_and_the
         let response = type_the_code(&site, &cookie, &vecina.email).await;
 
         assert_logged_in_at(&response, "/");
-        let_time_pass_for_the_caps(&pool).await;
+        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
     }
 }
 
