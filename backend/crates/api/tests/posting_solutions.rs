@@ -11,13 +11,14 @@
 mod common;
 
 use api::{MemberToBlock, block_by_username};
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, Site, TestResponse, assert_sent_to, hide_the_first, logged_in_member,
-    percent_encoded, post_problem_as, press, read, send, until_a_statement_waits,
+    LoggedIn, Site, TestResponse, assert_sent_to, check_repository_as, hide_the_first,
+    leave_the_site_as, logged_in_member, percent_encoded, post_problem_as, post_solution_as, press,
+    read, until_a_statement_waits,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -59,14 +60,7 @@ fn form(fields: &[(&str, &str)]) -> String {
 
 /// `member` takes the first step with `repository` on the **Problem** numbered 1.
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) {
-    let uri = format!("{POST}/check");
-    let checked = press(
-        pool,
-        &uri,
-        form(&[("repository", repository)]),
-        Some(&member.cookie),
-    )
-    .await;
+    let checked = check_repository_as(pool, member, 1, &form(&[("repository", repository)])).await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
 }
 
@@ -82,7 +76,7 @@ fn filled(repository: &str) -> [(&str, &str); 4] {
 
 /// `member` posts the **Solution** `repository` for the **Problem** numbered 1.
 async fn post(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
-    press(pool, POST, form(&filled(repository)), Some(&member.cookie)).await
+    post_solution_as(pool, member, 1, &form(&filled(repository))).await
 }
 
 /// How many **Solutions** are stored, and how many statements that one addresses a **Problem**.
@@ -192,15 +186,15 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
 ) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, UNLICENSED).await;
-    let to_the_second = press(
+    let to_the_second = post_solution_as(
         &pool,
-        "/api/v1/problems/2/solutions",
-        form(&[
+        &jose,
+        2,
+        &form(&[
             ("repository", UNLICENSED),
             ("name", "Cortes"),
             ("description", "Avisa."),
         ]),
-        Some(&jose.cookie),
     )
     .await;
 
@@ -227,7 +221,7 @@ async fn what_is_stored_of_the_repository_is_the_checks_whatever_the_form_sent(p
         ("host_repository_id", "7"),
     ]);
 
-    let response = press(&pool, POST, form(&fields), Some(&jose.cookie)).await;
+    let response = post_solution_as(&pool, &jose, 1, &form(&fields)).await;
 
     assert_posted(&response);
     let repository: (String, i64, String, Option<String>) =
@@ -306,17 +300,11 @@ async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_reposi
             (name, value)
         });
 
-        let response = press(&pool, POST, form(&fields), Some(&jose.cookie)).await;
+        let response = post_solution_as(&pool, &jose, 1, &form(&fields)).await;
 
         assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}"));
     }
-    let nothing_typed = press(
-        &pool,
-        POST,
-        form(&[("repository", PUBLIC)]),
-        Some(&jose.cookie),
-    )
-    .await;
+    let nothing_typed = post_solution_as(&pool, &jose, 1, &form(&[("repository", PUBLIC)])).await;
     assert_sent_to(&nothing_typed, &format!("{SECOND_STEP}&error=nombre"));
     assert_eq!(stored(&pool).await, (0, 0));
 }
@@ -472,13 +460,7 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
     let renamed = "https://github.com/minka-ec/alertas-de-lluvia";
 
     let on_the_same_problem = post(&pool, &vecina, renamed).await;
-    let on_another = press(
-        &pool,
-        "/api/v1/problems/2/solutions",
-        form(&filled(renamed)),
-        Some(&vecina.cookie),
-    )
-    .await;
+    let on_another = post_solution_as(&pool, &vecina, 2, &form(&filled(renamed))).await;
     run(
         &pool,
         "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
@@ -685,7 +667,7 @@ async fn a_solution_stays_posted_by_nobody_once_its_member_left(pool: PgPool) {
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
 
-    send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let one = read_by(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["postedBy"], Value::Null);
@@ -753,14 +735,8 @@ async fn checks_kept(pool: &PgPool) -> i64 {
 async fn assert_both_steps_refuse(pool: &PgPool, member: &LoggedIn, error: &str) {
     let (solutions, checks) = (stored(pool).await, checks_kept(pool).await);
 
-    let uri = format!("{POST}/check");
-    let first_step = press(
-        pool,
-        &uri,
-        form(&[("repository", UNLICENSED)]),
-        Some(&member.cookie),
-    )
-    .await;
+    let first_step =
+        check_repository_as(pool, member, 1, &form(&[("repository", UNLICENSED)])).await;
     let second_step = post(pool, member, UNLICENSED).await;
 
     assert_back_at_the_block(&first_step, error);
@@ -835,7 +811,7 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
         with_solutions(&pool, None, count, ago).await;
         check(&pool, &jose, PUBLIC).await;
 
-        let filling = press(&site, POST, form(&filled(PUBLIC)), Some(&jose.cookie)).await;
+        let filling = post_solution_as(&site, &jose, 1, &form(&filled(PUBLIC))).await;
 
         assert_posted(&filling);
         let told = site.emails.sent_to_operator();

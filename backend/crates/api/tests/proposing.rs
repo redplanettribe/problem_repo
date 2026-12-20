@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, empty_store, hide_the_first, logged_in_member,
-    percent_encoded, press, read, send,
+    LoggedIn, TestResponse, assert_sent_to, check_repository_as, empty_store, hide_the_first,
+    logged_in_member, percent_encoded, press, read, send,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -60,7 +60,7 @@ async fn give_the_problem_to(pool: &PgPool, member: &LoggedIn) {
 /// `member` gives `repository` in the block on the page of the **Problem** numbered 1.
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
     let body = format!("repository={}", percent_encoded(repository));
-    press(pool, CHECK, body, Some(&member.cookie)).await
+    check_repository_as(pool, member, 1, &body).await
 }
 
 /// What step two of proposing `repository` shows `member`.
@@ -191,7 +191,7 @@ async fn each_refusal_of_a_repository_returns_to_the_block_with_its_code(pool: P
 async fn a_form_with_no_address_is_text_that_is_no_address(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
 
-    let response = press(&pool, CHECK, "", Some(&jose.cookie)).await;
+    let response = check_repository_as(&pool, &jose, 1, "").await;
 
     assert_refused(&response, "repositorio-otro-sitio");
 }
@@ -257,7 +257,7 @@ async fn a_problem_nobody_can_see_is_not_found_and_no_host_is_asked(pool: PgPool
     let body = format!("repository={}", percent_encoded(PUBLIC));
     let asked_for = |number: &str| format!("/api/v1/problems/{number}/solutions/check");
 
-    let unknown = press(&pool, &asked_for("2"), body.clone(), Some(&jose.cookie)).await;
+    let unknown = check_repository_as(&pool, &jose, 2, &body).await;
     let no_number = press(&pool, &asked_for("uno"), body, Some(&jose.cookie)).await;
     hide_the_first(&pool).await;
     let hidden_from_its_poster = check(&pool, &jose, PUBLIC).await;

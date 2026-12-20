@@ -22,8 +22,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, logged_in_member, post_problem_as, press,
-    press_from_another_site, read,
+    LoggedIn, assert_sent_to, logged_in_member, post_problem_as, press, press_from_another_site,
+    read, remove_problem_as,
 };
 
 /// The title of the **Problem** each test removes, numbered 1.
@@ -105,16 +105,6 @@ fn remove_path(number: &str) -> String {
     format!("/api/v1/problems/{number}/remove")
 }
 
-/// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
-async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    remove_number(pool, member, "1").await
-}
-
-/// `member` presses "Sí, eliminar" on the **Problem** at `number`.
-async fn remove_number(pool: &PgPool, member: &LoggedIn, number: &str) -> TestResponse {
-    press(pool, &remove_path(number), "", Some(&member.cookie)).await
-}
-
 async fn count(pool: &PgPool, query: &'static str) -> i64 {
     sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
 }
@@ -170,7 +160,7 @@ fn assert_no_text(records: &[Value]) {
 async fn the_poster_removes_their_problem_and_is_sent_to_the_list_with_the_notice(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    let response = remove(&pool, &ana).await;
+    let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
@@ -185,7 +175,7 @@ async fn a_removed_problem_is_gone_from_its_read_both_orders_of_the_list_the_cou
     problem_posted_by(&pool, Some(&jose), "2 hours").await;
     vote(&pool, &jose, 1).await;
 
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
 
     for reader in [None, Some(ana.cookie.as_str())] {
         let read = read(&pool, "/api/v1/problems/1", reader).await;
@@ -226,7 +216,7 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
     report(&pool, 1).await;
     report(&pool, 2).await;
 
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
 
     let about_another = "SELECT count(*) FROM votes JOIN problems ON problems.id = problem_id
                          WHERE number <> 2";
@@ -269,7 +259,7 @@ async fn a_removal_leaves_none_of_its_links_and_no_row_for_a_tag_it_alone_carrie
     )
     .await;
 
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
 
     let links_of_another = "SELECT count(*) FROM problem_categories
                             JOIN problems ON problems.id = problem_id WHERE number <> 2";
@@ -324,7 +314,7 @@ async fn a_problem_posted_more_than_a_day_before_its_removal_is_recorded_with_no
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, Some(&ana), "25 hours").await;
 
-    let response = remove(&pool, &ana).await;
+    let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(records(&pool).await[0]["posted_by"], Value::Null);
@@ -334,10 +324,10 @@ async fn a_problem_posted_more_than_a_day_before_its_removal_is_recorded_with_no
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_second_press_is_answered_as_the_first_and_changes_nothing(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
     let first = records(&pool).await;
 
-    let again = remove(&pool, &ana).await;
+    let again = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&again, REMOVED);
     assert_eq!(records(&pool).await, first);
@@ -349,9 +339,9 @@ async fn a_second_press_once_the_record_forgot_the_poster_is_sent_to_the_bare_ad
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, Some(&ana), "25 hours").await;
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
 
-    let again = remove(&pool, &ana).await;
+    let again = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&again, "/problemas/1");
 }
@@ -361,7 +351,7 @@ async fn a_blocked_member_removes_what_they_posted(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     block(&pool, "ana").await;
 
-    let response = remove(&pool, &ana).await;
+    let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
@@ -375,7 +365,7 @@ async fn a_member_on_an_older_privacy_notice_removes_without_accepting_it(pool: 
         .await
         .unwrap();
 
-    let response = remove(&pool, &ana).await;
+    let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
@@ -389,7 +379,7 @@ async fn the_poster_removes_a_hidden_problem_and_the_record_keeps_the_hide_but_n
     let note = "Nombra a una vecina";
     hide_the_first(&pool, note).await;
 
-    let response = remove(&pool, &ana).await;
+    let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
@@ -415,7 +405,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
     let jose = logged_in_member(&pool, "José").await;
     vote(&pool, &jose, 1).await;
 
-    let response = remove(&pool, &jose).await;
+    let response = remove_problem_as(&pool, &jose, 1).await;
 
     assert_sent_to(&response, "/problemas/1");
     assert_eq!(stored(&pool).await, [1, 1, 0, 0]);
@@ -426,7 +416,7 @@ async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
     problem_posted_by(&pool, None, "1 hour").await;
     let jose = logged_in_member(&pool, "José").await;
 
-    let response = remove(&pool, &jose).await;
+    let response = remove_problem_as(&pool, &jose, 1).await;
 
     assert_sent_to(&response, "/problemas/1");
     assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
@@ -469,7 +459,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_next_problem_posted_after_a_removal_takes_a_new_number(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
 
     let response = post_problem_as(
         &pool,
@@ -521,7 +511,7 @@ async fn posts_and_removes(pool: &PgPool, member: &LoggedIn, n: u32) {
         &posted,
         &format!("/problemas/{n}-problema-{n}?aviso=publicado"),
     );
-    let removed = remove_number(pool, member, &n.to_string()).await;
+    let removed = remove_problem_as(pool, member, i64::from(n)).await;
     assert_sent_to(&removed, REMOVED);
 }
 
@@ -635,7 +625,7 @@ async fn the_same_problem_is_posted_again_after_its_removal_and_counts_toward_th
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
 
     let again = post_problem_as(
         &pool,
@@ -675,8 +665,8 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, Some(&ana), "1 hour").await;
     problem_posted_by(&pool, Some(&ana), "1 hour").await;
-    for number in ["1", "2"] {
-        remove_number(&pool, &ana, number).await;
+    for number in [1, 2] {
+        remove_problem_as(&pool, &ana, number).await;
     }
     recorded_as_posted(&pool, 1, "24 hours 1 minute").await;
     recorded_as_posted(&pool, 2, "23 hours 59 minutes").await;
@@ -813,7 +803,7 @@ async fn a_maintainer_removing_a_removed_problem_changes_nothing_and_says_so(poo
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, Some(&ana), "1 hour").await;
     problem_posted_by(&pool, Some(&ana), "1 hour").await;
-    remove(&pool, &ana).await;
+    remove_problem_as(&pool, &ana, 1).await;
     maintainer_removes(&pool, "2", "spam").await.unwrap();
     let before = records(&pool).await;
 

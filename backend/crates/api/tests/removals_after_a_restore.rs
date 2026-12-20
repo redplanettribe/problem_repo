@@ -19,7 +19,7 @@ use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{LoggedIn, logged_in_member, press};
+use common::{LoggedIn, logged_in_member, remove_problem_as};
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) -> i64 {
@@ -57,8 +57,7 @@ async fn vote_and_report(pool: &PgPool, voter: &LoggedIn, number: i64) {
 
 /// `poster` presses "Sí, eliminar" on the **Problem** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
-    let uri = format!("/api/v1/problems/{number}/remove");
-    let response = press(pool, &uri, "", Some(&poster.cookie)).await;
+    let response = remove_problem_as(pool, poster, number).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(
         response.header(header::LOCATION),

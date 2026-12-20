@@ -10,13 +10,15 @@ use api::{
     ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
     problem_number_given, unhide_problem_by_number,
 };
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::OffsetDateTime;
 
-use common::{LoggedIn, Site, logged_in_member, post_problem_as, press_from, read, send};
+use common::{
+    LoggedIn, Site, leave_the_site_as, logged_in_member, post_problem_as, press_from, read,
+};
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
 async fn three_problems(pool: &PgPool) {
@@ -552,13 +554,7 @@ async fn once_its_poster_leaves_the_site_a_hidden_problem_stays_hidden_and_nobod
     let neighbour = logged_in_member(&pool, "vecino").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
 
-    let left = send(
-        &pool,
-        Method::POST,
-        "/api/v1/me/leave",
-        Some(&poster.cookie),
-    )
-    .await;
+    let left = leave_the_site_as(&pool, &poster).await;
 
     assert_eq!(left.status, StatusCode::SEE_OTHER);
     let (posted_by, hidden_at): (Option<uuid::Uuid>, Option<OffsetDateTime>) =

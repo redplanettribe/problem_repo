@@ -18,8 +18,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, hide_the_first, logged_in_member, percent_encoded,
-    press, press_from_another_site, read, until_a_statement_waits,
+    LoggedIn, TestResponse, assert_sent_to, check_repository_as, hide_the_first, logged_in_member,
+    percent_encoded, post_solution_as, press, press_from_another_site, read, remove_problem_as,
+    remove_solution_as, say_addresses_as, until_a_statement_waits,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -74,40 +75,27 @@ async fn run(pool: &PgPool, statement: &'static str) {
 /// `member` takes both steps of proposing `repository` for the **Problem** numbered `problem`,
 /// and is answered by the second.
 async fn propose(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
-    let uri = format!("/api/v1/problems/{problem}/solutions");
     let form = format!(
         "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
         percent_encoded(repository)
     );
-    press(
-        pool,
-        &format!("{uri}/check"),
-        form.clone(),
-        Some(&member.cookie),
-    )
-    .await;
-    press(pool, &uri, form, Some(&member.cookie)).await
+    check_repository_as(pool, member, problem, &form).await;
+    post_solution_as(pool, member, problem, &form).await
 }
 
 /// `member` says that the **Solution** numbered `solution` addresses the **Problem** numbered
 /// `problem`.
 async fn say(pool: &PgPool, member: &LoggedIn, solution: i64, problem: i64) {
-    let uri = format!("/api/v1/problems/{problem}/solutions/{solution}/address");
-    let said = press(pool, &uri, "", Some(&member.cookie)).await;
+    let said = say_addresses_as(pool, member, problem, solution).await;
     assert!(
         said.header(header::LOCATION)
             .ends_with("?aviso=solucion-enlazada")
     );
 }
 
-/// `member` presses "Sí, eliminar" on the **Solution** numbered 1.
-async fn remove(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    press(pool, "/api/v1/solutions/1/remove", "", Some(&member.cookie)).await
-}
-
 /// `member` presses "Sí, eliminar" on the **Problem** numbered 1.
 async fn remove_the_problem(pool: &PgPool, member: &LoggedIn) {
-    let removed = press(pool, "/api/v1/problems/1/remove", "", Some(&member.cookie)).await;
+    let removed = remove_problem_as(pool, member, 1).await;
     assert_sent_to(&removed, "/?aviso=problema-eliminado");
 }
 
@@ -177,7 +165,7 @@ async fn the_poster_removes_it_and_it_is_gone_from_its_page_and_every_problem_it
         (vec![1, 2, 3], 3)
     );
 
-    let response = remove(&pool, &people.jose).await;
+    let response = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&response, REMOVED);
     for reader in [None, Some(&people.jose)] {
@@ -199,7 +187,7 @@ async fn a_removal_leaves_a_record_with_no_content_and_takes_its_reports(pool: P
     )
     .await;
 
-    remove(&pool, &people.jose).await;
+    remove_solution_as(&pool, &people.jose, 1).await;
 
     let records = records(&pool).await;
     assert_eq!(records.len(), 1);
@@ -229,7 +217,7 @@ async fn a_removal_leaves_a_record_with_no_content_and_takes_its_reports(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn its_repository_is_posted_again_right_after_and_takes_a_new_number(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
-    remove(&pool, &people.jose).await;
+    remove_solution_as(&pool, &people.jose, 1).await;
 
     let again = propose(&pool, &people.jose, 1, MAP).await;
 
@@ -247,7 +235,7 @@ async fn another_solution_and_its_statements_stay(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
     propose(&pool, &people.ana, 1, CUTS).await;
 
-    remove(&pool, &people.jose).await;
+    remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_eq!(solutions_of(&pool, 1, None).await, (vec![2], 1));
 }
@@ -257,7 +245,7 @@ async fn a_hidden_solution_is_removed_and_its_record_keeps_the_hide_without_its_
     let people = joses_solution_of_anas_problem(&pool).await;
     hide_the_solution(&pool).await;
 
-    let response = remove(&pool, &people.jose).await;
+    let response = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&response, REMOVED);
     let record = records(&pool).await.remove(0);
@@ -279,7 +267,7 @@ async fn a_blocked_poster_and_one_on_an_older_consent_remove_theirs(pool: PgPool
     )
     .await;
 
-    let response = remove(&pool, &people.jose).await;
+    let response = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(solutions_of(&pool, 1, None).await, (vec![], 0));
@@ -289,8 +277,8 @@ async fn a_blocked_poster_and_one_on_an_older_consent_remove_theirs(pool: PgPool
 async fn pressing_twice_is_the_same_success_and_leaves_one_record(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
 
-    remove(&pool, &people.jose).await;
-    let again = remove(&pool, &people.jose).await;
+    remove_solution_as(&pool, &people.jose, 1).await;
+    let again = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&again, REMOVED);
     assert_eq!(records(&pool).await.len(), 1);
@@ -303,7 +291,7 @@ async fn another_member_is_refused_even_one_who_said_what_it_addresses(pool: PgP
     let people = joses_solution_of_anas_problem(&pool).await;
     say(&pool, &people.ana, 1, 2).await;
 
-    let response = remove(&pool, &people.ana).await;
+    let response = remove_solution_as(&pool, &people.ana, 1).await;
 
     assert_sent_to(&response, "/soluciones/1");
     assert_eq!(problems_of(&pool, None).await, (vec![1, 2], 2));
@@ -314,16 +302,10 @@ async fn another_member_is_refused_even_one_who_said_what_it_addresses(pool: PgP
 async fn one_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
     // The Problem with the same number does not stand in for a Solution.
-    let none = press(
-        &pool,
-        "/api/v1/solutions/2/remove",
-        "",
-        Some(&people.ana.cookie),
-    )
-    .await;
+    let none = remove_solution_as(&pool, &people.ana, 2).await;
     run(&pool, "UPDATE solutions SET posted_by = NULL").await;
 
-    let nobodys = remove(&pool, &people.jose).await;
+    let nobodys = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&none, "/soluciones/2");
     assert_sent_to(&nobodys, "/soluciones/1");
@@ -367,8 +349,8 @@ async fn of_two_presses_at_once_one_removes_it_and_both_are_told_so(pool: PgPool
         .unwrap();
 
     let (first, second, ()) = tokio::join!(
-        remove(&pool, &people.jose),
-        remove(&pool, &people.jose),
+        remove_solution_as(&pool, &people.jose, 1),
+        remove_solution_as(&pool, &people.jose, 1),
         async {
             until_a_statement_waits(&pool).await;
             other.commit().await.unwrap();
@@ -389,8 +371,7 @@ async fn one_removed_while_a_member_says_what_it_addresses_is_not_available(pool
         .await
         .unwrap();
 
-    let uri = "/api/v1/problems/2/solutions/1/address";
-    let (said, ()) = tokio::join!(press(&pool, uri, "", Some(&people.ana.cookie)), async {
+    let (said, ()) = tokio::join!(say_addresses_as(&pool, &people.ana, 2, 1), async {
         until_a_statement_waits(&pool).await;
         removal.commit().await.unwrap();
     });
@@ -409,7 +390,7 @@ async fn one_removed_while_a_member_says_what_it_addresses_is_not_available(pool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn one_posted_and_removed_still_counts_toward_the_daily_cap(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
-    remove(&pool, &people.jose).await;
+    remove_solution_as(&pool, &people.jose, 1).await;
     // The second of his first day, posted an hour ago and removed too.
     propose(&pool, &people.jose, 1, CUTS).await;
     run(
@@ -417,13 +398,7 @@ async fn one_posted_and_removed_still_counts_toward_the_daily_cap(pool: PgPool) 
         "UPDATE solutions SET created_at = created_at - interval '1 hour'",
     )
     .await;
-    press(
-        &pool,
-        "/api/v1/solutions/2/remove",
-        "",
-        Some(&people.jose.cookie),
-    )
-    .await;
+    remove_solution_as(&pool, &people.jose, 2).await;
 
     let third = propose(&pool, &people.jose, 1, MAP).await;
 
@@ -441,14 +416,8 @@ async fn the_cleanup_forgets_the_poster_once_the_solution_was_posted_more_than_a
 ) {
     let people = joses_solution_of_anas_problem(&pool).await;
     propose(&pool, &people.ana, 1, CUTS).await;
-    remove(&pool, &people.jose).await;
-    press(
-        &pool,
-        "/api/v1/solutions/2/remove",
-        "",
-        Some(&people.ana.cookie),
-    )
-    .await;
+    remove_solution_as(&pool, &people.jose, 1).await;
+    remove_solution_as(&pool, &people.ana, 2).await;
     run(
         &pool,
         "UPDATE removed_posts SET posted_at = now() - CASE number
@@ -465,7 +434,10 @@ async fn the_cleanup_forgets_the_poster_once_the_solution_was_posted_more_than_a
     assert_eq!(records(&pool).await, expected);
     assert!(expected[1]["posted_by"].is_string());
     // Nothing says any more that it was his.
-    assert_sent_to(&remove(&pool, &people.jose).await, "/soluciones/1");
+    assert_sent_to(
+        &remove_solution_as(&pool, &people.jose, 1).await,
+        "/soluciones/1",
+    );
 }
 
 // Across the two kinds.

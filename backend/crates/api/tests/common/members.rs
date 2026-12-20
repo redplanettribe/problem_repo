@@ -8,14 +8,14 @@ use api::{
     CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository, PgSessionRepository,
     SESSION_COOKIE, SessionToken, insert_member, login_cookie, session_cookie,
 };
-use axum::http::header;
+use axum::http::{Method, header};
 use domain::members::application::{LoginAttemptRepository, start_session};
 use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::TestResponse;
+use super::{OnTheSite, TestResponse, send};
 
 /// A **Member** logged in on one device.
 pub struct LoggedIn {
@@ -131,4 +131,9 @@ fn cookie_header(set_cookie: &str, name: &str) -> String {
     let pair = set_cookie.split(';').next().unwrap();
     assert!(pair.starts_with(name), "{set_cookie}");
     pair.to_owned()
+}
+
+/// `member` leaves the site.
+pub async fn leave_the_site_as(on: &impl OnTheSite, member: &LoggedIn) -> TestResponse {
+    send(on, Method::POST, "/api/v1/me/leave", Some(&member.cookie)).await
 }

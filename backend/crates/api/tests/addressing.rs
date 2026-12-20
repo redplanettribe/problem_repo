@@ -17,8 +17,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, empty_store, hide_the_first, logged_in_member,
-    percent_encoded, press, read, send, until_a_statement_waits,
+    LoggedIn, TestResponse, assert_sent_to, check_repository_as, empty_store, hide_the_first,
+    leave_the_site_as, logged_in_member, percent_encoded, post_solution_as, press, read,
+    say_addresses_as, send, until_a_statement_waits, withdraw_addresses_as,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -83,33 +84,10 @@ async fn run(pool: &PgPool, statement: &'static str) {
     sqlx::query(statement).execute(pool).await.unwrap();
 }
 
-/// `member` says that the **Solution** numbered 1 addresses the **Problem** numbered 1.
-async fn say(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    press(
-        pool,
-        "/api/v1/problems/1/solutions/1/address",
-        "",
-        Some(&member.cookie),
-    )
-    .await
-}
-
-/// `member` undoes it.
-async fn withdraw(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    press(
-        pool,
-        "/api/v1/problems/1/solutions/1/withdraw",
-        "",
-        Some(&member.cookie),
-    )
-    .await
-}
-
 /// `member` takes the first step with `repository` on the **Problem** numbered `problem`.
 async fn check(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
     let body = format!("repository={}", percent_encoded(repository));
-    let uri = format!("/api/v1/problems/{problem}/solutions/check");
-    press(pool, &uri, body, Some(&member.cookie)).await
+    check_repository_as(pool, member, problem, &body).await
 }
 
 /// What the second step of proposing `repository` for the **Problem** numbered 1 shows `member`.
@@ -282,7 +260,7 @@ async fn a_hidden_solution_is_not_available_at_any_step_even_to_its_poster(pool:
             proposal(&pool, member, NEW_NAME).await,
             json!({ "refusal": "solucion-no-disponible", "repository": null, "solution": null })
         );
-        let said = say(&pool, member).await;
+        let said = say_addresses_as(&pool, member, 1, 1).await;
         assert_back_at_the_block(&said, "solucion-no-disponible");
     }
     assert_eq!(stored(&pool).await, (1, 0));
@@ -294,7 +272,7 @@ async fn step_two_opened_again_once_it_is_said_names_the_solution_that_already_a
 ) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
     check(&pool, &jose, 1, NEW_NAME).await;
-    say(&pool, &jose).await;
+    say_addresses_as(&pool, &jose, 1, 1).await;
 
     let again = proposal(&pool, &jose, NEW_NAME).await;
 
@@ -311,7 +289,7 @@ async fn a_solution_said_to_address_another_problem_is_on_both_and_nobody_reads_
 ) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
 
-    assert_said(&say(&pool, &jose).await);
+    assert_said(&say_addresses_as(&pool, &jose, 1, 1).await);
 
     let said: (uuid::Uuid, bool) = sqlx::query_as(
         "SELECT said_by, said_at > now() - interval '1 minute' FROM solution_addresses_problem
@@ -350,20 +328,20 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_later_it_alread
 ) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
 
-    let first = say(&pool, &jose).await;
-    let by_another = say(&pool, &ana).await;
+    let first = say_addresses_as(&pool, &jose, 1, 1).await;
+    let by_another = say_addresses_as(&pool, &ana, 1, 1).await;
     run(
         &pool,
         "UPDATE solution_addresses_problem SET said_at = said_at - interval '9 minutes'",
     )
     .await;
-    let repeat = say(&pool, &jose).await;
+    let repeat = say_addresses_as(&pool, &jose, 1, 1).await;
     run(
         &pool,
         "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 minute'",
     )
     .await;
-    let later = say(&pool, &jose).await;
+    let later = say_addresses_as(&pool, &jose, 1, 1).await;
 
     assert_said(&first);
     assert_said(&repeat);
@@ -377,7 +355,10 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_later_it_alread
 async fn one_button_pressed_twice_at_once_stores_one_statement_and_two_successes(pool: PgPool) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
 
-    let (one, other) = tokio::join!(say(&pool, &jose), say(&pool, &jose));
+    let (one, other) = tokio::join!(
+        say_addresses_as(&pool, &jose, 1, 1),
+        say_addresses_as(&pool, &jose, 1, 1)
+    );
 
     assert_said(&one);
     assert_said(&other);
@@ -388,7 +369,10 @@ async fn one_button_pressed_twice_at_once_stores_one_statement_and_two_successes
 async fn two_members_saying_it_at_once_store_one_statement(pool: PgPool) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
 
-    let (one, other) = tokio::join!(say(&pool, &ana), say(&pool, &jose));
+    let (one, other) = tokio::join!(
+        say_addresses_as(&pool, &ana, 1, 1),
+        say_addresses_as(&pool, &jose, 1, 1)
+    );
 
     let mut sent_to = [one, other].map(|response| response.header(header::LOCATION).to_owned());
     sent_to.sort();
@@ -420,30 +404,18 @@ async fn saying_it_needs_a_member_who_may_write_and_a_problem_and_a_solution_any
         "UPDATE members SET consent_version = consent_version - 1",
     )
     .await;
-    let on_an_older_notice = say(&pool, &jose).await;
+    let on_an_older_notice = say_addresses_as(&pool, &jose, 1, 1).await;
     run(
         &pool,
         "UPDATE members SET consent_version = consent_version + 1",
     )
     .await;
-    let no_solution = press(
-        &pool,
-        "/api/v1/problems/1/solutions/7/address",
-        "",
-        Some(&jose.cookie),
-    )
-    .await;
-    let no_problem = press(
-        &pool,
-        "/api/v1/problems/7/solutions/1/address",
-        "",
-        Some(&jose.cookie),
-    )
-    .await;
+    let no_solution = say_addresses_as(&pool, &jose, 1, 7).await;
+    let no_problem = say_addresses_as(&pool, &jose, 7, 1).await;
     block_jose(&pool).await;
-    let while_blocked = say(&pool, &jose).await;
+    let while_blocked = say_addresses_as(&pool, &jose, 1, 1).await;
     hide_the_first(&pool).await;
-    let hidden_from_its_poster = say(&pool, &ana).await;
+    let hidden_from_its_poster = say_addresses_as(&pool, &ana, 1, 1).await;
 
     assert_sent_to(&logged_out, "/entrar?destino=solucion-para-1");
     assert_sent_to(&on_an_older_notice, "/privacidad/aceptar");
@@ -481,8 +453,8 @@ async fn assert_one_more_is_the_last(
 ) {
     with_logged(pool, jose, logged, ago).await;
 
-    assert_said(&say(pool, jose).await);
-    assert_withdrawn(&withdraw(pool, jose).await);
+    assert_said(&say_addresses_as(pool, jose, 1, 1).await);
+    assert_withdrawn(&withdraw_addresses_as(pool, jose, 1, 1).await);
     sqlx::query("UPDATE address_statements SET said_at = said_at - $1::interval")
         .bind(passing)
         .execute(pool)
@@ -490,7 +462,7 @@ async fn assert_one_more_is_the_last(
         .unwrap();
 
     assert_back_at_the_block(&check(pool, jose, 1, NEW_NAME).await, error);
-    assert_back_at_the_block(&say(pool, jose).await, error);
+    assert_back_at_the_block(&say_addresses_as(pool, jose, 1, 1).await, error);
     assert_eq!(stored(pool).await, (1, i64::from(logged) + 1));
 }
 
@@ -529,20 +501,14 @@ async fn posting_a_solution_logs_no_statement_and_no_posting_cap_stops_one(pool:
         percent_encoded(new)
     );
 
-    let posted = press(
-        &pool,
-        "/api/v1/problems/2/solutions",
-        form,
-        Some(&jose.cookie),
-    )
-    .await;
+    let posted = post_solution_as(&pool, &jose, 2, &form).await;
     let logged_by_posting = stored(&pool).await;
     let checked = check(&pool, &jose, 1, NEW_NAME).await;
 
     assert_sent_to(&posted, &format!("{SECOND_PAGE}?aviso=solucion-publicada"));
     assert_eq!(logged_by_posting, (2, 0));
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
-    assert_said(&say(&pool, &jose).await);
+    assert_said(&say_addresses_as(&pool, &jose, 1, 1).await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -562,13 +528,8 @@ async fn two_statements_at_once_do_not_both_take_a_members_last_place(pool: PgPo
         .unwrap();
 
     let (one, other, ()) = tokio::join!(
-        say(&pool, &jose),
-        press(
-            &pool,
-            "/api/v1/problems/3/solutions/1/address",
-            "",
-            Some(&jose.cookie)
-        ),
+        say_addresses_as(&pool, &jose, 1, 1),
+        say_addresses_as(&pool, &jose, 3, 1),
         async {
             until_a_statement_waits(&pool).await;
             held.commit().await.unwrap();
@@ -605,17 +566,17 @@ async fn the_hourly_cleanup_prunes_the_log_after_a_day_and_keeps_every_statement
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn only_who_said_it_undoes_it_and_the_read_tells_them_so(pool: PgPool) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
-    say(&pool, &jose).await;
+    say_addresses_as(&pool, &jose, 1, 1).await;
 
     for (reader, may) in [(Some(&jose), true), (Some(&ana), false), (None, false)] {
         assert_eq!(may_withdraw(&pool, 1, reader).await, may);
     }
-    let by_another = withdraw(&pool, &ana).await;
+    let by_another = withdraw_addresses_as(&pool, &ana, 1, 1).await;
     assert_sent_to(&by_another, &format!("{FIRST_PAGE}?error=desenlazar-ajena"));
     assert_eq!(stored(&pool).await, (2, 1));
 
-    assert_withdrawn(&withdraw(&pool, &jose).await);
-    assert_withdrawn(&withdraw(&pool, &jose).await);
+    assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
+    assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
 
     assert_eq!(solutions_of(&pool, 1, None).await["solutions"], json!([]));
     assert_eq!(
@@ -630,10 +591,9 @@ async fn the_last_statement_of_a_solution_stays_and_one_about_a_hidden_problem_c
     pool: PgPool,
 ) {
     let People { ana, .. } = a_solution_of_the_second_problem(&pool).await;
-    let of_the_second = "/api/v1/problems/2/solutions/1/withdraw";
 
     assert_eq!(may_withdraw(&pool, 2, Some(&ana)).await, false);
-    let last = press(&pool, of_the_second, "", Some(&ana.cookie)).await;
+    let last = withdraw_addresses_as(&pool, &ana, 2, 1).await;
     assert_sent_to(&last, &format!("{SECOND_PAGE}?error=desenlazar-ultima"));
     assert_eq!(stored(&pool).await, (1, 0));
 
@@ -641,7 +601,7 @@ async fn the_last_statement_of_a_solution_stays_and_one_about_a_hidden_problem_c
     say_directly(&pool, &ana, 1, "1 day").await;
     hide_the_first(&pool).await;
     assert_eq!(may_withdraw(&pool, 2, Some(&ana)).await, true);
-    let one_of_two = press(&pool, of_the_second, "", Some(&ana.cookie)).await;
+    let one_of_two = withdraw_addresses_as(&pool, &ana, 2, 1).await;
     assert_sent_to(
         &one_of_two,
         &format!("{SECOND_PAGE}?aviso=solucion-desenlazada"),
@@ -661,13 +621,8 @@ async fn two_statements_withdrawn_at_once_leave_the_solution_one(pool: PgPool) {
         .unwrap();
 
     let (one, other, ()) = tokio::join!(
-        withdraw(&pool, &jose),
-        press(
-            &pool,
-            "/api/v1/problems/2/solutions/1/withdraw",
-            "",
-            Some(&ana.cookie)
-        ),
+        withdraw_addresses_as(&pool, &jose, 1, 1),
+        withdraw_addresses_as(&pool, &ana, 2, 1),
         async {
             until_a_statement_waits(&pool).await;
             held.commit().await.unwrap();
@@ -695,7 +650,7 @@ async fn a_blocked_member_and_one_on_an_older_notice_undo_their_own(pool: PgPool
         "UPDATE members SET consent_version = consent_version - 1",
     )
     .await;
-    assert_withdrawn(&withdraw(&pool, &jose).await);
+    assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
     assert_eq!(stored(&pool).await, (1, 0));
 
     run(
@@ -706,7 +661,7 @@ async fn a_blocked_member_and_one_on_an_older_notice_undo_their_own(pool: PgPool
     say_directly(&pool, &jose, 1, "1 day").await;
     block_jose(&pool).await;
     assert_eq!(may_withdraw(&pool, 1, Some(&jose)).await, true);
-    assert_withdrawn(&withdraw(&pool, &jose).await);
+    assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
     assert_eq!(stored(&pool).await, (1, 0));
 }
 
@@ -723,13 +678,13 @@ async fn undoing_what_a_hidden_or_removed_solution_addresses_is_not_available_to
         "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
     )
     .await;
-    assert_sent_to(&withdraw(&pool, &jose).await, &gone);
+    assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
     block_jose(&pool).await;
-    assert_sent_to(&withdraw(&pool, &jose).await, &gone);
+    assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
     assert_eq!(stored(&pool).await, (2, 0));
 
     run(&pool, "DELETE FROM solutions").await;
-    assert_sent_to(&withdraw(&pool, &jose).await, &gone);
+    assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -746,16 +701,10 @@ async fn nothing_is_undone_logged_out_nor_where_the_problem_or_the_solution_is_n
         None,
     )
     .await;
-    let no_solution = press(
-        &pool,
-        "/api/v1/problems/1/solutions/7/withdraw",
-        "",
-        Some(&jose.cookie),
-    )
-    .await;
+    let no_solution = withdraw_addresses_as(&pool, &jose, 1, 7).await;
     hide_the_first(&pool).await;
     let may = may_withdraw(&pool, 1, Some(&ana)).await;
-    let on_a_hidden_problem = withdraw(&pool, &ana).await;
+    let on_a_hidden_problem = withdraw_addresses_as(&pool, &ana, 1, 1).await;
 
     assert_sent_to(&logged_out, "/entrar?destino=solucion-para-1");
     assert_sent_to(
@@ -770,12 +719,12 @@ async fn nothing_is_undone_logged_out_nor_where_the_problem_or_the_solution_is_n
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn what_a_member_said_stays_once_they_left_and_their_log_goes(pool: PgPool) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
-    say(&pool, &jose).await;
+    say_addresses_as(&pool, &jose, 1, 1).await;
 
-    send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
+    leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(stored(&pool).await, (2, 0));
-    let by_another = withdraw(&pool, &ana).await;
+    let by_another = withdraw_addresses_as(&pool, &ana, 1, 1).await;
     assert_sent_to(&by_another, &format!("{FIRST_PAGE}?error=desenlazar-ajena"));
 }
 

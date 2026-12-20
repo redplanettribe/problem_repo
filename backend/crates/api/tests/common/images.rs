@@ -6,7 +6,9 @@ use axum::body::Body;
 use axum::http::{Method, Request, header};
 use domain::images::application::ObjectStore;
 
-use super::{BOUNDARY, NODE_PEER, OnTheSite, Site, TestResponse, from_the_site, multipart_type};
+use super::{
+    BOUNDARY, LoggedIn, NODE_PEER, OnTheSite, Site, TestResponse, from_the_site, multipart_type,
+};
 
 /// A browser on the site sending a form that holds a picture to `uri`, with `body` as
 /// [`image_form`] or [`avatar_form`] writes it and `cookie` as its `Cookie` header, or none
@@ -30,6 +32,22 @@ pub fn uploading(uri: &str, body: impl Into<Body>, cookie: Option<&str>) -> Requ
         request = request.header(header::COOKIE, cookie);
     }
     request.body(body.into()).unwrap()
+}
+
+/// `member` adds an **Image** to the post at `post`, such as `/api/v1/problems/1`, with `body` as
+/// [`image_form`] writes it.
+pub async fn add_image_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    post: &str,
+    body: Vec<u8>,
+) -> TestResponse {
+    upload(on, &format!("{post}/images"), body, Some(&member.cookie)).await
+}
+
+/// `member` sets their **Avatar** on `/perfil`, with `body` as [`avatar_form`] writes it.
+pub async fn set_avatar_as(on: &impl OnTheSite, member: &LoggedIn, body: Vec<u8>) -> TestResponse {
+    upload(on, "/api/v1/me/avatar", body, Some(&member.cookie)).await
 }
 
 /// The key of every object `site`'s store holds, in order.

@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, logged_in_member, press, press_from_another_site, read,
-    until_a_statement_waits,
+    LoggedIn, assert_sent_to, edit_solution_as, logged_in_member, press, press_from_another_site,
+    read, until_a_statement_waits,
 };
 
 /// The page of the **Solution** each test edits, numbered 1, and its edit page.
@@ -44,11 +44,6 @@ async fn jose_and_his_solution(pool: &PgPool) -> LoggedIn {
     .await
     .unwrap();
     jose
-}
-
-/// `member` saves the edit form of the **Solution** numbered 1 with `body`.
-async fn edit(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    press(pool, "/api/v1/solutions/1/edit", body, Some(&member.cookie)).await
 }
 
 async fn run(pool: &PgPool, statement: &'static str) {
@@ -98,7 +93,7 @@ async fn the_poster_saves_and_the_read_shows_the_new_text_and_when_it_was_edited
     let jose = jose_and_his_solution(&pool).await;
     let before = the_solution(&pool, &jose).await;
 
-    let response = edit(&pool, &jose, REWRITTEN).await;
+    let response = edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
 
     assert_sent_to(&response, "/soluciones/1-plano-de-la-basura?aviso=editado");
     let after = the_solution(&pool, &jose).await;
@@ -123,7 +118,7 @@ async fn a_saved_edit_moves_the_sitemaps_entry_to_the_new_address_and_last_chang
     let jose = jose_and_his_solution(&pool).await;
     let before = in_the_sitemap(&pool).await;
 
-    edit(&pool, &jose, REWRITTEN).await;
+    edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
 
     let after = in_the_sitemap(&pool).await;
     assert_eq!(before["slug"], "mapa-de-la-basura");
@@ -153,7 +148,7 @@ async fn where_to_use_it_is_cleared_added_and_changed(pool: PgPool) {
     ] {
         let body = format!("name=Mapa+de+la+basura&description=As%C3%AD.{field}");
 
-        let response = edit(&pool, &jose, &body).await;
+        let response = edit_solution_as(&pool, &jose, 1, &body).await;
 
         assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
         assert_eq!(
@@ -171,7 +166,7 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
     let jose = jose_and_his_solution(&pool).await;
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &jose, AS_STORED).await;
+    let response = edit_solution_as(&pool, &jose, 1, AS_STORED).await;
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
     assert_eq!(stored(&pool).await, before);
@@ -185,9 +180,9 @@ async fn the_repository_is_the_same_after_any_edit_even_one_that_sends_another(p
     let forged = "&repository=https%3A%2F%2Fcodeberg.org%2Fminka-ec%2Fcortes-de-agua\
                   &host=codeberg.org&host_repository_id=7&path=otra%2Fcosa&licence=GPL-3.0-only";
 
-    let unchanged = edit(&pool, &jose, &format!("{AS_STORED}{forged}")).await;
+    let unchanged = edit_solution_as(&pool, &jose, 1, &format!("{AS_STORED}{forged}")).await;
     let untouched = stored(&pool).await;
-    let saved = edit(&pool, &jose, &format!("{REWRITTEN}{forged}")).await;
+    let saved = edit_solution_as(&pool, &jose, 1, &format!("{REWRITTEN}{forged}")).await;
 
     assert_sent_to(&unchanged, &format!("{PAGE}?aviso=editado"));
     assert_eq!(untouched, before);
@@ -225,7 +220,7 @@ async fn each_text_rule_refused_returns_to_the_edit_with_its_code_and_changes_no
         (used_at("localhost"), "uso-dominio"),
         (used_at(&long_address), "uso-largo"),
     ] {
-        let response = edit(&pool, &jose, &body).await;
+        let response = edit_solution_as(&pool, &jose, 1, &body).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
         assert_eq!(stored(&pool).await, before, "{code}");
@@ -255,7 +250,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
     .await;
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &jose, REWRITTEN).await;
+    let response = edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
 
     assert_sent_to(&response, "/privacidad/aceptar");
     assert_eq!(stored(&pool).await, before);
@@ -272,7 +267,7 @@ async fn a_blocked_member_is_sent_to_the_edit_page_whoever_posted_it_and_nothing
     let before = stored(&pool).await;
 
     for member in [&jose, &ana] {
-        let response = edit(&pool, member, REWRITTEN).await;
+        let response = edit_solution_as(&pool, member, 1, REWRITTEN).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
         assert_eq!(stored(&pool).await, before);
@@ -287,7 +282,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
 
     // A blank name too: that it is not hers answers first.
     for body in [REWRITTEN, "name="] {
-        let response = edit(&pool, &ana, body).await;
+        let response = edit_solution_as(&pool, &ana, 1, body).await;
 
         assert_sent_to(&response, "/soluciones/1");
         assert_eq!(stored(&pool).await, before);
@@ -317,7 +312,7 @@ async fn the_poster_of_a_hidden_solution_is_sent_to_its_page_and_nothing_changes
 
     // A blank name too: that it is Hidden answers first.
     for body in [REWRITTEN, "name="] {
-        let response = edit(&pool, &jose, body).await;
+        let response = edit_solution_as(&pool, &jose, 1, body).await;
 
         assert_sent_to(&response, &format!("{PAGE}?error=edicion-oculto"));
         assert_eq!(stored(&pool).await, before);
@@ -333,7 +328,7 @@ async fn a_solution_hidden_while_it_is_edited_stays_as_it_was(pool: PgPool) {
         .await
         .unwrap();
 
-    let (response, ()) = tokio::join!(edit(&pool, &jose, REWRITTEN), async {
+    let (response, ()) = tokio::join!(edit_solution_as(&pool, &jose, 1, REWRITTEN), async {
         until_a_statement_waits(&pool).await;
         hide.commit().await.unwrap();
     });
@@ -352,7 +347,7 @@ async fn of_two_edits_at_once_the_last_one_wins_whole(pool: PgPool) {
         .unwrap();
 
     // As it was before the first one: judged against what that one leaves, it is a change.
-    let (response, ()) = tokio::join!(edit(&pool, &jose, AS_STORED), async {
+    let (response, ()) = tokio::join!(edit_solution_as(&pool, &jose, 1, AS_STORED), async {
         until_a_statement_waits(&pool).await;
         first.commit().await.unwrap();
     });
@@ -371,8 +366,8 @@ async fn an_edit_counts_toward_no_cap(pool: PgPool) {
         "INSERT INTO problems (title, description) VALUES ('No pasa el bus', 'Desde mayo.')",
     )
     .await;
-    edit(&pool, &jose, REWRITTEN).await;
-    edit(&pool, &jose, AS_STORED).await;
+    edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
+    edit_solution_as(&pool, &jose, 1, AS_STORED).await;
 
     let repository = "repository=https%3A%2F%2Fcodeberg.org%2Fminka-ec%2Fcortes-de-agua";
     let form = format!("{repository}&name=Cortes&description=Avisa.");

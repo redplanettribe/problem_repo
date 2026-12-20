@@ -15,7 +15,9 @@ use domain::solutions::{RepositoryAddress, SolutionText};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{LoggedIn, percent_encoded, press, read, seeded_member, seeded_vecina, send};
+use common::{
+    LoggedIn, check_repository_as, percent_encoded, read, seeded_member, seeded_vecina, send,
+};
 
 /// The dev seed, run again below to show that it is idempotent.
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
@@ -76,8 +78,7 @@ fn numbers(page: &Value) -> Vec<i64> {
 /// Where `member` is sent on giving `repository` on the page of the **Problem** numbered 5.
 async fn propose_for_5(pool: &PgPool, member: &LoggedIn, repository: &str) -> String {
     let body = format!("repository={}", percent_encoded(repository));
-    let uri = "/api/v1/problems/5/solutions/check";
-    let response = press(pool, uri, body, Some(&member.cookie)).await;
+    let response = check_repository_as(pool, member, 5, &body).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{repository}");
     response.header(header::LOCATION).to_owned()
 }

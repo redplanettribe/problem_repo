@@ -22,8 +22,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, avatar_form, from_the_site,
-    logged_in_member, picture, read, send, stored_keys, upload, upload_in_pieces, uploading,
+    LoggedIn, NODE_PEER, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
+    from_the_site, leave_the_site_as, logged_in_member, picture, read, send, set_avatar_as,
+    stored_keys, upload, upload_in_pieces, uploading,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -38,7 +39,7 @@ const AVATAR: &str = "/api/v1/me/avatar";
 /// `member` sets the file `name` of `tests/pictures/` as their **Avatar**.
 async fn set(site: &Site, member: &LoggedIn, name: &str) -> TestResponse {
     let body = avatar_form("IMG_0001.jpg", &picture(name));
-    upload(site, AVATAR, body, Some(&member.cookie)).await
+    set_avatar_as(site, member, body).await
 }
 
 /// `member` presses "Quitar la foto".
@@ -397,7 +398,7 @@ async fn each_refused_file_lands_on_perfil_with_its_code_and_keeps_nothing(pool:
         (cut, "pesada"),
     ];
     for (body, code) in cases {
-        let response = upload(&site, AVATAR, body, Some(&ana.cookie)).await;
+        let response = set_avatar_as(&site, &ana, body).await;
 
         assert_sent_to(&response, &format!("/perfil?error={code}"));
     }
@@ -412,7 +413,7 @@ async fn a_form_with_no_file_is_a_bad_request(pool: PgPool) {
     let site = Site::new(&pool);
     let body = format!("--{b}--\r\n", b = common::BOUNDARY);
 
-    let response = upload(&site, AVATAR, body.into_bytes(), Some(&ana.cookie)).await;
+    let response = set_avatar_as(&site, &ana, body.into_bytes()).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
 }
@@ -529,11 +530,11 @@ async fn avatar_changes_fill_the_sites_cap_for_images_too(pool: PgPool) {
     let site = Site::new(&pool);
     set(&site, &ana, "small.webp").await;
 
-    let image = upload(
+    let image = add_image_as(
         &site,
-        "/api/v1/problems/1/images",
+        &ana,
+        "/api/v1/problems/1",
         common::image_form("", "foto.webp", &picture("small.webp")),
-        Some(&ana.cookie),
     )
     .await;
 
@@ -557,7 +558,7 @@ async fn after_a_member_leaves_their_avatars_address_is_a_404_and_the_store_hold
     let anas = avatar_key(&site, &ana).await;
     let betos = avatar_key(&site, &beto).await;
 
-    let left = send(&site, Method::POST, "/api/v1/me/leave", Some(&ana.cookie)).await;
+    let left = leave_the_site_as(&site, &ana).await;
 
     assert_sent_to(&left, "/?aviso=despedida");
     assert_eq!(fetch(&site, &anas).await.status, StatusCode::NOT_FOUND);
@@ -588,7 +589,7 @@ async fn the_changes_of_a_member_who_left_still_count_toward_the_sites_caps(pool
     let site = Site::new(&pool);
     set(&site, &ana, PNG).await;
 
-    send(&site, Method::POST, "/api/v1/me/leave", Some(&ana.cookie)).await;
+    leave_the_site_as(&site, &ana).await;
 
     let kept: (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(member_id) FROM picture_uploads WHERE kind = 'avatar'",

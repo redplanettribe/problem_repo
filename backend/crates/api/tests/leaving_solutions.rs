@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, assert_sent_to, logged_in_member, pending_login, press, read, said,
-    session_cookie_from, until_a_statement_waits,
+    LoggedIn, assert_sent_to, check_repository_as, logged_in_member, pending_login, press, read,
+    remove_problem_as, remove_solution_as, said, session_cookie_from, until_a_statement_waits,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -59,13 +59,7 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         )
         .await;
     }
-    press(
-        pool,
-        "/api/v1/problems/3/solutions/check",
-        PROPOSED,
-        Some(&ana.cookie),
-    )
-    .await;
+    check_repository_as(pool, &ana, 3, PROPOSED).await;
     for (member, path) in [
         (&ana, "problems/3/solutions/2/address"),
         (&jose, "problems/2/solutions/1/address"),
@@ -279,13 +273,7 @@ async fn removing_a_solution_takes_its_statements_in_the_order_of_their_key(pool
     let people = jose_said(&pool, [(1, 3), (1, 2), (1, 1)]).await;
 
     assert_takes_statements_in_order(&pool, async {
-        let removed = press(
-            &pool,
-            "/api/v1/solutions/1/remove",
-            "",
-            Some(&people.ana.cookie),
-        )
-        .await;
+        let removed = remove_solution_as(&pool, &people.ana, 1).await;
         assert_sent_to(&removed, "/?aviso=solucion-eliminada");
     })
     .await;
@@ -298,13 +286,7 @@ async fn removing_a_problem_takes_its_statements_in_the_order_of_their_key(pool:
     let people = jose_said(&pool, [(3, 1), (2, 1), (1, 1)]).await;
 
     assert_takes_statements_in_order(&pool, async {
-        let removed = press(
-            &pool,
-            "/api/v1/problems/1/remove",
-            "",
-            Some(&people.ana.cookie),
-        )
-        .await;
+        let removed = remove_problem_as(&pool, &people.ana, 1).await;
         assert_sent_to(&removed, "/?aviso=problema-eliminado");
     })
     .await;

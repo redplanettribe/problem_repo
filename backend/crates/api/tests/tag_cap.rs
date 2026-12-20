@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
-    press,
+    remove_problem_as,
 };
 
 /// A Problem's text and Category, which every form here adds its Tags to.
@@ -170,7 +170,7 @@ async fn a_tag_whose_problem_was_removed_still_counts_toward_the_day(pool: PgPoo
     let ana = logged_in_member(&pool, "Ana").await;
     log_created(&pool, &ana, 19, "1 hour").await;
     post_problem_as(&pool, &ana, &tagged(FILED, "nuevo")).await;
-    let removed = press(&pool, "/api/v1/problems/1/remove", "", Some(&ana.cookie)).await;
+    let removed = remove_problem_as(&pool, &ana, 1).await;
     assert_eq!(removed.status, StatusCode::SEE_OTHER);
     assert_eq!(count(&pool, "tags").await, 0);
     let_posts_age(&pool).await;

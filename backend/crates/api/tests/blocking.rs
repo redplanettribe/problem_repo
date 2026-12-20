@@ -15,14 +15,16 @@ use api::{
     MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
     unblock_by_username,
 };
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use domain::members::application::PostsHidden;
 use domain::members::{Block, MemberId};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
 use time::{Date, Month, OffsetDateTime};
 
-use common::{LoggedIn, Site, TestResponse, logged_in_member, press, press_from, read, send};
+use common::{
+    LoggedIn, Site, TestResponse, leave_the_site_as, logged_in_member, press, press_from, read,
+};
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
 /// runs.
@@ -410,7 +412,7 @@ async fn a_blocked_member_leaves_the_site(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     block(&pool, "jose", "spam", None).await.unwrap();
 
-    let left = send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
+    let left = leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(left.status, StatusCode::SEE_OTHER);
     let counts: (i64, i64) =

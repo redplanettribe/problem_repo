@@ -20,8 +20,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, Site, TestResponse, assert_sent_to, hide_the_first, image_form, logged_in_member,
-    picture, press, read, stored_keys, upload,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, hide_the_first, image_form,
+    logged_in_member, picture, press, read, remove_problem_as, stored_keys,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -71,13 +71,7 @@ async fn add(site: &Site, member: &LoggedIn) -> String {
 /// `member` sends a small picture to the **Problem** numbered 1 of `site`.
 async fn send_add(site: &Site, member: &LoggedIn) -> TestResponse {
     let body = image_form("", "foto.webp", &picture(WEBP));
-    upload(
-        site,
-        "/api/v1/problems/1/images",
-        body,
-        Some(&member.cookie),
-    )
-    .await
+    add_image_as(site, member, "/api/v1/problems/1", body).await
 }
 
 /// `cookie`'s Member, or nobody, presses "Sí, eliminar" on the **Image** keyed `key` of the
@@ -409,7 +403,7 @@ async fn two_problems_with_images(site: &Site) -> (LoggedIn, Vec<String>, String
     problem_posted_by(&site.pool, Some(&jose)).await;
     let anas = vec![add(site, &ana).await, add(site, &ana).await];
     let body = image_form("", "foto.webp", &picture(WEBP));
-    upload(site, "/api/v1/problems/2/images", body, Some(&jose.cookie)).await;
+    add_image_as(site, &jose, "/api/v1/problems/2", body).await;
     let joses = stored_keys(site)
         .await
         .into_iter()
@@ -442,7 +436,7 @@ async fn the_poster_removing_a_problem_erases_its_images_at_once(pool: PgPool) {
     let site = Site::new(&pool);
     let (ana, anas, joses) = two_problems_with_images(&site).await;
 
-    let response = press(&site, "/api/v1/problems/1/remove", "", Some(&ana.cookie)).await;
+    let response = remove_problem_as(&site, &ana, 1).await;
 
     assert_sent_to(&response, "/?aviso=problema-eliminado");
     assert_erased(&site, &anas, &joses).await;

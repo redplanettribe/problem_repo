@@ -14,7 +14,7 @@ use axum::http::{StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{Site, image_form, picture, read, seeded_vecina, stored_keys, upload};
+use common::{Site, add_image_as, image_form, picture, read, seeded_vecina, stored_keys};
 
 /// Seeds the sample pictures into `site`, as `just seed` does after `dev.sql`.
 async fn seed(site: &Site) -> SeededPictures {
@@ -383,13 +383,7 @@ async fn vecina_can_still_add_an_image_to_her_problem_with_one(pool: PgPool) {
         serde_json::json!({ "refusal": null, "wait": null })
     );
     let body = image_form("", "small.webp", &picture("small.webp"));
-    let response = upload(
-        &site,
-        "/api/v1/problems/4/images",
-        body,
-        Some(&vecina.cookie),
-    )
-    .await;
+    let response = add_image_as(&site, &vecina, "/api/v1/problems/4", body).await;
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert!(

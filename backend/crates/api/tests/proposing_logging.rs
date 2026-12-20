@@ -14,19 +14,13 @@ use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, logged_in_member, press, read};
+use common::{Buffer, LoggedIn, check_repository_as, logged_in_member, read};
 
 /// `member` gives the sample **Repository** at `path` on GitHub on the page of the **Problem**
 /// numbered 1, then opens the second step with it.
 async fn propose(pool: &PgPool, member: &LoggedIn, path: &str) {
     let address = format!("https%3A%2F%2Fgithub.com%2F{path}");
-    let checked = press(
-        pool,
-        "/api/v1/problems/1/solutions/check",
-        format!("repository={address}"),
-        Some(&member.cookie),
-    )
-    .await;
+    let checked = check_repository_as(pool, member, 1, &format!("repository={address}")).await;
     assert_eq!(checked.status, StatusCode::SEE_OTHER);
     let uri = format!("/api/v1/problems/1/solutions/proposal?repository={address}");
     let read = read(pool, &uri, Some(&member.cookie)).await;

@@ -9,11 +9,11 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use common::{LoggedIn, logged_in_member, press, press_from_another_site, read, send};
+use common::{LoggedIn, leave_the_site_as, logged_in_member, press, press_from_another_site, read};
 
 const ACCEPT: &str = "/api/v1/me/consent";
 const ME: &str = "/api/v1/me";
@@ -175,7 +175,7 @@ async fn accepting_from_another_site_is_refused(pool: PgPool) {
 async fn a_member_who_does_not_accept_can_still_leave_the_site(pool: PgPool) {
     let jose = member_with_an_older_consent(&pool, "José").await;
 
-    let response = send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
+    let response = leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(response.header(header::LOCATION), "/?aviso=despedida");
     let members: i64 = sqlx::query_scalar("SELECT count(*) FROM members")

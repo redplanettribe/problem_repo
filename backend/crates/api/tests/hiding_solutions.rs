@@ -16,8 +16,9 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, hide_the_first, logged_in_member, percent_encoded,
-    press, read,
+    LoggedIn, TestResponse, assert_sent_to, check_repository_as, edit_solution_as, hide_the_first,
+    logged_in_member, percent_encoded, post_solution_as, read, remove_solution_as,
+    say_addresses_as,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -73,27 +74,15 @@ async fn two_solutions(pool: &PgPool) -> People {
             "repository={}&name={name}&description=Muestra+el+camino.",
             percent_encoded(repository)
         );
-        press(
-            pool,
-            "/api/v1/problems/1/solutions/check",
-            form.clone(),
-            Some(&member.cookie),
-        )
-        .await;
-        let posted = press(
-            pool,
-            "/api/v1/problems/1/solutions",
-            form,
-            Some(&member.cookie),
-        )
-        .await;
+        check_repository_as(pool, member, 1, &form).await;
+        let posted = post_solution_as(pool, member, 1, &form).await;
         assert!(
             posted
                 .header(header::LOCATION)
                 .ends_with("?aviso=solucion-publicada")
         );
     }
-    let said = say(pool, &jose, 2).await;
+    let said = say_addresses_as(pool, &jose, 2, 1).await;
     assert!(
         said.header(header::LOCATION)
             .ends_with("?aviso=solucion-enlazada")
@@ -101,18 +90,11 @@ async fn two_solutions(pool: &PgPool) -> People {
     People { ana, jose, vecina }
 }
 
-/// `member` says that the **Solution** numbered 1 addresses the **Problem** numbered `problem`.
-async fn say(pool: &PgPool, member: &LoggedIn, problem: i64) -> TestResponse {
-    let uri = format!("/api/v1/problems/{problem}/solutions/1/address");
-    press(pool, &uri, "", Some(&member.cookie)).await
-}
-
 /// `member` takes the first step of proposing [`REPOSITORY`] for the **Problem** numbered
 /// `problem`.
 async fn check(pool: &PgPool, member: &LoggedIn, problem: i64) -> TestResponse {
-    let uri = format!("/api/v1/problems/{problem}/solutions/check");
     let body = format!("repository={}", percent_encoded(REPOSITORY));
-    press(pool, &uri, body, Some(&member.cookie)).await
+    check_repository_as(pool, member, problem, &body).await
 }
 
 /// What `backend solution hide --number <number> --reason <reason> [--note <note>]` runs.
@@ -342,21 +324,9 @@ async fn its_poster_is_refused_an_edit_and_removes_it(pool: PgPool) {
     let people = two_solutions(&pool).await;
     hide(&pool).await;
 
-    let edited = press(
-        &pool,
-        "/api/v1/solutions/1/edit",
-        "name=Otro&description=Otra",
-        Some(&people.jose.cookie),
-    )
-    .await;
+    let edited = edit_solution_as(&pool, &people.jose, 1, "name=Otro&description=Otra").await;
     let after_the_edit = read_by(&pool, "/api/v1/solutions/1", Some(&people.jose)).await;
-    let removed = press(
-        &pool,
-        "/api/v1/solutions/1/remove",
-        "",
-        Some(&people.jose.cookie),
-    )
-    .await;
+    let removed = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&edited, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(after_the_edit.body["name"], "Mapa de la basura");
@@ -450,7 +420,10 @@ async fn a_hidden_solutions_repository_is_not_available_and_nobody_says_it_addre
     for member in [&people.ana, &people.jose] {
         assert_sent_to(&check(&pool, member, 3).await, &not_available(third));
         assert_sent_to(&check(&pool, member, 1).await, &not_available(first));
-        assert_sent_to(&say(&pool, member, 3).await, &not_available(third));
+        assert_sent_to(
+            &say_addresses_as(&pool, member, 3, 1).await,
+            &not_available(third),
+        );
     }
 
     unhide(&pool, "1").await.unwrap();
@@ -472,7 +445,7 @@ async fn nobody_proposes_on_a_hidden_problem_not_even_its_poster(pool: PgPool) {
 
     for member in [&people.ana, &people.jose] {
         assert_sent_to(&check(&pool, member, 3).await, "/problemas/3");
-        assert_sent_to(&say(&pool, member, 3).await, "/problemas/3");
+        assert_sent_to(&say_addresses_as(&pool, member, 3, 1).await, "/problemas/3");
     }
 
     let checks: i64 = sqlx::query_scalar("SELECT count(*) FROM repository_checks")

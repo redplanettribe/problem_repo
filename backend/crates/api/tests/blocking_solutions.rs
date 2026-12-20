@@ -17,7 +17,10 @@ use serde_json::Value;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
-use common::{LoggedIn, assert_sent_to, logged_in_member, press, read, said};
+use common::{
+    LoggedIn, assert_sent_to, check_repository_as, logged_in_member, press, read,
+    remove_solution_as, said, withdraw_addresses_as,
+};
 
 /// The page of the **Problem** numbered 1.
 const PROBLEM_PAGE: &str = "/problemas/1-falta-alumbrado";
@@ -156,13 +159,7 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
 ) {
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
     // Checked before the block, so that only the block stands between them and posting.
-    let checked = press(
-        &pool,
-        "/api/v1/problems/1/solutions/check",
-        PROPOSED,
-        Some(&jose.cookie),
-    )
-    .await;
+    let checked = check_repository_as(&pool, &jose, 1, PROPOSED).await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
     assert_eq!(block_jose(&pool, false).await, Ok(None));
     let before = stored(&pool).await;
@@ -196,14 +193,8 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
     block_jose(&pool, false).await.unwrap();
 
-    let undone = press(
-        &pool,
-        "/api/v1/problems/2/solutions/1/withdraw",
-        "",
-        Some(&jose.cookie),
-    )
-    .await;
-    let removed = press(&pool, "/api/v1/solutions/2/remove", "", Some(&jose.cookie)).await;
+    let undone = withdraw_addresses_as(&pool, &jose, 2, 1).await;
+    let removed = remove_solution_as(&pool, &jose, 2).await;
 
     assert_sent_to(&undone, "/problemas/2-sin-agua?aviso=solucion-desenlazada");
     assert_eq!(listed(&pool, 2, None).await, Vec::<i64>::new());
@@ -211,8 +202,7 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     assert_eq!(listed(&pool, 1, None).await, [1, 3]);
 
     block_jose(&pool, true).await.unwrap();
-    let removed_while_hidden =
-        press(&pool, "/api/v1/solutions/3/remove", "", Some(&jose.cookie)).await;
+    let removed_while_hidden = remove_solution_as(&pool, &jose, 3).await;
 
     assert_sent_to(&removed_while_hidden, "/?aviso=solucion-eliminada");
     let [_, solutions] = hides(&pool).await;

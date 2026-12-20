@@ -13,7 +13,7 @@ use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member, press};
+use common::{Buffer, logged_in_member, remove_problem_as};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -39,9 +39,7 @@ async fn a_removal_is_logged_with_the_member_and_the_number_and_never_the_text(p
         writer.clone()
     }));
 
-    let status = press(&pool, "/api/v1/problems/1/remove", "", Some(&ana.cookie))
-        .await
-        .status;
+    let status = remove_problem_as(&pool, &ana, 1).await.status;
     drop(guard);
 
     assert_eq!(status, StatusCode::SEE_OTHER);

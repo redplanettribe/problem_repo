@@ -1,11 +1,10 @@
-//! **Problems**: posting and editing one as a **Member**, and hiding one as a maintainer.
+//! **Problems**: posting, editing, removing and voting on one as a **Member**, and hiding one as a
+//! maintainer.
 
 use api::{ProblemToHide, hide_problem_by_number};
-use axum::body::Body;
-use axum::http::{Method, header};
 use sqlx::PgPool;
 
-use super::{LoggedIn, NODE_PEER, Site, TestResponse, from_the_site};
+use super::{LoggedIn, OnTheSite, TestResponse, press};
 
 /// What `backend problem hide --number 1 --reason personal-data` runs.
 pub async fn hide_the_first(pool: &PgPool) {
@@ -15,27 +14,52 @@ pub async fn hide_the_first(pool: &PgPool) {
 
 /// `member`'s browser on the site posting the form at `/publicar` with `body`, as the browser
 /// writes it.
-pub async fn post_problem_as(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body.to_owned()))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
+pub async fn post_problem_as(on: &impl OnTheSite, member: &LoggedIn, body: &str) -> TestResponse {
+    press(on, "/api/v1/problems", body, Some(&member.cookie)).await
 }
 
 /// `member`'s browser on the site saving the edit form of the **Problem** numbered `number`
 /// with `body`, as the browser writes it.
 pub async fn edit_problem_as(
-    pool: &PgPool,
+    on: &impl OnTheSite,
     member: &LoggedIn,
     number: i64,
     body: &str,
 ) -> TestResponse {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/edit"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body.to_owned()))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
+    let uri = format!("/api/v1/problems/{number}/edit");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// `member` presses "Sí, eliminar" on the **Problem** numbered `number`.
+pub async fn remove_problem_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+) -> TestResponse {
+    let uri = format!("/api/v1/problems/{number}/remove");
+    press(on, &uri, "", Some(&member.cookie)).await
+}
+
+/// `member` presses the **Vote** pill of the **Problem** numbered `number`, with `body` as the
+/// form writes it, such as `desde=lista` from the list or nothing from its page.
+pub async fn vote_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/problems/{number}/vote");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// `member` presses the pill again to withdraw their **Vote** on the **Problem** numbered
+/// `number`, with `body` as [`vote_as`] takes it.
+pub async fn withdraw_vote_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/problems/{number}/vote/withdraw");
+    press(on, &uri, body, Some(&member.cookie)).await
 }

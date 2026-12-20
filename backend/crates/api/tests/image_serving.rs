@@ -14,8 +14,8 @@ use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
-    logged_in_member, picture, read, send, upload,
+    LoggedIn, NODE_PEER, Site, TestResponse, add_image_as, from_the_site, hide_the_first,
+    image_form, leave_the_site_as, logged_in_member, picture, read,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -34,7 +34,7 @@ async fn ana_and_her_image(site: &Site) -> (LoggedIn, String) {
     .await
     .unwrap();
     let body = image_form("", "foto.jpg", &picture("sideways-with-gps.jpg"));
-    let response = upload(site, "/api/v1/problems/1/images", body, Some(&ana.cookie)).await;
+    let response = add_image_as(site, &ana, "/api/v1/problems/1", body).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     let key: String = sqlx::query_scalar("SELECT key FROM problem_images")
         .fetch_one(&site.pool)
@@ -292,7 +292,7 @@ async fn an_image_still_answers_200_after_its_poster_leaves_the_site(pool: PgPoo
     let site = Site::new(&pool);
     let (ana, key) = ana_and_her_image(&site).await;
 
-    let left = send(&pool, Method::POST, "/api/v1/me/leave", Some(&ana.cookie)).await;
+    let left = leave_the_site_as(&pool, &ana).await;
     assert_eq!(left.status, StatusCode::SEE_OTHER);
 
     for size in SIZES {

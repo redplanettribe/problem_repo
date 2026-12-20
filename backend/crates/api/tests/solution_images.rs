@@ -24,8 +24,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, Site, TestResponse, assert_sent_to, image_form, logged_in_member, percent_encoded,
-    picture, press, read, send, stored_keys, upload,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, check_repository_as, image_form,
+    logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -77,12 +77,8 @@ async fn joses_solution(pool: &PgPool) -> People {
         "repository={}&name=Mapa+de+la+basura&description=Muestra+el+camino.",
         percent_encoded(MAP)
     );
-    for uri in [
-        "/api/v1/problems/1/solutions/check",
-        "/api/v1/problems/1/solutions",
-    ] {
-        press(pool, uri, form.clone(), Some(&jose.cookie)).await;
-    }
+    check_repository_as(pool, &jose, 1, &form).await;
+    post_solution_as(pool, &jose, 1, &form).await;
     sqlx::query(
         "UPDATE solutions SET created_at = created_at - interval '1 hour',
                               updated_at = updated_at - interval '1 hour'",
@@ -108,24 +104,22 @@ async fn add_to(
 
 /// `member` adds [`JPEG`], with no description, to the **Solution** numbered 1.
 async fn add(site: &Site, member: &LoggedIn) -> TestResponse {
-    add_to(
+    add_image_as(
         site,
+        member,
         "/api/v1/solutions/1",
-        Some(&member.cookie),
-        "",
-        &picture(JPEG),
+        image_form("", "captura.jpg", &picture(JPEG)),
     )
     .await
 }
 
 /// `member` adds [`JPEG`] to their **Problem** numbered 2.
 async fn add_to_the_problem(site: &Site, member: &LoggedIn) -> TestResponse {
-    add_to(
+    add_image_as(
         site,
+        member,
         "/api/v1/problems/2",
-        Some(&member.cookie),
-        "",
-        &picture(JPEG),
+        image_form("", "captura.jpg", &picture(JPEG)),
     )
     .await
 }
@@ -239,12 +233,15 @@ async fn a_description_is_kept_as_one_line_and_the_images_are_listed_in_upload_o
     let site = Site::new(&pool);
     images_already_there(&pool, 1).await;
 
-    let added = add_to(
+    let added = add_image_as(
         &site,
+        &jose,
         "/api/v1/solutions/1",
-        Some(&jose.cookie),
-        "  El mapa\r\n  con las rutas ",
-        &picture(JPEG),
+        image_form(
+            "  El mapa\r\n  con las rutas ",
+            "captura.jpg",
+            &picture(JPEG),
+        ),
     )
     .await;
 
@@ -312,20 +309,18 @@ async fn the_number_of_a_problem_names_no_solution(pool: PgPool) {
     let site = Site::new(&pool);
 
     // José posted the Problem numbered 2, and no Solution has that number.
-    let refused = add_to(
+    let refused = add_image_as(
         &site,
+        &jose,
         "/api/v1/solutions/2",
-        Some(&jose.cookie),
-        "",
-        &picture(JPEG),
+        image_form("", "captura.jpg", &picture(JPEG)),
     )
     .await;
-    let not_a_number = add_to(
+    let not_a_number = add_image_as(
         &site,
+        &jose,
         "/api/v1/solutions/01",
-        Some(&jose.cookie),
-        "",
-        &picture(JPEG),
+        image_form("", "captura.jpg", &picture(JPEG)),
     )
     .await;
 
@@ -341,20 +336,18 @@ async fn a_refused_file_a_blocked_poster_and_an_older_consent_are_answered_as_fo
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
 
-    let unreadable = add_to(
+    let unreadable = add_image_as(
         &site,
+        &jose,
         "/api/v1/solutions/1",
-        Some(&jose.cookie),
-        "",
-        b"not a picture",
+        image_form("", "captura.jpg", b"not a picture"),
     )
     .await;
-    let long = add_to(
+    let long = add_image_as(
         &site,
+        &jose,
         "/api/v1/solutions/1",
-        Some(&jose.cookie),
-        &"a".repeat(201),
-        &picture(JPEG),
+        image_form(&"a".repeat(201), "captura.jpg", &picture(JPEG)),
     )
     .await;
     let block = MemberToBlock::read("José", "spam", None).unwrap();

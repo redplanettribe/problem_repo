@@ -15,7 +15,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, Site, TestResponse, assert_sent_to, hide_the_first, image_form,
+    LoggedIn, Site, TestResponse, add_image_as, assert_sent_to, hide_the_first, image_form,
     image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
     stored_keys, until_a_statement_waits, upload, upload_in_pieces, uploading,
 };
@@ -57,7 +57,7 @@ const IMAGES: &str = "/api/v1/problems/1/images";
 /// `member` adds `file`, described as `description`, to the **Problem** numbered 1 of `site`.
 async fn add(site: &Site, member: &LoggedIn, description: &str, file: &[u8]) -> TestResponse {
     let body = image_form(description, "foto.jpg", file);
-    upload(site, IMAGES, body, Some(&member.cookie)).await
+    add_image_as(site, member, "/api/v1/problems/1", body).await
 }
 
 /// The **Problem** numbered 1 as `cookie`'s Member, or nobody, reads it.
@@ -758,7 +758,7 @@ async fn a_body_that_ends_in_the_middle_of_the_file_is_sent_back_as_too_heavy(po
     let mut cut = image_form_up_to_the_file("La esquina", "foto.jpg");
     cut.extend_from_slice(&file[..file.len() / 2]);
 
-    let response = upload(&site, IMAGES, cut, Some(&ana.cookie)).await;
+    let response = add_image_as(&site, &ana, "/api/v1/problems/1", cut).await;
 
     assert_sent_to(&response, &format!("{FORM_PAGE}?error=pesada"));
     assert_nothing_kept(&site).await;
@@ -814,7 +814,7 @@ async fn a_form_with_no_file_is_a_bad_request(pool: PgPool) {
         b = common::BOUNDARY
     );
 
-    let response = upload(&site, IMAGES, body.into_bytes(), Some(&ana.cookie)).await;
+    let response = add_image_as(&site, &ana, "/api/v1/problems/1", body.into_bytes()).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_nothing_kept(&site).await;

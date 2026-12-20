@@ -496,8 +496,8 @@ async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_postin
     posted_across_the_site(&pool, 59, "30 minutes").await;
     let site = Site::new(&pool);
 
-    let sixtieth = press(&site, POST, STREETLIGHTS, Some(&jose.cookie)).await;
-    let sixty_first = press(&site, POST, &problem_number_of(1), Some(&ana.cookie)).await;
+    let sixtieth = post_problem_as(&site, &jose, STREETLIGHTS).await;
+    let sixty_first = post_problem_as(&site, &ana, &problem_number_of(1)).await;
 
     assert_sent_to(
         &sixtieth,
@@ -515,7 +515,7 @@ async fn the_sites_daily_cap_closes_posting_until_the_oldest_problem_leaves_the_
     posted_across_the_site(&pool, 200, "3 hours").await;
     let site = Site::new(&pool);
 
-    let response = press(&site, POST, STREETLIGHTS, Some(&jose.cookie)).await;
+    let response = post_problem_as(&site, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/publicar?error=limite-sitio&horas=21");
     assert_eq!(problem_count(&pool).await, 200);
@@ -529,7 +529,7 @@ async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) 
     let site = Site::new(&pool);
     site.emails.refuse_emails_to_operator();
 
-    let sixtieth = press(&site, POST, STREETLIGHTS, Some(&jose.cookie)).await;
+    let sixtieth = post_problem_as(&site, &jose, STREETLIGHTS).await;
 
     assert_sent_to(
         &sixtieth,

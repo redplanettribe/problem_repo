@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, log_in, logged_in_member, pending_login,
-    post_problem_as, press, read, send,
+    LoggedIn, NODE_PEER, Site, TestResponse, leave_the_site_as, log_in, logged_in_member,
+    pending_login, post_problem_as, press, read, remove_problem_as, send,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -67,11 +67,6 @@ async fn member_with_a_row_in_every_table(pool: &PgPool, username: &str) -> Logg
     member
 }
 
-/// "Sí, dejar el sitio", pressed in the browser whose cookies are `cookie`.
-async fn leave(pool: &PgPool, cookie: &str) -> TestResponse {
-    send(pool, Method::POST, LEAVE, Some(cookie)).await
-}
-
 /// Whoever holds the **Pending login** `cookie` asks to be the **Member** `username`, with
 /// both boxes ticked.
 async fn pick(pool: &PgPool, cookie: &str, username: &str) -> TestResponse {
@@ -85,7 +80,7 @@ async fn leaving_removes_every_row_that_names_the_member_or_their_address(pool: 
     // members, logins, sessions, login_attempts, sent_login_codes, retired, departures
     assert_eq!(rows(&pool).await, [1, 1, 2, 2, 2, 0, 0]);
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(rows(&pool).await, [0, 0, 0, 0, 0, 1, 1]);
 }
@@ -120,7 +115,7 @@ async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(po
     let second = a_problem_posted_by(&pool, &jose).await;
     let beas = a_problem_posted_by(&pool, &bea).await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let mut expected = vec![
         (first, None),
@@ -202,7 +197,7 @@ async fn a_member_who_voted_leaves_and_no_vote_names_them(pool: PgPool) {
     let bea = logged_in_member(&pool, "bea").await;
     let problems = votes_by_both(&pool, &jose, &bea).await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
 }
@@ -236,8 +231,7 @@ async fn a_release_that_predates_votes_can_still_erase_a_member_who_voted(pool: 
 
 /// `member` removes the **Problem** numbered `number`, which they posted.
 async fn removes(pool: &PgPool, member: &LoggedIn, number: i64) {
-    let uri = format!("/api/v1/problems/{number}/remove");
-    let response = press(pool, &uri, "", Some(&member.cookie)).await;
+    let response = remove_problem_as(pool, member, number).await;
     assert_eq!(
         response.header(header::LOCATION),
         "/?aviso=problema-eliminado"
@@ -267,7 +261,7 @@ async fn removals_by_both(pool: &PgPool) -> (LoggedIn, LoggedIn) {
 async fn a_member_with_a_removal_record_leaves_and_no_record_names_them(pool: PgPool) {
     let (jose, bea) = removals_by_both(&pool).await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let bea_id = bea.member.id().as_uuid();
     assert_eq!(removal_posters(&pool).await, [(1, None), (2, Some(bea_id))]);
@@ -303,7 +297,7 @@ async fn a_problem_reads_as_posted_by_nobody_once_its_member_leaves(pool: PgPool
     let before = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(before.body["postedBy"]["username"], "José");
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let read = read(&pool, "/api/v1/problems/1", None).await;
     let listed = common::read(&pool, "/api/v1/problems", None).await;
@@ -324,7 +318,7 @@ async fn a_problem_keeps_its_categories_and_tags_once_its_member_leaves(pool: Pg
     )
     .await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let read = read(&pool, "/api/v1/problems/1", None).await;
     let listed = common::read(&pool, "/api/v1/problems", None).await;
@@ -354,7 +348,7 @@ async fn a_member_who_created_tags_leaves_and_the_log_holds_no_row_of_theirs(poo
     )
     .await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let members: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM tag_creations")
         .fetch_all(&pool)
@@ -367,7 +361,7 @@ async fn a_member_who_created_tags_leaves_and_the_log_holds_no_row_of_theirs(poo
 async fn leaving_retires_the_folded_username_and_records_the_departure(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let retired: Vec<String> = sqlx::query_scalar("SELECT username_folded FROM retired_usernames")
         .fetch_all(&pool)
@@ -388,7 +382,7 @@ async fn leaving_ends_the_session_on_every_device(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     let phone = log_in(&pool, &jose.member).await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     let here = read(&pool, ME, Some(&jose.cookie)).await;
     let on_the_phone = read(&pool, ME, Some(&phone)).await;
@@ -400,7 +394,7 @@ async fn leaving_ends_the_session_on_every_device(pool: PgPool) {
 async fn a_member_who_left_lands_on_the_home_page_with_both_cookies_cleared(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 
-    let response = leave(&pool, &jose.cookie).await;
+    let response = leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(response.header(header::LOCATION), "/?aviso=despedida");
@@ -418,7 +412,7 @@ async fn leaving_touches_nothing_of_another_member(pool: PgPool) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
     let bea = member_with_a_row_in_every_table(&pool, "bea").await;
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(rows(&pool).await, [1, 1, 2, 2, 2, 1, 1]);
     let me = read(&pool, ME, Some(&bea.cookie)).await;
@@ -436,7 +430,7 @@ async fn leaving_touches_nothing_of_another_member(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_address_of_a_member_who_left_can_become_a_new_member(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let back = pending_login(&pool, &jose.email).await;
 
     let response = pick(&pool, &back, "pepe").await;
@@ -456,7 +450,7 @@ async fn the_address_of_a_member_who_left_can_become_a_new_member(pool: PgPool) 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_person_who_comes_back_cannot_pick_their_old_username(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let back = pending_login(&pool, &jose.email).await;
 
     let as_typed = pick(&pool, &back, "Jos%C3%A9").await;
@@ -476,7 +470,7 @@ async fn a_person_who_comes_back_cannot_pick_their_old_username(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn nobody_else_can_take_the_username_of_a_member_who_left(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let carla = pending_login(&pool, "carla@example.test").await;
 
     let response = pick(&pool, &carla, "jose").await;
@@ -561,7 +555,7 @@ async fn the_operators_command_leaves_the_database_as_the_button_does(pool: PgPo
     assert_eq!(kept_of(&pool, &pena).await, (4, 5, false, 0));
     assert_eq!(kept_of(&pool, &pena).await, kept_of(&pool, &jose).await);
 
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let left = api::leave_by_username(
         &pool,
         &common::empty_store(),
@@ -695,7 +689,7 @@ async fn the_cleanup_deletes_a_departure_after_5_years_and_not_sooner(pool: PgPo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
@@ -789,7 +783,7 @@ async fn reapplying_the_saved_departures_to_a_restored_backup_leaves_the_databas
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
     member_with_a_row_in_every_table(&pool, "bea").await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let after_the_leave = state(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -814,7 +808,7 @@ async fn reapplying_a_leave_to_a_restored_backup_leaves_the_problems_posted_by_n
     let joses = a_problem_posted_by(&pool, &jose).await;
     a_problem_posted_by(&pool, &bea).await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let after_the_leave = posters(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -838,7 +832,7 @@ async fn reapplying_a_leave_to_a_restored_backup_clears_the_member_from_the_reco
 ) {
     let (jose, _) = removals_by_both(&pool).await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let after_the_leave = removal_posters(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -861,7 +855,7 @@ async fn reapplying_a_leave_to_a_restored_backup_deletes_the_members_votes_again
     let bea = logged_in_member(&pool, "bea").await;
     let problems = votes_by_both(&pool, &jose, &bea).await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
     assert_eq!(votes(&pool).await.len(), 4);
@@ -912,7 +906,7 @@ async fn reapplying_a_leave_to_a_restored_backup_clears_the_member_from_solution
     a_solution_posted_by(&pool, &jose, problem).await;
     a_solution_posted_by(&pool, &bea, problem).await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let after_the_leave = state(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -952,7 +946,7 @@ async fn a_member_whose_rows_come_back_beside_their_departure_is_erased_with_no_
 ) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let after_the_leave = back_up(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     for table in &TABLES[..5] {
@@ -975,7 +969,7 @@ async fn reapplying_the_leave_of_a_blocked_member_lists_their_login_as_the_leave
         .await
         .unwrap();
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let after_the_leave = state(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -994,7 +988,7 @@ async fn reapplying_the_leaves_twice_changes_nothing_more(pool: PgPool) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
     member_with_a_row_in_every_table(&pool, "bea").await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
     api::reapply_leaves(&pool, &common::block_list_key(), &saved)
@@ -1014,7 +1008,7 @@ async fn reapplying_the_leaves_twice_changes_nothing_more(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn reapplying_the_leaves_touches_no_leave_the_backup_already_holds(pool: PgPool) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let backup = back_up(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -1032,7 +1026,7 @@ async fn the_departure_of_a_member_who_joined_after_the_backup_is_recorded_again
     member_with_a_row_in_every_table(&pool, "bea").await;
     let backup = back_up(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let departures_after_the_leave = rows_of(&pool, "departures", "to_jsonb(t) - 'id'").await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
@@ -1054,7 +1048,7 @@ async fn the_departure_of_a_member_who_joined_after_the_backup_is_recorded_again
 async fn a_departures_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
     let backup = back_up(&pool).await;
-    leave(&pool, &jose.cookie).await;
+    leave_the_site_as(&pool, &jose).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
     let no_time = format!("{saved}\n{}\n", jose.member.id());

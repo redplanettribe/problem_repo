@@ -14,7 +14,7 @@ use axum::http::StatusCode;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{Buffer, Site, avatar_form, logged_in_member, picture, upload};
+use common::{Buffer, Site, avatar_form, logged_in_member, picture, set_avatar_as};
 
 /// A file name that names a person, as a phone's may.
 const FILE_NAME: &str = "IMG_ana-maria-perez-en-su-casa.jpg";
@@ -35,7 +35,7 @@ async fn an_avatar_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_n
     let mut statuses = Vec::new();
     for file in ["small.webp", "not-a-picture.jpg"] {
         let body = avatar_form(FILE_NAME, &picture(file));
-        let response = upload(&site, "/api/v1/me/avatar", body, Some(&ana.cookie)).await;
+        let response = set_avatar_as(&site, &ana, body).await;
         statuses.push(response.status);
     }
     drop(guard);

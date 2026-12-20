@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, hide_the_first, logged_in_member, post_problem_as,
-    press, press_from_another_site, read,
+    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
+    press, press_from_another_site, read, vote_as,
 };
 
 /// The title of the **Problem** each test edits, numbered 1.
@@ -72,11 +72,6 @@ async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
     ana
 }
 
-/// `member` saves the edit form of the **Problem** numbered 1 with `body`.
-async fn edit(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    press(pool, "/api/v1/problems/1/edit", body, Some(&member.cookie)).await
-}
-
 /// The **Problem** numbered 1 as stored: its texts, edit date and both timestamps.
 async fn stored(pool: &PgPool) -> Value {
     sqlx::query_scalar(
@@ -129,9 +124,10 @@ async fn the_poster_saves_and_is_sent_to_the_address_of_the_new_title_with_the_n
 ) {
     let ana = ana_and_her_problem(&pool).await;
 
-    let response = edit(
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         "title=++Baches+en+la+calle%09Larga+&description=Hay+baches.%0D%0A%0D%0A%0D%0AGrandes.&place=+Quito+&category=salud",
     )
     .await;
@@ -149,15 +145,9 @@ async fn the_poster_saves_and_is_sent_to_the_address_of_the_new_title_with_the_n
 async fn a_problem_with_votes_is_edited_and_keeps_them(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    press(
-        &pool,
-        "/api/v1/problems/1/vote",
-        "desde=",
-        Some(&jose.cookie),
-    )
-    .await;
+    vote_as(&pool, &jose, 1, "desde=").await;
 
-    let response = edit(&pool, &ana, RETITLED).await;
+    let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert_sent_to(&response, RETITLED_SAVED);
     assert_eq!(the_problem(&pool, &ana).await["votes"], 1);
@@ -171,7 +161,7 @@ async fn a_saved_edit_sets_the_edit_date_and_moves_the_last_change_and_the_sitem
     let before = stored(&pool).await;
     let sitemap_before = sitemap_change(&pool).await;
 
-    edit(&pool, &ana, RETITLED).await;
+    edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
     let after = stored(&pool).await;
@@ -214,9 +204,10 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
     let before = stored(&pool).await;
     let sitemap_before = sitemap_change(&pool).await;
 
-    let response = edit(
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         "title=+Falta++alumbrado+en+el+parque+&description=Desde+marzo+no+hay+luz.%0D%0A&place=Parque+de+Chillogallo&category=salud&tags=+",
     )
     .await;
@@ -231,10 +222,11 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
 async fn the_last_save_wins(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    edit(&pool, &ana, RETITLED).await;
-    let response = edit(
+    edit_problem_as(&pool, &ana, 1, RETITLED).await;
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         "title=Sin+luz+en+el+parque&description=Desde+abril.&category=salud",
     )
     .await;
@@ -258,9 +250,10 @@ async fn filed(pool: &PgPool, member: &LoggedIn) -> (Value, Value) {
 async fn an_edit_that_changes_only_the_categories_is_saved_and_marked_edited(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    let response = edit(
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         &format!("{AS_STORED}&category=educacion&category=movilidad"),
     )
     .await;
@@ -281,9 +274,10 @@ async fn an_edit_that_changes_only_the_categories_is_saved_and_marked_edited(poo
 async fn an_edit_that_changes_only_the_tags_is_saved_and_marked_edited(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    let response = edit(
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         &format!("{AS_STORED}&category=salud&tags=Parque%2C+Alumbrado+P%C3%BAblico"),
     )
     .await;
@@ -297,9 +291,10 @@ async fn an_edit_that_changes_only_the_tags_is_saved_and_marked_edited(pool: PgP
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_same_categories_and_tags_in_another_order_or_spelling_write_nothing(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    edit(
+    edit_problem_as(
         &pool,
         &ana,
+        1,
         &format!("{AS_STORED}&category=salud&category=educacion&tags=parque%2C+alumbrado"),
     )
     .await;
@@ -313,9 +308,10 @@ async fn the_same_categories_and_tags_in_another_order_or_spelling_write_nothing
     .unwrap();
     let before = stored(&pool).await;
 
-    let response = edit(
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         &format!("{AS_STORED}&category=educacion&category=salud&tags=ALUMBRADO%2CP%C3%A1rque"),
     )
     .await;
@@ -352,7 +348,7 @@ async fn each_refusal_of_posting_lands_on_the_edit_page_with_its_code_and_stores
         ),
     ];
     for (fields, code) in cases {
-        let response = edit(&pool, &ana, &format!("{AS_STORED}{fields}")).await;
+        let response = edit_problem_as(&pool, &ana, 1, &format!("{AS_STORED}{fields}")).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
         assert_eq!(stored(&pool).await, before, "{code}");
@@ -379,10 +375,11 @@ async fn a_problem_from_before_categories_reads_with_none_and_its_edit_waits_for
     let before = stored(&pool).await;
 
     assert_eq!(filed(&pool, &ana).await, (json!([]), json!([])));
-    let unchanged_text = edit(&pool, &ana, AS_STORED).await;
-    let retitled = edit(
+    let unchanged_text = edit_problem_as(&pool, &ana, 1, AS_STORED).await;
+    let retitled = edit_problem_as(
         &pool,
         &ana,
+        1,
         "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.",
     )
     .await;
@@ -391,7 +388,7 @@ async fn a_problem_from_before_categories_reads_with_none_and_its_edit_waits_for
     assert_sent_to(&retitled, &format!("{EDIT_PAGE}?error=categoria"));
     assert_eq!(stored(&pool).await, before);
 
-    let ticked = edit(&pool, &ana, &format!("{AS_STORED}&category=comunidad")).await;
+    let ticked = edit_problem_as(&pool, &ana, 1, &format!("{AS_STORED}&category=comunidad")).await;
 
     assert_sent_to(&ticked, &format!("{PAGE}?aviso=editado"));
     assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
@@ -413,7 +410,10 @@ async fn two_edits_at_once_leave_the_problem_as_one_of_them_within_the_limits(po
          &tags=siete%2Cocho%2Cnueve%2Cdiez%2Conce%2Cdoce"
     );
 
-    let (one, other) = tokio::join!(edit(&pool, &ana, &first), edit(&pool, &ana, &second));
+    let (one, other) = tokio::join!(
+        edit_problem_as(&pool, &ana, 1, &first),
+        edit_problem_as(&pool, &ana, 1, &second)
+    );
 
     assert_eq!(one.status, StatusCode::SEE_OTHER);
     assert_eq!(other.status, StatusCode::SEE_OTHER);
@@ -470,7 +470,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
         .unwrap();
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &ana, RETITLED).await;
+    let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert_sent_to(&response, "/privacidad/aceptar");
     assert_eq!(stored(&pool).await, before);
@@ -491,7 +491,7 @@ async fn a_blocked_member_is_sent_to_the_edit_page_named_as_stored_and_nothing_c
     block(&pool, "ana").await;
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &ana, RETITLED).await;
+    let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
     assert_eq!(stored(&pool).await, before);
@@ -504,7 +504,7 @@ async fn a_blocked_member_editing_a_problem_that_is_not_theirs_hears_about_the_b
     block(&pool, "José").await;
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &jose, RETITLED).await;
+    let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;
 
     // The block is checked before the Problem is looked for, so the edit page names it.
     assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
@@ -538,7 +538,7 @@ async fn each_broken_rule_sends_the_member_to_the_edit_page_with_the_posting_for
         ("description=Algo.".to_owned(), "titulo"),
     ];
     for (body, code) in cases {
-        let response = edit(&pool, &ana, &body).await;
+        let response = edit_problem_as(&pool, &ana, 1, &body).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
         assert_eq!(stored(&pool).await, before, "{code}");
@@ -554,9 +554,10 @@ async fn an_edit_making_the_problem_another_the_member_posted_names_that_one_and
     let before = stored(&pool).await;
 
     // The Place differs, and is not compared.
-    let response = edit(
+    let response = edit_problem_as(
         &pool,
         &ana,
+        1,
         "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&place=Quito&category=salud",
     )
     .await;
@@ -571,7 +572,7 @@ async fn the_same_text_another_member_posted_is_no_duplicate(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     problem_titled(&pool, Some(&jose), "Baches en la calle Larga").await;
 
-    let response = edit(&pool, &ana, RETITLED).await;
+    let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert_sent_to(&response, RETITLED_SAVED);
 }
@@ -583,7 +584,7 @@ async fn the_poster_of_a_hidden_problem_is_sent_to_its_page_and_nothing_changes(
     let before = stored(&pool).await;
 
     // A blank title too: that it is Hidden answers first.
-    let response = edit(&pool, &ana, "title=&description=Algo.").await;
+    let response = edit_problem_as(&pool, &ana, 1, "title=&description=Algo.").await;
 
     assert_sent_to(&response, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(stored(&pool).await, before);
@@ -597,7 +598,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
     let jose = logged_in_member(&pool, "José").await;
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &jose, RETITLED).await;
+    let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;
 
     assert_sent_to(&response, "/problemas/1");
     assert_eq!(stored(&pool).await, before);
@@ -609,7 +610,7 @@ async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     let before = stored(&pool).await;
 
-    let response = edit(&pool, &jose, RETITLED).await;
+    let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;
 
     assert_sent_to(&response, "/problemas/1");
     assert_eq!(stored(&pool).await, before);
@@ -619,13 +620,7 @@ async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
 async fn a_number_no_problem_has_sends_the_member_to_the_bare_address(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
 
-    let response = press(
-        &pool,
-        "/api/v1/problems/2/edit",
-        RETITLED,
-        Some(&ana.cookie),
-    )
-    .await;
+    let response = edit_problem_as(&pool, &ana, 2, RETITLED).await;
 
     assert_sent_to(&response, "/problemas/2");
 }
@@ -669,13 +664,7 @@ async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alo
     let jose = logged_in_member(&pool, "José").await;
     let before = stored(&pool).await;
 
-    let voted = press(
-        &pool,
-        "/api/v1/problems/1/vote",
-        "desde=",
-        Some(&jose.cookie),
-    )
-    .await;
+    let voted = vote_as(&pool, &jose, 1, "desde=").await;
     assert_eq!(voted.status, StatusCode::SEE_OTHER);
     let after_the_vote = stored(&pool).await;
     hide_the_first(&pool).await;
@@ -690,10 +679,11 @@ async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_edit_counts_toward_no_posting_cap(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    edit(&pool, &ana, RETITLED).await;
-    edit(
+    edit_problem_as(&pool, &ana, 1, RETITLED).await;
+    edit_problem_as(
         &pool,
         &ana,
+        1,
         "title=Sin+luz&description=Desde+abril.&category=salud",
     )
     .await;
