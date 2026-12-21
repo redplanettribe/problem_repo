@@ -884,7 +884,7 @@ ON CONFLICT DO NOTHING;
 --   voted, so every page that shows a Solution is seen showing one with no Category.
 -- - 4 is under three, two of which the Problem it addresses is not under.
 -- - 15 has those of the Problem 26, posted with it.
--- - 1 is under "Economía y empleo", which no other Solution is, though nobody sees its Problem.
+-- - 1 is under "Economía y empleo", which no other Solution is, though only vecina sees its Problem.
 -- - None is under "Otro".
 -- As for a Problem, only a sample this file added that is filed under nothing yet.
 INSERT INTO solution_categories (solution_id, category_slug)
@@ -936,7 +936,7 @@ ON CONFLICT DO NOTHING;
 
 -- Tags from the one pool, so that each case shows:
 -- - `mapas`, `sin conexión` and `datos abiertos` are carried by Solutions alone, and `fotos` by the
---   Hidden 6 alone, so nobody sees it on any post.
+--   Hidden 6 alone, so nobody but its poster, vecina, may see it on a post.
 -- - `buses`, `turnos`, `accesibilidad` and others are carried by a Problem and a Solution, and
 --   `alumbrado público` by the two posted together, 15 and the Problem 26.
 -- - 2 carries six, the most a post may, and many carry none.

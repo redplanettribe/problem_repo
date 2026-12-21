@@ -594,7 +594,7 @@ async fn some_sample_tags_are_a_solutions_alone_and_some_are_shared_with_a_probl
         ("mapas", vec![14, 4, 2], false),
         ("sin conexion", vec![8, 1], false),
         ("datos abiertos", vec![3, 2], false),
-        // The Hidden Solution's alone, so nobody sees it on anything.
+        // The Hidden Solution's alone.
         ("fotos", vec![6], false),
         ("buses", vec![3, 2], true),
         ("turnos", vec![13, 5], true),
