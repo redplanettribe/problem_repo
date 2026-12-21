@@ -104,7 +104,10 @@ mod tests {
             tags: "",
         };
         let operator = InMemoryOperator::default();
-        block_on(post_problem(members, problems, &operator, request, at)).unwrap();
+        block_on(post_problem(
+            members, problems, problems, &operator, request, at,
+        ))
+        .unwrap();
     }
 
     fn state_of_ana(

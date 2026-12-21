@@ -1,24 +1,21 @@
-use super::ports::ProblemRepository;
+use super::ports::TagRepository;
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
 /// A maintainer refuses `tag` (spec #311, "Refusing, allowing and merging"; ADR 0026), so a
 /// slur or a person's name comes down everywhere at once and stays down: it is taken off every
-/// **Problem**, **Hidden** ones included, its row is deleted, and from then on a post or an
-/// edit that holds it, in any spelling, is refused. It works on a word no Problem carries yet.
-/// Answers how many Problems carried it.
+/// post, **Hidden** ones included, its row is deleted, and from then on a post or an
+/// edit that holds it, in any spelling, is refused. It works on a word no post carries yet.
+/// Answers how many posts carried it.
 ///
-/// No Problem's edit mark moves, since its poster did not edit; the searched words of each
-/// Problem it was on are rewritten in the same step, so search no longer finds it by the Tag.
+/// No post's edit mark moves, since its poster did not edit; the searched words of each
+/// post it was on are rewritten in the same step, so search no longer finds it by the Tag.
 ///
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed; nothing changed.
-pub async fn refuse_tag<P: ProblemRepository>(
-    problems: &P,
-    tag: &Tag,
-) -> Result<u64, RepositoryError> {
-    problems.refuse_tag(tag).await
+pub async fn refuse_tag<T: TagRepository>(tags: &T, tag: &Tag) -> Result<u64, RepositoryError> {
+    tags.refuse(tag).await
 }
 
 #[cfg(test)]

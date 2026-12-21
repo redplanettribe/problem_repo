@@ -31,7 +31,7 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, and `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`; and, from its `application`, `CountedPosts`.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `CountedPosts` and `TagRepository`, the port of the one pool of **Tags**.
 The Solutions feature takes those from the two surfaces and nothing behind them, as Images already takes the caps, and Members the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
 Images is the fourth: a **Member** adding an **Image** to a **Problem** or a **Solution** they posted, through one use case for both kinds, and deleting one, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
@@ -175,9 +175,9 @@ crates/domain/src/
   problems/                the Problems feature
     mod.rs                 re-exports Problem, ProblemText, ProblemError, and what every kind of
                            post shares, PostKind, PostId, Hiding, REPEAT_WINDOW and what
-                           posting_cap.rs and removal.rs hold, which other features take from
-                           here; and what tag.rs, tag_rulings.rs, category_choice.rs and
-                           new_tag_cap.rs hold
+                           posting_cap.rs, removal.rs, tag.rs, tag_rulings.rs,
+                           category_choice.rs and new_tag_cap.rs hold, which other features
+                           take from here
     problem.rs             the Problem entity, ProblemText, the cleaned title, description and
                            Place that posting and editing both build under the same rules
                            (ProblemError), and their unit tests
@@ -193,7 +193,7 @@ crates/domain/src/
                            Remover, the poster or a maintainer with a reason; ListedRemoval, a
                            line of the list of removals the Operator saves before a restore;
                            and their unit tests
-    tag.rs                 Tag, a word or short phrase cleaned, held to its shape and equal
+    tag.rs                 of a post of either kind: Tag, a word or short phrase cleaned, held to its shape and equal
                            to another that folds alike (ADR 0013, ADR 0026); Tags, the field
                            split on commas, repeats merged, MAX_TAGS at most (TagError); and
                            their unit tests
@@ -201,8 +201,9 @@ crates/domain/src/
                            merged into another, which judges the Tags a form typed: a refused
                            one refuses it, a merged one is followed to its target before the
                            six are counted; and its unit tests
-    category_choice.rs     CategoryChoice, one to MAX_CATEGORIES slugs of the list or "Otro"
-                           (OTHER_CATEGORY) alone (CategoryError), and its unit tests
+    category_choice.rs     CategoryChoice, the Categories a post of either kind is filed under:
+                           one to MAX_CATEGORIES slugs of the list or "Otro" (OTHER_CATEGORY)
+                           alone (CategoryError), and its unit tests
     hiding.rs              Hiding: what a maintainer records when making a post of either kind
                            Hidden, when, one of the four reasons of a Report and a note
                            for maintainers
@@ -238,13 +239,14 @@ crates/domain/src/
                            none, in one step that locks it, and answers Editing (Edited,
                            Unchanged, Refused, Duplicate, TagCapReached, Hidden, NoProblem or
                            NoMember); forget_posters_before, which the cleanup clears the
-                           records' posters with; forget_tag_creations_before and
-                           delete_tags_no_problem_carries, the cleanup's steps for Tags;
-                           tag_rulings, refuse_tag, allow_tag and merge_tag, what maintainers
-                           decided about Tags and the commands that decide it, each rewriting
-                           the searched words of the Problems it touched; remove_again and
+                           records' posters with; remove_again and
                            keep_numbers_taken_through, which apply a removal again after a
-                           restore and keep its number taken; and VoteRepository, where Votes
+                           restore and keep its number taken; TagRepository, the pool of Tags
+                           of every kind of post: rulings, refuse, allow and merge, what
+                           maintainers decided about Tags and the commands that decide it, a
+                           refusal and a merge rewriting the searched words of the posts they
+                           touched, and forget_creations_before and delete_unused, the
+                           cleanup's steps for Tags; and VoteRepository, where Votes
                            are kept: cast and withdraw act only on a Problem anyone can see and
                            answer Voting (Done with the VotedProblem, NoProblem or NoMember),
                            and remove_every_vote_of deletes a Member's on every Problem
@@ -275,14 +277,14 @@ crates/domain/src/
                            unit tests
       clean_up_tags.rs     clean_up_tags: the hourly cleanup's steps for Tags, which prune the
                            log of Tags created of rows older than a day and delete every Tag no
-                           Problem carries; and its unit tests
+                           post carries; and its unit tests
       judged_tags.rs       judged_tags: the Tags field of a post or an edit, judged for shape
-                           and then against the TagRulings the repository answers
-      refuse_tag.rs        refuse_tag: a maintainer takes a Tag off every Problem and refuses
+                           and then against the TagRulings the TagRepository answers
+      refuse_tag.rs        refuse_tag: a maintainer takes a Tag off every post and refuses
                            it from then on; and its unit tests
       allow_tag.rs         allow_tag: a maintainer forgets a refusal; and its unit tests
       merge_tag.rs         merge_tag: a maintainer puts one Tag in another's place on every
-                           Problem and remembers it, unless the target is refused
+                           post and remembers it, unless the target is refused
                            (MergeTagError); and its unit tests
       reapply_removals.rs  reapply_removals: after a backup restore, keeps every listed number
                            taken, then removes again each listed Problem the database holds;
@@ -300,7 +302,7 @@ crates/domain/src/
       remove_votes.rs      remove_votes: a maintainer removes every Vote of a Blocked Member,
                            refused (RemoveVotesError::MayWrite) while may_write lets them, and
                            answers how many; and its unit tests
-      fakes.rs             the handwritten in-memory fake of both ports, and the Members and
+      fakes.rs             the handwritten in-memory fake of the three ports, and the Members and
                            the Problem the tests of a Vote share, compiled for tests only
   members/                 the Members feature
     mod.rs                 re-exports the entities and value objects below
@@ -867,7 +869,7 @@ crates/api/src/
                            post is one transaction that locks the Member's row, looks for the
                            same Problem posted before and inserts it, its Categories and its
                            Tags, creating a Tag nobody has used, and writes its searched words
-                           (classify) from them; the form's read takes the
+                           (classify of storage.rs) from them; the form's read takes the
                            same counts without a lock; the caps count the records of Removed
                            Problems with the rows; a removal deletes the row, its Votes, its
                            Reports, the statements that Solutions address it, its Images'
@@ -876,10 +878,14 @@ crates/api/src/
                            inserts the record in one transaction; an edit locks the row it
                            overwrites, replaces its Categories and Tags, writes its searched
                            words again and deletes a Tag it took off the last Problem that
-                           carried it; a maintainer's refusal or merge of a Tag locks the
+                           carried it
+      tag_repository.rs    PgTagRepository, the sqlx implementation of TagRepository: a
+                           maintainer's refusal or merge of a Tag locks the
                            Problems that carry it before the Tag, as an edit does, and writes
                            their searched words again; the targets of the merges remembered
                            are folded in Rust, since SQL never folds a Tag
+      storage.rs           what the feature's adapters share: classify(), which writes a
+                           Problem's searched words, delete_unused_tags() and failed()
       removal_records.rs   the records of Removed posts of either kind, which the Solutions feature
                            writes through too: removed_by(), store_removal(),
                            forget_posters_before(); removed() and removals_since(), which read
@@ -1517,7 +1523,7 @@ frontend/
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
 | A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and a **Public page's** reads list a **Member's** **Hidden** **Problems** and **Solutions** only to them, and the list and the read of one **Problem** say whether they hold a **Vote** on it; never a cookie or a session |
-| A type or a rule every kind of post shares, such as a hide or a posting cap | `crates/domain/src/problems/`, taking a `PostKind` where the kinds differ, re-exported from its `mod.rs` |
+| A type or a rule every kind of post shares, such as a hide, a posting cap or the **Tags** | `crates/domain/src/problems/`, taking a `PostKind` where the kinds differ, re-exported from its `mod.rs` |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |
 | A piece of an adapter that several features' adapters use, such as signing a request to AWS | `crates/api/src/<piece>.rs`, as `sigv4.rs`, under the same rules as a feature's `infrastructure` |
@@ -1783,7 +1789,7 @@ A **Problem**'s public number ([ADR 0018](docs/adr/0018-a-posts-address-is-a-num
 A **Member's** next write from a form, such as a **Solution**, copies posting a **Problem**, as casting a **Vote** did, in `crates/domain/src/problems/` and `crates/api/src/problems/`:
 
 1. **The entity**: `Problem::new` (`problem.rs`) cleans what was typed and answers a `ProblemError` for each rule it breaks.
-2. **The use case**: `post_problem` (`application/post_problem.rs`) runs the checks in order, and the first that fails answers: the **Member's** consent is to the **Privacy notice** in force, `may_write` lets them, the entity's rules hold, the **Categories** ticked are a `CategoryChoice` of those the port's `category_slugs` lists and the **Tags** typed are `Tags` (ADR 0026), then one call to the port's `post` does the rest.
+2. **The use case**: `post_problem` (`application/post_problem.rs`) runs the checks in order, and the first that fails answers: the **Member's** consent is to the **Privacy notice** in force, `may_write` lets them, the entity's rules hold, the **Categories** ticked are a `CategoryChoice` of those the port's `category_slugs` lists and the **Tags** typed are `Tags` (ADR 0026) judged against what `TagRepository`, the port of the pool, answers of them, then one call to the port's `post` does the rest.
 3. **The port**: `ProblemRepository::post`, the one transaction described above, which answers what became of the post by name (`Posting`).
 4. **The handler**: `post_problem` in `http/routes.rs` takes an `Option<CurrentMember>`, so a logged-out browser is answered before the body is read; it issues the id, reads the clock, builds `members::PgMemberRepository` beside `PgProblemRepository`, and calls the use case.
 5. **The answer**: `http/posting_outcome.rs` turns each outcome but a failed repository into a `303`: a success to the **Problem's** address with `?aviso=publicado`; a consent to an older **Privacy notice** to the re-consent page, and nobody logged in to the login page, remembering the form; and every other refusal to `/publicar` with an outcome code and, where it helps, the wait, the number of the **Problem** already posted or the first **Tag** out of shape, never anything else the **Member** typed.

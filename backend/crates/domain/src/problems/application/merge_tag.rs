@@ -1,11 +1,11 @@
-use super::ports::ProblemRepository;
+use super::ports::TagRepository;
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
 /// Why a **Tag** was not merged. Nothing changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum MergeTagError {
-    /// The **Tag** to merge into is refused: a merge would put it back on **Problems**.
+    /// The **Tag** to merge into is refused: a merge would put it back on posts.
     #[error("the Tag to merge into is refused")]
     TargetRefused,
     /// Storage failed.
@@ -14,9 +14,9 @@ pub enum MergeTagError {
 }
 
 /// A maintainer merges `from` into `into` (spec #311, "Refusing, allowing and merging"; ADR
-/// 0026), so "basuras" and "basura" become one: every **Problem** that carries `from`, a
+/// 0026), so "basuras" and "basura" become one: every post that carries `from`, a
 /// **Hidden** one included, carries `into` in its place, once, and `from's` row is deleted.
-/// Answers how many Problems carried `from`.
+/// Answers how many posts carried `from`.
 ///
 /// The merge is remembered, so the next poster does not undo it: a **Member** who types `from`
 /// later gets `into`, silently and free of the cap on new Tags, and so does one who types a
@@ -27,23 +27,23 @@ pub enum MergeTagError {
 /// maintainer fixes the spelling a **Tag** displays with, `from` and `into` folding alike. It
 /// must have a **Tag's** shape, which [`Tag`] holds, and may not be refused.
 ///
-/// No Problem's edit mark moves, since its poster did not edit; the searched words of each
-/// Problem touched are rewritten in the same step.
+/// No post's edit mark moves, since its poster did not edit; the searched words of each
+/// post touched are rewritten in the same step.
 ///
 /// # Errors
 ///
 /// [`MergeTagError::TargetRefused`] when `into` is refused, or [`RepositoryError`] when storage
 /// failed; nothing changed.
-pub async fn merge_tag<P: ProblemRepository>(
-    problems: &P,
+pub async fn merge_tag<T: TagRepository>(
+    tags: &T,
     from: &Tag,
     into: &Tag,
 ) -> Result<u64, MergeTagError> {
-    let rulings = problems.tag_rulings(std::slice::from_ref(into)).await?;
+    let rulings = tags.rulings(std::slice::from_ref(into)).await?;
     if rulings.refuses(into) {
         return Err(MergeTagError::TargetRefused);
     }
-    Ok(problems.merge_tag(from, into).await?)
+    Ok(tags.merge(from, into).await?)
 }
 
 #[cfg(test)]

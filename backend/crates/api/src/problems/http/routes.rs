@@ -33,8 +33,8 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
-    self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgVoteRepository,
-    ProblemSearchReadModel,
+    self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgTagRepository,
+    PgVoteRepository, ProblemSearchReadModel,
 };
 use crate::solutions;
 
@@ -647,9 +647,17 @@ async fn post_problem(
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let posted =
-        application::post_problem(&members, &problems, &state.email_sender, request, now).await;
+    let posted = application::post_problem(
+        &members,
+        &problems,
+        &tag_pool,
+        &state.email_sender,
+        request,
+        now,
+    )
+    .await;
     answer(posted, member.id())
 }
 
@@ -815,8 +823,9 @@ async fn edit_problem(
     };
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let problems = PgProblemRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
-    let edited = application::edit_problem(&members, &problems, request, now).await;
+    let edited = application::edit_problem(&members, &problems, &tag_pool, request, now).await;
     let member_id = member.id();
     match edited {
         Ok(ProblemEdited::Saved(problem)) => {

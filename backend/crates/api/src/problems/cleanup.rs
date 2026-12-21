@@ -2,7 +2,7 @@ use domain::problems::application::{clean_up_tags, forget_old_posters};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
-use super::infrastructure::PgProblemRepository;
+use super::infrastructure::{PgProblemRepository, PgTagRepository};
 use crate::cleanup::CleanUpError;
 
 /// The **Problems'** part of the hourly cleanup, as of now. The records of **Removed**
@@ -20,7 +20,7 @@ pub async fn clean_up(pool: &PgPool) -> Result<(), CleanUpError> {
     let problems = PgProblemRepository::new(pool);
     let now = OffsetDateTime::now_utc();
     let posters = forget_old_posters(&problems, now).await;
-    let tags = clean_up_tags(&problems, now).await;
+    let tags = clean_up_tags(&PgTagRepository::new(pool), now).await;
     if let Ok(deleted @ 1..) = tags {
         tracing::info!(deleted, "the cleanup deleted Tags no Problem carries");
     }

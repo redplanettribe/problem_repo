@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::judged_tags::judged_tags;
-use super::ports::{Posting, ProblemRepository};
+use super::ports::{Posting, ProblemRepository, TagRepository};
 use crate::members::Member;
 use crate::members::application::{
     MemberRepository, OperatorEmail, OperatorEmailSender, RepositoryError, may_write,
@@ -116,9 +116,15 @@ pub enum PostProblemError {
 ///
 /// [`PostProblemError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
-pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: OperatorEmailSender>(
+pub async fn post_problem<
+    M: MemberRepository,
+    P: ProblemRepository,
+    T: TagRepository,
+    O: OperatorEmailSender,
+>(
     members: &M,
     problems: &P,
+    tag_pool: &T,
     operator: &O,
     request: PostingRequest<'_>,
     now: OffsetDateTime,
@@ -139,7 +145,7 @@ pub async fn post_problem<M: MemberRepository, P: ProblemRepository, O: Operator
     )?;
     let known = problems.category_slugs().await?;
     let categories = CategoryChoice::new(request.categories, &known)?;
-    let tags = judged_tags(problems, request.tags).await??;
+    let tags = judged_tags(tag_pool, request.tags).await??;
     let posted = |number| PostedProblem {
         number,
         title: problem.title().to_owned(),
@@ -260,7 +266,9 @@ mod tests {
         request: PostingRequest<'_>,
         now: OffsetDateTime,
     ) -> Result<ProblemPosted, PostProblemError> {
-        block_on(post_problem(members, problems, operator, request, now))
+        block_on(post_problem(
+            members, problems, problems, operator, request, now,
+        ))
     }
 
     fn stored(number: i64, title: &str) -> ProblemPosted {

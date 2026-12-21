@@ -4,6 +4,8 @@ use domain::problems::application::{VoteRepository, VotedProblem, Voting};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
+use super::storage::failed;
+
 /// The **Votes** in Postgres. Each write is one statement. A **Member's** cast and withdraw
 /// find the **Problem** among those anyone can see, as `visible_problems!` decides for the
 /// reads, so a **Hidden** one is no **Problem** here, even to the **Member** it is
@@ -117,12 +119,4 @@ fn broke(constraint: &str, error: &sqlx::Error) -> bool {
     error
         .as_database_error()
         .is_some_and(|error| error.constraint() == Some(constraint))
-}
-
-/// Logs why storage failed, since the use case is told only that it did.
-fn failed(action: &'static str) -> impl FnOnce(sqlx::Error) -> RepositoryError {
-    move |error| {
-        tracing::error!(%error, "cannot {action}");
-        RepositoryError
-    }
 }

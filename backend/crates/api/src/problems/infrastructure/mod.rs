@@ -9,12 +9,15 @@ mod problem_repository;
 mod queries;
 mod read_models;
 mod removal_records;
+mod storage;
+mod tag_repository;
 mod vote_repository;
 
 pub use problem_repository::PgProblemRepository;
 pub use removal_records::{
     forget_posters_before, removals_since, removed, removed_by, store_removal, stored_hiding,
 };
+pub use tag_repository::PgTagRepository;
 pub use vote_repository::PgVoteRepository;
 
 pub use queries::{

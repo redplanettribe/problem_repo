@@ -237,48 +237,6 @@ pub trait ProblemRepository {
         new_tags: &NewTagCap,
     ) -> Result<Editing, RepositoryError>;
 
-    /// What maintainers decided about each of `typed`, and about each **Tag** one of them was
-    /// merged into: whether it is refused, and the Tag it stands for. Read outside a post or an
-    /// edit, as the list of **Categories** is.
-    async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError>;
-
-    /// Takes `tag` off every **Problem** that carries it, a **Hidden** one included, deletes
-    /// its row, records its folded form as refused and rewrites the searched words of each
-    /// Problem it was on, in one step, and answers how many Problems it was on. A word no
-    /// Problem carries is refused all the same. No Problem's edit mark moves: its poster did not
-    /// edit.
-    async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError>;
-
-    /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
-    /// the **Tag** back on no **Problem**.
-    async fn allow_tag(&self, tag: &Tag) -> Result<bool, RepositoryError>;
-
-    /// Puts `into` in the place of `from` on every **Problem** that carries `from`, a **Hidden**
-    /// one included, once on one that carried both, and answers how many Problems carried
-    /// `from`, in one step that also rewrites the searched words of every Problem that carries
-    /// `into` after it. No Problem's edit mark moves.
-    ///
-    /// `into` is created with the display form given when a Problem carries `from` and it has no
-    /// row, since a Tag no Problem carries has none; an existing one takes that display form, which
-    /// is how a maintainer fixes the spelling of a **Tag**: `from` and `into` may fold alike.
-    /// `from's` row, when they do not, is deleted.
-    ///
-    /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
-    /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
-    async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError>;
-
-    /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
-    /// which no cap counts any more.
-    async fn forget_tag_creations_before(
-        &self,
-        before: OffsetDateTime,
-    ) -> Result<(), RepositoryError>;
-
-    /// Deletes every **Tag** no **Problem** carries, a **Hidden** one counted, and answers how
-    /// many: what a post's, an edit's or a removal's own step did not delete, as after a
-    /// release rolled back to, or removals reapplied after a restore.
-    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError>;
-
     /// Clears the poster on the record of every **Removed** **Problem** posted before
     /// `posted_before`. The records themselves stay: each
     /// keeps its number taken (ADR 0018) and is what the **Operator** shows of a removal.
@@ -299,6 +257,53 @@ pub trait ProblemRepository {
     /// one even when the database was restored from a backup that never held them (ADR 0018).
     /// Numbers already handed out past it are left as they are.
     async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
+}
+
+/// Where the **Tags** themselves are kept: one pool for every kind of post (ADR 0027), with what
+/// maintainers decided about them and the log of those created. Putting Tags on a post, and
+/// taking them off, belongs to the repository of that kind of post.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait TagRepository {
+    /// What maintainers decided about each of `typed`, and about each **Tag** one of them was
+    /// merged into: whether it is refused, and the Tag it stands for. Read outside a post or an
+    /// edit, as the list of **Categories** is.
+    async fn rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError>;
+
+    /// Takes `tag` off every post that carries it, a **Hidden** one included, deletes its row,
+    /// records its folded form as refused and rewrites the searched words of each post it was
+    /// on, in one step, and answers how many posts it was on. A word no post carries is refused
+    /// all the same. No post's edit mark moves: its poster did not edit.
+    async fn refuse(&self, tag: &Tag) -> Result<u64, RepositoryError>;
+
+    /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
+    /// the **Tag** back on no post.
+    async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError>;
+
+    /// Puts `into` in the place of `from` on every post that carries `from`, a **Hidden** one
+    /// included, once on one that carried both, and answers how many posts carried `from`, in
+    /// one step that also rewrites the searched words of every post that carries `into` after
+    /// it. No post's edit mark moves.
+    ///
+    /// `into` is created with the display form given when a post carries `from` and it has no
+    /// row, since a Tag no post carries has none; an existing one takes that display form, which
+    /// is how a maintainer fixes the spelling of a **Tag**: `from` and `into` may fold alike.
+    /// `from's` row, when they do not, is deleted.
+    ///
+    /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
+    /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
+    async fn merge(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError>;
+
+    /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
+    /// which no cap counts any more.
+    async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError>;
+
+    /// Deletes every **Tag** no post carries, a **Hidden** one counted, and answers how many:
+    /// what a post's, an edit's or a removal's own step did not delete, as after a release
+    /// rolled back to, or removals reapplied after a restore.
+    async fn delete_unused(&self) -> Result<u64, RepositoryError>;
 }
 
 /// The **Problem** a **Vote** was cast on or withdrawn from.

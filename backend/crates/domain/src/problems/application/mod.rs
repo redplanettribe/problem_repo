@@ -33,7 +33,7 @@ pub use hide_problem::{HideProblemError, hide_problem};
 pub use merge_tag::{MergeTagError, merge_tag};
 pub use ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, Removing, Revision, TagRepository, VoteRepository, VotedProblem, Voting,
 };
 pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, post_problem,

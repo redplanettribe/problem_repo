@@ -53,7 +53,15 @@ mod tests {
             tags: "",
         };
         let operator = InMemoryOperator::default();
-        block_on(post_problem(&site(), problems, &operator, request, at)).unwrap();
+        block_on(post_problem(
+            &site(),
+            problems,
+            problems,
+            &operator,
+            request,
+            at,
+        ))
+        .unwrap();
     }
 
     /// Ana's two **Problems**, posted at [`NOW`] and two minutes later, both removed by her

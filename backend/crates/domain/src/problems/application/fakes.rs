@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::hide_problem::hide_problem;
 use super::ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, Removing, Revision, TagRepository, VoteRepository, VotedProblem, Voting,
 };
 use super::post_problem::{PostProblemError, PostingRequest, ProblemPosted, post_problem};
 use super::vote_request::VoteRequest;
@@ -583,110 +583,6 @@ impl ProblemRepository for InMemoryProblems {
         Ok(Editing::Edited)
     }
 
-    async fn tag_rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError> {
-        self.check()?;
-        let merged: Vec<(String, Tag)> = typed
-            .iter()
-            .filter_map(|tag| {
-                let display = self.merged_tags.borrow().get(tag.folded()).cloned()?;
-                Some((tag.folded().to_owned(), Tag::new(&display).unwrap()))
-            })
-            .collect();
-        let named: BTreeSet<&str> = typed
-            .iter()
-            .chain(merged.iter().map(|(_, target)| target))
-            .map(Tag::folded)
-            .collect();
-        let refused: Vec<String> = self
-            .refused_tags
-            .borrow()
-            .iter()
-            .filter(|folded| named.contains(folded.as_str()))
-            .cloned()
-            .collect();
-        Ok(TagRulings::new(refused, merged))
-    }
-
-    async fn refuse_tag(&self, tag: &Tag) -> Result<u64, RepositoryError> {
-        self.check()?;
-        let mut touched = 0;
-        for post in self.posts.borrow_mut().iter_mut() {
-            let before = post.tags.len();
-            post.tags.retain(|display| !displays_as(display, tag));
-            touched += u64::from(post.tags.len() != before);
-        }
-        self.tags.borrow_mut().remove(tag.folded());
-        self.refused_tags
-            .borrow_mut()
-            .insert(tag.folded().to_owned());
-        Ok(touched)
-    }
-
-    async fn allow_tag(&self, tag: &Tag) -> Result<bool, RepositoryError> {
-        self.check()?;
-        Ok(self.refused_tags.borrow_mut().remove(tag.folded()))
-    }
-
-    async fn merge_tag(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError> {
-        self.check()?;
-        let mut touched = 0;
-        for post in self.posts.borrow_mut().iter_mut() {
-            if let Some(first) = post
-                .tags
-                .iter()
-                .position(|display| displays_as(display, from))
-            {
-                touched += 1;
-                post.tags[first] = into.display().to_owned();
-                let mut seen = false;
-                post.tags.retain(|display| {
-                    let repeat = seen && displays_as(display, into);
-                    seen |= displays_as(display, into);
-                    !repeat
-                });
-            }
-            for display in post
-                .tags
-                .iter_mut()
-                .filter(|display| displays_as(display, into))
-            {
-                into.display().clone_into(display);
-            }
-        }
-        let mut tags = self.tags.borrow_mut();
-        if touched > 0 {
-            tags.insert(into.folded().to_owned());
-        }
-        let mut merged = self.merged_tags.borrow_mut();
-        merged.remove(into.folded());
-        for target in merged.values_mut() {
-            if displays_as(target, from) || displays_as(target, into) {
-                into.display().clone_into(target);
-            }
-        }
-        if from != into {
-            tags.remove(from.folded());
-            merged.insert(from.folded().to_owned(), into.display().to_owned());
-        }
-        Ok(touched)
-    }
-
-    async fn forget_tag_creations_before(
-        &self,
-        before: OffsetDateTime,
-    ) -> Result<(), RepositoryError> {
-        self.check()?;
-        drop_where(&mut self.tag_creations.borrow_mut(), |(_, at)| {
-            *at <= before
-        });
-        Ok(())
-    }
-
-    async fn delete_tags_no_problem_carries(&self) -> Result<u64, RepositoryError> {
-        self.check()?;
-        Ok(self.drop_unused_tags(None))
-    }
-
     async fn forget_posters_before(
         &self,
         posted_before: OffsetDateTime,
@@ -736,6 +632,109 @@ impl ProblemRepository for InMemoryProblems {
         let taken = self.numbers_taken_through.get().max(number);
         self.numbers_taken_through.set(taken);
         Ok(())
+    }
+}
+
+impl TagRepository for InMemoryProblems {
+    async fn rulings(&self, typed: &[Tag]) -> Result<TagRulings, RepositoryError> {
+        self.check()?;
+        let merged: Vec<(String, Tag)> = typed
+            .iter()
+            .filter_map(|tag| {
+                let display = self.merged_tags.borrow().get(tag.folded()).cloned()?;
+                Some((tag.folded().to_owned(), Tag::new(&display).unwrap()))
+            })
+            .collect();
+        let named: BTreeSet<&str> = typed
+            .iter()
+            .chain(merged.iter().map(|(_, target)| target))
+            .map(Tag::folded)
+            .collect();
+        let refused: Vec<String> = self
+            .refused_tags
+            .borrow()
+            .iter()
+            .filter(|folded| named.contains(folded.as_str()))
+            .cloned()
+            .collect();
+        Ok(TagRulings::new(refused, merged))
+    }
+
+    async fn refuse(&self, tag: &Tag) -> Result<u64, RepositoryError> {
+        self.check()?;
+        let mut touched = 0;
+        for post in self.posts.borrow_mut().iter_mut() {
+            let before = post.tags.len();
+            post.tags.retain(|display| !displays_as(display, tag));
+            touched += u64::from(post.tags.len() != before);
+        }
+        self.tags.borrow_mut().remove(tag.folded());
+        self.refused_tags
+            .borrow_mut()
+            .insert(tag.folded().to_owned());
+        Ok(touched)
+    }
+
+    async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError> {
+        self.check()?;
+        Ok(self.refused_tags.borrow_mut().remove(tag.folded()))
+    }
+
+    async fn merge(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError> {
+        self.check()?;
+        let mut touched = 0;
+        for post in self.posts.borrow_mut().iter_mut() {
+            if let Some(first) = post
+                .tags
+                .iter()
+                .position(|display| displays_as(display, from))
+            {
+                touched += 1;
+                post.tags[first] = into.display().to_owned();
+                let mut seen = false;
+                post.tags.retain(|display| {
+                    let repeat = seen && displays_as(display, into);
+                    seen |= displays_as(display, into);
+                    !repeat
+                });
+            }
+            for display in post
+                .tags
+                .iter_mut()
+                .filter(|display| displays_as(display, into))
+            {
+                into.display().clone_into(display);
+            }
+        }
+        let mut tags = self.tags.borrow_mut();
+        if touched > 0 {
+            tags.insert(into.folded().to_owned());
+        }
+        let mut merged = self.merged_tags.borrow_mut();
+        merged.remove(into.folded());
+        for target in merged.values_mut() {
+            if displays_as(target, from) || displays_as(target, into) {
+                into.display().clone_into(target);
+            }
+        }
+        if from != into {
+            tags.remove(from.folded());
+            merged.insert(from.folded().to_owned(), into.display().to_owned());
+        }
+        Ok(touched)
+    }
+
+    async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
+        self.check()?;
+        drop_where(&mut self.tag_creations.borrow_mut(), |(_, at)| {
+            *at <= before
+        });
+        Ok(())
+    }
+
+    async fn delete_unused(&self) -> Result<u64, RepositoryError> {
+        self.check()?;
+        Ok(self.drop_unused_tags(None))
     }
 }
 
@@ -848,7 +847,15 @@ pub fn betos_problem() -> InMemoryProblems {
         tags: "",
     };
     let operator = InMemoryOperator::default();
-    block_on(post_problem(&site(), &problems, &operator, posting, NOW)).unwrap();
+    block_on(post_problem(
+        &site(),
+        &problems,
+        &problems,
+        &operator,
+        posting,
+        NOW,
+    ))
+    .unwrap();
     problems
 }
 
@@ -876,6 +883,7 @@ pub fn ana_posts_tagged(
     let days = i64::try_from(seed).unwrap();
     block_on(post_problem(
         &site(),
+        problems,
         problems,
         &operator,
         posting,
