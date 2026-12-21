@@ -35,11 +35,11 @@ renovate_image := "renovate/renovate:45.25.2@sha256:e2aadc3ae020a057e6c8bffc3a3d
 
 # check-jsonschema, for the issue forms and the issue chooser config against GitHub's schemas.
 # renovate: datasource=docker depName=fabiang/check-jsonschema
-check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:c3612f8b1d80c344c72bad8b0dd9e19156da3cc0c987f0219807d849e5ee9f0b"
+check_jsonschema_image := "fabiang/check-jsonschema:0.38.0@sha256:feb03c106cacbedb0585fe64de4cffc55a502afb1d63223cfc4c0389caa05652"
 
 # The docs check's Python, with no network, everywhere, CI included.
 # renovate: datasource=docker depName=python
-python_image := "python:3.15.3-slim-trixie@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
+python_image := "python:3.15.3-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f"
 
 # The shell linter for infra/'s scripts, from its image everywhere, CI included.
 # renovate: datasource=docker depName=koalaman/shellcheck
