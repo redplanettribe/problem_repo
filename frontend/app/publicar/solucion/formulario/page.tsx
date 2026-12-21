@@ -21,8 +21,8 @@ import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
 import {
   fieldIn,
-  filledInFrom,
   typedSolutionIn,
+  withFilingOf,
 } from "@/lib/solution-form-values";
 import { solutionListPath } from "@/lib/solution-list-address";
 
@@ -61,12 +61,14 @@ export default async function SolutionPostingFormPage({
   if (solution !== null) redirect(addressingBlockPath(solution));
   if (posting.refusal !== null) redirect(SOLUTION_POSTING_PATH);
   const picked = await pickedProblem(postNumberIn(fieldIn(query, "problem")));
-  const { values, filledFrom, filledIn } = await filledInFrom(
-    picked,
-    typedSolutionIn(query),
-    postNumberIn(fieldIn(query, "filled_from")),
-    query.error !== undefined,
-  );
+  const typed = typedSolutionIn(query);
+  const filledBefore = postNumberIn(fieldIn(query, "filled_from"));
+  // A refused form comes back as it was sent, so that it never shows filled in what its sentence
+  // says is missing.
+  const { values, filledFrom, justFilledIn } =
+    query.error === undefined
+      ? await withFilingOf(picked, typed, filledBefore)
+      : { values: typed, filledFrom: filledBefore, justFilledIn: false };
 
   return (
     <main className="page">
@@ -85,7 +87,7 @@ export default async function SolutionPostingFormPage({
         cancelHref={solutionListPath()}
         repositoryUrl={repositoryUrl(repository)}
         values={values}
-        filledIn={filledIn}
+        justFilledIn={justFilledIn}
         search={{
           words: searchedWordsOf(query[SEARCH_FIELD]),
           picked,

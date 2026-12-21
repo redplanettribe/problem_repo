@@ -865,16 +865,6 @@ pass
 # The line of the sample Solution 2's Category and Tags, the same on its card and its page.
 FILING_OF_2='<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=movilidad">Movilidad y transporte</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=accesibilidad">accesibilidad</a> · <a href="/soluciones?etiqueta=buses">buses</a> · <a href="/soluciones?etiqueta=datos+abiertos">datos abiertos</a> · '
 
-check "a Solution's page shows its Categories and Tags as its card does, and the sample one under no Category shows none on either"
-open_page /soluciones/2-buses-en-vivo
-expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the lists they narrow"
-open_page /soluciones/12-hora-de-dormir
-[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "${E2E_PAGE} shows a line of Categories and Tags"
-open_page "/buscar?q=decibeles"
-look_within_solution_card /soluciones/12-hora-de-dormir "Hora de dormir"
-[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "the card of Solution 12 shows a line of Categories and Tags"
-pass
-
 check "a Solution's card shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
 expect_page '>Buses en vivo</a><span class="licence-badge">AGPL-3.0</span></h2>' 'licence AGPL-3.0 beside the name'
@@ -886,6 +876,16 @@ expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the li
 open_page /miembros/tendera/soluciones
 look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
 [[ "${E2E_BODY}" != *'licence-badge'* && "${E2E_BODY}" != *'Úsala en'* ]] || fail "the card of Solution 5 shows a licence or where to use it"
+pass
+
+check "a Solution's page shows its Categories and Tags as its card does, and the sample one under no Category shows none on either"
+open_page /soluciones/2-buses-en-vivo
+expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the lists they narrow"
+open_page /soluciones/12-hora-de-dormir
+[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "${E2E_PAGE} shows a line of Categories and Tags"
+open_page "/buscar?q=decibeles"
+look_within_solution_card /soluciones/12-hora-de-dormir "Hora de dormir"
+[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "the card of Solution 12 shows a line of Categories and Tags"
 pass
 
 # The seed's Solution 2 addresses the Problems 1 and then 18; 3 addresses 1 alone, and 1 only the
@@ -2282,7 +2282,7 @@ expect_filing_error() {
     expect_page "<p id=\"solution-$1-error\" class=\"form-error\" role=\"alert\">$2</p>" "sentence \"$2\" at its $1"
 }
 
-FILLED_IN='role="status">Llenamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.</p>'
+FILLED_IN='role="status">Completamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.</p>'
 
 # Picks the Problem $1 among those found in the form read last and presses "Elegir este Problema",
 # which comes back at the Categories, and reads it again.
@@ -2327,7 +2327,7 @@ expect_field q ""
 expect_filing "" ""
 expect_page 'Palabras que ayuden a encontrarla, como un barrio o un tema.' 'hint of the Tags'
 [[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in the Categories of no Problem"
-expect_page 'Busca el Problema que atiende y elige uno.' 'hint of the search'
+expect_page 'Busca el Problema que atiende y elige uno: completaremos' 'hint of the search'
 expect_page '<a href="/soluciones">Cancelar</a>' '"Cancelar" to the list of Solutions'
 [[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
 pass
@@ -2368,6 +2368,13 @@ expect_typed ""
 expect_field q turnos
 pick problem 5
 pick problem 2
+# Posted before anything filled the Categories in, it comes back with none, as it was sent.
+press
+expect_location '&error=categoria&'
+follow
+expect_filing_error categories "Elige al menos una categoría."
+expect_typed 2
+expect_filing "" ""
 search_in_the_form xyzzyquark
 expect_page "Ningún Problema coincide con «xyzzyquark»." 'sentence that no Problem matches'
 expect_page '<legend>El Problema que elegiste</legend>' 'the Problem picked before'
@@ -2426,7 +2433,7 @@ expect_filing_refused "salud" "turnos, #Quito" "etiqueta-forma&etiqueta=%23Quito
 expect_filing_refused "salud" "groseria" "etiqueta-no-disponible&etiqueta=groseria" tags "La etiqueta «groseria» no está disponible. Elige otra."
 run_sql "INSERT INTO tag_creations (member_id, created_at)
          SELECT members.id, now() FROM members, generate_series(1, 20) WHERE username = 'tendera'" "creating tendera's 20 Tags of the day"
-expect_filing_refused "salud" "prueba ${run}" "limite-etiquetas&horas=24" tags "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana."
+expect_filing_refused "salud" "filas ${run}" "limite-etiquetas&horas=24" tags "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana."
 run_sql "DELETE FROM tag_creations USING members WHERE members.id = member_id AND username = 'tendera'" "forgetting tendera's Tags of the day"
 posted="$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")"
 [[ -z "${posted}" ]] || fail "a Solution refused for its Categories or its Tags was posted"
@@ -2468,7 +2475,7 @@ expect_notice "Tu Solución fue publicada."
 expect_page '<h1>Turnos &quot;en línea&quot; ' "<h1> with the Solution's name"
 expect_outside_link "https://${STANDALONE_REPOSITORY}" "${STANDALONE_REPOSITORY}"
 expect_fact Atiende '>Turnos en centros de salud del barrio</a>'
-expect_page '<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=Filas">Filas</a> · <a href="/soluciones?etiqueta=turnos">turnos</a></span></p>' 'line of the Categories and Tags chosen'
+expect_page '<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=filas">filas</a> · <a href="/soluciones?etiqueta=turnos">turnos</a></span></p>' 'line of the Categories and Tags chosen'
 standalone_page="${E2E_PAGE%%\?*}"
 open_page /problemas/2
 expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" "row of the Solution"

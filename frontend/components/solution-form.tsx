@@ -60,14 +60,14 @@ const TAGS_ID = "solution-tags";
 //
 // `search` is given when no Problem's page was the start, and adds the part that asks for the
 // Problem: the words searched and the one picked. It goes before the Categories and the Tags, which
-// are filled in from that Problem; `filledIn` says so above them, and that they may be changed.
+// are filled in from that Problem; `justFilledIn` says so above them, and that they may be changed.
 export async function SolutionForm({
   purpose,
   action,
   cancelHref,
   repositoryUrl,
   values,
-  filledIn = false,
+  justFilledIn = false,
   search,
   error: code,
   tag,
@@ -77,7 +77,7 @@ export async function SolutionForm({
   cancelHref: string;
   repositoryUrl?: string;
   values: SolutionFormValues;
-  filledIn?: boolean;
+  justFilledIn?: boolean;
   search?: { words: string; picked: Problem | null; filledFrom: number | null };
   error: string | string[] | undefined;
   tag: string | string[] | undefined;
@@ -179,7 +179,7 @@ export async function SolutionForm({
       {search && repositoryUrl !== undefined && (
         <ProblemPicker {...search} repositoryUrl={repositoryUrl} error={code} />
       )}
-      {filledIn && (
+      {justFilledIn && (
         <p className="proposal-filled-in" role="status">
           {t("filledIn")}
         </p>

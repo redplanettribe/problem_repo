@@ -68,7 +68,7 @@ export function wasRefused(purpose: FormPurpose, value: unknown): boolean {
 /**
  * The words that differ between posting and editing: the button, the way out, and the
  * summary's heading, its line on recovering the text, and its line when a block was lifted.
- * An edit's summary also says that the form below it holds the text as stored; a post's form
+ * An edit's summary also says when the form below it holds the text as stored; a post's form
  * comes back empty, which needs no saying.
  * Each purpose reads its own namespace, so a missing key is a type error in either.
  */
@@ -98,28 +98,26 @@ export async function formCopy(purpose: FormPurpose) {
 // The one summary of a refused post or edit: it was not saved, why when there is a reason to
 // give here, and that the browser's Back recovers what was written, since nothing typed in a
 // Problem's form travels in the URL and no draft is kept. A refused edit's form shows the text as
-// stored, not the one refused, so Back is the only way to what was typed there too; `aboveForm`
-// says the form is under the summary, rather than a block in its place, and `asTyped` that it
-// holds what was typed, as a Solution's does, so there is nothing to recover.
+// stored, not the one refused, so Back is the only way to what was typed there too. `formBelow` says that
+// the form is under the summary, rather than a block in its place, and what it holds: `typed`, as a
+// Solution's does, leaves nothing to recover.
 export async function FormRefused({
   purpose,
   reason,
-  aboveForm = false,
-  asTyped = false,
+  formBelow,
 }: {
   purpose: FormPurpose;
   reason?: ReactNode;
-  aboveForm?: boolean;
-  asTyped?: boolean;
+  formBelow?: "stored" | "typed";
 }) {
   const copy = await formCopy(purpose);
   return (
     <div className="posting-summary posting-summary-error" role="alert">
       <h2>{copy.heading}</h2>
       {reason && <p>{reason}</p>}
-      {!asTyped && (
+      {formBelow !== "typed" && (
         <p>
-          {aboveForm && copy.stored !== null && `${copy.stored} `}
+          {formBelow === "stored" && copy.stored !== null && `${copy.stored} `}
           {copy.recover}
         </p>
       )}

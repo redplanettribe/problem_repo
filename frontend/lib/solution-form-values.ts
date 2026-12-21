@@ -67,53 +67,43 @@ export function backInTheForm(
     : stored;
 }
 
-/** What the form that asks for the Problem shows, the number of the Problem its Categories and Tags
- * were last filled in from, and whether they were just now. */
-type FilledIn = {
+/** What the form that asks for the Problem opens with, the number of the Problem its Categories and
+ * Tags were last filled in from, and whether they were just now. */
+export type StandaloneOpening = {
   values: SolutionFormValues;
   filledFrom: number | null;
-  filledIn: boolean;
+  justFilledIn: boolean;
 };
 
 /**
  * `typed` with the Categories and the Tags of the Problem `picked`, once for each one picked: a
  * second search leaves what the Member changed, or cleared, as it is. Of the two fields, only one
  * that is empty, or that still holds what the Problem picked before filled in, is filled in.
- *
- * A form `posted` with a Category ticked comes back as it was posted.
  */
-export async function filledInFrom(
+export async function withFilingOf(
   picked: Problem | null,
   typed: SolutionFormValues,
   filledFrom: number | null,
-  posted: boolean,
-): Promise<FilledIn> {
+): Promise<StandaloneOpening> {
   if (picked === null || picked.number === filledFrom) {
-    return { values: typed, filledFrom, filledIn: false };
-  }
-  if (posted && typed.categories.length > 0) {
-    return { values: typed, filledFrom: picked.number, filledIn: false };
+    return { values: typed, filledFrom, justFilledIn: false };
   }
   const earlier = filledFrom === null ? null : await readProblem(filledFrom);
   const before = earlier && filingValues(earlier);
-  const filing = filingValues(picked);
-  const values = {
-    ...typed,
-    ...((typed.categories.length === 0 ||
-      sameSlugs(typed.categories, before?.categories)) && {
-      categories: filing.categories,
-    }),
-    ...((typed.tags.trim() === "" || typed.tags === before?.tags) && {
-      tags: filing.tags,
-    }),
-  };
+  const { categories, tags } = filingValues(picked);
+  const takesCategories =
+    typed.categories.length === 0 ||
+    sameSlugs(typed.categories, before?.categories);
+  const takesTags = typed.tags.trim() === "" || typed.tags === before?.tags;
   return {
-    values,
+    values: {
+      ...typed,
+      ...(takesCategories && { categories }),
+      ...(takesTags && { tags }),
+    },
     filledFrom: picked.number,
-    filledIn:
-      (values.categories === filing.categories &&
-        filing.categories.length > 0) ||
-      (values.tags !== typed.tags && filing.tags !== ""),
+    justFilledIn:
+      (takesCategories && categories.length > 0) || (takesTags && tags !== ""),
   };
 }
 

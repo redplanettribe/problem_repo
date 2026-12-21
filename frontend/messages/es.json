@@ -170,7 +170,7 @@
         "label": "Dónde usarla <optional>(opcional)</optional>"
       }
     },
-    "filledIn": "Llenamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.",
+    "filledIn": "Completamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.",
     "submit": "Publicar la Solución",
     "errors": {
       "blankName": "Escribe el nombre de la Solución.",
@@ -198,7 +198,7 @@
   },
   "ProblemPicker": {
     "label": "Problema",
-    "hint": "Busca el Problema que atiende y elige uno. Cuando la publiques podrás enlazarla con otros.",
+    "hint": "Busca el Problema que atiende y elige uno: completaremos las categorías y las etiquetas con las suyas. Cuando la publiques podrás enlazarla con otros.",
     "picked": "El Problema que elegiste",
     "choose": "Elegir este Problema",
     "errors": {

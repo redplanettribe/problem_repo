@@ -1348,7 +1348,8 @@ frontend/
                            with its `error` unless it is a block or a limit, which the block
                            reads for itself
     soluciones/[address]/page.tsx  a Solution's page at /soluciones/<number>-<slug>, which answers
-                           308 and 404 as a Problem's does: its name, a sheet with its
+                           308 and 404 as a Problem's does: its name, its Categories and Tags
+                           (components/solution-filing.tsx), a sheet with its
                            Repository, where to use it, its licence, who posted it and when, with
                            "Editado el" once edited, and the Problems it addresses with their
                            counts of Votes (_components/addressed-problems.tsx), or that they are
@@ -1383,7 +1384,7 @@ frontend/
     soluciones/[address]/reportar/page.tsx  a Solution's Report form, as a Problem's below
     soluciones/[address]/editar/page.tsx  a Solution's edit page: its Repository as text, which
                            never changes, and the second step's form filled with the Solution as
-                           stored; its address, and a block, answer as on a Problem's
+                           stored, or with what was typed after a refusal; its address, and a block, answer as on a Problem's
     soluciones/[address]/eliminar/page.tsx  the confirmation of removing a Solution, with how many
                            Problems it addresses; its address answers as a Problem's does
     problemas/[address]/reportar/page.tsx  the Report form, a plain form posted to the API,

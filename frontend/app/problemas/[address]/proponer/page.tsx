@@ -136,7 +136,11 @@ export default async function ProposalPage({
             whereToUse: "",
             ...filingValues(problem),
           })}
-          filledIn={!textCameBack(typed) && problem.categories.length > 0}
+          justFilledIn={
+            !textCameBack(typed) &&
+            typed.categories.length === 0 &&
+            problem.categories.length > 0
+          }
           error={query.error}
           tag={query.etiqueta}
         />

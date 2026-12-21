@@ -97,8 +97,7 @@ export default async function SolutionEditPage({
             <FormRefused
               purpose="edit"
               reason={blockLifted ? copy.blockLifted : undefined}
-              aboveForm
-              asTyped={textCameBack(typed)}
+              formBelow={textCameBack(typed) ? "typed" : "stored"}
             />
           )}
           <dl className="fact-sheet">
