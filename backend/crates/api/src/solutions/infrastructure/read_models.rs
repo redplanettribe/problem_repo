@@ -62,6 +62,14 @@ pub struct SolutionSitemapEntryReadModel {
     pub updated_at: OffsetDateTime,
 }
 
+/// How many **Solutions** anyone sees address a **Problem**.
+#[derive(Debug)]
+pub struct ProblemSolutionCountReadModel {
+    /// The Problem they address.
+    pub problem_id: Uuid,
+    pub count: i64,
+}
+
 /// What a **Public page** counts of the **Solutions** a **Member** posted, across every page.
 #[derive(Debug)]
 pub struct PostedByMemberCountReadModel {
@@ -99,6 +107,13 @@ pub enum SolutionSearchReadModel {
 }
 
 impl SolutionSearchReadModel {
+    /// The Solutions found, matching or similar.
+    pub fn solutions(&self) -> &[SolutionReadModel] {
+        match self {
+            Self::Matched { solutions, .. } | Self::Similar(solutions) => solutions,
+        }
+    }
+
     /// How many Solutions matched exactly, across every page.
     pub fn matched(&self) -> i64 {
         match self {

@@ -334,6 +334,11 @@ a {
   color: var(--muted);
 }
 
+.solution-card .solution-addresses {
+  margin-top: 0.75rem;
+  font-size: 0.925rem;
+}
+
 .problem .problem-posted-by,
 .solution-card .solution-posted-by {
   margin-top: 0.75rem;

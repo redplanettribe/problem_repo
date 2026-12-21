@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use domain::members::{AvatarKey, Username};
 use domain::problems::CapReached;
 use domain::solutions::application::{ProposingCap, ProposingState};
@@ -11,7 +13,7 @@ use crate::http::pagination::{Page, PageRequest};
 use crate::http::posted_by::PostedByResponse;
 use crate::http::wait::WaitResponse;
 use crate::images::{ImageAddingResponse, ImageReadModel, ImageResponse};
-use crate::problems::{AddressedProblemReadModel, CategoryResponse};
+use crate::problems::{AddressedOnCardReadModel, AddressedProblemReadModel, CategoryResponse};
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
     SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
@@ -166,9 +168,6 @@ pub struct SolutionResponse {
     /// The **Problems** it addresses that anyone can see, in the order it was said of each;
     /// none once they are all gone. Who said it is never sent.
     pub problems: Vec<AddressedProblemResponse>,
-    /// How many `problems` there are, from 0, which the page that confirms its removal says.
-    #[schema(minimum = 0)]
-    pub problem_count: usize,
     /// Its **Images**, at most 3, in upload order: the time each was added, then its key.
     pub images: Vec<ImageResponse>,
     /// Whether the logged-in **Member** asking may add one more **Image**, and if not why; null
@@ -190,6 +189,12 @@ impl SolutionResponse {
         let image_adding = solution
             .posted_by_me
             .then(|| ImageAddingResponse::new(solution.hidden, images.len(), cap));
+        let on_card = problems.first().map(|first| AddressedOnCardReadModel {
+            solution_id: solution.id,
+            count: i64::try_from(problems.len()).unwrap_or(i64::MAX),
+            first_number: first.number,
+            first_title: first.title.clone(),
+        });
         Self {
             images: images.into_iter().map(ImageResponse::from).collect(),
             image_adding,
@@ -197,12 +202,11 @@ impl SolutionResponse {
             posted_by_me: solution.posted_by_me,
             hidden: solution.hidden,
             edited_at: solution.edited_at,
-            problem_count: problems.len(),
             problems: problems
                 .into_iter()
                 .map(AddressedProblemResponse::from)
                 .collect(),
-            summary: SolutionSummaryResponse::from(solution),
+            summary: SolutionSummaryResponse::new(solution, on_card),
         }
     }
 }
@@ -292,13 +296,21 @@ pub struct ProblemSolutionsResponse {
 }
 
 impl ProblemSolutionsResponse {
-    /// The Solutions `solutions`, in their order, read by a Member in the state `proposing`.
-    pub fn new(solutions: Vec<SolutionReadModel>, proposing: Option<ProposingState>) -> Self {
+    /// The Solutions `solutions`, in their order, each with what `addressed` holds for it by its
+    /// id, read by a Member in the state `proposing`.
+    pub fn new(
+        solutions: Vec<SolutionReadModel>,
+        mut addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+        proposing: Option<ProposingState>,
+    ) -> Self {
         Self {
             proposing: proposing.map(ProposingStateResponse::from),
             solutions: solutions
                 .into_iter()
-                .map(ProblemSolutionResponse::from)
+                .map(|solution| ProblemSolutionResponse {
+                    may_withdraw: solution.may_withdraw,
+                    summary: SolutionSummaryResponse::with_its_own(solution, &mut addressed),
+                })
                 .collect(),
         }
     }
@@ -316,15 +328,6 @@ pub struct ProblemSolutionResponse {
     /// said it, and it addresses another too, a **Hidden** one counted. Who said it is never
     /// sent.
     pub may_withdraw: bool,
-}
-
-impl From<SolutionReadModel> for ProblemSolutionResponse {
-    fn from(solution: SolutionReadModel) -> Self {
-        Self {
-            may_withdraw: solution.may_withdraw,
-            summary: SolutionSummaryResponse::from(solution),
-        }
-    }
 }
 
 /// The second list of a **Member's** **Public page**: their **Username**, their **Avatar**, one
@@ -393,12 +396,19 @@ pub struct PublicPageSolutionResponse {
     pub hidden: bool,
 }
 
-impl From<SolutionReadModel> for PublicPageSolutionResponse {
-    fn from(solution: SolutionReadModel) -> Self {
-        Self {
-            hidden: solution.hidden,
-            summary: SolutionSummaryResponse::from(solution),
-        }
+impl PublicPageSolutionResponse {
+    /// Each of `solutions`, in its order, with what `addressed` holds for it by its id.
+    pub fn each(
+        solutions: Vec<SolutionReadModel>,
+        mut addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+    ) -> Vec<Self> {
+        solutions
+            .into_iter()
+            .map(|solution| Self {
+                hidden: solution.hidden,
+                summary: SolutionSummaryResponse::with_its_own(solution, &mut addressed),
+            })
+            .collect()
     }
 }
 
@@ -512,6 +522,12 @@ pub struct SolutionSummaryResponse {
     /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
     pub posted_by: Option<PostedByResponse>,
+    /// How many **Problems** it addresses that anyone can see, from 0.
+    #[schema(minimum = 0)]
+    pub problem_count: i64,
+    /// The one of them it was said to address first; null when there is none.
+    #[schema(required = true)]
+    pub first_problem: Option<FirstProblemResponse>,
     /// RFC 3339.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -520,8 +536,30 @@ pub struct SolutionSummaryResponse {
     pub updated_at: OffsetDateTime,
 }
 
-impl From<SolutionReadModel> for SolutionSummaryResponse {
-    fn from(solution: SolutionReadModel) -> Self {
+impl SolutionSummaryResponse {
+    /// Each of `solutions`, in its order, with what `addressed` holds for it by its id.
+    pub fn each(
+        solutions: Vec<SolutionReadModel>,
+        mut addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+    ) -> Vec<Self> {
+        solutions
+            .into_iter()
+            .map(|solution| Self::with_its_own(solution, &mut addressed))
+            .collect()
+    }
+
+    /// The Solution `solution`, with what `addressed` holds for it by its id, taken out.
+    fn with_its_own(
+        solution: SolutionReadModel,
+        addressed: &mut HashMap<Uuid, AddressedOnCardReadModel>,
+    ) -> Self {
+        let on_card = addressed.remove(&solution.id);
+        Self::new(solution, on_card)
+    }
+
+    /// The Solution `solution`, whose card says `on_card` of the Problems it addresses; `None`
+    /// when it addresses none anyone can see.
+    fn new(solution: SolutionReadModel, on_card: Option<AddressedOnCardReadModel>) -> Self {
         Self {
             id: solution.id,
             number: solution.number,
@@ -535,8 +573,33 @@ impl From<SolutionReadModel> for SolutionSummaryResponse {
             },
             where_to_use: solution.where_to_use,
             posted_by: solution.posted_by.map(PostedByResponse::from),
+            problem_count: on_card.as_ref().map_or(0, |on_card| on_card.count),
+            first_problem: on_card.map(FirstProblemResponse::from),
             created_at: solution.created_at,
             updated_at: solution.updated_at,
+        }
+    }
+}
+
+/// The **Problem** a **Solution's** card names: its title and what its address is built from.
+// Named `FirstProblem` in the API contract.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = FirstProblem)]
+pub struct FirstProblemResponse {
+    /// The public number its address carries, from 1 (ADR 0018).
+    pub number: i64,
+    pub title: String,
+    /// The decorative part of its address, as `Problem` carries it.
+    pub slug: String,
+}
+
+impl From<AddressedOnCardReadModel> for FirstProblemResponse {
+    fn from(on_card: AddressedOnCardReadModel) -> Self {
+        Self {
+            number: on_card.first_number,
+            slug: text::slug(&on_card.first_title),
+            title: on_card.first_title,
         }
     }
 }
@@ -576,10 +639,15 @@ pub struct SolutionSearchResultsResponse {
 }
 
 impl SolutionSearchResultsResponse {
-    /// What a search found, on the page asked for, for the words as cleaned. Similar Solutions
-    /// are one page whatever page was asked for, with `total` the number listed, so the answer
-    /// describes what it holds.
-    pub fn new(found: SolutionSearchReadModel, page: PageRequest, query: String) -> Self {
+    /// What a search found, on the page asked for, for the words as cleaned, each Solution with
+    /// what `addressed` holds for it by its id. Similar Solutions are one page whatever page was
+    /// asked for, with `total` the number listed, so the answer describes what it holds.
+    pub fn new(
+        found: SolutionSearchReadModel,
+        page: PageRequest,
+        query: String,
+        addressed: HashMap<Uuid, AddressedOnCardReadModel>,
+    ) -> Self {
         let (page, solutions, total, similar) = match found {
             SolutionSearchReadModel::Matched { solutions, total } => {
                 (page, solutions, total, false)
@@ -597,10 +665,7 @@ impl SolutionSearchResultsResponse {
                 (one_page, solutions, listed, true)
             }
         };
-        let items = solutions
-            .into_iter()
-            .map(SolutionSummaryResponse::from)
-            .collect();
+        let items = SolutionSummaryResponse::each(solutions, addressed);
         Self {
             page: Page::new(page, items, total),
             query,

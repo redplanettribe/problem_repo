@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use domain::images::ImageKey;
 use domain::members::MemberId;
 use domain::solutions::RepositoryAddress;
@@ -6,8 +8,9 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::read_models::{
-    CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProposedSolutionReadModel,
-    SolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel,
+    CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProblemSolutionCountReadModel,
+    ProposedSolutionReadModel, SolutionReadModel, SolutionSearchReadModel,
+    SolutionSitemapEntryReadModel,
 };
 use crate::problems::{
     SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
@@ -127,16 +130,26 @@ pub async fn of_problem(
     .await
 }
 
-/// How many Solutions [`of_problem`] answers for the **Problem** `problem_id`.
-pub async fn count_of_problem(pool: &PgPool, problem_id: Uuid) -> Result<i64, sqlx::Error> {
-    visible_solutions!(query_scalar!(
-        r#"SELECT count(*) AS "count!""#,
-        "AND EXISTS (SELECT 1 FROM solution_addresses_problem
-                WHERE solution_id = solutions.id AND problem_id = $1)",
-        problem_id,
+/// How many Solutions [`of_problem`] answers for each of the **Problems** `problem_ids`, by the
+/// Problem's id. One that anyone sees no Solution of is not a key.
+pub async fn count_of_each_problem(
+    pool: &PgPool,
+    problem_ids: &[Uuid],
+) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+    // visible_solutions! closes the subquery the first literal opens.
+    let counted = visible_solutions!(query_as!(
+        ProblemSolutionCountReadModel,
+        r#"SELECT problem_id, count(*) AS "count!" FROM solution_addresses_problem
+            WHERE solution_id IN (SELECT id"#,
+        ") AND problem_id = ANY($1) GROUP BY problem_id",
+        problem_ids,
     ))
-    .fetch_one(pool)
-    .await
+    .fetch_all(pool)
+    .await?;
+    Ok(counted
+        .into_iter()
+        .map(|problem| (problem.problem_id, problem.count))
+        .collect())
 }
 
 /// At most `limit` of the Solutions `member` posted that `reader` sees, after skipping `offset`,

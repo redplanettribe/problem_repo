@@ -3,10 +3,17 @@ import { getTranslations } from "next-intl/server";
 import { PostedBy } from "@/components/posted-by";
 import { RepositoryLink } from "@/components/repository-link";
 import { WhereToUseLink } from "@/components/where-to-use-link";
-import { type SolutionSummary, solutionPath } from "@/lib/api/solutions";
+import { problemPath } from "@/lib/api/problems";
+import {
+  type FirstProblem,
+  type SolutionSummary,
+  solutionPath,
+} from "@/lib/api/solutions";
 
 // Solutions as cards of the shape of a Problem's, for any list of them. Only a Public page sends
-// `hidden`, and `true` only to its own Member: such a card says "Oculto" beside its name.
+// `hidden`, and `true` only to its own Member: such a card says "Oculto" beside its name. A card
+// names the Problem the Solution was said to address first and how many more it does, and shows no
+// such line once they are all gone.
 export async function SolutionList({
   solutions,
 }: {
@@ -33,6 +40,12 @@ export async function SolutionList({
               <RepositoryLink repository={solution.repository} />
             </p>
             <p>{solution.excerpt}</p>
+            {solution.firstProblem !== null && (
+              <AddressesLine
+                problem={solution.firstProblem}
+                more={solution.problemCount - 1}
+              />
+            )}
             <p className="solution-posted-by">
               {solution.whereToUse !== null && (
                 <>
@@ -50,5 +63,24 @@ export async function SolutionList({
         </li>
       ))}
     </ol>
+  );
+}
+
+async function AddressesLine({
+  problem,
+  more,
+}: {
+  problem: FirstProblem;
+  more: number;
+}) {
+  const t = await getTranslations("Solution");
+  return (
+    <p className="solution-addresses">
+      {t.rich("addresses", {
+        title: problem.title,
+        more,
+        problem: (chunks) => <Link href={problemPath(problem)}>{chunks}</Link>,
+      })}
+    </p>
   );
 }

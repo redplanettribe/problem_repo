@@ -22,11 +22,12 @@ pub use vote_repository::PgVoteRepository;
 
 pub use queries::{
     ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, addressed_by,
-    begin_search, by_number, categories, categories_holding_a_problem, categories_of,
-    category_by_slug, count, count_posted_by_member, image_seen_by, list, lock_visible_problem,
-    popular_tags, posted_by_member, search, sitemap, tags_of, visible_tag, words_to_compare,
+    addressed_by_each, begin_search, by_number, categories, categories_holding_a_problem,
+    categories_of, category_by_slug, count, count_posted_by_member, image_seen_by, list,
+    lock_visible_problem, popular_tags, posted_by_member, search, sitemap, tags_of, visible_tag,
+    words_to_compare,
 };
 pub use read_models::{
-    AddressedProblemReadModel, CategoryReadModel, ProblemReadModel, ProblemSearchReadModel,
-    ProblemSitemapEntryReadModel,
+    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ProblemReadModel,
+    ProblemSearchReadModel, ProblemSitemapEntryReadModel,
 };

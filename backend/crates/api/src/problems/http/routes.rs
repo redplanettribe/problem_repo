@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -34,7 +36,7 @@ use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
     self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgTagRepository,
-    PgVoteRepository, ProblemSearchReadModel,
+    PgVoteRepository, ProblemReadModel, ProblemSearchReadModel,
 };
 use crate::solutions;
 
@@ -135,10 +137,8 @@ async fn public_page(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let solutions = solutions::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let items = problems
-        .into_iter()
-        .map(PublicPageProblemResponse::from)
-        .collect();
+    let solution_counts = solution_counts(&state.pool, &problems).await?;
+    let items = PublicPageProblemResponse::each(problems, &solution_counts);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageResponse::new(
         &owner.username,
@@ -153,8 +153,9 @@ async fn public_page(
 }
 
 /// One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
-/// whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
-/// the **Categories** it is filed under, but not its **Tags**.
+/// whole description, its count of **Votes**, whether the logged-in Member asking holds one, how
+/// many **Solutions** anyone can see address it, and the **Categories** it is filed under, but not
+/// its **Tags**.
 ///
 /// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
 /// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
@@ -219,12 +220,23 @@ async fn list(
     .await?;
     let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
     let categories = infrastructure::categories_of(&state.pool, &problems).await?;
-    let items = ProblemListItemResponse::each(problems, categories);
+    let solution_counts = solution_counts(&state.pool, &problems).await?;
+    let items = ProblemListItemResponse::each(problems, categories, &solution_counts);
     Ok(Json(ProblemListResponse {
         page: Page::new(page, items, total),
         category: narrowed.category.map(CategoryResponse::from),
         tag: narrowed.tag.map(|(_, display)| display),
     }))
+}
+
+/// How many **Solutions** anyone can see address each of `problems`, by the Problem's id; one with
+/// none is not a key.
+async fn solution_counts(
+    pool: &PgPool,
+    problems: &[ProblemReadModel],
+) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
+    let ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
+    solutions::count_of_each_problem(pool, &ids).await
 }
 
 /// What a list was asked to be narrowed by, found: the **Category** as stored, and the **Tag**
@@ -340,8 +352,13 @@ async fn search(
         "a search ran"
     );
     let categories = infrastructure::categories_of(&state.pool, found.problems()).await?;
+    let solution_counts = solution_counts(&state.pool, found.problems()).await?;
     Ok(Json(ProblemSearchResultsResponse::new(
-        found, page, query, categories,
+        found,
+        page,
+        query,
+        categories,
+        &solution_counts,
     )))
 }
 
@@ -407,7 +424,10 @@ async fn read(
         }
         None => None,
     };
-    let solution_count = solutions::count_of_problem(&state.pool, problem.id).await?;
+    let solution_count = solution_counts(&state.pool, std::slice::from_ref(&problem))
+        .await?
+        .remove(&problem.id)
+        .unwrap_or(0);
     Ok(Json(ProblemResponse::new(
         problem,
         solution_count,

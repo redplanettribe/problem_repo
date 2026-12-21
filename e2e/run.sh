@@ -44,6 +44,9 @@
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
 # an earlier run that failed on the same stack left it.
 #
+# The cards of both kinds are read from the seed's Solutions 1, 2 and 3 and Problems 1, 4 and 5, one
+# check storing for a moment that 2 addresses 5 and hiding the Problem 1 and the Solution 3.
+#
 # A Solution's page is read from the seed's Solutions, logged out, and from the one the run posts,
 # which its Problem links to, as its poster and as another Member. Its poster edits that one, and
 # removes it from its confirmation page near the end, Blocked and on an older consent. The
@@ -815,6 +818,91 @@ look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
 [[ "${E2E_BODY}" != *'licence-badge'* && "${E2E_BODY}" != *'Úsala en'* ]] || fail "the card of Solution 5 shows a licence or where to use it"
 pass
 
+# The seed's Solution 2 addresses the Problems 1 and then 18; 3 addresses 1 alone, and 1 only the
+# Hidden Problem 3. The Problem 1 has three Solutions, 5 none, and 4 only the Hidden Solution 6.
+
+# Narrows a list of Problems fetched last to the card of the one numbered $1.
+look_within_problem_card() {
+    look_within "id=\"problema-$1\"" '</article>' "card of Problem $1"
+}
+
+# The card of the Solution 2, on the list at $1, says that it addresses $2: the Problem's title as
+# a link to its address, and how many more when there are.
+expect_buses_address() {
+    open_page "$1"
+    look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+    expect_page "<p class=\"solution-addresses\">Atiende $2</p>" "line \"Atiende $2\" on the card of Solution 2"
+}
+
+# The card of the Problem 1, on the list at $1, says it has $2, a link to them on its page.
+expect_solutions_counted() {
+    open_page "$1"
+    look_within_problem_card 1
+    expect_page "</time> · <a href=\"${SOLUTIONS_PROBLEM}#soluciones\">$2</a>" "\"$2\" on the card of Problem 1"
+}
+
+FIRST_ADDRESSED="<a href=\"${SOLUTIONS_PROBLEM}\">Horarios de buses en tiempo real</a>"
+THEN_ADDRESSED="<a href=\"${addressed_page}\">Transporte escolar inseguro</a>"
+
+# What a check below stores and hides, undone here too, in case an earlier run failed within it.
+restore_the_pairing() {
+    "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "DELETE FROM solution_addresses_problem USING solutions, problems
+            WHERE solutions.id = solution_id AND problems.id = problem_id
+              AND solutions.number = 2 AND problems.number = 5" ||
+        fail "deleting that Solution 2 addresses Problem 5 failed in the prod-db container"
+    # Each refuses a post that is not Hidden, which is what this is for.
+    "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 1 >/dev/null 2>&1 || true
+    "${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 3 >/dev/null 2>&1 || true
+}
+restore_the_pairing
+
+check "a Solution's card names the Problem it addresses first and how many more, the same on the list, in the results of a search and on a Public page"
+for page in /soluciones "/buscar?q=buses&tipo=soluciones" "${VECINA}/soluciones"; do
+    expect_buses_address "${page}" "${FIRST_ADDRESSED} y 1 más"
+done
+open_page /soluciones
+look_within_solution_card /soluciones/3-paradas-de-quito "Paradas de Quito"
+expect_page "<p class=\"solution-addresses\">Atiende ${FIRST_ADDRESSED}</p>" "the title alone on the card of Solution 3, which addresses one Problem"
+pass
+
+check "a Solution whose only Problem is Hidden is listed with no line of Problems"
+open_page "/soluciones?pagina=2"
+look_within '<article class="solution-card"><h2><a href="/soluciones/1-' '</article>' "card of Solution 1"
+[[ "${E2E_BODY}" != *'solution-addresses'* && "${E2E_BODY}" != *'/problemas/'* ]] || fail "the card of Solution 1 names a Problem"
+pass
+
+check "a Problem's card counts its Solutions, 0 and a Hidden one left out included, the same on the list, in the results of a search and on a Public page"
+for page in "/problemas?categoria=movilidad" "/buscar?q=horarios" "${VECINA}"; do
+    expect_solutions_counted "${page}" "3 Soluciones"
+done
+open_page "/buscar?q=cuidado"
+look_within_problem_card 5
+expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Problem 5'
+open_page "/buscar?q=luminarias"
+look_within_problem_card 4
+expect_page '#soluciones">0 Soluciones</a>' '"0 Soluciones" on the card of Problem 4, whose only Solution is Hidden'
+pass
+
+check "a card says \"y 2 más\" of a third Problem, names the next Problem once the first is Hidden, and a Problem's drops a Solution once it is Hidden"
+"${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+    -c "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
+        SELECT solutions.id, problems.id, now() FROM solutions, problems
+        WHERE solutions.number = 2 AND problems.number = 5" ||
+    fail "storing that Solution 2 addresses Problem 5 failed in the prod-db container"
+expect_buses_address /soluciones "${FIRST_ADDRESSED} y 2 más"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 1 --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
+expect_buses_address /soluciones "${THEN_ADDRESSED} y 1 más"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 1 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
+"${E2E_COMPOSE[@]}" exec -T prod backend solution hide --number 3 --reason spam >/dev/null ||
+    fail "'backend solution hide' failed in the prod container"
+expect_solutions_counted "/problemas?categoria=movilidad" "2 Soluciones"
+restore_the_pairing
+expect_solutions_counted "/problemas?categoria=movilidad" "3 Soluciones"
+pass
+
 check "another spelling of the Username answers 308 to the list of Solutions, and no Member's and a pagina past the last answer 404"
 request GET /miembros/VECINA/soluciones
 [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${VECINA}/soluciones" ]] ||
@@ -1012,13 +1100,13 @@ open_page "${problem}"
 expect_page "<p class=\"problem-filing\">${CATEGORY_LINKS}${TAG_LINKS}</p>" "line of its Categories, then its Tags, as links"
 pass
 
-check "a card of the list and a row of the search results link the Problem's Categories on the meta line"
+check "a card of the list and a row of the search results link the Problem's Solutions, counted, and its Categories on the meta line"
 open_page /
 look_within "${CARD[@]}"
-expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
 open_page "/buscar?q=${run}"
 look_within "${CARD[@]}"
-expect_page "</time> · ${CATEGORY_LINKS}</p>" "Categories as links after the posting date"
+expect_page "</time> · <a href=\"${problem}#soluciones\">0 Soluciones</a> · ${CATEGORY_LINKS}</p>" "count of Solutions and Categories as links after the posting date"
 pass
 
 # The seed's Problem 16 is filed under nothing and carries no Tag, as one from before

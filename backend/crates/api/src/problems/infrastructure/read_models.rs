@@ -42,6 +42,20 @@ pub struct AddressedProblemReadModel {
     pub votes: i64,
 }
 
+/// What the card of a **Solution** says of the Problems it addresses: how many anyone sees, and
+/// the first of them.
+#[derive(Debug)]
+pub struct AddressedOnCardReadModel {
+    /// The Solution that addresses them.
+    pub solution_id: Uuid,
+    /// How many of them anyone sees, at least one: the Solution of none has no such row.
+    pub count: i64,
+    /// The public number of the one it was said to address first.
+    pub first_number: i64,
+    /// That one's title.
+    pub first_title: String,
+}
+
 /// A **Category**, as the list of them and a Problem's read show it.
 #[derive(Debug, Clone)]
 pub struct CategoryReadModel {

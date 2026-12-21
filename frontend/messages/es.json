@@ -51,6 +51,7 @@
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicado por alguien que dejó el sitio el <time>{date}</time>",
     "hidden": "Oculto",
+    "solutions": "{count, plural, one {# Solución} other {# Soluciones}}",
     "categories": "Categorías:",
     "tags": "Etiquetas:"
   },
@@ -58,6 +59,7 @@
     "postedBy": "Publicada por <member>{username}</member> el <time>{date}</time>",
     "postedByNobody": "Publicada por alguien que dejó el sitio el <time>{date}</time>",
     "hidden": "Oculto",
+    "addresses": "Atiende <problem>{title}</problem>{more, plural, =0 {} other { y # más}}",
     "whereToUse": "Úsala en {host}"
   },
   "Vote": {

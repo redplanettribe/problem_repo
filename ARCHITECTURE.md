@@ -816,7 +816,7 @@ crates/api/src/
                            the Images feature's ImageResponses and, for its poster, its
                            ImageAddingResponse, its CategoryResponses
                            and its Tags, ProblemSummaryResponse, what every list shows of a
-                           Problem, with the excerpt and no description,
+                           Problem, with the excerpt, its count of Solutions and no description,
                            ProblemListItemResponse for the list and search, a summary with its
                            Categories, ProblemListResponse for the list's page and the
                            Category and Tag that narrowed it, CategoryResponse for the list of
@@ -830,8 +830,8 @@ crates/api/src/
                            PublicPageResponse and
                            PublicPageProblemResponse for a Public page, a summary and whether
                            it is Hidden), built with From, or with a `new` or `each` that also
-                           takes each Problem's Categories, which add the slug and the excerpt
-                           of the domain crate's `text` and the folded Username;
+                           takes each Problem's Categories and count of Solutions, which add
+                           the slug and the excerpt of the domain crate's `text` and the folded Username;
                            private to http but for CategoryResponse, which the list of
                            Solutions answers with too
     infrastructure/
@@ -858,9 +858,11 @@ crates/api/src/
                            categories_holding_a_problem, the sitemap's; tags_of, one Problem's
                            Tags by folded form; visible_tag, a Tag a visible Problem carries;
                            popular_tags, the Tags the most visible Problems carry;
-                           addressed_by, the Problems a Solution addresses, and
-                           lock_visible_problem, which keeps one from being hidden or removed
-                           while a Solution is posted for it, both for the Solutions feature)
+                           addressed_by, the Problems a Solution addresses,
+                           addressed_by_each, how many each Solution of a page addresses and the
+                           first of them, in one query, and lock_visible_problem, which keeps
+                           one from being hidden or removed while a Solution is posted for it,
+                           the three for the Solutions feature)
                            and visible_problems!, the one place that decides which Problems a
                            read shows: every one not Hidden, and to the Member a Hidden one is
                            posted by, that one too; list, by_number and posted_by_member
@@ -930,8 +932,8 @@ crates/api/src/
                            lands, and solution_number_path, where one on the way to a Solution's
                            page does; solution_path and by_number, for a Report about
                            a Solution and for an Image of one; image_seen_by, whether an Image
-                           hangs from a Solution the reader sees; count_of_problem, how many
-                           Solutions a Problem's own read
+                           hangs from a Solution the reader sees; count_of_each_problem, how
+                           many Solutions every read of a Problem
                            says it has, and count_posted_by_member, how many a Member posted,
                            for the read of their Problems and their own; clean_up(); and, for
                            `server`, the commands of operator.rs
@@ -988,7 +990,8 @@ crates/api/src/
                            the ProposedSolutionResponse it already is, or the code that sends
                            the Member back to the first step;
                            RepositoryResponse; SolutionSummaryResponse, what a list shows of a
-                           Solution, with the excerpt and no description; SolutionResponse for
+                           Solution, with the excerpt and no description, how many Problems it
+                           addresses and the first, a FirstProblemResponse; SolutionResponse for
                            one in full, a summary, the AddressedProblemResponses and the Images
                            feature's ImageResponses and ImageAddingResponse;
                            ProblemSolutionsResponse for a Problem's, each a
@@ -1039,7 +1042,8 @@ crates/api/src/
                            the Categories whose list holds one, the sitemap's; sitemap, the
                            address and last change of every visible one; of_problem, a Problem's, oldest
                            statement first, with whether the reader may withdraw each,
-                           and count_of_problem, how many they are; posted_by_member for a
+                           and count_of_each_problem, how many they are for each Problem of a
+                           page, in one query; posted_by_member for a
                            Public page, and count_posted_by_member, its total and whether any
                            of it is Hidden, which a Member's own read takes too; search,
                            which reads the words as the search of Problems does, and once
@@ -1055,8 +1059,8 @@ crates/api/src/
                            visible_solutions!, the one place that
                            decides which Solutions a read shows, by visible_problems!'s rule
       read_models.rs       the structs they fill (CheckedRepositoryReadModel, SolutionReadModel,
-                           PostedByMemberCountReadModel, ProposedSolutionReadModel,
-                           SolutionSearchReadModel, SolutionSitemapEntryReadModel)
+                           PostedByMemberCountReadModel, ProblemSolutionCountReadModel,
+                           ProposedSolutionReadModel, SolutionSearchReadModel, SolutionSitemapEntryReadModel)
       hosts.rs             HostsAdapter, the enum that implements RepositoryHosts and that
                            REPOSITORY_HOSTS selects: Live and Sample; and its unit test
       live_hosts.rs        LiveHosts, which Live asks: one anonymous request, and one more for a
@@ -1624,10 +1628,10 @@ The Problems list is the reference, in `crates/api/src/problems/`:
    A narrowing is looked up first, and one that names nothing a person can see answers `404`; the **Tag** is cleaned and folded by `domain::problems::Tag`, since SQL never folds one.
 2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
    Each **Problem's** `votes` is a count of the rows of `votes`, a **Blocked** **Member's** included, with no counter column, and `votedByMe` says whether the reader holds one; ordered by **Votes**, equal counts go newest first.
-3. `http/responses.rs`: `ProblemSummaryResponse` is built with `From<ProblemReadModel>`, and `ProblemListItemResponse::each` adds each **Problem's** **Categories**, read by `categories_of` in one query for the page; the read of one **Problem** builds `ProblemResponse` with `ProblemResponse::new`, from its read model and its **Images**.
+3. `http/responses.rs`: `ProblemSummaryResponse` is built from a `ProblemReadModel` and the **Problem's** count of **Solutions**, read by the Solutions feature's `count_of_each_problem` in one query for the page, and `ProblemListItemResponse::each` adds each **Problem's** **Categories**, read by `categories_of` the same way; the read of one **Problem** builds `ProblemResponse` with `ProblemResponse::new`, from its read model and its **Images**.
    It is named `Problem` in the contract (`#[schema(as = Problem)]`) and `ProblemResponse` in Rust, so it cannot be confused with the entity.
    The list answers `ProblemListItemResponse` instead (`ProblemListItem` in the contract): the same **Problem** with its excerpt and without its description, which only the read of one **Problem** returns.
-   The slug and the excerpt are rules, so that `From` calls `domain::text::slug` and `domain::text::excerpt`: with the folding of a **Tag** in step 1, the only places a read touches the `domain` crate.
+   The slug and the excerpt are rules, so building it calls `domain::text::slug` and `domain::text::excerpt`: with the folding of a **Tag** in step 1, the only places a read touches the `domain` crate.
 4. A `sqlx::Error` becomes `AppError::Database` with `?`, which logs the detail and answers a generic 500.
 
 Every read of a **Problem** goes through `visible_problems!` in `queries.rs`, which writes `FROM problems WHERE <visible>` into the query: which **Problems** anyone may see is decided there, and written out again only where the exceptions below say.
@@ -1635,7 +1639,7 @@ Today that is every **Problem** that is not **Hidden**; **Removed** is added the
 Written `visible_problems!(to reader, ...)`, it is what one reader sees, with the **Member** asking bound to `$1`: a **Hidden** **Problem** too when it is **posted by** them, so only `by_number`, the read of one **Problem**, which `read` calls with the `CurrentMember` if there is one, and `posted_by_member` with its count, the list of a **Public page**, show its poster a **Hidden** **Problem**, marked `hidden`, and never why.
 The list, its count, the search, its count and its similar **Problems**, and the sitemap use the plain form, and a **Report** calls `by_number` as nobody, so a **Hidden** **Problem** is in none of them, for its poster too.
 A **Report** about a **Solution** calls the Solutions feature's `by_number` the same way, and the list of every **Solution**, its count, the search of **Solutions**, its count and its similar ones use the plain form too.
-A **Solution** is read the same way, through `visible_solutions!` of the Solutions feature, and each kind leaves the other's read while it is **Hidden**, for its poster too: the **Problems** a **Solution** addresses are read as nobody, and so are a **Problem's** **Solutions**.
+A **Solution** is read the same way, through `visible_solutions!` of the Solutions feature, and each kind leaves the other's read while it is **Hidden**, for its poster too: the **Problems** a **Solution** addresses are read as nobody, and so are a **Problem's** **Solutions**, on a page and on a card alike: `addressed_by_each` and `count_of_each_problem` read what the cards of a whole page say of the other kind, each through its own feature's macro.
 Three places read `solutions` directly: the Operator's list of **Reports**, as it reads `problems`; and two since a **Hidden** one still holds its **Repository**, the adapter **Solutions** are posted, edited, hidden, shown again and removed through, which also tells a poster that theirs is **Hidden** and removes it all the same, and `proposed_solution`, which tells the second step of proposing that it is not available.
 Three exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again; and the adapter **Solutions** are posted through (`solutions/infrastructure/solution_repository.rs`), which asks only whether an existing one addresses the **Problem**, to post one, to withdraw that it does or to delete that statement for a maintainer, and locks the **Problem** of a post or of a new statement through `lock_visible_problem`.
 One read of the Solutions feature writes the rule of `visible_problems!` out by hand, `problems.hidden_at IS NULL`, since a query that `visible_solutions!` builds cannot splice a second macro in: the list narrowed by a **Category**, with its count and `categories_holding_a_solution` (`solutions/infrastructure/queries.rs`), which keep a **Solution** only for a **Problem** anyone sees; a change to which **Problems** are visible changes those three with it.

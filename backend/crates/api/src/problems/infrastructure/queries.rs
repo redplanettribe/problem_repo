@@ -7,7 +7,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::read_models::{
-    AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
+    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, FiledCategoryReadModel,
     PostedByMemberCountReadModel, ProblemReadModel, ProblemSearchReadModel,
     ProblemSitemapEntryReadModel,
 };
@@ -399,6 +399,34 @@ pub async fn addressed_by(
     ))
     .fetch_all(pool)
     .await
+}
+
+/// What the card of each of the **Solutions** `solution_ids` says of the Problems anyone can see
+/// that it addresses, by the Solution's id: how many, and the first in the order of
+/// [`addressed_by`]. A Solution that addresses none anyone sees is not a key.
+pub async fn addressed_by_each(
+    pool: &PgPool,
+    solution_ids: &[Uuid],
+) -> Result<HashMap<Uuid, AddressedOnCardReadModel>, sqlx::Error> {
+    // visible_problems! closes the subquery the first literal opens. The count is taken over a
+    // Solution's rows before `DISTINCT ON` keeps the first of them.
+    let addressed = visible_problems!(query_as!(
+        AddressedOnCardReadModel,
+        r#"SELECT DISTINCT ON (solution_id) solution_id,
+            count(*) OVER (PARTITION BY solution_id) AS "count!",
+            visible.number AS first_number, visible.title AS first_title
+         FROM solution_addresses_problem JOIN (SELECT id, number, title"#,
+        ") AS visible ON visible.id = problem_id
+         WHERE solution_id = ANY($1)
+         ORDER BY solution_id, said_at, visible.number",
+        solution_ids,
+    ))
+    .fetch_all(pool)
+    .await?;
+    Ok(addressed
+        .into_iter()
+        .map(|on_card| (on_card.solution_id, on_card))
+        .collect())
 }
 
 /// Every **Category** maintainers defined, in the list's order.

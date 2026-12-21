@@ -21,6 +21,10 @@ import type { VotedFrom } from "@/lib/api/votes";
 // on the Problem's page; without `loginPath` the logged-out pill leads to the login that comes
 // back to that Problem.
 //
+// Every list sends how many Solutions address the Problem, which a card links to on the Problem's
+// page, 0 included: an open Problem is told from an answered one here, and its link leads to where
+// a Solution is proposed.
+//
 // The home list and the search results send each Problem's Categories, which its card names on
 // its meta line; a Public page sends none, so its cards stay as they were. Each kind of card is
 // typed whole, so a read that stops sending what its cards show fails to compile.
@@ -70,6 +74,10 @@ export async function ProblemList({
                 postedBy={problem.postedBy}
                 createdAt={problem.createdAt}
               />
+              {" · "}
+              <Link href={`${problemPath(problem)}#soluciones`}>
+                {t("solutions", { count: problem.solutionCount })}
+              </Link>
               {problem.categories !== undefined &&
                 problem.categories.length > 0 && (
                   <>

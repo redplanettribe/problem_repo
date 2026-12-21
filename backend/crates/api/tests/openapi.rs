@@ -644,16 +644,42 @@ fn removing_a_post_reads_no_body_takes_the_session_cookie_and_answers_with_a_red
 }
 
 #[test]
-fn the_read_of_one_post_counts_those_of_the_other_kind_and_no_list_does() {
+fn every_read_of_a_post_counts_those_of_the_other_kind() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    for (schema, count) in [("Problem", "solutionCount"), ("Solution", "problemCount")] {
-        // The Solution's is an `allOf` of its summary and what its own page adds.
-        let one = schemas[schema].to_string();
-        assert!(one.contains(&format!("\"{count}\":{{")), "{schema}: {one}");
-        let summary = schemas[format!("{schema}Summary")].to_string();
-        assert!(!summary.contains(count), "{schema}: {summary}");
+    // The read of one Solution, as every list of them, takes the count from the summary.
+    assert_eq!(
+        schemas["Solution"]["allOf"][0]["$ref"],
+        "#/components/schemas/SolutionSummary"
+    );
+    for (schema, count) in [
+        ("Problem", "solutionCount"),
+        ("ProblemSummary", "solutionCount"),
+        ("SolutionSummary", "problemCount"),
+    ] {
+        let schema = &schemas[schema];
+        assert_eq!(schema["properties"][count]["type"], "integer", "{schema}");
+        assert_eq!(schema["properties"][count]["minimum"], 0, "{schema}");
+        let required = schema["required"].as_array().unwrap();
+        assert!(required.contains(&json!(count)), "{schema}");
     }
+}
+
+#[test]
+fn every_read_of_a_solution_names_the_first_problem_it_addresses_or_null() {
+    let document = document();
+    let schemas = &document["components"]["schemas"];
+    let summary = &schemas["SolutionSummary"];
+    let first = &summary["properties"]["firstProblem"]["oneOf"];
+
+    assert_eq!(first[0]["$ref"], "#/components/schemas/FirstProblem");
+    assert_eq!(first[1]["type"], "null");
+    let required = summary["required"].as_array().unwrap();
+    assert!(required.contains(&json!("firstProblem")));
+    assert_eq!(
+        schemas["FirstProblem"]["required"],
+        json!(["number", "title", "slug"])
+    );
 }
 
 #[test]
@@ -1392,6 +1418,8 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "repository",
             "whereToUse",
             "postedBy",
+            "problemCount",
+            "firstProblem",
             "createdAt",
             "updatedAt"
         ])

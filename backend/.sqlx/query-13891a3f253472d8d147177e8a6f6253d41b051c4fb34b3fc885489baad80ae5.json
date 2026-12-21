@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ON (solution_id) solution_id,\n            count(*) OVER (PARTITION BY solution_id) AS \"count!\",\n            visible.number AS first_number, visible.title AS first_title\n         FROM solution_addresses_problem JOIN (SELECT id, number, title FROM problems WHERE hidden_at IS NULL ) AS visible ON visible.id = problem_id\n         WHERE solution_id = ANY($1)\n         ORDER BY solution_id, said_at, visible.number",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "solution_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "solution_addresses_problem",
+            "name": "solution_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "first_number",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "first_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "problems",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false
+    ]
+  },
+  "hash": "13891a3f253472d8d147177e8a6f6253d41b051c4fb34b3fc885489baad80ae5"
+}

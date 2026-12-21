@@ -1259,7 +1259,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, whether the logged-in Member asking holds one, and\nthe **Categories** it is filed under, but not its **Tags**.",
+        "summary": "One page of Problems, newest first or by **Votes**, each with its excerpt rather than its\nwhole description, its count of **Votes**, whether the logged-in Member asking holds one, how\nmany **Solutions** anyone can see address it, and the **Categories** it is filed under, but not\nits **Tags**.",
         "description": "The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and\naccents, or by both, and the answer names them: the Category by its slug and name, the Tag\nby its display form. A Problem filed under no Category is in no list narrowed by one. A\nCategory the list of them does not hold is a `404`; one that holds no Problems is an empty\npage. A Tag no visible Problem carries is a `404`, whether nobody ever used it or only\nHidden Problems carry it, to their poster too.\n\nA **Hidden** Problem is in neither order, to its poster too. Paging is by offset in either\norder, so a Problem may move between pages while someone pages.",
         "operationId": "listProblems",
         "parameters": [
@@ -2872,7 +2872,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One page of the list of every Solution anyone can see, newest first, each as a **Public\npage** shows it, whether or not it still addresses a Problem.",
+        "summary": "One page of the list of every Solution anyone can see, newest first, each as a **Public\npage** shows it, whether or not it still addresses a Problem: with how many Problems anyone can\nsee it addresses, and the one of them it was said to address first.",
         "description": "The list is narrowed by a **Category**, given by its slug, to the Solutions that address at\nleast one Problem anyone can see that is filed under it, and the answer names the Category by\nits slug and name. A Solution whose Problems are filed under two Categories is in the list of\neach, once. One that addresses no such Problem, as when its only Problem there is Hidden, is\nin the full list only. A Category the list of them does not hold is a `404`; one that holds\nno Solutions is an empty page. Solutions carry no Category nor Tag of their own (ADR 0026):\nthere is no narrowing by a Tag and no other order.\n\nA **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts\nfor nobody, so the answer is the same for everyone. Paging is the list of Problems', by\noffset, so a Solution may move between pages while someone pages.",
         "operationId": "listSolutions",
         "parameters": [
@@ -3709,6 +3709,29 @@
           }
         }
       },
+      "FirstProblem": {
+        "type": "object",
+        "description": "The **Problem** a **Solution's** card names: its title and what its address is built from.",
+        "required": [
+          "number",
+          "title",
+          "slug"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The public number its address carries, from 1 (ADR 0018)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The decorative part of its address, as `Problem` carries it."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "Image": {
         "type": "object",
         "description": "An **Image** of a Problem or of a Solution: a picture its poster added, kept as a JPEG at most\n1600 pixels on its longest side, and at most 400 for lists.",
@@ -4067,6 +4090,8 @@
                 "repository",
                 "whereToUse",
                 "postedBy",
+                "problemCount",
+                "firstProblem",
                 "createdAt",
                 "updatedAt"
               ],
@@ -4079,6 +4104,17 @@
                 "excerpt": {
                   "type": "string",
                   "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+                },
+                "firstProblem": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FirstProblem",
+                      "description": "The one of them it was said to address first; null when there is none."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "id": {
                   "type": "string",
@@ -4103,6 +4139,12 @@
                       "type": "null"
                     }
                   ]
+                },
+                "problemCount": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many **Problems** it addresses that anyone can see, from 0.",
+                  "minimum": 0
                 },
                 "repository": {
                   "$ref": "#/components/schemas/Repository",
@@ -4612,7 +4654,8 @@
           "createdAt",
           "updatedAt",
           "votes",
-          "votedByMe"
+          "votedByMe",
+          "solutionCount"
         ],
         "properties": {
           "createdAt": {
@@ -4655,6 +4698,12 @@
           "slug": {
             "type": "string",
             "description": "The decorative part of its address, derived from the current title: lowercase `a` to\n`z`, `0` to `9` and hyphens, at most 60 characters, and empty when the title leaves\nnothing usable (ADR 0018)."
+          },
+          "solutionCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Solutions** anyone can see address it, from 0.",
+            "minimum": 0
           },
           "title": {
             "type": "string"
@@ -4990,7 +5039,6 @@
               "hidden",
               "editedAt",
               "problems",
-              "problemCount",
               "images",
               "imageAdding"
             ],
@@ -5032,11 +5080,6 @@
               "postedByMe": {
                 "type": "boolean",
                 "description": "Whether the logged-in **Member** asking posted it; false when nobody is logged in."
-              },
-              "problemCount": {
-                "type": "integer",
-                "description": "How many `problems` there are, from 0, which the page that confirms its removal says.",
-                "minimum": 0
               },
               "problems": {
                 "type": "array",
@@ -5204,6 +5247,8 @@
           "repository",
           "whereToUse",
           "postedBy",
+          "problemCount",
+          "firstProblem",
           "createdAt",
           "updatedAt"
         ],
@@ -5216,6 +5261,17 @@
           "excerpt": {
             "type": "string",
             "description": "The start of the description read as one line: at most 280 characters, ending in \"…\"\nwhen anything was cut."
+          },
+          "firstProblem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FirstProblem",
+                "description": "The one of them it was said to address first; null when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",
@@ -5240,6 +5296,12 @@
                 "type": "null"
               }
             ]
+          },
+          "problemCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many **Problems** it addresses that anyone can see, from 0.",
+            "minimum": 0
           },
           "repository": {
             "$ref": "#/components/schemas/Repository",

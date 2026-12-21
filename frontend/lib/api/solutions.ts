@@ -4,6 +4,8 @@ import { problemPath, publicPagePath } from "./problems";
 
 /** A Solution as every list shows it: its excerpt, not its whole description. */
 export type SolutionSummary = components["schemas"]["SolutionSummary"];
+/** The Problem a Solution's card names, the first it was said to address. */
+export type FirstProblem = components["schemas"]["FirstProblem"];
 /** What a search found: one page of Solutions, the words as the API cleaned them, and whether
  * they are similar ones rather than matches. */
 export type SolutionSearchResults =

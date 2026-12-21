@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::extract::rejection::{FormRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
@@ -13,6 +15,7 @@ use domain::solutions::application::{
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use domain::text;
+use sqlx::PgPool;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -33,9 +36,12 @@ use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{self, CategoryResponse, SearchParams, post_number};
+use crate::problems::{
+    self, AddressedOnCardReadModel, CategoryResponse, SearchParams, post_number,
+};
 use crate::solutions::infrastructure::{
-    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
+    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionReadModel,
+    SolutionSearchReadModel,
 };
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
@@ -758,6 +764,7 @@ async fn of_problem(
     // Nothing is withdrawn on a Hidden Problem, so nobody is told they may.
     let withdrawer = reader.filter(|_| !problem.hidden);
     let listed = infrastructure::of_problem(&state.pool, problem.id, withdrawer).await?;
+    let addressed = addressed_by_each(&state.pool, &listed).await?;
     let proposing = match member {
         Some(member) if !problem.hidden => {
             let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
@@ -770,7 +777,9 @@ async fn of_problem(
         }
         _ => None,
     };
-    Ok(Json(ProblemSolutionsResponse::new(listed, proposing)))
+    Ok(Json(ProblemSolutionsResponse::new(
+        listed, addressed, proposing,
+    )))
 }
 
 /// The second list of a Member's Public page, by their Username in any capitals and accents
@@ -840,10 +849,8 @@ async fn public_page_solutions(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let problems = problems::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let items = listed
-        .into_iter()
-        .map(PublicPageSolutionResponse::from)
-        .collect();
+    let addressed = addressed_by_each(&state.pool, &listed).await?;
+    let items = PublicPageSolutionResponse::each(listed, addressed);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageSolutionsResponse::new(
         &owner.username,
@@ -857,7 +864,8 @@ async fn public_page_solutions(
 }
 
 /// One page of the list of every Solution anyone can see, newest first, each as a **Public
-/// page** shows it, whether or not it still addresses a Problem.
+/// page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
+/// see it addresses, and the one of them it was said to address first.
 ///
 /// The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
 /// least one Problem anyone can see that is filed under it, and the answer names the Category by
@@ -917,10 +925,8 @@ async fn list(
     let slug = category.as_ref().map(|category| category.slug.as_str());
     let solutions = infrastructure::list(&state.pool, slug, page.limit(), page.offset()).await?;
     let total = infrastructure::count(&state.pool, slug).await?;
-    let items = solutions
-        .into_iter()
-        .map(SolutionSummaryResponse::from)
-        .collect();
+    let addressed = addressed_by_each(&state.pool, &solutions).await?;
+    let items = SolutionSummaryResponse::each(solutions, addressed);
     Ok(Json(SolutionListResponse {
         page: Page::new(page, items, total),
         category: category.map(CategoryResponse::from),
@@ -995,7 +1001,19 @@ async fn search(
         fell_back = found.fell_back(),
         "a search for Solutions ran"
     );
-    Ok(Json(SolutionSearchResultsResponse::new(found, page, query)))
+    let addressed = addressed_by_each(&state.pool, found.solutions()).await?;
+    Ok(Json(SolutionSearchResultsResponse::new(
+        found, page, query, addressed,
+    )))
+}
+
+/// What the card of each of `solutions` says of the Problems it addresses, by the Solution's id.
+async fn addressed_by_each(
+    pool: &PgPool,
+    solutions: &[SolutionReadModel],
+) -> Result<HashMap<Uuid, AddressedOnCardReadModel>, sqlx::Error> {
+    let ids: Vec<Uuid> = solutions.iter().map(|solution| solution.id).collect();
+    problems::addressed_by_each(pool, &ids).await
 }
 
 /// One Solution in full, with the Problems it addresses that anyone can see, each with its count

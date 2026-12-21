@@ -15,7 +15,7 @@
 //! What it re-exports beside its routes is for a feature that hangs from a **Problem**, as a
 //! **Report** does: how a request names one, the read that finds it among those anyone may see, the
 //! lock that keeps one visible while a **Solution** is posted for it, those a **Solution**
-//! addresses, how many a **Member** posted, for the rest of their **Public page**, whether an
+//! addresses and what its card says of them, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, and its address on the site; the
 //! code of a refusal by a posting cap and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
@@ -40,10 +40,11 @@ pub use http::{
     problem_path, public_page_routes, routes,
 };
 pub use infrastructure::{
-    AddressedProblemReadModel, PgProblemRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX,
-    SIMILAR_PROBLEMS_THRESHOLD, addressed_by, begin_search, by_number, category_by_slug,
-    count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
-    removals_since, removed, removed_by, store_removal, stored_hiding, words_to_compare,
+    AddressedOnCardReadModel, AddressedProblemReadModel, PgProblemRepository, PgVoteRepository,
+    SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, addressed_by, addressed_by_each,
+    begin_search, by_number, category_by_slug, count_posted_by_member, forget_posters_before,
+    image_seen_by, lock_visible_problem, removals_since, removed, removed_by, store_removal,
+    stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

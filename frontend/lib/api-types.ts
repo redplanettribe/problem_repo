@@ -440,8 +440,9 @@ export interface paths {
         };
         /**
          * One page of Problems, newest first or by **Votes**, each with its excerpt rather than its
-         *     whole description, its count of **Votes**, whether the logged-in Member asking holds one, and
-         *     the **Categories** it is filed under, but not its **Tags**.
+         *     whole description, its count of **Votes**, whether the logged-in Member asking holds one, how
+         *     many **Solutions** anyone can see address it, and the **Categories** it is filed under, but not
+         *     its **Tags**.
          * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
          *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
          *     by its display form. A Problem filed under no Category is in no list narrowed by one. A
@@ -1150,7 +1151,8 @@ export interface paths {
         };
         /**
          * One page of the list of every Solution anyone can see, newest first, each as a **Public
-         *     page** shows it, whether or not it still addresses a Problem.
+         *     page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
+         *     see it addresses, and the one of them it was said to address first.
          * @description The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
          *     least one Problem anyone can see that is filed under it, and the answer names the Category by
          *     its slug and name. A Solution whose Problems are filed under two Categories is in the list of
@@ -1516,6 +1518,17 @@ export interface components {
              */
             usernameFolded: string;
         };
+        /** @description The **Problem** a **Solution's** card names: its title and what its address is built from. */
+        FirstProblem: {
+            /**
+             * Format: int64
+             * @description The public number its address carries, from 1 (ADR 0018).
+             */
+            number: number;
+            /** @description The decorative part of its address, as `Problem` carries it. */
+            slug: string;
+            title: string;
+        };
         /**
          * @description An **Image** of a Problem or of a Solution: a picture its poster added, kept as a JPEG at most
          *     1600 pixels on its longest side, and at most 400 for lists.
@@ -1704,6 +1717,7 @@ export interface components {
                  *     when anything was cut.
                  */
                 excerpt: string;
+                firstProblem: components["schemas"]["FirstProblem"] | null;
                 /**
                  * Format: uuid
                  * @description A UUIDv7, so ids sort by creation time.
@@ -1717,6 +1731,11 @@ export interface components {
                  */
                 number: number;
                 postedBy: components["schemas"]["PostedBy"] | null;
+                /**
+                 * Format: int64
+                 * @description How many **Problems** it addresses that anyone can see, from 0.
+                 */
+                problemCount: number;
                 /** @description Its **Repository**, as its host described it when the Solution was posted. */
                 repository: components["schemas"]["Repository"];
                 /**
@@ -2028,6 +2047,11 @@ export interface components {
              *     nothing usable (ADR 0018).
              */
             slug: string;
+            /**
+             * Format: int64
+             * @description How many **Solutions** anyone can see address it, from 0.
+             */
+            solutionCount: number;
             title: string;
             /**
              * Format: date-time
@@ -2242,8 +2266,6 @@ export interface components {
             images: components["schemas"]["Image"][];
             /** @description Whether the logged-in **Member** asking posted it; false when nobody is logged in. */
             postedByMe: boolean;
-            /** @description How many `problems` there are, from 0, which the page that confirms its removal says. */
-            problemCount: number;
             /**
              * @description The **Problems** it addresses that anyone can see, in the order it was said of each;
              *     none once they are all gone. Who said it is never sent.
@@ -2349,6 +2371,7 @@ export interface components {
              *     when anything was cut.
              */
             excerpt: string;
+            firstProblem: components["schemas"]["FirstProblem"] | null;
             /**
              * Format: uuid
              * @description A UUIDv7, so ids sort by creation time.
@@ -2362,6 +2385,11 @@ export interface components {
              */
             number: number;
             postedBy: components["schemas"]["PostedBy"] | null;
+            /**
+             * Format: int64
+             * @description How many **Problems** it addresses that anyone can see, from 0.
+             */
+            problemCount: number;
             /** @description Its **Repository**, as its host described it when the Solution was posted. */
             repository: components["schemas"]["Repository"];
             /**
