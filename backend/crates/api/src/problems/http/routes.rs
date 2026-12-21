@@ -498,9 +498,10 @@ async fn categories(
 }
 
 /// The **Tags** the forms hint under their field, so a Member reuses a word others chose: the
-/// display forms of the 20 carried by the most visible Problems, most used first, equal counts
-/// alphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only
-/// Hidden Problems carry is not among them. Empty when no visible Problem carries a Tag.
+/// display forms of the 20 carried by the most visible posts, Problems and Solutions alike, most
+/// used first, equal counts alphabetical by folded form. A **Hidden** post counts for none of its
+/// Tags, so one only Hidden posts carry is not among them. Empty when no visible post carries a
+/// Tag.
 // The router matches this static path before `/{number}`, as it does `/sitemap`.
 #[utoipa::path(
     get,

@@ -470,17 +470,27 @@ pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sql
     .await
 }
 
-/// The display forms of the at most `limit` **Tags** carried by the most visible Problems,
-/// most used first, equal counts alphabetical by folded form. A **Hidden** Problem counts for
-/// none of its Tags, so a Tag only Hidden ones carry is not among them.
+/// The display forms of the at most `limit` **Tags** carried by the most visible posts, a
+/// **Problem** and a **Solution** counted alike since the Tags are one pool (ADR 0027), most
+/// used first, equal counts alphabetical by folded form. A **Hidden** post counts for none of its
+/// Tags, so a Tag only Hidden ones carry is not among them.
 pub async fn popular_tags(pool: &PgPool, limit: i64) -> Result<Vec<String>, sqlx::Error> {
-    // As in `visible_tag`, visible_problems! closes the subquery the first literal opens.
-    visible_problems!(query_scalar!(
-        r#"SELECT tags.display AS "display!" FROM tags JOIN problem_tags ON tags.id = tag_id
-            WHERE problem_id IN (SELECT id"#,
-        ") GROUP BY tags.id ORDER BY count(*) DESC, tags.folded LIMIT $1",
+    // Two tables, so neither visible_problems! nor visible_solutions! can splice them: each
+    // subquery says what those macros say.
+    sqlx::query_scalar!(
+        r#"SELECT tags.display AS "display!"
+           FROM tags
+           JOIN (SELECT tag_id FROM problem_tags
+                 WHERE problem_id IN (SELECT id FROM problems WHERE hidden_at IS NULL)
+                 UNION ALL
+                 SELECT tag_id FROM solution_tags
+                 WHERE solution_id IN (SELECT id FROM solutions WHERE hidden_at IS NULL))
+                AS carried ON tags.id = carried.tag_id
+           GROUP BY tags.id
+           ORDER BY count(*) DESC, tags.folded
+           LIMIT $1"#,
         limit,
-    ))
+    )
     .fetch_all(pool)
     .await
 }

@@ -56,7 +56,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend problem reapply-removals`, `backend solution reapply-removals` | After it, reads that kind's list and removes those posts again |
 | `backend image remove --key <key>` | [Erases one **Image**](#a-report-about-one-image), by the key its address shows, and leaves its **Problem** or its **Solution** as it was; it cannot be taken back |
 | `backend image reconcile` | After [a database restore](#restoring-a-database-backup), drops every **Image** and clears every **Avatar** whose object the store no longer holds, and says how many, the **Images** of **Problems** and of **Solutions** also apart |
-| `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem**](#a-report-about-a-tag) and refuses it from then on |
+| `backend tag refuse --tag <tag>` | [Takes a **Tag** off every **Problem** and every **Solution**](#a-report-about-a-tag) and refuses it from then on |
 | `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
 | `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
@@ -197,13 +197,14 @@ When the whole post has to go, remove [the **Problem**](#a-request-to-remove-a-p
 
 ### A Report about a Tag
 
-A **Tag** is text its **Problem's** poster typed, so a **Report** about one is a **Report** about the **Problem**, which says in its text which **Tag** is wrong; there is no way to report, hide or remove one **Tag** on one **Problem** ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
+A **Tag** is text the poster of a **Problem** or a **Solution** typed, so a **Report** about one is a **Report** about that post, which says in its text which **Tag** is wrong; there is no way to report, hide or remove one **Tag** on one post ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
+The **Tags** are one pool for both kinds of post ([ADR 0027](adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)), so each command below acts on **Problems** and **Solutions** alike.
 Choose by where the harm is:
 
 - **The word itself is the harm**, wherever it appears: a slur, a person's name, someone's phone number.
-  Refuse it, which takes it off every **Problem** at once and keeps it off.
-- **The Problem is the harm**, and the **Tag** with it: [hide the Problem](#hiding-a-problem), as for any other **Report**.
-  A **Hidden** **Problem's** **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, and a list narrowed by a **Tag** that only **Hidden** **Problems** carry answers `404`, to their poster too.
+  Refuse it, which takes it off every **Problem** and every **Solution** at once and keeps it off.
+- **The post is the harm**, and the **Tag** with it: hide [the Problem](#hiding-a-problem) or [the Solution](#hiding-a-solution), as for any other **Report**.
+  A **Hidden** post's **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, which count **Problems** and **Solutions** alike, and a list of **Problems** narrowed by a **Tag** that only **Hidden** **Problems** carry answers `404`, to their poster too.
 
 Refusing meets [the legal clock](#moderation) on its own, since it takes effect at once.
 Run this in the production container:
@@ -213,19 +214,19 @@ backend tag refuse --tag <tag>
 ```
 
 The **Tag** is read as a form reads one, so its capitals and accents do not matter: `Ciclovía`, `ciclovia` and `CICLOVÍA` are one **Tag**.
-In one transaction, it takes the **Tag** off every **Problem** that carries it, **Hidden** ones included, deletes its row, and records its folded form as refused; it also refuses a word no **Problem** carries yet.
+In one transaction, it takes the **Tag** off every **Problem** and every **Solution** that carries it, **Hidden** ones included, deletes its row, and records its folded form as refused; it also refuses a word no post carries yet.
 From then on a posting or edit form that holds it, in any spelling, is refused as not available (`etiqueta-no-disponible`), naming the **Tag** and never why; so is a word a maintainer had [merged](#merging-tags) into it.
-No **Problem's** "Editado el" mark moves, since its poster did not edit, and the searched words of each **Problem** it touched are rewritten in the same transaction, so a search stops finding them by it.
+No post's "Editado el" mark moves, since its poster did not edit, and the searched words of each **Problem** and **Solution** it touched are rewritten in the same transaction, so a search of either stops finding them by it.
 A list narrowed by it answers `404`.
 
-Its log line is its output, "a maintainer refused a Tag", with the **Tag** and how many **Problems** carried it, as `problems`; the three Tag commands' lines are the only ones that name a **Tag**, since a maintainer typed it.
+Its log line is its output, "a maintainer refused a Tag", with the **Tag**, how many **Problems** carried it, as `problems`, and how many **Solutions**, as `solutions`; the three Tag commands' lines are the only ones that name a **Tag**, since a maintainer typed it.
 A word that cannot be a **Tag** is refused before it connects to the database, with what a **Tag** may hold: 2 to 30 letters, digits, single spaces or hyphens, beginning and ending with a letter or a digit.
 Refusing the same word twice changes nothing more.
 
 A refusal is of one word, whole: `tag refuse` knows nothing of words inside a longer **Tag**, and `la floresta` and `la-floresta` fold apart, so refuse each spelling that carries the harm.
 The folded form stays in `refused_tags` for as long as the refusal holds, so the refused word itself is kept there.
 
-A database backup restored later loses the refusals made after it was taken, and brings their **Tags** back onto their **Problems**: refuse each again.
+A database backup restored later loses the refusals made after it was taken, and brings their **Tags** back onto their posts: refuse each again.
 
 #### Allowing a refused Tag
 
@@ -235,7 +236,7 @@ To undo a refusal that was a mistake:
 backend tag allow --tag <tag>
 ```
 
-It forgets the refusal, so the word may be typed again; it puts the **Tag** back on no **Problem**, and its poster adds it again by editing.
+It forgets the refusal, so the word may be typed again; it puts the **Tag** back on no **Problem** and no **Solution**, and a post's poster adds it again by editing.
 It exits with a failure that says so when the **Tag** is not refused, and then changes nothing.
 Its log line is "a maintainer allowed a Tag", with the **Tag**.
 
@@ -247,8 +248,8 @@ Folding makes `Ciclovía` and `ciclovia` one **Tag**, but not `basuras` and `bas
 backend tag merge --from <tag> --into <tag>
 ```
 
-In one transaction, every **Problem** that carries the first **Tag**, **Hidden** ones included, carries the second in its place, once, also when it carried both; the first **Tag's** row is deleted.
-The second need not exist: it is created when a **Problem** carried the first, and whenever it has a row it takes the spelling given here, so `backend tag merge --from ciclovia --into ciclovía` is also how to fix the spelling a **Tag** shows.
+In one transaction, every **Problem** and every **Solution** that carries the first **Tag**, **Hidden** ones included, carries the second in its place, once, also when it carried both; the first **Tag's** row is deleted.
+The second need not exist: it is created when a post of either kind carried the first, and whenever it has a row it takes the spelling given here, so `backend tag merge --from ciclovia --into ciclovía` is also how to fix the spelling a **Tag** shows.
 A **Tag** to merge into that is refused is a failure that says so, and nothing changes.
 
 The merge is remembered: a **Member** who types the first **Tag** later, in any spelling, gets the second, silently and free of [the cap on new **Tags**](#when-the-site-closes-posting), so the next poster cannot undo it.
@@ -256,9 +257,9 @@ A later merge of the second into a third moves the first along with it, and merg
 Two spellings that fold alike record no merge, since they are already one **Tag**; the command then fixes the spelling, and forgets any earlier merge of that word into another, so it is a **Tag** of its own again.
 A merge can also be made before anyone uses the first word.
 
-No **Problem's** "Editado el" mark moves, and the searched words of each **Problem** that carried either **Tag** are rewritten in the same transaction.
+No post's "Editado el" mark moves, and the searched words of each **Problem** and **Solution** that carried either **Tag** are rewritten in the same transaction.
 A list narrowed by the first **Tag** then answers `404`.
-Its log line is its output, "a maintainer merged a Tag", with both **Tags**, as `from` and `into`, and how many **Problems** carried the first, as `problems`.
+Its log line is its output, "a maintainer merged a Tag", with both **Tags**, as `from` and `into`, how many **Problems** carried the first, as `problems`, and how many **Solutions**, as `solutions`.
 Either word that cannot be a **Tag** is refused before it connects to the database.
 
 A database backup restored later loses the merges made after it was taken: merge again.

@@ -14,7 +14,8 @@ use uuid::Uuid;
 use super::hide_problem::hide_problem;
 use super::ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision, TagRepository, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, Removing, Revision, TagRepository, TaggedPosts, VoteRepository, VotedProblem,
+    Voting,
 };
 use super::post_problem::{PostProblemError, PostingRequest, ProblemPosted, post_problem};
 use super::vote_request::VoteRequest;
@@ -673,7 +674,7 @@ impl TagRepository for InMemoryProblems {
         Ok(TagRulings::new(refused, merged))
     }
 
-    async fn refuse(&self, tag: &Tag) -> Result<u64, RepositoryError> {
+    async fn refuse(&self, tag: &Tag) -> Result<TaggedPosts, RepositoryError> {
         self.check()?;
         let mut touched = 0;
         for post in self.posts.borrow_mut().iter_mut() {
@@ -685,7 +686,11 @@ impl TagRepository for InMemoryProblems {
         self.refused_tags
             .borrow_mut()
             .insert(tag.folded().to_owned());
-        Ok(touched)
+        // The fake holds Problems alone.
+        Ok(TaggedPosts {
+            problems: touched,
+            solutions: 0,
+        })
     }
 
     async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError> {
@@ -693,7 +698,7 @@ impl TagRepository for InMemoryProblems {
         Ok(self.refused_tags.borrow_mut().remove(tag.folded()))
     }
 
-    async fn merge(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError> {
+    async fn merge(&self, from: &Tag, into: &Tag) -> Result<TaggedPosts, RepositoryError> {
         self.check()?;
         let mut touched = 0;
         for post in self.posts.borrow_mut().iter_mut() {
@@ -734,7 +739,11 @@ impl TagRepository for InMemoryProblems {
             tags.remove(from.folded());
             merged.insert(from.folded().to_owned(), into.display().to_owned());
         }
-        Ok(touched)
+        // The fake holds Problems alone.
+        Ok(TaggedPosts {
+            problems: touched,
+            solutions: 0,
+        })
     }
 
     async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {

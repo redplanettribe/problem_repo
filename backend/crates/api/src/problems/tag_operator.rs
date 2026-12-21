@@ -4,7 +4,7 @@
 //! what the command did.
 
 use domain::problems::Tag;
-use domain::problems::application::{MergeTagError, allow_tag, merge_tag, refuse_tag};
+use domain::problems::application::{MergeTagError, TaggedPosts, allow_tag, merge_tag, refuse_tag};
 use sqlx::PgPool;
 
 use super::infrastructure::PgTagRepository;
@@ -63,27 +63,29 @@ pub enum TagCommandError {
     Failed,
 }
 
-/// Refuses `tag` now (spec #311): it comes off every **Problem**, **Hidden** ones included,
-/// its row is deleted, and from then on a form that holds it is refused. It logs the Tag and how
-/// many Problems carried it, and answers that count.
+/// Refuses `tag` now (spec #311): it comes off every **Problem** and every **Solution**,
+/// **Hidden** ones included (spec #402), its row is deleted, and from then on a form that holds
+/// it is refused. It logs the Tag and how many Problems and how many Solutions carried it, and
+/// answers those counts.
 ///
 /// # Errors
 ///
 /// [`TagCommandError::Failed`] when the database refused.
-pub async fn refuse_tag_by_name(pool: &PgPool, tag: &Tag) -> Result<u64, TagCommandError> {
+pub async fn refuse_tag_by_name(pool: &PgPool, tag: &Tag) -> Result<TaggedPosts, TagCommandError> {
     let touched = refuse_tag(&PgTagRepository::new(pool), tag)
         .await
         .map_err(|_| TagCommandError::Failed)?;
     tracing::info!(
         tag = tag.display(),
-        problems = touched,
+        problems = touched.problems,
+        solutions = touched.solutions,
         "a maintainer refused a Tag"
     );
     Ok(touched)
 }
 
 /// Forgets the refusal of `tag` (spec #311), so it may be typed again; it is put back on no
-/// **Problem**. It logs the Tag.
+/// post. It logs the Tag.
 ///
 /// # Errors
 ///
@@ -99,14 +101,18 @@ pub async fn allow_tag_by_name(pool: &PgPool, tag: &Tag) -> Result<(), TagComman
     Ok(())
 }
 
-/// Merges one **Tag** into another now (spec #311): every **Problem** that carries the first
-/// carries the second in its place, once, and a **Member** who types the first later gets the
-/// second. It logs both Tags and how many Problems carried the first, and answers that count.
+/// Merges one **Tag** into another now (spec #311): every **Problem** and every **Solution** that
+/// carries the first carries the second in its place, once (spec #402), and a **Member** who
+/// types the first later gets the second. It logs both Tags and how many Problems and how many
+/// Solutions carried the first, and answers those counts.
 ///
 /// # Errors
 ///
 /// [`TagCommandError`] when the Tag to merge into is refused, or the database refused.
-pub async fn merge_tag_by_name(pool: &PgPool, merge: &TagToMerge) -> Result<u64, TagCommandError> {
+pub async fn merge_tag_by_name(
+    pool: &PgPool,
+    merge: &TagToMerge,
+) -> Result<TaggedPosts, TagCommandError> {
     let (from, into) = (&merge.from, &merge.into);
     let touched = merge_tag(&PgTagRepository::new(pool), from, into)
         .await
@@ -119,7 +125,8 @@ pub async fn merge_tag_by_name(pool: &PgPool, merge: &TagToMerge) -> Result<u64,
     tracing::info!(
         from = from.display(),
         into = into.display(),
-        problems = touched,
+        problems = touched.problems,
+        solutions = touched.solutions,
         "a maintainer merged a Tag"
     );
     Ok(touched)

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM tags\n                 WHERE NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)",
+  "query": "SELECT id FROM tags\n                 WHERE NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)\n                   AND NOT EXISTS (SELECT 1 FROM solution_tags WHERE tag_id = tags.id)",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "99d428d356b424016efb06bf876f9b923a22f40f8111910c72dbd6362802240d"
+  "hash": "522e62be62c631dafe88e1d23364d2bfe16bced36f8cbe0a4b730c6d3e5548bf"
 }

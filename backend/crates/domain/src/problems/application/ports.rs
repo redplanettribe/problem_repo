@@ -259,6 +259,16 @@ pub trait ProblemRepository {
     async fn keep_numbers_taken_through(&self, number: i64) -> Result<(), RepositoryError>;
 }
 
+/// How many posts of each kind a maintainer's command on a **Tag** acted on, **Hidden** ones
+/// counted: the Tags are one pool for both kinds (ADR 0027), and the maintainer reads both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TaggedPosts {
+    /// How many **Problems**.
+    pub problems: u64,
+    /// How many **Solutions**.
+    pub solutions: u64,
+}
+
 /// Where the **Tags** themselves are kept: one pool for every kind of post (ADR 0027), with what
 /// maintainers decided about them and the log of those created. Putting Tags on a post, and
 /// taking them off, belongs to the repository of that kind of post.
@@ -274,17 +284,17 @@ pub trait TagRepository {
 
     /// Takes `tag` off every post that carries it, a **Hidden** one included, deletes its row,
     /// records its folded form as refused and rewrites the searched words of each post it was
-    /// on, in one step, and answers how many posts it was on. A word no post carries is refused
-    /// all the same. No post's edit mark moves: its poster did not edit.
-    async fn refuse(&self, tag: &Tag) -> Result<u64, RepositoryError>;
+    /// on, in one step, and answers how many posts of each kind it was on. A word no post
+    /// carries is refused all the same. No post's edit mark moves: its poster did not edit.
+    async fn refuse(&self, tag: &Tag) -> Result<TaggedPosts, RepositoryError>;
 
     /// Forgets the refusal of `tag`, if one was recorded, and answers whether one was. It puts
     /// the **Tag** back on no post.
     async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError>;
 
     /// Puts `into` in the place of `from` on every post that carries `from`, a **Hidden** one
-    /// included, once on one that carried both, and answers how many posts carried `from`, in
-    /// one step that also rewrites the searched words of every post that carries `into` after
+    /// included, once on one that carried both, and answers how many posts of each kind carried
+    /// `from`, in one step that also rewrites the searched words of every post that carries `into` after
     /// it. No post's edit mark moves.
     ///
     /// `into` is created with the display form given when a post carries `from` and it has no
@@ -294,7 +304,7 @@ pub trait TagRepository {
     ///
     /// The merge is remembered: `from's` folded form stands for `into` from then on, and so does
     /// every folded form that stood for `from`; `into` itself stands for nothing else any more.
-    async fn merge(&self, from: &Tag, into: &Tag) -> Result<u64, RepositoryError>;
+    async fn merge(&self, from: &Tag, into: &Tag) -> Result<TaggedPosts, RepositoryError>;
 
     /// Deletes from the log of **Tags** created every row of a creation at or before `before`,
     /// which no cap counts any more.

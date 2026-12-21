@@ -1,7 +1,9 @@
 //! What a maintainer's `backend tag refuse`, `backend tag allow` and `backend tag merge` do
 //! (spec #311, "Refusing, allowing and merging"), through the functions the `backend` binary
 //! calls, and how the posting and edit forms honour them through the router, on a freshly
-//! migrated Postgres per test. What search finds after each is in `search.rs`.
+//! migrated Postgres per test. The Tags are one pool for **Problems** and **Solutions** (spec
+//! #402), so the commands, the hourly cleanup and the popular Tags act on both; what search finds
+//! of a Problem after each command is in `search.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -12,13 +14,16 @@ use api::{
     tag_given,
 };
 use axum::http::{StatusCode, header};
+use domain::problems::application::TaggedPosts;
 use serde_json::json;
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, assert_sent_to, count, edit_problem_as, hide_the_first,
-    logged_in_member, post_problem_as, read, stored_tags, with_tags_created,
+    LoggedIn, NewProblem, NewSolution, TestResponse, assert_sent_to, count, edit_problem_as,
+    hide_solution, hide_the_first, logged_in_member, numbers, percent_encoded, post_problem_as,
+    read, remove_solution_as, stored_tags, with_problem, with_solution,
+    with_tag_no_problem_carries, with_tags_created,
 };
 
 /// A Problem's text and Category, titled `title` (with `+` for spaces), to which a post adds
@@ -79,14 +84,22 @@ async fn edited(pool: &PgPool) -> i64 {
         .unwrap()
 }
 
-async fn refuse(pool: &PgPool, tag: &str) -> u64 {
+async fn refuse(pool: &PgPool, tag: &str) -> TaggedPosts {
     refuse_tag_by_name(pool, &tag_given(tag).unwrap())
         .await
         .unwrap()
 }
 
-async fn merge(pool: &PgPool, from: &str, into: &str) -> Result<u64, TagCommandError> {
+async fn merge(pool: &PgPool, from: &str, into: &str) -> Result<TaggedPosts, TagCommandError> {
     merge_tag_by_name(pool, &TagToMerge::read(from, into).unwrap()).await
+}
+
+/// `problems` **Problems** and no **Solution**.
+const fn problems_alone(problems: u64) -> TaggedPosts {
+    TaggedPosts {
+        problems,
+        solutions: 0,
+    }
 }
 
 fn strings(displays: &[&str]) -> Vec<String> {
@@ -107,7 +120,7 @@ async fn a_refused_tag_comes_off_every_problem_hidden_ones_too_and_leaves_no_row
 
     let touched = refuse(&pool, "GROSERÍA").await;
 
-    assert_eq!(touched, 2);
+    assert_eq!(touched, problems_alone(2));
     assert_eq!(
         carried(&pool).await,
         [
@@ -128,7 +141,7 @@ async fn a_refused_tag_comes_off_every_problem_hidden_ones_too_and_leaves_no_row
 async fn a_word_no_problem_carries_is_refused_too(pool: PgPool) {
     let touched = refuse(&pool, "groseria").await;
 
-    assert_eq!(touched, 0);
+    assert_eq!(touched, problems_alone(0));
     let refused: Vec<String> = sqlx::query_scalar("SELECT folded FROM refused_tags")
         .fetch_all(&pool)
         .await
@@ -220,7 +233,7 @@ async fn a_merge_moves_every_problem_to_the_target_once_and_deletes_the_first_ta
 
     let touched = merge(&pool, "Basuras", "basura").await;
 
-    assert_eq!(touched, Ok(2));
+    assert_eq!(touched, Ok(problems_alone(2)));
     assert_eq!(
         carried(&pool).await,
         [
@@ -367,7 +380,7 @@ async fn a_merge_of_the_target_into_a_third_moves_the_first_along(pool: PgPool) 
 
     let touched = merge(&pool, "basura", "residuos").await;
 
-    assert_eq!(touched, Ok(1));
+    assert_eq!(touched, Ok(problems_alone(1)));
     assert_eq!(
         merges(&pool).await,
         [
@@ -403,7 +416,7 @@ async fn a_merge_into_a_spelling_that_folds_alike_fixes_the_display_form(pool: P
 
     let touched = merge(&pool, "ciclovia", "ciclovía").await;
 
-    assert_eq!(touched, Ok(1));
+    assert_eq!(touched, Ok(problems_alone(1)));
     assert_eq!(tags_of(&pool, 1).await, json!(["ciclovía"]));
     assert_eq!(
         stored_tags(&pool).await,
@@ -425,6 +438,166 @@ async fn a_merge_into_a_refused_tag_is_refused_and_changes_nothing(pool: PgPool)
     );
     assert_eq!(carried(&pool).await, [(1, strings(&["basuras"]))]);
     assert_eq!(merges(&pool).await, []);
+}
+
+// One pool for both kinds of post (spec #402, "What a Solution gains"; ADR 0027).
+
+/// The **Problem** numbered 1, which Ana posts carrying `problem_tags`, then a **Solution** for
+/// it, numbered in turn, that José posts carrying each of `solution_tags`, all as typed. Answers
+/// José.
+async fn a_problem_and_solutions(
+    pool: &PgPool,
+    problem_tags: &[&str],
+    solution_tags: &[&[&str]],
+) -> LoggedIn {
+    let ana = logged_in_member(pool, "Ana").await;
+    let problem = NewProblem::titled("Falta alumbrado").tagged(problem_tags);
+    with_problem(pool, &ana, problem).await;
+    let jose = logged_in_member(pool, "José").await;
+    for (name, tags) in ["Mapa de calles", "Rutas del barrio"]
+        .into_iter()
+        .zip(solution_tags)
+    {
+        let solution = NewSolution::named(name).tagged(tags);
+        with_solution(pool, &jose, solution, 1).await;
+    }
+    jose
+}
+
+/// The **Tags** each **Solution** carries, Hidden ones included, as its number and the display
+/// forms by folded form, by number.
+async fn carried_by_solutions(pool: &PgPool) -> Vec<(i64, Vec<String>)> {
+    sqlx::query_as(
+        "SELECT number,
+                ARRAY(SELECT display FROM solution_tags JOIN tags ON tags.id = tag_id
+                      WHERE solution_id = solutions.id ORDER BY folded)
+         FROM solutions ORDER BY number",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// The numbers of the posts of `list`, "problems" or "solutions", that a search of `words`
+/// matches exactly, in its order; none when it answers similar ones instead.
+async fn found(pool: &PgPool, list: &str, words: &str) -> Vec<i64> {
+    let uri = format!("/api/v1/{list}/search?q={}", percent_encoded(words));
+    let response = read(pool, &uri, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    if response.body["similar"] == json!(true) {
+        return Vec::new();
+    }
+    numbers(&response.body["items"])
+}
+
+/// The Tags the forms hint.
+async fn popular(pool: &PgPool) -> serde_json::Value {
+    read(pool, "/api/v1/problems/tags/popular", None).await.body
+}
+
+/// The folded form of every **Tag's** row.
+async fn tag_rows(pool: &PgPool) -> Vec<String> {
+    stored_tags(pool)
+        .await
+        .into_iter()
+        .map(|(folded, _)| folded)
+        .collect()
+}
+
+async fn clean_up(pool: &PgPool) {
+    api::clean_up(pool, &common::empty_store(), &common::block_list_key())
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_tag_only_a_solution_carries_exists_until_it_goes_and_one_a_problem_carries_stays(
+    pool: PgPool,
+) {
+    let jose = a_problem_and_solutions(&pool, &["parques"], &[&["mapas", "parques"]]).await;
+    assert_eq!(popular(&pool).await, json!(["parques", "mapas"]));
+
+    let removed = remove_solution_as(&pool, &jose, 1).await;
+    assert_sent_to(&removed, "/?aviso=solucion-eliminada");
+    clean_up(&pool).await;
+
+    assert_eq!(tag_rows(&pool).await, ["parques"]);
+    assert_eq!(popular(&pool).await, json!(["parques"]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_cleanup_keeps_a_tag_only_a_hidden_solution_carries_and_deletes_one_no_post_carries(
+    pool: PgPool,
+) {
+    a_problem_and_solutions(&pool, &["parques"], &[&["mapas"]]).await;
+    hide_solution(&pool, 1, "spam", None).await;
+    // As a release rolled back to leaves one.
+    with_tag_no_problem_carries(&pool, "huerfana", "huérfana").await;
+
+    clean_up(&pool).await;
+
+    assert_eq!(tag_rows(&pool).await, ["mapas", "parques"]);
+    // A Hidden Solution counts for none of its Tags.
+    assert_eq!(popular(&pool).await, json!(["parques"]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refused_tag_comes_off_every_problem_and_every_solution_and_finds_neither(pool: PgPool) {
+    let solutions: [&[&str]; 2] = [&["Grosería", "mapas"], &["groseria"]];
+    a_problem_and_solutions(&pool, &["groseria", "metro"], &solutions).await;
+    hide_solution(&pool, 2, "spam", None).await;
+    assert_eq!(found(&pool, "problems", "groseria").await, [1]);
+    assert_eq!(found(&pool, "solutions", "groseria").await, [1]);
+
+    let touched = refuse(&pool, "groseria").await;
+
+    let both = TaggedPosts {
+        problems: 1,
+        solutions: 2,
+    };
+    assert_eq!(touched, both);
+    assert_eq!(carried(&pool).await, [(1, strings(&["metro"]))]);
+    assert_eq!(
+        carried_by_solutions(&pool).await,
+        [(1, strings(&["mapas"])), (2, strings(&[]))]
+    );
+    assert_eq!(tag_rows(&pool).await, ["mapas", "metro"]);
+    for list in ["problems", "solutions"] {
+        assert!(found(&pool, list, "groseria").await.is_empty(), "{list}");
+    }
+    assert_eq!(found(&pool, "solutions", "mapas").await, [1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_merge_moves_both_kinds_once_and_the_target_finds_both(pool: PgPool) {
+    let solutions: [&[&str]; 2] = [&["basuras", "residuos"], &["Basuras", "mapas"]];
+    a_problem_and_solutions(&pool, &["basuras"], &solutions).await;
+    hide_the_first(&pool).await;
+
+    let touched = merge(&pool, "basuras", "Residuos").await;
+
+    let both = TaggedPosts {
+        problems: 1,
+        solutions: 2,
+    };
+    assert_eq!(touched, Ok(both));
+    assert_eq!(carried(&pool).await, [(1, strings(&["residuos"]))]);
+    assert_eq!(
+        carried_by_solutions(&pool).await,
+        [
+            (1, strings(&["residuos"])),
+            (2, strings(&["mapas", "residuos"])),
+        ]
+    );
+    assert_eq!(tag_rows(&pool).await, ["mapas", "residuos"]);
+    assert_eq!(edited(&pool).await, 0);
+    for list in ["problems", "solutions"] {
+        assert!(found(&pool, list, "basuras").await.is_empty(), "{list}");
+    }
+    assert_eq!(found(&pool, "solutions", "residuos").await, [2, 1]);
+    // The Problem is Hidden, so search finds it for nobody; it is shown again.
+    common::unhide_problem(&pool, 1).await.unwrap();
+    assert_eq!(found(&pool, "problems", "residuos").await, [1]);
 }
 
 #[test]

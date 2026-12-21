@@ -1633,7 +1633,7 @@
         "tags": [
           "problems"
         ],
-        "summary": "The **Tags** the forms hint under their field, so a Member reuses a word others chose: the\ndisplay forms of the 20 carried by the most visible Problems, most used first, equal counts\nalphabetical by folded form. A **Hidden** Problem counts for none of its Tags, so one only\nHidden Problems carry is not among them. Empty when no visible Problem carries a Tag.",
+        "summary": "The **Tags** the forms hint under their field, so a Member reuses a word others chose: the\ndisplay forms of the 20 carried by the most visible posts, Problems and Solutions alike, most\nused first, equal counts alphabetical by folded form. A **Hidden** post counts for none of its\nTags, so one only Hidden posts carry is not among them. Empty when no visible post carries a\nTag.",
         "operationId": "listPopularTags",
         "responses": {
           "200": {

@@ -1,4 +1,4 @@
-use super::ports::TagRepository;
+use super::ports::{TagRepository, TaggedPosts};
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
@@ -16,7 +16,7 @@ pub enum MergeTagError {
 /// A maintainer merges `from` into `into` (spec #311, "Refusing, allowing and merging"; ADR
 /// 0026), so "basuras" and "basura" become one: every post that carries `from`, a
 /// **Hidden** one included, carries `into` in its place, once, and `from's` row is deleted.
-/// Answers how many posts carried `from`.
+/// Answers how many posts of each kind carried `from`.
 ///
 /// The merge is remembered, so the next poster does not undo it: a **Member** who types `from`
 /// later gets `into`, silently and free of the cap on new Tags, and so does one who types a
@@ -38,7 +38,7 @@ pub async fn merge_tag<T: TagRepository>(
     tag_pool: &T,
     from: &Tag,
     into: &Tag,
-) -> Result<u64, MergeTagError> {
+) -> Result<TaggedPosts, MergeTagError> {
     let rulings = tag_pool.rulings(std::slice::from_ref(into)).await?;
     if rulings.refuses(into) {
         return Err(MergeTagError::TargetRefused);
@@ -60,7 +60,19 @@ mod tests {
         Tag::new(typed).unwrap()
     }
 
-    fn merge(problems: &InMemoryProblems, from: &str, into: &str) -> Result<u64, MergeTagError> {
+    /// `problems` **Problems** and no **Solution**: the fake holds Problems alone.
+    const fn problems_alone(problems: u64) -> TaggedPosts {
+        TaggedPosts {
+            problems,
+            solutions: 0,
+        }
+    }
+
+    fn merge(
+        problems: &InMemoryProblems,
+        from: &str,
+        into: &str,
+    ) -> Result<TaggedPosts, MergeTagError> {
         block_on(merge_tag(problems, &tag(from), &tag(into)))
     }
 
@@ -78,7 +90,7 @@ mod tests {
 
         let touched = merge(&problems, "BASURAS", "basura");
 
-        assert_eq!(touched, Ok(2));
+        assert_eq!(touched, Ok(problems_alone(2)));
         assert_eq!(
             tags_by_number(&problems),
             [
@@ -167,7 +179,7 @@ mod tests {
 
         let touched = merge(&problems, "ciclovia", "ciclovía");
 
-        assert_eq!(touched, Ok(1));
+        assert_eq!(touched, Ok(problems_alone(1)));
         assert_eq!(tags_by_number(&problems), [(1, displays(&["ciclovía"]))]);
         assert_eq!(problems.tags(), ["ciclovia"]);
         assert_eq!(problems.merged_tags(), []);

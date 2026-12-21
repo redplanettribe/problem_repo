@@ -34,7 +34,8 @@ pub(crate) use judged_tags::judged_tags;
 pub use merge_tag::{MergeTagError, merge_tag};
 pub use ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision, TagRepository, VoteRepository, VotedProblem, Voting,
+    RemovedProblem, Removing, Revision, TagRepository, TaggedPosts, VoteRepository, VotedProblem,
+    Voting,
 };
 pub use post_problem::{
     PostProblemError, PostedProblem, PostingRequest, ProblemPosted, post_problem,

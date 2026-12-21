@@ -1,4 +1,4 @@
-use super::ports::TagRepository;
+use super::ports::{TagRepository, TaggedPosts};
 use crate::members::application::RepositoryError;
 use crate::problems::Tag;
 
@@ -6,7 +6,7 @@ use crate::problems::Tag;
 /// slur or a person's name comes down everywhere at once and stays down: it is taken off every
 /// post, **Hidden** ones included, its row is deleted, and from then on a post or an
 /// edit that holds it, in any spelling, is refused. It works on a word no post carries yet.
-/// Answers how many posts carried it.
+/// Answers how many posts of each kind carried it.
 ///
 /// No post's edit mark moves, since its poster did not edit; the searched words of each
 /// post it was on are rewritten in the same step, so search no longer finds it by the Tag.
@@ -14,7 +14,10 @@ use crate::problems::Tag;
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed; nothing changed.
-pub async fn refuse_tag<T: TagRepository>(tag_pool: &T, tag: &Tag) -> Result<u64, RepositoryError> {
+pub async fn refuse_tag<T: TagRepository>(
+    tag_pool: &T,
+    tag: &Tag,
+) -> Result<TaggedPosts, RepositoryError> {
     tag_pool.refuse(tag).await
 }
 
@@ -31,6 +34,14 @@ mod tests {
         Tag::new(typed).unwrap()
     }
 
+    /// `problems` **Problems** and no **Solution**: the fake holds Problems alone.
+    const fn problems_alone(problems: u64) -> TaggedPosts {
+        TaggedPosts {
+            problems,
+            solutions: 0,
+        }
+    }
+
     #[test]
     fn a_refused_tag_comes_off_every_problem_hidden_ones_too_and_loses_its_row() {
         let problems = InMemoryProblems::default();
@@ -41,7 +52,7 @@ mod tests {
 
         let touched = block_on(refuse_tag(&problems, &tag("GROSERIA")));
 
-        assert_eq!(touched, Ok(2));
+        assert_eq!(touched, Ok(problems_alone(2)));
         assert_eq!(
             tags_by_number(&problems),
             [
@@ -60,7 +71,7 @@ mod tests {
 
         let touched = block_on(refuse_tag(&problems, &tag("Grosería")));
 
-        assert_eq!(touched, Ok(0));
+        assert_eq!(touched, Ok(problems_alone(0)));
         assert_eq!(problems.refused_tags(), ["groseria"]);
     }
 

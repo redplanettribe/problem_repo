@@ -558,12 +558,12 @@ async fn problem_reapply_removals() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Refuses a **Tag**, then exits: it comes off every **Problem**, **Hidden** ones included,
-/// and from then on a form that holds it is refused. What it was given is read before it
-/// connects, so a word that cannot be a Tag changes nothing.
+/// Refuses a **Tag**, then exits: it comes off every **Problem** and every **Solution**,
+/// **Hidden** ones included, and from then on a form that holds it is refused. What it was given
+/// is read before it connects, so a word that cannot be a Tag changes nothing.
 ///
 /// The log line, written by `api::refuse_tag_by_name`, is its output: the Tag, which a
-/// maintainer typed, and how many Problems carried it.
+/// maintainer typed, and how many Problems and how many Solutions carried it.
 async fn tag_refuse(tag: &str) -> anyhow::Result<()> {
     let tag = tag_given(tag)?;
     let (pool, _) = operator_pool().await?;
@@ -574,7 +574,7 @@ async fn tag_refuse(tag: &str) -> anyhow::Result<()> {
 }
 
 /// Forgets the refusal of a **Tag**, then exits: it may be typed again, and is put back on no
-/// **Problem**. The log line, written by `api::allow_tag_by_name`, names the Tag.
+/// post. The log line, written by `api::allow_tag_by_name`, names the Tag.
 async fn tag_allow(tag: &str) -> anyhow::Result<()> {
     let tag = tag_given(tag)?;
     let (pool, _) = operator_pool().await?;
@@ -584,12 +584,13 @@ async fn tag_allow(tag: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Merges one **Tag** into another, then exits: every **Problem** that carries the first
-/// carries the second in its place, and a **Member** who types the first later gets the second.
-/// What it was given is read before it connects, so a word that cannot be a Tag changes nothing.
+/// Merges one **Tag** into another, then exits: every **Problem** and every **Solution** that
+/// carries the first carries the second in its place, and a **Member** who types the first later
+/// gets the second. What it was given is read before it connects, so a word that cannot be a Tag
+/// changes nothing.
 ///
 /// The log line, written by `api::merge_tag_by_name`, is its output: both Tags and how many
-/// Problems carried the first.
+/// Problems and how many Solutions carried the first.
 async fn tag_merge(from: &str, into: &str) -> anyhow::Result<()> {
     let merge = TagToMerge::read(from, into)?;
     let (pool, _) = operator_pool().await?;
