@@ -2,9 +2,9 @@
 //! (spec #333), in the shape of a **Problem's** edit.
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal sent
-//! back to the edit page names why with the codes of posting a **Solution**, and the page is named
-//! by its current address, number and slug as stored, since the redirect from a bare number drops
-//! the query string. Nothing typed travels back in a URL but a **Tag** to change.
+//! back to the edit page names why with the codes of posting a **Solution** and carries what was typed
+//! (`typed_in_query.rs`), and the page is named by its current address, number and slug as stored,
+//! since the redirect from a bare number drops the query string.
 
 use axum::response::Response;
 use domain::problems::TagCapReached;
@@ -12,6 +12,8 @@ use domain::solutions::application::{EditedSolution, SolutionFormError};
 
 use super::address::{solution_number_path, solution_path};
 use super::proposing_outcome::form_refusal_code;
+use super::requests::TypedSolution;
+use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::see_other;
 use crate::problems::tag_cap_code;
 
@@ -39,18 +41,28 @@ pub fn no_solution(number: i64) -> Response {
 /// The edit page of the **Solution** numbered `number` and named `name` as stored, which says the
 /// **Member** is **Blocked** and whom to write to.
 pub fn blocked(number: i64, name: &str) -> Response {
-    back_to_edit_page(number, name, "bloqueado")
+    see_other(refused_edit_path(number, name, "bloqueado"))
 }
 
-/// The edit page, naming the rule what was typed or ticked breaks.
-pub fn refused(number: i64, name: &str, error: &SolutionFormError) -> Response {
-    back_to_edit_page(number, name, &form_refusal_code(error))
+/// The edit page with what was `typed`, naming the rule it breaks.
+pub fn refused(
+    number: i64,
+    name: &str,
+    error: &SolutionFormError,
+    typed: &TypedSolution,
+) -> Response {
+    back_to_the_form(number, name, &form_refusal_code(error), typed)
 }
 
-/// The edit page, which says the **Tags** the edit would create pass the cap on new Tags and how
-/// many hours until they fit.
-pub fn tag_cap_reached(number: i64, name: &str, reached: TagCapReached) -> Response {
-    back_to_edit_page(number, name, &tag_cap_code(reached))
+/// The edit page with what was `typed`, which says the **Tags** the edit would create pass the cap
+/// on new Tags and how many hours until they fit.
+pub fn tag_cap_reached(
+    number: i64,
+    name: &str,
+    reached: TagCapReached,
+    typed: &TypedSolution,
+) -> Response {
+    back_to_the_form(number, name, &tag_cap_code(reached), typed)
 }
 
 /// The **Solution's** page, which says a **Hidden** **Solution** cannot be edited.
@@ -59,7 +71,12 @@ pub fn hidden(number: i64, name: &str) -> Response {
     see_other(format!("{page}?error=edicion-oculto"))
 }
 
-fn back_to_edit_page(number: i64, name: &str, error: &str) -> Response {
+fn back_to_the_form(number: i64, name: &str, error: &str, typed: &TypedSolution) -> Response {
+    let form = refused_edit_path(number, name, error);
+    see_other(with_what_was_typed(form, typed))
+}
+
+fn refused_edit_path(number: i64, name: &str, error: &str) -> String {
     let page = solution_path(number, name);
-    see_other(format!("{page}/editar?error={error}"))
+    format!("{page}/editar?error={error}")
 }

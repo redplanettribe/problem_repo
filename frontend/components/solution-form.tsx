@@ -1,12 +1,21 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
+import type { Problem } from "@/lib/api/problems";
 import { isKeyOf } from "@/lib/is-key-of";
+import type { SolutionFormValues } from "@/lib/solution-form-values";
+import {
+  CategoriesField,
+  filingRefusal,
+  isFilingError,
+  TagsField,
+} from "./filing-fields";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
-import { ProblemPicker } from "./problem-picker";
+import { ProblemPicker, SOLUTION_CATEGORIES_ID } from "./problem-picker";
 
-// The codes the API sends a refused post or edit back with, one for each rule a field breaks,
-// and the field it is about. Any other code shows nothing.
+// The codes the API sends a refused post or edit back with, one for each rule a text breaks, and
+// the field it is about; those of the Categories and the Tags are with their fields
+// (filing-fields.tsx). Any other code shows nothing.
 const ERRORS = {
   nombre: { copy: "errors.blankName", field: "name" },
   "nombre-largo": { copy: "errors.nameTooLong", field: "name" },
@@ -33,23 +42,10 @@ type Field = (typeof ERRORS)[keyof typeof ERRORS]["field"];
 
 /** Whether a code of the query string names a rule a field broke, which the form says under it. */
 export function isSolutionFieldError(code: unknown): boolean {
-  return isKeyOf(ERRORS, code);
+  return isKeyOf(ERRORS, code) || isFilingError(code);
 }
 
-/** What the three fields open with: empty to post, what was typed when a search or a refusal
- * brought it back, or the Solution as stored to edit it. */
-export type SolutionFormValues = {
-  name: string;
-  description: string;
-  whereToUse: string;
-};
-
-const EMPTY: SolutionFormValues = { name: "", description: "", whereToUse: "" };
-
-/** The slugs of the Categories and the Tags the form sends. */
-export type SolutionFiling = { categories: string[]; tags: string[] };
-
-const UNFILED: SolutionFiling = { categories: [], tags: [] };
+const TAGS_ID = "solution-tags";
 
 // The form that posts a Solution, in the second step of either way in, or edits it: a plain one
 // the browser itself posts to the Rust API at `action`, which answers 303 to a page of the site or
@@ -58,37 +54,38 @@ const UNFILED: SolutionFiling = { categories: [], tags: [] };
 // address a post sends, which is not a field to type in; an edit sends none, as the Repository never
 // changes.
 //
-// `search` is given when no Problem's page was the start, and adds the part that asks for the
-// Problem: the words searched and the number picked. That form comes back from a search or a
-// refusal with what was typed. The others come back with what they opened with, since nothing typed
-// in them travels in the URL: posting, a line here says how to recover it, as it does in the first
-// when the text was too long to travel; the edit page says so itself, above the form.
+// `values` are what the fields open with, or what was typed when a search or a refusal brought it
+// back (solution-form-values.ts). When the text was too long to travel, a line here says how to
+// recover it, but on the edit page, which says so itself, above the form.
 //
-// `filing` goes in hidden fields, since the API refuses a Solution under no Category; #416 puts the
-// fields of the Categories and the Tags in their place. Until then one with no Category is filed
-// under "Otro", though ADR 0027 has the Member choose.
+// `search` is given when no Problem's page was the start, and adds the part that asks for the
+// Problem: the words searched and the one picked. It goes before the Categories and the Tags, which
+// are filled in from that Problem; `filledIn` says so above them, and that they may be changed.
 export async function SolutionForm({
   purpose,
   action,
   cancelHref,
   repositoryUrl,
-  values = EMPTY,
-  filing: { categories, tags } = UNFILED,
+  values,
+  filledIn = false,
   search,
   error: code,
+  tag,
 }: {
   purpose: FormPurpose;
   action: string;
   cancelHref: string;
   repositoryUrl?: string;
-  values?: SolutionFormValues;
-  filing?: SolutionFiling;
-  search?: { words: string; picked: number | null };
+  values: SolutionFormValues;
+  filledIn?: boolean;
+  search?: { words: string; picked: Problem | null; filledFrom: number | null };
   error: string | string[] | undefined;
+  tag: string | string[] | undefined;
 }) {
-  const [t, copy] = await Promise.all([
+  const [t, copy, filingRefused] = await Promise.all([
     getTranslations("SolutionForm"),
     formCopy(purpose),
+    filingRefusal(code, tag),
   ]);
   const refused = isKeyOf(ERRORS, code) ? ERRORS[code] : undefined;
   const errorOn = (field: Field) =>
@@ -96,21 +93,24 @@ export async function SolutionForm({
   const nameError = errorOn("name");
   const descriptionError = errorOn("description");
   const whereToUseError = errorOn("whereToUse");
-  const nothingCameBack = Object.values(values).every((value) => value === "");
+  const filingField = (field: "categories" | "tags") => ({
+    invalid: filingRefused?.field === field,
+    error: filingRefused?.field === field ? filingRefused.sentence : undefined,
+  });
+  // Not the Tags, which a Problem may have filled in.
+  const nothingCameBack = [
+    values.name,
+    values.description,
+    values.whereToUse,
+  ].every((text) => text === "");
 
   return (
     <form className="proposal-form" method="post" action={action}>
       {repositoryUrl !== undefined && (
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
-      {(categories.length > 0 ? categories : ["otro"]).map((slug) => (
-        <input key={slug} type="hidden" name="category" value={slug} />
-      ))}
-      {tags.length > 0 && (
-        <input type="hidden" name="tags" value={tags.join(", ")} />
-      )}
       {purpose === "post" &&
-        (refused || (search && code !== undefined)) &&
+        (refused || filingRefused || (search && code !== undefined)) &&
         nothingCameBack && <p className="proposal-recover">{copy.recover}</p>}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
@@ -179,6 +179,26 @@ export async function SolutionForm({
       {search && repositoryUrl !== undefined && (
         <ProblemPicker {...search} repositoryUrl={repositoryUrl} error={code} />
       )}
+      {filledIn && (
+        <p className="proposal-filled-in" role="status">
+          {t("filledIn")}
+        </p>
+      )}
+      <div className="proposal-filing">
+        <CategoriesField
+          id={SOLUTION_CATEGORIES_ID}
+          ticked={values.categories}
+          {...filingField("categories")}
+        />
+      </div>
+      <div className="proposal-filing">
+        <TagsField
+          id={TAGS_ID}
+          post="Solution"
+          value={values.tags}
+          {...filingField("tags")}
+        />
+      </div>
       <div className="proposal-actions">
         <button type="submit" className="button">
           {purpose === "post" ? t("submit") : copy.submit}

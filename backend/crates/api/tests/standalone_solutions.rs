@@ -341,12 +341,12 @@ async fn a_text_that_breaks_a_rule_returns_to_the_form_with_its_code_and_every_f
     check(&pool, &jose, PUBLIC).await;
 
     let typed = "name=+&description=Uno%0D%0ADos+%26+tres&where_to_use=mapa.example.org\
-                 &category=salud&category=otro&tags=agua%2C+luz&q=bus&problem=2";
+                 &category=salud&category=otro&tags=agua%2C+luz&q=bus&problem=2&filled_from=1";
     let body = format!("repository={}&{typed}", percent_encoded(PUBLIC));
     let response = post_standalone_solution_as(&pool, &jose, &body).await;
 
     let back = "name=%20&description=Uno%0D%0ADos%20%26%20tres&where_to_use=mapa.example.org\
-                &tags=agua%2C%20luz&q=bus&category=salud&category=otro&problem=2";
+                &tags=agua%2C%20luz&q=bus&category=salud&category=otro&problem=2&filled_from=1";
     assert_sent_to(&response, &format!("{FORM}&error=nombre&{back}"));
     assert_eq!(stored(&pool).await, (0, 0));
 }

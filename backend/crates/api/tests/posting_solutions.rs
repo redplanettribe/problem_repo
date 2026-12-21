@@ -276,7 +276,7 @@ async fn without_the_members_own_check_of_the_last_hour_it_is_back_to_step_one(p
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_repository(pool: PgPool) {
+async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_what_was_typed(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let long_name = "a".repeat(121);
@@ -302,7 +302,12 @@ async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_reposi
 
         let response = post_solution_as(&pool, &jose, 1, &form(&fields)).await;
 
-        assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}"));
+        let back: String = fields
+            .iter()
+            .filter(|(name, value)| *name != "repository" && !value.is_empty())
+            .map(|(name, value)| format!("&{name}={}", percent_encoded(value).replace("%2E", ".")))
+            .collect();
+        assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}{back}"));
     }
     let nothing_typed = post_solution_as(&pool, &jose, 1, &form(&[("repository", PUBLIC)])).await;
     assert_sent_to(&nothing_typed, &format!("{SECOND_STEP}&error=nombre"));

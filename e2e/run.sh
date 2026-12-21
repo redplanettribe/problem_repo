@@ -862,6 +862,19 @@ names="$(grep -oE '<article class="solution-card"><h2><a href="[^"]*">[^<]*' <<<
 [[ "${names}" == "Buses en vivo|Cuaderno de la feria" ]] || fail "${E2E_PAGE} lists \"${names}\", not the newest first"
 pass
 
+# The line of the sample Solution 2's Category and Tags, the same on its card and its page.
+FILING_OF_2='<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=movilidad">Movilidad y transporte</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=accesibilidad">accesibilidad</a> · <a href="/soluciones?etiqueta=buses">buses</a> · <a href="/soluciones?etiqueta=datos+abiertos">datos abiertos</a> · '
+
+check "a Solution's page shows its Categories and Tags as its card does, and the sample one under no Category shows none on either"
+open_page /soluciones/2-buses-en-vivo
+expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the lists they narrow"
+open_page /soluciones/12-hora-de-dormir
+[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "${E2E_PAGE} shows a line of Categories and Tags"
+open_page "/buscar?q=decibeles"
+look_within_solution_card /soluciones/12-hora-de-dormir "Hora de dormir"
+[[ "${E2E_BODY}" != *'class="solution-filing"'* ]] || fail "the card of Solution 12 shows a line of Categories and Tags"
+pass
+
 check "a Solution's card shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
 expect_page '>Buses en vivo</a><span class="licence-badge">AGPL-3.0</span></h2>' 'licence AGPL-3.0 beside the name'
@@ -869,6 +882,7 @@ expect_outside_link https://github.com/minka-ec/buses-en-vivo github.com/minka-e
 expect_page '<p>Muestra en un mapa por dónde va cada bus,' 'excerpt'
 expect_outside_link https://buses.example.org/quito "Úsala en buses.example.org"
 expect_page 'Publicada por <a href="/miembros/vecina">vecina</a> el <time' 'line "Publicada por vecina"'
+expect_page "${FILING_OF_2}" "line of its Categories and Tags, linking to the lists they narrow"
 open_page /miembros/tendera/soluciones
 look_within_solution_card /soluciones/5-fila-virtual "Fila virtual"
 [[ "${E2E_BODY}" != *'licence-badge'* && "${E2E_BODY}" != *'Úsala en'* ]] || fail "the card of Solution 5 shows a licence or where to use it"
@@ -1092,8 +1106,8 @@ read_form title
 expect_field tags ""
 expect_page '<p id="posting-categories-label" class="posting-question">¿De qué trata?</p>' 'question "¿De qué trata?"'
 expect_page 'Elige de una a tres categorías. Si ninguna sirve, elige «Otro».' 'hint of the Categories'
-# The seed's Tags carried by the most visible Problems lead the line.
-expect_page '>Las más usadas: sin respuesta, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
+# The seed's Tags carried by the most visible posts, of either kind, lead the line.
+expect_page '>Las más usadas: sin respuesta, buses, niñez, ' 'line "Las más usadas: " led by the popular Tags of the seed'
 pass
 
 check "a post with no Category ticked comes back to an empty form with \"Elige al menos una categoría.\""
@@ -2247,6 +2261,39 @@ expect_typed() {
     [[ "${picked}" == "$1" ]] || fail "${E2E_PAGE} has the Problem \"${picked}\" picked, not \"$1\""
 }
 
+# The form of a Solution read last has the Categories $1 ticked, in the list's order, and the Tags $2
+# written.
+expect_filing() {
+    [[ "$(boxes category ticked)" == "$1" ]] || fail "${E2E_PAGE} has \"$(boxes category ticked)\" ticked, not \"$1\""
+    expect_field tags "$2"
+}
+
+# Ticks the Categories $1, separated by spaces, and no other, in the form read last, and types the
+# Tags $2.
+file_under() {
+    local slug
+    for slug in $(boxes category ticked); do untick category "${slug}"; done
+    for slug in $1; do tick category "${slug}"; done
+    fill tags "$2"
+}
+
+# The form fetched last says $2 at its Categories or its Tags, $1, `categories` or `tags`.
+expect_filing_error() {
+    expect_page "<p id=\"solution-$1-error\" class=\"form-error\" role=\"alert\">$2</p>" "sentence \"$2\" at its $1"
+}
+
+FILLED_IN='role="status">Llenamos las categorías y las etiquetas con las del Problema. Cámbialas si hace falta.</p>'
+
+# Picks the Problem $1 among those found in the form read last and presses "Elegir este Problema",
+# which comes back at the Categories, and reads it again.
+choose_problem() {
+    pick problem "$1"
+    press_button "Elegir este Problema"
+    [[ "${E2E_PAGE}" == /publicar/solucion/formulario\?*"&problem=$1"*"#solution-categories" ]] ||
+        fail "choosing the Problem $1 landed on ${E2E_PAGE}"
+    read_form where_to_use
+}
+
 # Searches the Problems for $1 in the form read last, which comes back at the part that asks for one, and
 # reads it again.
 search_in_the_form() {
@@ -2276,6 +2323,10 @@ expect_field description ""
 expect_field where_to_use ""
 expect_field q ""
 ! form_has problem || fail "${E2E_PAGE} offers a Problem before any search"
+[[ "$(boxes category)" == "${CATEGORIES}" ]] || fail "the boxes of ${E2E_PAGE} are \"$(boxes category)\", not \"${CATEGORIES}\""
+expect_filing "" ""
+expect_page 'Palabras que ayuden a encontrarla, como un barrio o un tema.' 'hint of the Tags'
+[[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in the Categories of no Problem"
 expect_page 'Busca el Problema que atiende y elige uno.' 'hint of the search'
 expect_page '<a href="/soluciones">Cancelar</a>' '"Cancelar" to the list of Solutions'
 [[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
@@ -2321,16 +2372,72 @@ search_in_the_form xyzzyquark
 expect_page "Ningún Problema coincide con «xyzzyquark»." 'sentence that no Problem matches'
 expect_page '<legend>El Problema que elegiste</legend>' 'the Problem picked before'
 expect_typed 2
+expect_filing "salud tramites" "turnos"
 search_in_the_form turnos
 [[ "${E2E_BODY}" != *'<legend>El Problema que elegiste'* ]] || fail "${E2E_PAGE} offers the Problem picked twice"
 expect_typed 2
+pass
+
+# The Problem 2 is under "salud" and "tramites", carrying "turnos", and 5 under "comunidad",
+# carrying "niñez".
+check "choosing a Problem fills in its Categories and Tags, which those of another one chosen replace while nobody changed them"
+choose_problem 5
+expect_page "${FILLED_IN}" 'line that the Categories and Tags were filled in'
+expect_typed 5
+expect_filing "comunidad" "niñez"
+choose_problem 2
+expect_typed 2
+expect_filing "salud tramites" "turnos"
+pass
+
+check "the Categories ticked and the Tags typed survive a search and another Problem chosen, and so do Tags cleared"
+file_under "salud comunidad" "turnos, Filas"
+search_in_the_form turnos
+[[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in what the Member chose"
+expect_filing "salud comunidad" "turnos, Filas"
+choose_problem 5
+expect_filing "salud comunidad" "turnos, Filas"
+choose_problem 2
+expect_filing "salud comunidad" "turnos, Filas"
+fill tags ""
+search_in_the_form turnos
+expect_filing "salud comunidad" ""
+pass
+
+# Posts the form read last under the Categories $1 with the Tags $2, which the API refuses with the
+# code $3, and reads it again: it says $5 at its field $4 and holds what was sent.
+expect_filing_refused() {
+    file_under "$1" "$2"
+    press
+    expect_location "^/publicar/solucion/formulario\\?.*&error=$3&"
+    follow
+    expect_filing_error "$4" "$5"
+    [[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in what was sent"
+    expect_typed 2
+    expect_filing "$1" "$2"
+}
+
+check "a post with no Category, too many, \"Otro\" with another, too many Tags, one out of shape, one refused or one past the cap on new Tags comes back with its sentence and what was typed"
+expect_filing_refused "" "turnos" categoria categories "Elige al menos una categoría."
+expect_filing_refused "salud educacion tramites comunidad" "turnos" categorias-demasiadas categories "Elige como máximo tres categorías."
+expect_filing_refused "salud otro" "turnos" categoria-otro categories "«Otro» va sola: quita las demás categorías o quita «Otro»."
+expect_filing_refused "salud" "uno, dos, tres, cuatro, cinco, seis, siete" etiquetas-demasiadas tags "Puedes poner hasta seis etiquetas."
+expect_filing_refused "salud" "turnos, #Quito" "etiqueta-forma&etiqueta=%23Quito" tags "La etiqueta «#Quito» no es válida. Usa de 2 a 30 letras o números, con espacios o guiones, sin #."
+expect_filing_refused "salud" "groseria" "etiqueta-no-disponible&etiqueta=groseria" tags "La etiqueta «groseria» no está disponible. Elige otra."
+run_sql "INSERT INTO tag_creations (member_id, created_at)
+         SELECT members.id, now() FROM members, generate_series(1, 20) WHERE username = 'tendera'" "creating tendera's 20 Tags of the day"
+expect_filing_refused "salud" "prueba ${run}" "limite-etiquetas&horas=24" tags "Hoy ya creaste 20 etiquetas nuevas, que es el límite diario. Usa etiquetas que ya existan o inténtalo mañana."
+run_sql "DELETE FROM tag_creations USING members WHERE members.id = member_id AND username = 'tendera'" "forgetting tendera's Tags of the day"
+posted="$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")"
+[[ -z "${posted}" ]] || fail "a Solution refused for its Categories or its Tags was posted"
+file_under "salud comunidad" "turnos, Filas"
 pass
 
 check "a Problem Hidden since it was picked comes back with its sentence and is no longer picked"
 "${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 2 --reason spam >/dev/null ||
     fail "'backend problem hide' failed in the prod container"
 press
-expect_location '&error=problema-no-disponible&.*&problem=2#problema$'
+expect_location '&error=problema-no-disponible&.*&problem=2&filled_from=2#problema$'
 follow
 expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem is not available'
 expect_typed ""
@@ -2352,7 +2459,8 @@ search_in_the_form turnos
 expect_typed 2
 pass
 
-check "tendera posts the Solution for the Problem picked and lands on its page, which says so and lists that Problem alone"
+check "tendera posts the Solution for the Problem picked and lands on its page, which says so, lists that Problem alone and shows the Categories and Tags chosen"
+expect_filing "salud comunidad" "turnos, Filas"
 press
 expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-publicada\$"
 follow
@@ -2360,6 +2468,7 @@ expect_notice "Tu Solución fue publicada."
 expect_page '<h1>Turnos &quot;en línea&quot; ' "<h1> with the Solution's name"
 expect_outside_link "https://${STANDALONE_REPOSITORY}" "${STANDALONE_REPOSITORY}"
 expect_fact Atiende '>Turnos en centros de salud del barrio</a>'
+expect_page '<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=Filas">Filas</a> · <a href="/soluciones?etiqueta=turnos">turnos</a></span></p>' 'line of the Categories and Tags chosen'
 standalone_page="${E2E_PAGE%%\?*}"
 open_page /problemas/2
 expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" "row of the Solution"
@@ -2426,7 +2535,7 @@ open_page "${first_problem}/proponer"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no Repository landed on ${E2E_PAGE}"
 pass
 
-check "a new Repository leads to the second step, noindex, with its facts, \"No detectada\" for no licence, and an empty form"
+check "a new Repository leads to the second step, noindex, with its facts, \"No detectada\" for no licence, and a form empty but for the Problem's Categories and Tags"
 propose "${first_problem}" "${NEW_REPOSITORY}"
 expect_location "^${first_problem}/${STEP_TWO}\$"
 follow
@@ -2447,20 +2556,44 @@ expect_field repository "https://${NEW_REPOSITORY}"
 expect_field name ""
 expect_field description ""
 expect_field where_to_use ""
+expect_filing "comunidad" "niñez"
+expect_page "${FILLED_IN}" 'line that the Categories and Tags were filled in'
 pass
 
-check "a Solution with no name comes back to the second step, the error in place of the name's hint, with the Repository kept and the rest empty"
+check "a Solution with no name comes back to the second step, the error in place of the name's hint, with the rest as typed and ticked"
 fill description "Dice qué farmacia está de turno esta noche."
+file_under "salud" "turnos"
 press
-expect_location "^${second_step//\?/\\?}&error=nombre\$"
+expect_location "^${second_step//\?/\\?}&error=nombre&description="
 follow
 expect_error_under name "Escribe el nombre de la Solución."
 [[ "${E2E_BODY}" != *'class="form-hint">Máximo 120'* ]] || fail "${E2E_PAGE} shows the name's hint beside its error"
 expect_page 'Máximo 5000 caracteres.</p>' "hint of the description"
-expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+[[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "${E2E_PAGE} says how to recover a text it holds"
+[[ "${E2E_BODY}" != *"${FILLED_IN}"* ]] || fail "${E2E_PAGE} says it filled in what the Member chose"
 read_form name
 expect_field repository "https://${NEW_REPOSITORY}"
-expect_field description ""
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_filing "salud" "turnos"
+pass
+
+check "a Solution with no Category comes back to the second step with \"Elige al menos una categoría.\", none ticked"
+fill name "${solution_name}"
+file_under "" "turnos"
+press
+expect_location "&error=categoria&"
+follow
+expect_filing_error categories "Elige al menos una categoría."
+read_form name
+expect_field name "${solution_name}"
+expect_filing "" "turnos"
+pass
+
+check "a refusal whose text was too long to travel comes back with the Categories ticked and the line on recovering it"
+open_page "${second_step}&error=descripcion-larga&category=salud"
+expect_page 'class="proposal-recover">Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>' "line on recovering the text"
+read_form name
+expect_filing "salud" "niñez"
 pass
 
 check "an address of Where to use it that is not https comes back with its error under that field"
@@ -2468,15 +2601,15 @@ fill name "${solution_name}"
 fill description "Dice qué farmacia está de turno esta noche."
 fill where_to_use "http://farmacias.example.org"
 press
-expect_location "&error=uso-https\$"
+expect_location "&error=uso-https&"
 follow
 expect_error_under where_to_use "Solo aceptamos direcciones https."
 expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
 read_form name
 expect_field repository "https://${NEW_REPOSITORY}"
-expect_field name ""
-expect_field description ""
-expect_field where_to_use ""
+expect_field name "${solution_name}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_field where_to_use "http://farmacias.example.org"
 pass
 
 check "a Member posts the Solution and lands on the Problem, which says so and lists it, with no \"Quitar de este Problema\" on its one Problem"
@@ -2484,6 +2617,7 @@ read_form name
 fill name "${solution_name}"
 fill description "Dice qué farmacia está de turno esta noche."
 fill where_to_use "farmacias.example.org"
+file_under "salud comunidad" "niñez"
 press
 expect_location "^${first_problem}\\?aviso=solucion-publicada\$"
 follow
@@ -2523,6 +2657,8 @@ expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_fact Licencia "No detectada"
 expect_fact Publicada "Publicada por <a href=\"/miembros/${username}\">${username}</a> el <time"
 expect_addressed "${first_problem}" "${first_problem_votes}"
+expect_page '<a href="/soluciones?categoria=salud">Salud</a> · <a href="/soluciones?categoria=comunidad">Comunidad y cultura</a>' "its Problem's Category and the one added, as links"
+expect_page '<a href="/soluciones?etiqueta=ni%C3%B1ez">niñez</a>' 'its Tag as a link'
 solution_actions="<p class=\"post-actions\"><a href=\"${solution_page}/reportar\">Reportar esta Solución</a>"
 # A cap leaves "Agregar una imagen", as on a Problem: the form says why.
 expect_page "${solution_actions}<a href=\"${solution_page}/editar\">Editar</a><a href=\"${solution_page}/imagen\">Agregar una imagen</a><a href=\"${solution_page}/eliminar\">Eliminar</a></p>" '"Editar", "Agregar una imagen" and "Eliminar" for its poster'
@@ -2549,8 +2685,7 @@ look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 pass
 
-# The form from the Problem 5's page files the Solution as the seed files that Problem, under
-# "Comunidad".
+# The Member left the Category of the Problem 5, "comunidad", and added "salud".
 check "the posted Solution leads /soluciones and is found under its own Category, with the header's link for a Member logged in"
 open_page /soluciones
 [[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
@@ -2772,24 +2907,45 @@ read_form name
 expect_field name "${solution_name}"
 expect_field description "Dice qué farmacia está de turno esta noche."
 expect_field where_to_use "https://farmacias.example.org"
+expect_filing "salud comunidad" "niñez"
 pass
 
-check "an edit with no name comes back to the edit page, which says it under the field, over the text as stored"
+check "an edit with no name comes back to the edit page, which says it under the field, with the rest as typed"
 fill name " "
+fill description "Otra descripción."
 press
-expect_location "^${solution_page}/editar\\?error=nombre\$"
+expect_location "^${solution_page}/editar\\?error=nombre&"
 follow
 expect_error_under name "Escribe el nombre de la Solución."
 expect_page '<h2>No se guardaron tus cambios</h2>' 'heading "No se guardaron tus cambios"'
-expect_page "El formulario muestra el texto guardado." "line that the form holds the text as stored"
-expect_page "Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo." "line on recovering the text"
+[[ "${E2E_BODY}" != *'<p>El formulario muestra el texto guardado.'* ]] || fail "${E2E_PAGE} says it holds the text as stored"
 read_form name
-expect_field name "${solution_name}"
+expect_field name " "
+expect_field description "Otra descripción."
 pass
 
-check "its poster saves a new name and lands on the Solution's new address, which shows it with \"Editado el\""
+check "an edit with no Category comes back with its sentence, and one whose text did not travel holds the text as stored and says so"
+fill name "${solution_name}"
+file_under "" "niñez"
+press
+expect_location "^${solution_page}/editar\\?error=categoria&"
+follow
+expect_filing_error categories "Elige al menos una categoría."
+read_form name
+expect_field name "${solution_name}"
+expect_filing "" "niñez"
+open_page "${solution_page}/editar?error=descripcion-larga"
+expect_page "<p>El formulario muestra el texto guardado. Si perdiste lo que escribiste, vuelve atrás en tu navegador para recuperarlo.</p>" "line that the form holds the text as stored"
+read_form name
+expect_field name "${solution_name}"
+expect_field description "Dice qué farmacia está de turno esta noche."
+expect_filing "salud comunidad" "niñez"
+pass
+
+check "its poster saves a new name, Category and Tag and lands on the Solution's new address, which shows them with \"Editado el\""
 solution_name="Farmacias abiertas ${run}"
 fill name "${solution_name}"
+file_under "salud" "turnos"
 press
 expect_location "^/soluciones/${solution_number}-farmacias-abiertas-${run}\\?aviso=editado\$"
 old_page="${solution_page}"
@@ -2798,6 +2954,7 @@ follow
 expect_notice "Tus cambios fueron guardados."
 expect_page "<h1>${solution_name}</h1>" "<h1> with the new name"
 expect_fact Publicada 'Editado el <time dateTime="'
+expect_page '<p class="solution-filing"><span class="category-links"><span class="visually-hidden">Categorías: </span><a href="/soluciones?categoria=salud">Salud</a></span><span class="tag-links"><span class="visually-hidden">Etiquetas: </span><a href="/soluciones?etiqueta=turnos">turnos</a></span></p>' 'line of its one Category and one Tag now'
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 request GET "${old_page}/editar"
 [[ "${E2E_STATUS}" == 308 && "$(location_path "${E2E_LOCATION}")" == "${solution_page}/editar" ]] ||

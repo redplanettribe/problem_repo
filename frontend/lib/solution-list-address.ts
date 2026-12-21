@@ -24,6 +24,18 @@ export function solutionListPath(category?: string, page = 1): string {
 }
 
 /**
+ * The list of Solutions narrowed by what `narrowing` names, which a Solution's Categories and Tags
+ * link to, as `narrowedListPath` is a Problem's.
+ */
+export function narrowedSolutionListPath(
+  narrowing: { category: string } | { tag: string },
+): string {
+  if ("category" in narrowing) return solutionListPath(narrowing.category);
+  const query = new URLSearchParams({ etiqueta: narrowing.tag });
+  return `${SOLUTION_LIST_PATH}?${query.toString()}`;
+}
+
+/**
  * Page `page` of the list, read once per request for the metadata and the page. A Category the
  * API does not hold and a page past the last are the 404 page, thrown before anything renders,
  * as the list of Problems' are; an empty list has its one page.

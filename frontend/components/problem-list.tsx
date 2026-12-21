@@ -10,6 +10,7 @@ import {
   problemPath,
 } from "@/lib/api/problems";
 import type { VotedFrom } from "@/lib/api/votes";
+import { narrowedListPath } from "@/lib/list-address";
 
 // Only the excerpt, so the list stays something to scan; the title leads to the whole text on
 // the Problem's own page. Each card's id is where the API sends the browser back after a press
@@ -82,7 +83,10 @@ export async function ProblemList({
                 problem.categories.length > 0 && (
                   <>
                     {" · "}
-                    <CategoryLinks categories={problem.categories} />
+                    <CategoryLinks
+                      categories={problem.categories}
+                      pathOf={narrowedListPath}
+                    />
                   </>
                 )}
             </p>

@@ -102,18 +102,21 @@ a {
 
 /* Wraps between the Categories and the Tags, as the meta line between its parts, so a phone
    breaks the line where its meaning breaks. The Tags are quieter: the poster typed them. */
-.page-header .problem-filing {
+.page-header .problem-filing,
+.solution-filing {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 1rem;
 }
 
-.problem-filing .tag-links {
+.problem-filing .tag-links,
+.solution-filing .tag-links {
   font-size: 0.875rem;
 }
 
-.problem-filing .tag-links a {
+.problem-filing .tag-links a,
+.solution-filing .tag-links a {
   color: var(--muted);
 }
 
@@ -344,6 +347,11 @@ a {
 .solution-card .solution-addresses {
   margin-top: 0.75rem;
   font-size: 0.925rem;
+}
+
+.solution-card .solution-filing {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
 }
 
 .problem .problem-posted-by,
@@ -867,7 +875,8 @@ a {
   align-items: flex-start;
 }
 
-.posting-questions .posting-categories input {
+.posting-questions .posting-categories input,
+.proposal-form .posting-categories input {
   display: inline-block;
   flex: none;
   width: 1.1rem;
@@ -882,7 +891,8 @@ a {
   font-weight: 400;
 }
 
-.posting-questions .posting-categories input[aria-invalid="true"] {
+.posting-questions .posting-categories input[aria-invalid="true"],
+.proposal-form .posting-categories input[aria-invalid="true"] {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -1375,8 +1385,49 @@ a {
   margin: 0;
 }
 
-.proposal-form .proposal-actions {
+.proposal-form .proposal-actions,
+.proposal-form .proposal-filled-in {
   grid-column: 2;
+  margin: 0;
+}
+
+/* The Categories and the Tags, which the posting form shares: here the question goes at the left,
+   as the other labels, and the rest of the field under each other at its right. */
+.proposal-filing,
+.proposal-filing > [role="group"] {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+
+.proposal-filing > :not([role="group"]),
+.proposal-filing > [role="group"] > * {
+  grid-column: 2;
+}
+
+.proposal-filing > label,
+.proposal-filing .posting-question {
+  grid-row: 1;
+  grid-column: 1;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.proposal-filing .form-hint,
+.proposal-filing .form-error {
+  margin: 0 0 0.5rem;
+}
+
+.problem-choose {
+  margin-top: 0.9rem;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  cursor: pointer;
 }
 
 .proposal-actions {
@@ -1433,7 +1484,11 @@ a {
     margin-bottom: 0.75rem;
   }
 
-  .proposal-form .proposal-actions {
+  .proposal-form .proposal-actions,
+  .proposal-form .proposal-filled-in,
+  .proposal-filing > :not([role="group"]),
+  .proposal-filing > [role="group"] > * {
+    grid-row: auto;
     grid-column: 1;
   }
 }

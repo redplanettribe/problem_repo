@@ -28,6 +28,7 @@ import { readProblemSolutions } from "@/lib/api/solutions";
 import { requireCurrentConsentUnlessTheirs } from "@/lib/consent";
 import { isKeyOf } from "@/lib/is-key-of";
 import { OPERATOR_EMAIL } from "@/lib/operator";
+import { narrowedListPath } from "@/lib/list-address";
 import { siteOpenGraph } from "@/lib/open-graph";
 import { problemAt } from "@/lib/problem-address";
 import { ProblemSolutions } from "./_components/problem-solutions";
@@ -250,8 +251,8 @@ export default async function ProblemPage({
         {/* An empty paragraph would still take the meta line's margin. */}
         {(categories.length > 0 || tags.length > 0) && (
           <p className="problem-filing">
-            <CategoryLinks categories={categories} />
-            <TagLinks tags={tags} />
+            <CategoryLinks categories={categories} pathOf={narrowedListPath} />
+            <TagLinks tags={tags} pathOf={narrowedListPath} />
           </p>
         )}
       </header>

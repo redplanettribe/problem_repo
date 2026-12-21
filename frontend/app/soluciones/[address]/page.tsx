@@ -7,6 +7,7 @@ import { PostDescription } from "@/components/post-description";
 import { PostedBy } from "@/components/posted-by";
 import { imageAlt, PostImages } from "@/components/post-images";
 import { RepositoryLink } from "@/components/repository-link";
+import { SolutionFiling } from "@/components/solution-filing";
 import {
   IMAGES_PER_POST_MAX,
   largeImagePath,
@@ -85,7 +86,7 @@ export async function generateMetadata({
   };
 }
 
-// One Solution's page: its name, a sheet of its facts with the Problems it addresses, its Images
+// One Solution's page: its name, its Categories and Tags, a sheet of its facts with the Problems it addresses, its Images
 // if it has any, with "Eliminar esta imagen" under each for its poster, its description, the block
 // that says it addresses another, and the way to report it, with "Editar", "Agregar una imagen" and
 // "Eliminar" beside it for its poster, and above them the notice that it was posted, a Report
@@ -142,6 +143,7 @@ export default async function SolutionPage({
       </p>
       <header className="page-header">
         <h1>{solution.name}</h1>
+        <SolutionFiling solution={solution} />
       </header>
       <dl className="fact-sheet">
         <dt>{t("facts.repository")}</dt>

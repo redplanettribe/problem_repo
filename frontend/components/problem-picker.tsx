@@ -5,7 +5,7 @@ import {
   ProblemSearchField,
   searchedProblems,
 } from "@/components/problem-search";
-import { readProblem } from "@/lib/api/problems";
+import type { Problem } from "@/lib/api/problems";
 import {
   REPOSITORY_PARAMETER,
   SOLUTION_POSTING_FORM_PATH,
@@ -17,6 +17,9 @@ const ERRORS = {
   problema: "errors.noneChosen",
   "problema-no-disponible": "errors.unavailable",
 } as const;
+
+/** The id of the Categories' field of a Solution's form. */
+export const SOLUTION_CATEGORIES_ID = "solution-categories";
 
 const SECTION_ID = "problema";
 const SEARCH_ID = "solution-problem-search";
@@ -31,27 +34,28 @@ const ERROR_ID = "solution-problem-error";
  * other fields still empty. The radio buttons are not `required`: the browser's own words would
  * not say why a Problem is needed, as the API's refusal does here.
  *
- * `picked` is the number of the Problem picked before, which stays picked above the results of a
- * search that does not find it; one nobody can see by now is dropped.
+ * `picked` is the Problem picked before, which stays picked above the results of a search that does
+ * not find it. "Elegir este Problema" is the same GET, landing at the Categories: a choice alone
+ * sends nothing, and the page then fills the Categories and the Tags in from the one picked.
+ * `filledFrom` is the number of the one they were last filled in from, which travels with the form.
  */
 export async function ProblemPicker({
   repositoryUrl,
   words,
-  picked: number,
+  picked,
+  filledFrom,
   error: code,
 }: {
   repositoryUrl: string;
   words: string;
-  picked: number | null;
+  picked: Problem | null;
+  filledFrom: number | null;
   error: string | string[] | undefined;
 }) {
-  const [found, read, t] = await Promise.all([
+  const [found, t] = await Promise.all([
     searchedProblems(words),
-    number === null ? null : readProblem(number),
     getTranslations("ProblemPicker"),
   ]);
-  // Its poster reads a Hidden one, which no Solution can be posted for.
-  const picked = read !== null && !read.hidden ? read : null;
   const pickedIsFound =
     found?.items.some((problem) => problem.number === picked?.number) ?? false;
   const error = isKeyOf(ERRORS, code) ? t(ERRORS[code]) : null;
@@ -95,6 +99,20 @@ export async function ProblemPicker({
         )}
         {found !== null && (
           <FoundProblems found={found} picked={picked?.number} />
+        )}
+        {filledFrom !== null && (
+          <input type="hidden" name="filled_from" value={filledFrom} />
+        )}
+        {(picked !== null || (found !== null && found.items.length > 0)) && (
+          <button
+            type="submit"
+            className="problem-choose"
+            formAction={`${SOLUTION_POSTING_FORM_PATH}#${SOLUTION_CATEGORIES_ID}`}
+            formMethod="get"
+            formNoValidate
+          >
+            {t("choose")}
+          </button>
         )}
       </div>
     </>

@@ -5,9 +5,8 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. A refusal
 //! names why with a short code in the query string and returns to the block, or, for what was
-//! typed in the second step, to that step with the checked address alone; the page picks the
-//! Spanish copy. Nothing typed travels back in a URL but a **Tag** to change, as for a
-//! **Problem**.
+//! typed in the second step, to that step with the checked address and what was typed
+//! (`typed_in_query.rs`); the page picks the Spanish copy.
 
 use axum::response::Response;
 use domain::problems::CapReached;
@@ -17,6 +16,8 @@ use domain::solutions::application::{
 };
 use domain::solutions::{SolutionError, WhereToUseError, WithdrawalRefusal};
 
+use super::requests::TypedSolution;
+use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::{percent_encoded, see_other};
 use crate::http::wait::wait_in_query;
 use crate::problems::{
@@ -130,12 +131,16 @@ pub fn statement_cap_code(reached: CapReached) -> String {
 }
 
 /// Where a **Solution** not posted leads: back to the block, naming why, or to the second step,
-/// when there is something left to do there.
-pub fn not_posted(problem: &ProposalProblem, refusal: &SolutionRefusal) -> Response {
+/// when there is something left to do there, with what was `typed` when that is what is wrong.
+pub fn not_posted(
+    problem: &ProposalProblem,
+    refusal: &SolutionRefusal,
+    typed: &TypedSolution,
+) -> Response {
     let to_the_block = |error: &str| back_to_the_block(problem.number, &problem.title, error);
     let to_the_form = |repository, error: &str| {
-        let form = second_step_path(problem, repository);
-        see_other(format!("{form}&error={error}"))
+        let form = format!("{}&error={error}", second_step_path(problem, repository));
+        see_other(with_what_was_typed(form, typed))
     };
     match refusal {
         SolutionRefusal::NoUsableCheck => to_the_block(NO_USABLE_CHECK),

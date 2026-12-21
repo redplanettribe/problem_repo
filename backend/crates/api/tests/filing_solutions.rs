@@ -88,22 +88,11 @@ impl Way {
         format!("{form}?repositorio={repository}")
     }
 
-    /// The browser is back at the form of `repository` with `code`, and, at the one that starts
-    /// from the **Repository**, with what was typed after it, which `standalone_solutions.rs`
-    /// reads in full.
+    /// The browser is back at the form of `repository` with `code`, and with what was typed after
+    /// it, which `standalone_solutions.rs` reads in full.
     fn assert_refused(self, response: &TestResponse, repository: &str, code: &str) {
         let form = self.form_of(repository);
-        match self {
-            Self::OnItsProblem => assert_sent_to(response, &format!("{form}&{code}")),
-            Self::FromItsRepository => {
-                let typed = "name=Mapa%20de%20la%20basura&description=Muestra%20el%20camino.";
-                let location = response.header(header::LOCATION);
-                assert!(
-                    location.starts_with(&format!("{form}&{code}&{typed}")),
-                    "{location}"
-                );
-            }
-        }
+        assert_back_with_what_was_typed(response, &format!("{form}&{code}"));
     }
 
     /// Where a **Solution** posted lands.
@@ -114,6 +103,16 @@ impl Way {
         };
         format!("{page}?aviso=solucion-publicada")
     }
+}
+
+/// The browser is back at `form`, whose address names why, with [`TEXT`] after it.
+fn assert_back_with_what_was_typed(response: &TestResponse, form: &str) {
+    let typed = "name=Mapa%20de%20la%20basura&description=Muestra%20el%20camino.";
+    let location = response.header(header::LOCATION);
+    assert!(
+        location.starts_with(&format!("{form}&{typed}")),
+        "{location}"
+    );
 }
 
 /// The text of a **Solution**, every rule kept.
@@ -265,6 +264,25 @@ async fn a_post_refused_for_its_filing_is_back_at_its_form_stores_no_tag_and_spe
     let way = Way::FromItsRepository;
     let posted = way.post(&pool, &jose, MAP, "category=otro").await;
     assert_sent_to(&posted, &way.posted());
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refusal_carries_the_categories_ticked_and_the_tags_typed_back_to_each_form(
+    pool: PgPool,
+) {
+    let (_, jose) = ana_and_jose(&pool).await;
+    with_the_map(&pool, &jose).await;
+    let filing = "category=otro&category=salud&tags=mapas%2C+Agua";
+    let back = "&tags=mapas%2C%20Agua&category=otro&category=salud";
+
+    for way in BOTH_WAYS {
+        let response = way.post(&pool, &jose, CUTS, filing).await;
+        let location = response.header(header::LOCATION);
+        assert!(location.contains(back), "{way:?}: {location}");
+    }
+    let edited = edit_solution_as(&pool, &jose, 1, &format!("{TEXT}&{filing}")).await;
+    let location = edited.header(header::LOCATION);
+    assert!(location.ends_with(back), "{location}");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -421,7 +439,7 @@ async fn an_edit_refused_for_its_filing_is_back_at_its_page_and_changes_nothing(
         let edit = format!("{TEXT}&{filing}");
         let response = edit_solution_as(&pool, &jose, 1, &edit).await;
 
-        assert_sent_to(&response, &format!("{PAGE}/editar?error={code}"));
+        assert_back_with_what_was_typed(&response, &format!("{PAGE}/editar?error={code}"));
         assert_eq!(rows(&pool).await, before, "{filing}");
     }
     assert_read_as_filed(&pool, &["medio-ambiente"], &["mapas", "parques"]).await;
@@ -466,7 +484,7 @@ async fn twenty_new_tags_on_both_kinds_in_a_day_refuse_the_next_on_either(pool: 
         way.assert_refused(&response, CUTS_IN_QUERY, code);
     }
     let edited = edit_solution_as(&pool, &jose, 1, &format!("{TEXT}&{one_more}")).await;
-    assert_sent_to(&edited, &format!("{PAGE}/editar?{code}"));
+    assert_back_with_what_was_typed(&edited, &format!("{PAGE}/editar?{code}"));
     let edited = edit_problem_as(&pool, &jose, 2, &format!("{bus}&tags=d1")).await;
     assert_sent_to(
         &edited,

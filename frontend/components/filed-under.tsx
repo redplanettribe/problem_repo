@@ -2,14 +2,20 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Fragment } from "react";
 import type { Category } from "@/lib/api/problems";
-import { narrowedListPath } from "@/lib/list-address";
 
-// A card, a search result and a Problem's page say a Problem's Categories the same way, so a
-// person learns one look for the way to a Category's list.
+// The address of the list, of the kind of the post the links are on, narrowed by a Category or a Tag.
+type NarrowedPath = (
+  narrowing: { category: string } | { tag: string },
+) => string;
+
+// A card, a search result and a post's page say its Categories the same way, so a person learns
+// one look for the way to a Category's list.
 export async function CategoryLinks({
   categories,
+  pathOf,
 }: {
   categories: Category[];
+  pathOf: NarrowedPath;
 }) {
   return (
     <NarrowingLinks
@@ -17,22 +23,29 @@ export async function CategoryLinks({
       label="categories"
       links={categories.map(({ slug, name }) => ({
         text: name,
-        href: narrowedListPath({ category: slug }),
+        href: pathOf({ category: slug }),
       }))}
     />
   );
 }
 
-// Only a Problem's own page carries its Tags, after its Categories and quieter than them: a
-// Category is the subject the maintainers chose, a Tag a word its poster typed.
-export async function TagLinks({ tags }: { tags: string[] }) {
+// A Problem's own page carries its Tags, and its card none; a Solution's card and page both do. They
+// go after its Categories and quieter than them: a Category is the subject the maintainers chose, a
+// Tag a word its poster typed.
+export async function TagLinks({
+  tags,
+  pathOf,
+}: {
+  tags: string[];
+  pathOf: NarrowedPath;
+}) {
   return (
     <NarrowingLinks
       className="tag-links"
       label="tags"
       links={tags.map((tag) => ({
         text: tag,
-        href: narrowedListPath({ tag }),
+        href: pathOf({ tag }),
       }))}
     />
   );
@@ -49,7 +62,7 @@ async function NarrowingLinks({
   label: "categories" | "tags";
   links: { text: string; href: string }[];
 }) {
-  const t = await getTranslations("Problem");
+  const t = await getTranslations("FiledUnder");
   if (links.length === 0) return null;
   return (
     <span className={className}>

@@ -16,6 +16,7 @@ mod responses;
 mod routes;
 mod standalone_outcome;
 mod standalone_routes;
+mod typed_in_query;
 
 pub use address::{solution_number_path, solution_path};
 pub use addressing_outcome::addressing_block_path;

@@ -8,7 +8,7 @@
 
 mod common;
 
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -203,7 +203,12 @@ async fn each_text_rule_refused_returns_to_the_edit_with_its_code_and_changes_no
     ] {
         let response = edit_solution_as(&pool, &jose, 1, &body).await;
 
-        assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
+        // With what was typed after the code, which `filing_solutions.rs` reads.
+        let location = response.header(header::LOCATION);
+        assert!(
+            location.starts_with(&format!("{EDIT_PAGE}?error={code}&")),
+            "{location}"
+        );
         assert_eq!(solution_row(&pool).await, before, "{code}");
     }
 }

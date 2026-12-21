@@ -380,6 +380,7 @@ fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_red
         [
             "category",
             "description",
+            "filled_from",
             "name",
             "problem",
             "q",

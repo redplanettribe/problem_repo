@@ -359,8 +359,8 @@ pub(super) async fn proposal_of(
 /// the same. Of two posts of one Repository at once, one is stored and the other answered so.
 ///
 /// What was typed breaks a rule: `Location` is the second step,
-/// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else
-/// typed travels back but a Tag to change. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+/// `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
+/// their names here, but the text of one too long for an address, over 10 KiB in all. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
 /// and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
 /// scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
 /// `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
@@ -467,7 +467,7 @@ async fn post_solution(
             Ok(proposing_outcome::no_problem(number))
         }
         Err(PostSolutionError::Refused { problem, refusal }) => {
-            Ok(proposing_outcome::not_posted(&problem, &refusal))
+            Ok(proposing_outcome::not_posted(&problem, &refusal, &form))
         }
         Err(PostSolutionError::NoMember) => Ok(proposing_outcome::log_in_first(number)),
         Err(PostSolutionError::Repository(error)) => Err(error.into()),
@@ -1333,7 +1333,8 @@ async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapRe
 /// of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
 /// Categories is filed under none, so its edit is refused with `categoria` until one is ticked. The
 /// Tags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions
-/// together: the edit page with `error=limite-etiquetas&horas=<n>`.
+/// together: the edit page with `error=limite-etiquetas&horas=<n>`. A refusal of what was typed or
+/// ticked carries the fields sent back to the edit page, as posting does.
 ///
 /// A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
 /// nothing, the Categories and the Tags compared as sets, sets no date; both are answered the
@@ -1421,17 +1422,18 @@ async fn edit_solution(
             Ok(edit_outcome::saved(&solution))
         }
         Ok(SolutionEdited::Unchanged(solution)) => Ok(edit_outcome::saved(&solution)),
-        Err(refused) => answer_edit_refused(&state, number, member_id, refused).await,
+        Err(refused) => answer_edit_refused(&state, number, member_id, refused, &form).await,
     }
 }
 
 /// Logs why an edit of the **Solution** numbered `number` was refused, where it helps, and sends
-/// the browser back.
+/// the browser back, with what was `typed` when that is what is wrong.
 async fn answer_edit_refused(
     state: &AppState,
     number: i64,
     member_id: MemberId,
     refused: EditSolutionError,
+    typed: &TypedSolution,
 ) -> Result<Response, AppError> {
     match refused {
         EditSolutionError::ConsentNotCurrent => Ok(edit_outcome::accept_privacy_notice_first()),
@@ -1445,14 +1447,14 @@ async fn answer_edit_refused(
         }
         EditSolutionError::Refused(error) => {
             at_stored_name(state, number, member_id, |number, name| {
-                edit_outcome::refused(number, name, &error)
+                edit_outcome::refused(number, name, &error, typed)
             })
             .await
         }
         EditSolutionError::TagCapReached(reached) => {
             tracing::info!(%member_id, number, "an edit of a Solution was refused by the cap on new Tags");
             at_stored_name(state, number, member_id, |number, name| {
-                edit_outcome::tag_cap_reached(number, name, reached)
+                edit_outcome::tag_cap_reached(number, name, reached, typed)
             })
             .await
         }

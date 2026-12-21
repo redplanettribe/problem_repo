@@ -20,6 +20,12 @@ import {
 } from "@/lib/api/solutions";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { problemAt } from "@/lib/problem-address";
+import {
+  backInTheForm,
+  filingValues,
+  textCameBack,
+  typedSolutionIn,
+} from "@/lib/solution-form-values";
 import { ExistingSolution } from "./_components/existing-solution";
 
 type Step = {
@@ -88,7 +94,8 @@ export async function generateMetadata({
 
 // The second step of proposing a Solution, at the Problem's address followed by /proponer, which
 // answers 308 and 404 by the same rules as the Problem's page: a sheet of what the first step
-// found, then the form that posts the Solution, or, for a Repository that is one already, the
+// found, then the form that posts the Solution, its Categories and Tags those of the Problem until
+// the Member changes them, or, for a Repository that is one already, the
 // confirmation that it addresses this Problem too.
 export default async function ProposalPage({
   params,
@@ -99,6 +106,7 @@ export default async function ProposalPage({
     stepAt(address, repositoryIn(query)),
     getTranslations("ProposalPage"),
   ]);
+  const typed = typedSolutionIn(query);
 
   return (
     <main className="page">
@@ -122,11 +130,15 @@ export default async function ProposalPage({
           action={postSolutionPath(problem.number)}
           cancelHref={problemPath(problem)}
           repositoryUrl={repositoryUrl(repository)}
-          filing={{
-            categories: problem.categories.map(({ slug }) => slug),
-            tags: problem.tags,
-          }}
+          values={backInTheForm(typed, {
+            name: "",
+            description: "",
+            whereToUse: "",
+            ...filingValues(problem),
+          })}
+          filledIn={!textCameBack(typed) && problem.categories.length > 0}
           error={query.error}
+          tag={query.etiqueta}
         />
       ) : (
         <ExistingSolution problem={problem} solution={solution} />

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { CheckedRepository } from "@/components/checked-repository";
 import { SolutionForm } from "@/components/solution-form";
+import { type Problem, readProblem } from "@/lib/api/problems";
 import {
   addressingBlockPath,
   LOG_IN_TO_POST_SOLUTION,
@@ -18,6 +19,11 @@ import { currentMemberWithCurrentConsent } from "@/lib/consent";
 import { postNumberIn } from "@/lib/post-number";
 import { searchedWordsOf } from "@/lib/search-address";
 import { SEARCH_FIELD } from "@/lib/searched-words";
+import {
+  fieldIn,
+  filledInFrom,
+  typedSolutionIn,
+} from "@/lib/solution-form-values";
 import { solutionListPath } from "@/lib/solution-list-address";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -32,7 +38,8 @@ export async function generateMetadata(): Promise<Metadata> {
 // The second step of posting a Solution that starts from its Repository, at
 // ?repositorio=<address>: a sheet of what the first step found, with no host asked here, and the
 // form, which asks for the Problem too. Its search of the Problems and the API's refusals come back
-// here with what was typed in the query string, under the names of the fields. Whatever leaves
+// here with what was typed in the query string, under the names of the fields, and the Categories
+// and the Tags are filled in from the Problem picked. Whatever leaves
 // nothing to do here leads elsewhere, as on a Problem's page: no check from the last hour or a Hidden Solution, to the first step, which
 // says so; a Repository that became a Solution since, to its page; and a block or a posting cap,
 // to the first step, which reads it from the API. Checks used up do not: the one made serves.
@@ -42,11 +49,6 @@ export default async function SolutionPostingFormPage({
   const member = await currentMemberWithCurrentConsent();
   if (!member) redirect(LOG_IN_TO_POST_SOLUTION);
   const query = await searchParams;
-  // A field missing or repeated opens empty.
-  const typed = (field: string) => {
-    const value = query[field];
-    return typeof value === "string" ? value : "";
-  };
   const [proposal, { posting }, t] = await Promise.all([
     readStandaloneProposal(repositoryIn(query)),
     readSolutionPostingState(),
@@ -58,6 +60,13 @@ export default async function SolutionPostingFormPage({
   }
   if (solution !== null) redirect(addressingBlockPath(solution));
   if (posting.refusal !== null) redirect(SOLUTION_POSTING_PATH);
+  const picked = await pickedProblem(postNumberIn(fieldIn(query, "problem")));
+  const { values, filledFrom, filledIn } = await filledInFrom(
+    picked,
+    typedSolutionIn(query),
+    postNumberIn(fieldIn(query, "filled_from")),
+    query.error !== undefined,
+  );
 
   return (
     <main className="page">
@@ -75,17 +84,23 @@ export default async function SolutionPostingFormPage({
         action={POST_STANDALONE_SOLUTION_PATH}
         cancelHref={solutionListPath()}
         repositoryUrl={repositoryUrl(repository)}
-        values={{
-          name: typed("name"),
-          description: typed("description"),
-          whereToUse: typed("where_to_use"),
-        }}
+        values={values}
+        filledIn={filledIn}
         search={{
           words: searchedWordsOf(query[SEARCH_FIELD]),
-          picked: postNumberIn(typed("problem")),
+          picked,
+          filledFrom,
         }}
         error={query.error}
+        tag={query.etiqueta}
       />
     </main>
   );
+}
+
+// The Problem picked before, or null when none was or nobody can see it by now. Its poster reads a
+// Hidden one, which no Solution can be posted for.
+async function pickedProblem(number: number | null): Promise<Problem | null> {
+  const problem = number === null ? null : await readProblem(number);
+  return problem === null || problem.hidden ? null : problem;
 }

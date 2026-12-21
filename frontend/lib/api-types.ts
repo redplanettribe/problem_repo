@@ -887,8 +887,8 @@ export interface paths {
          *     the same. Of two posts of one Repository at once, one is stored and the other answered so.
          *
          *     What was typed breaks a rule: `Location` is the second step,
-         *     `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, and nothing else
-         *     typed travels back but a Tag to change. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
+         *     `/problemas/<number>-<slug>/proponer?repositorio=<address>&error=<code>`, with the fields sent, by
+         *     their names here, but the text of one too long for an address, over 10 KiB in all. The codes are `nombre` (blank) and `nombre-largo`; `descripcion` (blank)
          *     and `descripcion-larga`; and for Where to use it `uso-espacios`, `uso-https` (another
          *     scheme), `uso-credenciales` (a user name or a password), `uso-ip`, `uso-dominio` and
          *     `uso-largo`. Then, as on a Problem's form, the Categories ticked, `categoria` (none, a slug the
@@ -1464,7 +1464,8 @@ export interface paths {
          *     of the Categories or the Tags, as posting gives them; a Solution posted before Solutions had
          *     Categories is filed under none, so its edit is refused with `categoria` until one is ticked. The
          *     Tags the edit would create take the Member past 20 new Tags in a day, on Problems and Solutions
-         *     together: the edit page with `error=limite-etiquetas&horas=<n>`.
+         *     together: the edit page with `error=limite-etiquetas&horas=<n>`. A refusal of what was typed or
+         *     ticked carries the fields sent back to the edit page, as posting does.
          *
          *     A saved edit sets `editedAt`, one of the Categories or the Tags alone too, and one that changes
          *     nothing, the Categories and the Tags compared as sets, sets no date; both are answered the
@@ -2675,6 +2676,11 @@ export interface components {
             category?: string[];
             /** @description The description: at most 5,000 characters, once cleaned. */
             description?: string;
+            /**
+             * @description The public number of the Problem whose Categories and Tags the form was last filled in with,
+             *     which only travels back to the form, so that it does not fill them in twice.
+             */
+            filled_from?: string;
             /** @description The name: at most 120 characters, once cleaned. */
             name?: string;
             /**
