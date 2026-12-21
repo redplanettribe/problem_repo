@@ -16,8 +16,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NewSolution, SolutionRow, check_repository_as, insert_solution_row, percent_encoded,
-    proposal_shown_to, read, seeded_member, seeded_vecina, send, without_statement,
+    LoggedIn, NewSolution, SolutionRow, check_repository_as, insert_solution_row, numbers,
+    percent_encoded, proposal_shown_to, read, seeded_member, seeded_vecina, send,
+    without_statement,
 };
 
 /// The dev seed, run again below to show that it is idempotent.
@@ -58,22 +59,7 @@ async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) ->
 
 /// The numbers of the **Problems** the read of a **Solution** lists, in order.
 fn problems_of(solution: &Value) -> Vec<i64> {
-    solution["problems"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|problem| problem["number"].as_i64().unwrap())
-        .collect()
-}
-
-/// The numbers of the posts on a page of a list or of a search, in order.
-fn numbers(page: &Value) -> Vec<i64> {
-    page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["number"].as_i64().unwrap())
-        .collect()
+    numbers(&solution["problems"])
 }
 
 /// Where `member` is sent on giving `repository` on the page of the **Problem** numbered 5.
@@ -387,12 +373,12 @@ async fn the_list_of_the_sample_solutions_has_a_second_page(pool: PgPool) {
 
     assert_eq!(first["total"], 21);
     assert_eq!(
-        numbers(&first),
+        numbers(&first["items"]),
         [
             22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 5, 4, 3, 2
         ]
     );
-    assert_eq!(numbers(&second), [1]);
+    assert_eq!(numbers(&second["items"]), [1]);
 }
 
 #[sqlx::test(
@@ -404,14 +390,14 @@ async fn a_category_lists_several_sample_solutions_one_none_and_one_solution_is_
 ) {
     let under = async |category: &str| {
         let uri = format!("/api/v1/solutions?category={category}");
-        numbers(&found_at(&pool, &uri, None).await)
+        numbers(&found_at(&pool, &uri, None).await["items"])
     };
 
     assert_eq!(under("movilidad").await, [22, 14, 11, 4, 3, 2]);
 
     // "Otro" holds a Problem anyone sees and no Solution; "Economía" only the Hidden Problem.
     let other = found_at(&pool, "/api/v1/problems?category=otro", None).await;
-    assert_eq!(numbers(&other), [12]);
+    assert_eq!(numbers(&other["items"]), [12]);
     assert_eq!(under("otro").await, Vec::<i64>::new());
     assert_eq!(under("economia").await, Vec::<i64>::new());
 
@@ -449,7 +435,7 @@ async fn each_word_the_seed_names_finds_what_its_comment_says(pool: PgPool) {
             let uri = format!("/api/v1/{kind}/search?q={}", percent_encoded(word));
             let found = found_at(&pool, &uri, None).await;
             assert_eq!(found["similar"], false, "{kind}, {word}: {found}");
-            assert_eq!(numbers(&found), expected, "{kind}, {word}");
+            assert_eq!(numbers(&found["items"]), expected, "{kind}, {word}");
         }
     }
 

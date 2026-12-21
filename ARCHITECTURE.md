@@ -1104,8 +1104,8 @@ crates/api/tests/          one file per feature or contract, driving the router
                            browser on the site makes it: read(), press(), which sends a form,
                            and upload_in_pieces(); assert_sent_to(), which checks where a 303
                            sends the browser, and set_cookies(), what it was handed; count(),
-                           how many rows a table holds, and constraint_broken(), the one a
-                           refused statement broke
+                           how many rows a table holds, and constraint_broken(), the
+                           constraint a refused statement broke
     members.rs             logged_in_member(), which hands a test a logged-in Member's cookie,
                            seeded_member(), which logs in a Member of the dev seed, and
                            seeded_vecina(), its vecina; pending_login(), which hands it the

@@ -1,7 +1,7 @@
 //! What a test arranges the same way for a **Post** of either kind: a **Hidden** one, a hide
 //! under way, and the record a **Removed** one leaves; the reads of what a hide and a removal
-//! leave stored; and the reads of the site that are the same for either kind, or give one of the
-//! other's.
+//! leave stored; and the reads of the site that are the same for either kind, or list the Posts of
+//! one kind that a Post of the other has.
 //!
 //! A Post is hidden by the maintainer's commands, and a record is stored by the adapter a removal
 //! stores it with. SQL that writes is left only for what neither does, each behind a function
