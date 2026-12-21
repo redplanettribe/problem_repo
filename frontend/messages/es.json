@@ -162,7 +162,7 @@
       },
       "description": {
         "label": "Descripción",
-        "hint": "{purpose, select, edit {Qué hace y cómo atiende los Problemas con los que está enlazada.} other {Qué hace y cómo atiende este Problema.}} Máximo 5000 caracteres."
+        "hint": "{purpose, select, edit {Qué hace y cómo atiende los Problemas con los que está enlazada.} other {Qué hace y cómo atiende el Problema.}} Máximo 5000 caracteres."
       },
       "whereToUse": {
         "label": "Dónde usarla <optional>(opcional)</optional>"
@@ -172,7 +172,7 @@
     "errors": {
       "blankName": "Escribe el nombre de la Solución.",
       "nameTooLong": "El nombre tiene más de 120 caracteres.",
-      "blankDescription": "{purpose, select, edit {Cuenta qué hace y cómo atiende los Problemas con los que está enlazada.} other {Cuenta qué hace y cómo atiende este Problema.}}",
+      "blankDescription": "{purpose, select, edit {Cuenta qué hace y cómo atiende los Problemas con los que está enlazada.} other {Cuenta qué hace y cómo atiende el Problema.}}",
       "descriptionTooLong": "La descripción tiene más de 5000 caracteres.",
       "whereToUse": {
         "spaces": "La dirección no puede tener espacios.",
@@ -184,8 +184,27 @@
       }
     }
   },
+  "ProblemSearch": {
+    "label": "Buscar un Problema",
+    "placeholder": "Un tema, un barrio…",
+    "search": "Buscar",
+    "found": "Problemas con «{query}»",
+    "similar": "No encontramos «{query}». Problemas parecidos:",
+    "already": "Ya lo atiende",
+    "more": "Estos son los primeros {shown} de {count}. Si no está el que buscas, escribe más palabras."
+  },
+  "ProblemPicker": {
+    "label": "Problema",
+    "hint": "Busca el Problema que atiende y elige uno. Cuando la publiques podrás enlazarla con otros.",
+    "picked": "El Problema que elegiste",
+    "errors": {
+      "noneChosen": "Elige un Problema: una Solución siempre atiende un Problema.",
+      "unavailable": "Ese Problema no está disponible en el sitio. Elige otro."
+    }
+  },
   "SolutionPage": {
     "back": "← Soluciones",
+    "posted": "Tu Solución fue publicada.",
     "reported": "Gracias. Recibimos tu reporte.",
     "edited": "Tus cambios fueron guardados.",
     "imageAdded": "La imagen fue agregada.",
@@ -217,13 +236,6 @@
     "loggedOutHint": "Si esta Solución sirve para otro Problema del sitio, puedes enlazarla con él.",
     "logIn": "Entra para enlazarla con otro Problema",
     "hint": "Busca el Problema, elígelo y enlázalo con esta Solución.",
-    "label": "Buscar un Problema",
-    "placeholder": "Un tema, un barrio…",
-    "search": "Buscar",
-    "found": "Problemas con «{query}»",
-    "similar": "No encontramos «{query}». Problemas parecidos:",
-    "already": "Ya lo atiende",
-    "more": "Estos son los primeros {shown} de {count}. Si no está el que buscas, escribe más palabras.",
     "submit": "Enlazar con este Problema",
     "errors": {
       "noneChosen": "Elige un Problema para enlazarlo con esta Solución.",

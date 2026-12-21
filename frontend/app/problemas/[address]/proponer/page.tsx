@@ -122,6 +122,10 @@ export default async function ProposalPage({
           action={postSolutionPath(problem.number)}
           cancelHref={problemPath(problem)}
           repositoryUrl={repositoryUrl(repository)}
+          filing={{
+            categories: problem.categories.map(({ slug }) => slug),
+            tags: problem.tags,
+          }}
           error={query.error}
         />
       ) : (

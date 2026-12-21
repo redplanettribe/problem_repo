@@ -32,12 +32,14 @@ import { AddressingBlock } from "./_components/addressing-block";
 
 // What the API's 303 says in `aviso` once something was done, and the line the page says it with,
 // as a Problem's page does: `reporte` once it received a Report, stored or not, `editado` once
-// its poster saved the edit form, changed or not, `imagen-agregada` and `imagen-eliminada` once
+// its poster saved the edit form, changed or not, `solucion-publicada` once it was posted from its
+// Repository and not from a Problem's page, which says so itself, `imagen-agregada` and `imagen-eliminada` once
 // an Image was added or deleted, and `solucion-enlazada` once a Member said in the block here that
 // it addresses another Problem.
 const NOTICES = {
   reporte: "reported",
   editado: "edited",
+  "solucion-publicada": "posted",
   "imagen-agregada": "imageAdded",
   "imagen-eliminada": "imageDeleted",
   "solucion-enlazada": "addressesAnother",
@@ -86,8 +88,8 @@ export async function generateMetadata({
 // One Solution's page: its name, a sheet of its facts with the Problems it addresses, its Images
 // if it has any, with "Eliminar esta imagen" under each for its poster, its description, the block
 // that says it addresses another, and the way to report it, with "Editar", "Agregar una imagen" and
-// "Eliminar" beside it for its poster, and above them the notice that a Report was received, the
-// changes saved, an Image added or deleted, or another Problem said. A Hidden one, which only its
+// "Eliminar" beside it for its poster, and above them the notice that it was posted, a Report
+// received, the changes saved, an Image added or deleted, or another Problem said. A Hidden one, which only its
 // poster reads, says so instead of offering the Report, an edit, an Image or another Problem, none
 // of which the API would take; its poster may still remove it and delete its Images.
 export default async function SolutionPage({

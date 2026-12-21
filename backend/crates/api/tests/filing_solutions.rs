@@ -87,6 +87,24 @@ impl Way {
         format!("{form}?repositorio={repository}")
     }
 
+    /// The browser is back at the form of `repository` with `code`, and, at the one that starts
+    /// from the **Repository**, with what was typed after it, which `standalone_solutions.rs`
+    /// reads in full.
+    fn assert_refused(self, response: &TestResponse, repository: &str, code: &str) {
+        let form = self.form_of(repository);
+        match self {
+            Self::OnItsProblem => assert_sent_to(response, &format!("{form}&{code}")),
+            Self::FromItsRepository => {
+                let typed = "name=Mapa%20de%20la%20basura&description=Muestra%20el%20camino.";
+                let location = response.header(header::LOCATION);
+                assert!(
+                    location.starts_with(&format!("{form}&{code}&{typed}")),
+                    "{location}"
+                );
+            }
+        }
+    }
+
     /// Where a **Solution** posted lands.
     fn posted(self) -> String {
         let page = match self {
@@ -237,10 +255,7 @@ async fn a_post_refused_for_its_filing_is_back_at_its_form_stores_no_tag_and_spe
         for (filing, code) in REFUSED {
             let response = way.post(&pool, &jose, MAP, filing).await;
 
-            assert_sent_to(
-                &response,
-                &format!("{}&error={code}", way.form_of(MAP_IN_QUERY)),
-            );
+            way.assert_refused(&response, MAP_IN_QUERY, &format!("error={code}"));
             assert_eq!(rows(&pool).await, before, "{way:?}: {filing}");
         }
     }
@@ -390,9 +405,8 @@ async fn twenty_new_tags_on_both_kinds_in_a_day_refuse_the_next_on_either(pool: 
     let code = "error=limite-etiquetas&horas=23";
     let one_more = "category=medio-ambiente&tags=d1";
     for way in BOTH_WAYS {
-        let form = way.form_of(CUTS_IN_QUERY);
         let response = way.post(&pool, &jose, CUTS, one_more).await;
-        assert_sent_to(&response, &format!("{form}&{code}"));
+        way.assert_refused(&response, CUTS_IN_QUERY, code);
     }
     let edited = edit_solution_as(&pool, &jose, 1, &format!("{TEXT}&{one_more}")).await;
     assert_sent_to(&edited, &format!("{PAGE}/editar?{code}"));

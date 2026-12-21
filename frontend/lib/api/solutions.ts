@@ -60,6 +60,13 @@ export function checkRepositoryPath(number: number): string {
 export const CHECK_STANDALONE_REPOSITORY_PATH =
   "/api/v1/solutions/check" satisfies keyof paths;
 
+/** Where the form of that way in posts the Solution, which the browser itself requests too. */
+export const POST_STANDALONE_SOLUTION_PATH =
+  "/api/v1/solutions" satisfies keyof paths;
+
+/** The page of that form, which its search of the Problem comes back to, and the API's refusals. */
+export const SOLUTION_POSTING_FORM_PATH = "/publicar/solucion/formulario";
+
 /** The page where posting a Solution starts, from its Repository and no Problem's page. */
 export const SOLUTION_POSTING_PATH = "/publicar/solucion";
 
@@ -127,15 +134,18 @@ export function proposalPath(
   problem: { number: number; slug: string },
   repository: string,
 ): string {
-  return `${problemPath(problem)}/proponer?repositorio=${encodeURIComponent(repository)}`;
+  return `${problemPath(problem)}/proponer?${REPOSITORY_PARAMETER}=${encodeURIComponent(repository)}`;
 }
+
+/** The parameter of a second step's address that names its Repository. */
+export const REPOSITORY_PARAMETER = "repositorio";
 
 /** The address the second step reads in `repositorio`; one missing or repeated is no address, so
  * no check is found by it. */
 export function repositoryIn({
-  repositorio,
+  [REPOSITORY_PARAMETER]: repository,
 }: Record<string, string | string[] | undefined>): string {
-  return typeof repositorio === "string" ? repositorio : "";
+  return typeof repository === "string" ? repository : "";
 }
 
 /** A Repository's address without its scheme, as the site shows it: "github.com/owner/name". */

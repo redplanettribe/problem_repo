@@ -1187,15 +1187,17 @@ export interface paths {
          *     first step, `/publicar/solucion?error=bloqueado`.
          *
          *     `problem` names exactly one Problem. With none, `Location` is the form,
-         *     `/publicar/solucion/formulario?repositorio=<address>&error=problema`; with one that nobody can
-         *     see, as when it is Hidden or Removed, the form with `problema-no-disponible`. The Member has no
+         *     `/publicar/solucion/formulario?repositorio=<address>&error=problema`, at `#problema`; with one
+         *     that nobody can see, as when it is Hidden or Removed, the same with `problema-no-disponible`. The Member has no
          *     check of the Repository from the last hour that found it public, whatever `problem` is: the
          *     first step with `error=repositorio-vencido`. The Repository is a Solution already: its page at
          *     the block where a Member says that it addresses another Problem,
          *     `/soluciones/<number>-<slug>#otro-problema`, or, if it is Hidden, the first step with
          *     `solucion-no-disponible`. What was typed or ticked breaks a rule: the form with its code. A
          *     posting cap is reached: the first step with its code and wait. The Tags it would create pass the
-         *     cap on new Tags: the form with `limite-etiquetas&horas=<n>`.
+         *     cap on new Tags: the form with `limite-etiquetas&horas=<n>`. Every refusal that leads to the form
+         *     carries the fields sent, by their names here, after its code, but the text of one too long for an
+         *     address, over 10 KiB in all.
          *
          *     A Solution posted is answered with its own page,
          *     `/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
@@ -2673,6 +2675,8 @@ export interface components {
              *     site gives, it is no Problem chosen.
              */
             problem?: string;
+            /** @description The words last searched for that Problem, which only travel back to the form. */
+            q?: string;
             /** @description The address of the Repository, as in `SolutionForm`. */
             repository?: string;
             /**

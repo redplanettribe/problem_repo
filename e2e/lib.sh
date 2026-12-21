@@ -43,6 +43,8 @@ E2E_FORM_NAMES=()
 E2E_FORM_VALUES=()
 E2E_FORM_KINDS=()
 E2E_FORM_TICKED=()
+# The form's markup as rendered, where `press_button` finds a button.
+E2E_FORM_MARKUP=""
 # The index of the field `form_has` found last.
 E2E_FIELD=""
 
@@ -211,6 +213,7 @@ read_form() {
         if [[ -z "${field}" ]] || form_has "${field}"; then
             E2E_FORM_ACTION="$(attribute "${form%%>*}>" action)"
             [[ -n "${E2E_FORM_ACTION}" ]] || fail "${which} on ${E2E_PAGE} has no action"
+            E2E_FORM_MARKUP="${form}"
             E2E_FORM_METHOD="$(attribute "${form%%>*}>" method)"
             [[ "${E2E_FORM_METHOD}" == post || "${E2E_FORM_METHOD}" == get ]] ||
                 fail "${which} on ${E2E_PAGE} names no method, post or get"
@@ -418,6 +421,20 @@ press() {
     [[ "${E2E_STATUS}" == 303 ]] ||
         fail "POST ${E2E_FORM_ACTION} answered ${E2E_STATUS}, not 303: ${E2E_BODY:0:300}"
     [[ -n "${E2E_LOCATION}" ]] || fail "POST ${E2E_FORM_ACTION} answered 303 with no Location"
+}
+
+# Presses the button of the form read last that says $1 and names where it goes itself, as a browser
+# does: its action and method take the place of the form's.
+press_button() {
+    local pattern="<button([^>]*)>$1</button>" action method
+    [[ "${E2E_FORM_MARKUP}" =~ ${pattern} ]] ||
+        fail "the form posting to ${E2E_FORM_ACTION} has no button \"$1\""
+    action="$(attribute "${BASH_REMATCH[0]%%>*}>" formAction)"
+    method="$(attribute "${BASH_REMATCH[0]%%>*}>" formMethod)"
+    [[ -n "${action}" && -n "${method}" ]] || fail "the button \"$1\" on ${E2E_PAGE} names no action and method"
+    E2E_FORM_ACTION="${action}"
+    E2E_FORM_METHOD="${method}"
+    press
 }
 
 # Presses the form read last as a browser whose session ended while the page was open does: with

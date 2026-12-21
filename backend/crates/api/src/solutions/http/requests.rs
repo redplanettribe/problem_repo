@@ -18,6 +18,7 @@ pub struct RepositoryCheckForm {
 #[derive(Debug, Default)]
 pub struct TypedSolution {
     pub problem: String,
+    pub searched: String,
     pub repository: String,
     pub name: String,
     pub description: String,
@@ -34,6 +35,7 @@ impl TypedSolution {
         for (name, value) in fields {
             match name.as_str() {
                 "problem" => typed.problem = value,
+                "q" => typed.searched = value,
                 "repository" => typed.repository = value,
                 "name" => typed.name = value,
                 "description" => typed.description = value,
@@ -97,6 +99,9 @@ pub struct StandaloneSolutionForm {
     /// site gives, it is no Problem chosen.
     #[schema(required = false)]
     pub problem: String,
+    /// The words last searched for that Problem, which only travel back to the form.
+    #[schema(required = false)]
+    pub q: String,
     /// The address of the Repository, as in `SolutionForm`.
     #[schema(required = false)]
     pub repository: String,

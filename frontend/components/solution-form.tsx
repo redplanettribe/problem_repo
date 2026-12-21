@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { isKeyOf } from "@/lib/is-key-of";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
+import { isProblemError, ProblemPicker } from "./problem-picker";
 
 // The codes the API sends a refused post or edit back with, one for each rule a field breaks,
 // and the field it is about. Any other code shows nothing.
@@ -35,7 +36,8 @@ export function isSolutionFieldError(code: unknown): boolean {
   return isKeyOf(ERRORS, code);
 }
 
-/** What the three fields open with: empty to post, the Solution as stored to edit it. */
+/** What the three fields open with: empty to post, what was typed when a search or a refusal
+ * brought it back, or the Solution as stored to edit it. */
 export type SolutionFormValues = {
   name: string;
   description: string;
@@ -44,19 +46,35 @@ export type SolutionFormValues = {
 
 const EMPTY: SolutionFormValues = { name: "", description: "", whereToUse: "" };
 
-// The form that posts a Solution, in the second step of proposing one, or edits it: a plain one
+/** The slugs of the Categories and the Tags the form sends. */
+export type SolutionFiling = { categories: string[]; tags: string[] };
+
+const UNFILED: SolutionFiling = { categories: [], tags: [] };
+
+// The form that posts a Solution, in the second step of either way in, or edits it: a plain one
 // the browser itself posts to the Rust API at `action`, which answers 303 to a page of the site or
 // back here with why, so it works without JavaScript. `required` and `maxLength` let the browser
-// stop a blank or long answer first, as the posting form does. A refused form comes back with what
-// it opened with, since nothing typed travels in the URL: posting, a line here says how to recover
-// it; the edit page says so itself, above the form. `repositoryUrl` is the checked address a post
-// sends, which is not a field to type in; an edit sends none, as the Repository never changes.
+// stop a blank or long answer first, as the posting form does. `repositoryUrl` is the checked
+// address a post sends, which is not a field to type in; an edit sends none, as the Repository never
+// changes.
+//
+// `search` is given when no Problem's page was the start, and adds the part that asks for the
+// Problem: the words searched and the number picked. That form comes back from a search or a
+// refusal with what was typed. The others come back with what they opened with, since nothing typed
+// in them travels in the URL: posting, a line here says how to recover it, as it does in the first
+// when the text was too long to travel; the edit page says so itself, above the form.
+//
+// `filing` goes in hidden fields, since the API refuses a Solution under no Category; #416 puts the
+// fields of the Categories and the Tags in their place. Until then one with no Category is filed
+// under "Otro".
 export async function SolutionForm({
   purpose,
   action,
   cancelHref,
   repositoryUrl,
   values = EMPTY,
+  filing: { categories, tags } = UNFILED,
+  search,
   error: code,
 }: {
   purpose: FormPurpose;
@@ -64,6 +82,8 @@ export async function SolutionForm({
   cancelHref: string;
   repositoryUrl?: string;
   values?: SolutionFormValues;
+  filing?: SolutionFiling;
+  search?: { words: string; picked: number | null };
   error: string | string[] | undefined;
 }) {
   const [t, copy] = await Promise.all([
@@ -76,15 +96,22 @@ export async function SolutionForm({
   const nameError = errorOn("name");
   const descriptionError = errorOn("description");
   const whereToUseError = errorOn("whereToUse");
+  const nothingCameBack = Object.values(values).every((value) => value === "");
 
   return (
     <form className="proposal-form" method="post" action={action}>
       {repositoryUrl !== undefined && (
         <input type="hidden" name="repository" value={repositoryUrl} />
       )}
-      {purpose === "post" && refused && (
-        <p className="proposal-recover">{copy.recover}</p>
+      {(categories.length > 0 ? categories : ["otro"]).map((slug) => (
+        <input key={slug} type="hidden" name="category" value={slug} />
+      ))}
+      {tags.length > 0 && (
+        <input type="hidden" name="tags" value={tags.join(", ")} />
       )}
+      {purpose === "post" &&
+        (refused || isProblemError(code)) &&
+        nothingCameBack && <p className="proposal-recover">{copy.recover}</p>}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
         <input
@@ -149,6 +176,9 @@ export async function SolutionForm({
         />
         <FieldNote id="solution-where-to-use-note" error={whereToUseError} />
       </div>
+      {search && repositoryUrl !== undefined && (
+        <ProblemPicker {...search} repositoryUrl={repositoryUrl} error={code} />
+      )}
       <div className="proposal-actions">
         <button type="submit" className="button">
           {purpose === "post" ? t("submit") : copy.submit}

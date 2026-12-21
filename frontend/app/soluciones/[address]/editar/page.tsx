@@ -110,6 +110,10 @@ export default async function SolutionEditPage({
               description: solution.description,
               whereToUse: solution.whereToUse ?? "",
             }}
+            filing={{
+              categories: solution.categories.map(({ slug }) => slug),
+              tags: solution.tags,
+            }}
             error={error}
           />
         </>

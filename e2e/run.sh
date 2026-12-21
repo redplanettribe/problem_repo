@@ -46,7 +46,9 @@
 # an earlier run that failed on the same stack left it.
 #
 # The second Member also gives those addresses at /publicar/solucion, where posting a Solution starts
-# from its Repository; the poster reads the posting cap there, then the block, and the second Member
+# from its Repository. tendera, on whom no later check counts a limit, goes on from there and posts
+# another sample Repository for the seed's Problem 2, found by the search in the form, and that
+# Solution is removed at once, as at the start of a run. The poster reads the posting cap there, then the block, and the second Member
 # the limit of checks.
 #
 # The block "¿Atiende otro Problema?" is walked on that Solution's page by the second Member, who
@@ -101,16 +103,31 @@ request GET /api/health/ready
     fail "/api/health/ready answered ${E2E_STATUS}; start the stack with 'just prod-local --seed'"
 pass
 
-# The sample Repository this run posts as a Solution, one with no licence: a Solution an earlier
-# run on this stack posted of it is removed first, which frees it to be posted again.
-NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
-left_behind="$("${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-    -c "SELECT number FROM solutions WHERE host || '/' || path = '${NEW_REPOSITORY}'")" ||
-    fail "looking for the Solution of an earlier run failed in the prod-db container"
-if [[ -n "${left_behind}" ]]; then
-    "${E2E_COMPOSE[@]}" exec -T prod backend solution remove --number "${left_behind}" --reason spam >/dev/null ||
+# Runs the statement $1 in the prod-db container, which $2 describes, and prints what it answers.
+run_sql() {
+    "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA -c "$1" ||
+        fail "$2 failed in the prod-db container"
+}
+
+# Removes the Solution of the Repository at the address $1, with no scheme, if there is one, which
+# frees it to be posted again.
+remove_solution_of() {
+    local posted
+    posted="$(run_sql "SELECT number FROM solutions WHERE host || '/' || path = '$1'" "looking for the Solution of $1")"
+    [[ -z "${posted}" ]] ||
+        "${E2E_COMPOSE[@]}" exec -T prod backend solution remove --number "${posted}" --reason spam >/dev/null ||
         fail "'backend solution remove' failed in the prod container"
-fi
+}
+
+# The sample Repositories this run posts as Solutions, the first with no licence: those an earlier
+# run on this stack posted of them are removed first, and what tendera posted then no longer counts
+# toward their limits.
+NEW_REPOSITORY="github.com/minka-ec/farmacias-de-turno"
+STANDALONE_REPOSITORY="gitlab.com/minka-ec/salud/turnos-medicos"
+remove_solution_of "${NEW_REPOSITORY}"
+remove_solution_of "${STANDALONE_REPOSITORY}"
+run_sql "DELETE FROM removed_posts USING members
+         WHERE posted_by = members.id AND username = 'tendera' AND kind = 'solution'" "forgetting what tendera posted"
 
 # Undoes what the check of the cards' counts stores and hides: at its end, and here in case an
 # earlier run on this stack failed within it, since the checks before it read those posts.
@@ -2144,6 +2161,7 @@ expect_page 'placeholder="github.com/quito-recicla/puntos-de-acopio"' "placehold
 [[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
 read_form repository
 expect_field repository ""
+keep_session tendera
 browse_as other
 pass
 
@@ -2194,6 +2212,153 @@ press_without_cookies
 expect_location '^/entrar\?destino=publicar-solucion$'
 pass
 
+# The second step fetched last says $2 right under the field named $1, where its hint was.
+expect_error_under() {
+    local after="${E2E_BODY#*" name=\"$1\""}" note='^(</textarea>)?<p id="[^"]*" class="form-error" role="alert">([^<]*)</p></div>'
+    [[ "${after#*>}" =~ ${note} && "${BASH_REMATCH[2]}" == "$2" ]] ||
+        fail "${E2E_PAGE} does not say \"$2\" right under the field $1"
+}
+
+# The Problem's page fetched last says $1 above its back link.
+expect_notice() {
+    [[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"role=\"status\">$1</p>"* ]] ||
+        fail "${E2E_PAGE} does not say \"$1\" at its top"
+}
+
+# The form fetched last holds the texts typed below, and the Problem $1 picked, or none.
+expect_typed() {
+    read_form where_to_use
+    expect_field repository "https://${STANDALONE_REPOSITORY}"
+    expect_field name "${typed_name}"
+    expect_field description "${typed_description}"
+    expect_field where_to_use "turnos.example.org/barrio?a=1&b=2"
+    local i picked=""
+    for i in $(sent_fields); do
+        [[ "${E2E_FORM_NAMES[${i}]}" != problem ]] || picked+="${E2E_FORM_VALUES[${i}]}"
+    done
+    [[ "${picked}" == "$1" ]] || fail "${E2E_PAGE} has the Problem \"${picked}\" picked, not \"$1\""
+}
+
+# Searches the Problems for $1 in the form read last, which comes back at the part that asks for one, and
+# reads it again.
+search_in_the_form() {
+    fill q "$1"
+    press_button Buscar
+    [[ "${E2E_PAGE}" == /publicar/solucion/formulario\?*"&q=$(url_encode "$1")"*"#problema" ]] ||
+        fail "the search landed on ${E2E_PAGE}"
+    read_form where_to_use
+}
+
+# Gives tendera's Repository and reads the form it leads to.
+open_standalone_form() {
+    give_repository "https://${STANDALONE_REPOSITORY}"
+    expect_location '^/publicar/solucion/formulario\?repositorio=https%3A%2F%2Fgitlab\.com%2Fminka-ec%2Fsalud%2Fturnos-medicos$'
+    follow
+    read_form where_to_use
+}
+
+typed_name="Turnos \"en línea\" ${run}"
+typed_description=$'Pide turno sin hacer fila.\n\nFunciona en 5 centros & <más>.'
+
+check "the form that starts from a Repository opens empty, with a search of the Problems and none to pick"
+browse_as tendera
+open_standalone_form
+expect_field name ""
+expect_field description ""
+expect_field where_to_use ""
+expect_field q ""
+! form_has problem || fail "${E2E_PAGE} offers a Problem before any search"
+expect_page 'Busca el Problema que atiende y elige uno.' 'hint of the search'
+expect_page '<a href="/soluciones">Cancelar</a>' '"Cancelar" to the list of Solutions'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
+pass
+
+check "once the check of the Repository lapsed, a search and a post of the form left open each lead back to the first step, which says so"
+run_sql "UPDATE repository_checks SET checked_at = checked_at - interval '1 hour'
+         FROM members WHERE members.id = member_id AND username = 'tendera'" "ageing tendera's checks"
+fill name "${typed_name}"
+press
+expect_location '^/publicar/solucion\?error=repositorio-vencido$'
+fill q turnos
+press_button Buscar
+[[ "${E2E_PAGE}" == "/publicar/solucion?error=repositorio-vencido"* ]] || fail "the search landed on ${E2E_PAGE}"
+expect_first_step_refusal "${LAPSED}"
+pass
+
+check "a post with no Problem picked comes back to the form, which says a Solution addresses one, with what was typed, and posts nothing"
+open_standalone_form
+fill name "${typed_name}"
+fill description "${typed_description}"
+fill where_to_use "turnos.example.org/barrio?a=1&b=2"
+press
+expect_location '&error=problema&name=.*#problema$'
+follow
+expect_page 'role="alert">Elige un Problema: una Solución siempre atiende un Problema.</p>' 'sentence that a Problem is needed'
+[[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "${E2E_PAGE} says how to recover a text it holds"
+expect_typed ""
+[[ -z "$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")" ]] ||
+    fail "a Solution was posted with no Problem"
+pass
+
+# "turnos" is in the title of the seed's Problem 2 and in the description of 5.
+check "a search in the form keeps what was typed and offers what it found, and the Problem picked stays picked in the next one, found by it or not"
+search_in_the_form turnos
+expect_page '<legend>Problemas con «turnos»</legend>' 'line of what was searched'
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} still shows the refusal"
+expect_typed ""
+expect_field q turnos
+pick problem 5
+pick problem 2
+search_in_the_form xyzzyquark
+expect_page "Ningún Problema coincide con «xyzzyquark»." 'sentence that no Problem matches'
+expect_page '<legend>El Problema que elegiste</legend>' 'the Problem picked before'
+expect_typed 2
+search_in_the_form turnos
+[[ "${E2E_BODY}" != *'<legend>El Problema que elegiste'* ]] || fail "${E2E_PAGE} offers the Problem picked twice"
+expect_typed 2
+pass
+
+check "a Problem Hidden since it was picked comes back with its sentence and is no longer picked"
+"${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 2 --reason spam >/dev/null ||
+    fail "'backend problem hide' failed in the prod container"
+press
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
+expect_location '&error=problema-no-disponible&.*#problema$'
+request GET "${E2E_LOCATION%%&problem=2*}&problem=3"
+expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem is not available'
+expect_typed ""
+pass
+
+check "a rule of the text comes back under its field with the rest as typed and the Problem still picked"
+search_in_the_form turnos
+pick problem 2
+fill name " "
+press
+expect_location '&error=nombre&'
+follow
+expect_error_under name "Escribe el nombre de la Solución."
+read_form where_to_use
+fill name "${typed_name}"
+search_in_the_form turnos
+expect_typed 2
+pass
+
+check "tendera posts the Solution for the Problem picked and lands on its page, which says so and lists that Problem alone"
+press
+expect_location "^/soluciones/[0-9]+-turnos-en-linea-${run}\\?aviso=solucion-publicada\$"
+follow
+expect_notice "Tu Solución fue publicada."
+expect_page '<h1>Turnos &quot;en línea&quot; ' "<h1> with the Solution's name"
+expect_outside_link "https://${STANDALONE_REPOSITORY}" "${STANDALONE_REPOSITORY}"
+expect_fact Atiende '>Turnos en centros de salud del barrio</a>'
+standalone_page="${E2E_PAGE%%\?*}"
+open_page /problemas/2
+expect_page "<a class=\"solution-name\" href=\"${standalone_page}\">" "row of the Solution"
+remove_solution_of "${STANDALONE_REPOSITORY}"
+browse_as other
+pass
+
 check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
 open_page "${problem}"
 # Their own letter circle, and not the Avatar of the Problem's poster, which has one now.
@@ -2237,19 +2402,6 @@ look_within_new_solution() {
         '</li>' "row of the Solution at ${solution_page}"
 }
 
-# The second step fetched last says $2 right under the field named $1, where its hint was.
-expect_error_under() {
-    local after="${E2E_BODY#*" name=\"$1\""}" note='^(</textarea>)?<p id="[^"]*" class="form-error" role="alert">([^<]*)</p></div>'
-    [[ "${after#*>}" =~ ${note} && "${BASH_REMATCH[2]}" == "$2" ]] ||
-        fail "${E2E_PAGE} does not say \"$2\" right under the field $1"
-}
-
-# The Problem's page fetched last says $1 above its back link.
-expect_notice() {
-    [[ "${E2E_BODY%%<p class=\"back-link\">*}" == *"role=\"status\">$1</p>"* ]] ||
-        fail "${E2E_PAGE} does not say \"$1\" at its top"
-}
-
 # The Problem's page fetched last says at its top, and not at the block, that the Solution whose
 # statement was to be undone is not available.
 expect_withdraw_unavailable() {
@@ -2279,7 +2431,10 @@ expect_page "<a href=\"${first_problem}#proponer\">Cambiar</a>" '"Cambiar" back 
 expect_page '<dt>Licencia</dt><dd>No detectada</dd>' 'licence "No detectada"'
 expect_page 'class="form-hint">Máximo 120 caracteres.</p>' 'hint of the name'
 expect_page "<a href=\"${first_problem}\">Cancelar</a>" '"Cancelar" back to the Problem'
+expect_page '<dt>Problema</dt><dd>Cuidado de niños entre vecinos</dd>' 'Problem already chosen'
 read_form name
+! form_has q || fail "${E2E_PAGE} searches the Problems, with one chosen already"
+! form_has problem || fail "${E2E_PAGE} offers another Problem"
 expect_field repository "https://${NEW_REPOSITORY}"
 expect_field name ""
 expect_field description ""

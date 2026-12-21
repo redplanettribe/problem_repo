@@ -4,8 +4,11 @@
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. The codes are
 //! those of proposing one on a **Problem's** page, so that both ways in say the same, and the two
-//! about the **Problem**. Nothing typed travels back in a URL but the checked address and
-//! a **Tag** to change.
+//! about the **Problem**.
+//!
+//! What was typed travels back to the form in the query string, under the names of its fields: a
+//! search of the **Problem** is a `GET` of the same form, so the page reads them there already, and
+//! no draft is stored (ADR 0019). Both request logs leave the query string out.
 
 use axum::response::Response;
 use domain::solutions::application::{
@@ -17,7 +20,8 @@ use super::addressing_outcome;
 use super::proposing_outcome::{
     NO_USABLE_CHECK, UNAVAILABLE, check_refusal_code, form_refusal_code, repository_in_query,
 };
-use crate::http::redirect::see_other;
+use super::requests::TypedSolution;
+use crate::http::redirect::{percent_encoded, see_other};
 use crate::problems::{posting_cap_code, tag_cap_code};
 
 // The codes about the Problem are those of saying it on a Solution's page.
@@ -30,6 +34,15 @@ const FIRST_STEP: &str = "/publicar/solucion";
 
 /// The page of the second step, the form.
 const SECOND_STEP: &str = "/publicar/solucion/formulario";
+
+/// The id of the part of the form that asks for the **Problem**, which the page gives it, as a
+/// fragment.
+const PROBLEM_SECTION: &str = "#problema";
+
+/// The longest address the form is sent back to with what was typed. Node refuses a request whose
+/// headers pass 16 KiB, address, cookies and `Referer` together; a description of 5,000 letters
+/// in Spanish takes about 7 KiB.
+const LONGEST_ADDRESS: usize = 10 * 1024;
 
 /// To the login page, which then leads back to the first step: nobody is logged in.
 pub fn log_in_first() -> Response {
@@ -64,19 +77,30 @@ pub fn posted(solution: &NamedSolution) -> Response {
     see_other(format!("{page}?aviso=solucion-publicada"))
 }
 
-/// Back to the form for the **Repository** `checked`, naming with `error` what is wrong with the
-/// **Problem**; or to the first step, when no usable check is left to show the form for.
-pub fn without_a_problem(checked: Option<&PublicRepository>, error: &str) -> Response {
+/// Back to the form for the **Repository** `checked` with what was `typed`, at its **Problem**,
+/// naming with `error` what is wrong with that; or to the first step, when no usable check is left
+/// to show the form for.
+pub fn without_a_problem(
+    checked: Option<&PublicRepository>,
+    error: &str,
+    typed: &TypedSolution,
+) -> Response {
     checked.map_or_else(
         || back_to_the_first_step(NO_USABLE_CHECK),
-        |repository| back_to_the_form(repository, error),
+        |repository| {
+            let form = refused_form_path(repository, error, typed);
+            see_other(format!("{form}{PROBLEM_SECTION}"))
+        },
     )
 }
 
-/// Where a **Solution** not posted leads: to the form, when what was typed is what is wrong; to
+/// Where a **Solution** not posted leads: to the form with what was `typed`, when that is what is
+/// wrong; to
 /// the **Solution** the **Repository** already is, whether or not it addresses the **Problem**;
 /// or to the first step, naming why.
-pub fn not_posted(refusal: &SolutionRefusal) -> Response {
+pub fn not_posted(refusal: &SolutionRefusal, typed: &TypedSolution) -> Response {
+    let back_to_the_form =
+        |repository, error: &str| see_other(refused_form_path(repository, error, typed));
     match refusal {
         SolutionRefusal::NoUsableCheck => back_to_the_first_step(NO_USABLE_CHECK),
         SolutionRefusal::Hidden => back_to_the_first_step(UNAVAILABLE),
@@ -97,8 +121,44 @@ fn form_path(repository: &PublicRepository) -> String {
     format!("{SECOND_STEP}?{}", repository_in_query(repository))
 }
 
-fn back_to_the_form(repository: &PublicRepository, error: &str) -> Response {
-    see_other(format!("{}&error={error}", form_path(repository)))
+/// The form with an `error` and what was `typed`, or with none of the text when it would make the
+/// address too long: the page then says how to recover it.
+fn refused_form_path(repository: &PublicRepository, error: &str, typed: &TypedSolution) -> String {
+    let form = format!("{}&error={error}", form_path(repository));
+    let choices = typed
+        .categories
+        .iter()
+        .map(|category| ("category", category.as_str()))
+        .chain([("problem", typed.problem.trim())]);
+    let text = [
+        ("name", typed.name.as_str()),
+        ("description", &typed.description),
+        ("where_to_use", &typed.where_to_use),
+        ("tags", &typed.tags),
+        ("q", &typed.searched),
+    ];
+    let whole = with_fields(form.clone(), text.into_iter().chain(choices.clone()));
+    if whole.len() <= LONGEST_ADDRESS {
+        return whole;
+    }
+    let without_the_text = with_fields(form.clone(), choices);
+    // Only a body no form of the site sends has choices that long.
+    if without_the_text.len() <= LONGEST_ADDRESS {
+        without_the_text
+    } else {
+        form
+    }
+}
+
+/// `address`, which has a query string, with each of `fields` that is not empty.
+fn with_fields<'a>(
+    mut address: String,
+    fields: impl Iterator<Item = (&'static str, &'a str)>,
+) -> String {
+    for (name, value) in fields.filter(|(_, value)| !value.is_empty()) {
+        address.push_str(&format!("&{name}={}", percent_encoded(value)));
+    }
+    address
 }
 
 fn back_to_the_first_step(error: &str) -> Response {

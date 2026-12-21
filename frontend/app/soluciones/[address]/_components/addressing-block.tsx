@@ -6,10 +6,14 @@ import {
   solutionLimitInWords,
 } from "@/components/posting-limits";
 import {
+  FoundProblems,
+  ProblemSearchField,
+  searchedProblems,
+} from "@/components/problem-search";
+import {
   type PostingState,
   problemPath,
   type ProblemSearchResults,
-  searchProblems,
 } from "@/lib/api/problems";
 import {
   addressingBlockPath,
@@ -19,7 +23,7 @@ import {
 } from "@/lib/api/solutions";
 import { isKeyOf } from "@/lib/is-key-of";
 import { searchedWordsOf } from "@/lib/search-address";
-import { SEARCHED_WORDS_MAX, SEARCH_FIELD } from "@/lib/searched-words";
+import { SEARCH_FIELD } from "@/lib/searched-words";
 
 type Query = Record<string, string | string[] | undefined>;
 
@@ -118,7 +122,7 @@ async function BlockBody({
     );
   }
   const words = searchedWordsOf(query[SEARCH_FIELD]);
-  const found = words === "" ? null : await searchProblems(words, 1);
+  const found = await searchedProblems(words);
   return (
     <>
       <form method="get" action={addressingBlockPath(solution)} role="search">
@@ -126,26 +130,13 @@ async function BlockBody({
           {t("hint")}
         </p>
         {refused !== null && <Refused>{refused}</Refused>}
-        <div className="proposing-field">
-          <input
-            name={SEARCH_FIELD}
-            type="search"
-            required
-            maxLength={SEARCHED_WORDS_MAX}
-            defaultValue={words}
-            placeholder={t("placeholder")}
-            aria-label={t("label")}
-            aria-describedby={
-              refused !== null ? `${HINT_ID} ${ERROR_ID}` : HINT_ID
-            }
-          />
-          <button type="submit">{t("search")}</button>
-        </div>
+        <ProblemSearchField
+          words={words}
+          required
+          describedBy={refused !== null ? `${HINT_ID} ${ERROR_ID}` : HINT_ID}
+        />
       </form>
-      {/* Words that clean to nothing, such as a few spaces, searched nothing. */}
-      {found !== null && found.query !== "" && (
-        <FoundProblems solution={solution} found={found} />
-      )}
+      {found !== null && <PickOne solution={solution} found={found} />}
     </>
   );
 }
@@ -178,11 +169,9 @@ async function refusalIn(
   });
 }
 
-// The first page of the Problems found, each a radio button with its excerpt, so nobody picks the
-// wrong one, and the button that confirms. One the Solution already addresses says so and cannot
-// be picked; when every one is, there is nothing to confirm. The later pages are not offered:
-// more words narrow the search.
-async function FoundProblems({
+// The Problems found and the button that confirms the one picked. One the Solution already
+// addresses says so and cannot be picked; when every one is, there is nothing to confirm.
+async function PickOne({
   solution,
   found,
 }: {
@@ -190,12 +179,11 @@ async function FoundProblems({
   found: ProblemSearchResults;
 }) {
   const t = await getTranslations("AddressingBlock");
-  const { items, query, similar, total } = found;
-  if (items.length === 0) {
+  if (found.items.length === 0) {
     const tSearch = await getTranslations("SearchPage");
     return (
       <>
-        <p className="addressing-nothing">{tSearch("noProblem", { query })}</p>
+        <FoundProblems found={found} />
         <p>
           {tSearch.rich("postIt", {
             post: (chunks: ReactNode) => <Link href="/publicar">{chunks}</Link>,
@@ -205,42 +193,10 @@ async function FoundProblems({
     );
   }
   const addressed = new Set(solution.problems.map(({ number }) => number));
-  const pickable = items.some(({ number }) => !addressed.has(number));
+  const pickable = found.items.some(({ number }) => !addressed.has(number));
   return (
     <form method="post" action={sayItAddressesAnotherPath(solution.number)}>
-      <fieldset className="problem-choices">
-        <legend>
-          {similar ? t("similar", { query }) : t("found", { query })}
-        </legend>
-        {items.map((problem) => {
-          const already = addressed.has(problem.number);
-          return (
-            <label key={problem.number}>
-              <input
-                type="radio"
-                name="problem"
-                value={problem.number}
-                required
-                disabled={already}
-              />
-              <span>
-                <span className="problem-choice-title">{problem.title}</span>
-                {already && (
-                  <span className="problem-choice-already">{t("already")}</span>
-                )}
-                <span className="problem-choice-excerpt">
-                  {problem.excerpt}
-                </span>
-              </span>
-            </label>
-          );
-        })}
-      </fieldset>
-      {total > items.length && (
-        <p className="form-hint">
-          {t("more", { shown: items.length, count: total })}
-        </p>
-      )}
+      <FoundProblems found={found} addressed={addressed} required />
       {pickable && (
         <button type="submit" className="button">
           {t("submit")}

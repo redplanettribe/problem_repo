@@ -42,6 +42,10 @@ const UNANSWERED: &str = "https://github.com/minka-ec/sin-respuesta";
 const FORM: &str =
     "/publicar/solucion/formulario?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura";
 
+/// What [`filled`] types, as a refusal carries it back to the form, but the **Problem**.
+const TYPED: &str =
+    "name=Mapa%20de%20la%20basura&description=Muestra%20el%20cami%C3%B3n.&category=otro";
+
 /// The page of the **Solution** numbered 1, once [`filled`] is posted.
 const ITS_PAGE: &str = "/soluciones/1-mapa-de-la-basura";
 
@@ -86,6 +90,13 @@ async fn post(pool: &PgPool, member: &LoggedIn, problem: &str) -> TestResponse {
 /// The browser is back at the first step with `error`.
 fn assert_at_step_one(response: &TestResponse, error: &str) {
     assert_sent_to(response, &format!("/publicar/solucion?error={error}"));
+}
+
+/// The browser is back at the **Problem** of the form with what [`filled`] types, `number` being
+/// one nobody can see.
+fn assert_problem_unavailable(response: &TestResponse, number: &str) {
+    let form = format!("{FORM}&error=problema-no-disponible&{TYPED}&problem={number}#problema");
+    assert_sent_to(response, &form);
 }
 
 fn assert_posted(response: &TestResponse) {
@@ -261,16 +272,25 @@ async fn with_no_problem_or_one_nobody_sees_nothing_is_stored_and_the_form_is_ba
     hide_problem(&pool, 1, "spam", None).await;
     delete_problem_row(&pool, 2).await;
 
-    for none in ["", "+", "uno", "0"] {
+    for (none, back) in [
+        ("", ""),
+        ("+", ""),
+        ("uno", "&problem=uno"),
+        ("0", "&problem=0"),
+    ] {
         let response = post(&pool, &jose, none).await;
-        assert_sent_to(&response, &format!("{FORM}&error=problema"));
+        let form = format!("{FORM}&error=problema&{TYPED}{back}#problema");
+        assert_sent_to(&response, &form);
     }
     let no_field = format!("repository={}&name=Mapa", percent_encoded(PUBLIC));
     let no_field = post_standalone_solution_as(&pool, &jose, &no_field).await;
-    assert_sent_to(&no_field, &format!("{FORM}&error=problema"));
+    assert_sent_to(
+        &no_field,
+        &format!("{FORM}&error=problema&name=Mapa#problema"),
+    );
     for (what, number) in [("Hidden", "1"), ("Removed", "2"), ("unknown", "99")] {
         let response = post(&pool, &jose, number).await;
-        assert_sent_to(&response, &format!("{FORM}&error=problema-no-disponible"));
+        assert_problem_unavailable(&response, number);
         assert_eq!(stored(&pool).await, (0, 0), "{what}");
     }
 }
@@ -287,7 +307,7 @@ async fn a_problem_hidden_while_the_solution_is_posted_leaves_nothing_stored(poo
         hiding.commit().await.unwrap();
     });
 
-    assert_sent_to(&response, &format!("{FORM}&error=problema-no-disponible"));
+    assert_problem_unavailable(&response, "1");
     assert_eq!(stored(&pool).await, (0, 0));
 }
 
@@ -314,14 +334,51 @@ async fn without_the_members_own_check_of_the_last_hour_it_is_back_to_step_one(p
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_text_that_breaks_a_rule_returns_to_the_form_with_its_code(pool: PgPool) {
+async fn a_text_that_breaks_a_rule_returns_to_the_form_with_its_code_and_every_field_typed(
+    pool: PgPool,
+) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
 
-    let response = post_standalone_solution_as(&pool, &jose, &form(PUBLIC, "1", " ")).await;
+    let typed = "name=+&description=Uno%0D%0ADos+%26+tres&where_to_use=mapa.example.org\
+                 &category=salud&category=otro&tags=agua%2C+luz&q=bus&problem=2";
+    let body = format!("repository={}&{typed}", percent_encoded(PUBLIC));
+    let response = post_standalone_solution_as(&pool, &jose, &body).await;
 
-    assert_sent_to(&response, &format!("{FORM}&error=nombre"));
+    let back = "name=%20&description=Uno%0D%0ADos%20%26%20tres&where_to_use=mapa.example.org\
+                &tags=agua%2C%20luz&q=bus&category=salud&category=otro&problem=2";
+    assert_sent_to(&response, &format!("{FORM}&error=nombre&{back}"));
     assert_eq!(stored(&pool).await, (0, 0));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refusal_carries_the_longest_description_back_and_no_text_that_an_address_cannot_hold(
+    pool: PgPool,
+) {
+    let jose = jose_and_anas_problems(&pool).await;
+    check(&pool, &jose, PUBLIC).await;
+    let post = async |description: &str| {
+        let form = format!(
+            "repository={}&description={}&category=otro&problem=2",
+            percent_encoded(PUBLIC),
+            percent_encoded(description),
+        );
+        post_standalone_solution_as(&pool, &jose, &form).await
+    };
+
+    let longest = "El camión no pasó y ".repeat(250);
+    let kept = post(&longest).await;
+    let too_long = post(&"🚌".repeat(5000)).await;
+
+    let description = percent_encoded(&longest);
+    assert_sent_to(
+        &kept,
+        &format!("{FORM}&error=nombre&description={description}&category=otro&problem=2"),
+    );
+    assert_sent_to(
+        &too_long,
+        &format!("{FORM}&error=nombre&category=otro&problem=2"),
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
