@@ -409,7 +409,7 @@ Its **Repository** cannot be posted again meanwhile, nor can anyone say that it 
 A **Report** sent from a form left open is not stored, and the **Reports** it already has stay in `backend report list` until it is removed.
 Nothing said about it is deleted, so showing it again brings it back on every **Problem** it addresses that is not **Hidden** itself.
 Hiding a **Problem** works the same way across the two: it leaves the **Solutions** that address it, which stay, even one left showing no **Problem**.
-A **Solution** listed under a **Category** only through that **Problem** leaves that **Category's** list of **Solutions** meanwhile, and stays in the list of every **Solution**.
+Each stays in the list of every **Solution**, narrowed or not, since that list narrows by the **Solution's** own **Categories** and **Tags**.
 
 The log line holds the number, the reason and whether a note was given, never the note, the **Repository**, the name or the description.
 A database backup restored later loses the hides made after it was taken and undoes the unhides, as for a **Problem**: run them again.

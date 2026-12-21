@@ -145,7 +145,7 @@ The sample **Solutions** are in every state too: 1 addresses only the **Hidden**
 Each is filed under one to three **Categories** of its own but 12, which has none, as one posted by the release before them; 2 carries six **Tags** and many carry none, "mapas", "sin conexión" and "datos abiertos" are carried by **Solutions** alone and "buses" by both kinds, and only the **Hidden** 6 carries "fotos".
 15 and **Problem** 26 were posted together: the same poster, moment, **Categories** and **Tags**.
 Seven **Solutions** have **Votes**, 4 the most, so ordered by **Votes** they come in another order than by newest; `vecina` voted for 4, 12 and 20.
-7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, and, by the **Categories** of the **Problems** they address, "Movilidad y transporte" holds several, "Otro" and "Economía y empleo" hold none, and 7 addresses two **Problems** in two **Categories**.
+7 to 22 are there for the lists and the search: `/api/v1/solutions` has a second page, and, by their own **Categories**, "Movilidad y transporte" holds several, "Economía y empleo" only 1, whose one **Problem** is **Hidden**, "Otro" none, and 7 is in two.
 The comments of `backend/seeds/dev.sql` name the words to search for and what each finds.
 **Problem** 1 has three **Solutions**, and 4, 5, 6 and 12 show none; `tendera` may undo that 2 addresses **Problem** 18, and `vecina` that 5 addresses **Problem** 20, though neither posted the **Solution**.
 A database seeded before these states were added keeps its old rows, since the seed updates none but the searched words of the sample **Problems** and **Solutions**, and skips a sample **Solution** whose number is taken or was **Removed**: run `just db-reset` to see them all.

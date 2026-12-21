@@ -1396,7 +1396,7 @@ second_page="$(solution_cards)"
 [[ -z "$(comm -12 <(sort <<<"${first_page}") <(sort <<<"${second_page}"))" ]] ||
     fail "${E2E_PAGE} repeats Solutions of the first page"
 expect_page '<a class="page-links-previous" href="/soluciones">' '"Anterior" linking to /soluciones'
-# The seed's 1 addresses only a Hidden Problem, so it is in the full list and in no Category's.
+# The seed's 1 addresses only a Hidden Problem, which takes it out of no list.
 grep -qx 1 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists no Solution 1, whose only Problem is Hidden"
 ! grep -qx 6 <(printf '%s\n%s\n' "${first_page}" "${second_page}") || fail "/soluciones lists the Hidden Solution 6"
 pass

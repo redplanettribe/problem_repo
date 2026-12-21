@@ -704,11 +704,10 @@ ON CONFLICT DO NOTHING;
 -- None of them is in a Category's name or in a Tag of a Solution, which add words of their own at
 -- the end of this file.
 --
--- Under the Categories of the Problems they address: "Movilidad y transporte" holds several
--- Solutions, 2, 3, 4 and more; "Otro" holds none, though the Problem 12 is filed under it, and
--- neither does "Economía y empleo", whose only Problem is the Hidden 3; and 7 addresses two
--- Problems, 23 under "Comunidad y cultura" alone and 14 under "Educación" alone, so it is listed
--- in each.
+-- By their own Categories, given at the end of this file: "Movilidad y transporte" holds several
+-- Solutions, 2, 3, 4 and more; "Economía y empleo" holds 1 alone, whose only Problem is the
+-- Hidden 3; "Otro" holds none, though the Problem 12 is filed under it; and 7 is listed under both
+-- "Comunidad y cultura" and "Educación".
 --
 -- tendera posted 7 to 22, so vecina's Public page stays as it was. None is edited or Hidden, so
 -- they are written with the columns they differ in. Skipped as the six above are.
