@@ -648,7 +648,7 @@ async fn erase(
             .ok_or_else(|| sqlx::Error::Decode("an Image's key is no key the site writes".into()))
     })
     .collect::<Result<Vec<_>, _>>()?;
-    let carried = filing::tags_on(transaction, solution_id).await?;
+    let carried = filing::lock_tags_on(transaction, solution_id).await?;
     filing::unfile(transaction, solution_id).await?;
     delete_unused_tags(transaction, &carried).await?;
     sqlx::query!("DELETE FROM solutions WHERE id = $1", solution_id)

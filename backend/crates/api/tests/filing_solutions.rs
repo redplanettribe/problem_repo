@@ -20,7 +20,8 @@ use common::{
     edit_problem_as, edit_solution_as, end_first_day_of, let_problems_age, let_solutions_age,
     logged_in_member, percent_encoded, post_problem_as, post_solution_as,
     post_standalone_solution_as, read_as, remove_problem_as, remove_solution_as, stored_tags,
-    with_problem, with_solution, with_solution_addressing_no_problem, with_tags_created,
+    unlocked, until_a_statement_waits, with_problem, with_solution,
+    with_solution_addressing_no_problem, with_tags_created,
 };
 
 /// Two sample **Repositories** (CONTRIBUTING.md).
@@ -473,4 +474,28 @@ async fn removing_one_leaves_none_of_its_categories_and_tags_nor_a_tag_no_post_c
     }
     let parques = ("parques".to_owned(), "parques".to_owned());
     assert_eq!(stored_tags(&pool).await, [parques]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removal_waits_for_a_ruling_on_its_tag_before_it_takes_any_off(pool: PgPool) {
+    let (_, jose) = ana_and_jose(&pool).await;
+    with_the_map(&pool, &jose).await;
+    // As a refusal or a merge holds the Tag, before it deletes the Tag's links.
+    let mut ruling = pool.begin().await.unwrap();
+    sqlx::query("SELECT FROM tags WHERE folded = 'mapas' FOR UPDATE")
+        .execute(&mut *ruling)
+        .await
+        .unwrap();
+
+    let (response, links_free) = tokio::join!(remove_solution_as(&pool, &jose, 1), async {
+        until_a_statement_waits(&pool).await;
+        let free = unlocked(&pool, "solution_tags").await;
+        ruling.commit().await.unwrap();
+        free
+    });
+
+    // Were a link taken already, the ruling would wait for it, and each for the other.
+    assert_eq!(links_free, 2);
+    assert_sent_to(&response, "/?aviso=solucion-eliminada");
+    assert_eq!(count(&pool, "solution_tags").await, 0);
 }

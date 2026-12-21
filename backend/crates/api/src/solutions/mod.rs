@@ -7,7 +7,7 @@
 //! and the list of those a **Member** posted sits under the **Member**, as their **Public page**
 //! does. They may start from the **Repository** instead, with no **Problem**, and choose it in the
 //! second step: the same check, rules and caps, under the **Solutions'** own routes.
-//! Its poster edits its text, and never its **Repository**, and removes it, and a
+//! Its poster edits its text, its **Categories** and its **Tags**, and never its **Repository**, and removes it, and a
 //! maintainer runs commands that hide one, show it again and remove it, and that stop one from
 //! addressing a **Problem**; the **Operator** runs one that reapplies removals after a restore.
 //!

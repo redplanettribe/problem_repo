@@ -22,7 +22,7 @@ pub async fn clean_up(pool: &PgPool) -> Result<(), CleanUpError> {
     let posters = forget_old_posters(&problems, now).await;
     let tags = clean_up_tags(&PgTagRepository::new(pool), now).await;
     if let Ok(deleted @ 1..) = tags {
-        tracing::info!(deleted, "the cleanup deleted Tags no Problem carries");
+        tracing::info!(deleted, "the cleanup deleted Tags no post carries");
     }
     posters.and(tags.map(|_| ())).map_err(|_| CleanUpError)
 }

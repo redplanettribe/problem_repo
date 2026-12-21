@@ -157,7 +157,7 @@ impl TagRepository for PgTagRepository<'_> {
         };
         delete
             .await
-            .map_err(failed("delete the Tags no Problem carries"))
+            .map_err(failed("delete the Tags no post carries"))
     }
 }
 

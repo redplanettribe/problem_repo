@@ -45,6 +45,24 @@ pub async fn tags_on(
     .await
 }
 
+/// Locks the **Tags** the **Solution** `solution_id` carries, in order of folded form, and answers
+/// their ids. For a write that takes them off without [`claim_tags`](crate::problems::claim_tags),
+/// before it does: a maintainer's refusal or merge locks a Tag and then deletes its links, so
+/// deleting the links first would deadlock with it.
+pub async fn lock_tags_on(
+    connection: &mut PgConnection,
+    solution_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM tags JOIN solution_tags ON tag_id = id
+         WHERE solution_id = $1
+         ORDER BY folded FOR UPDATE OF tags",
+        solution_id
+    )
+    .fetch_all(connection)
+    .await
+}
+
 /// Takes the **Solution** `solution_id` out of every **Category** and every **Tag** off it. The
 /// caller then deletes the Tags no post carries any more.
 pub async fn unfile(connection: &mut PgConnection, solution_id: Uuid) -> Result<(), sqlx::Error> {

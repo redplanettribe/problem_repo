@@ -1541,6 +1541,12 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "updatedAt"
         ])
     );
+    let filing = &schemas["SolutionSummary"]["properties"];
+    assert_eq!(
+        filing["categories"]["items"]["$ref"],
+        "#/components/schemas/Category"
+    );
+    assert_eq!(filing["tags"]["items"]["type"], "string");
 }
 
 #[test]

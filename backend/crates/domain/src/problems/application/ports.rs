@@ -196,7 +196,7 @@ pub trait ProblemRepository {
     /// Erases the **Problem** numbered `number`, if `remover` may remove it, at `removed_at`
     /// (ADR 0022): its row, its **Votes**, its **Reports**, every statement that a **Solution**
     /// addresses it, the rows of its **Images**, its links to its **Categories** and **Tags**, and
-    /// every Tag no other **Problem** carries, a **Hidden** one counted, are deleted and its
+    /// every Tag no other post, of either kind, carries, a **Hidden** one counted, are deleted and its
     /// record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one
     /// step, so the number is never reused and nothing of its text is left. The objects of its
@@ -226,7 +226,7 @@ pub trait ProblemRepository {
     /// the Problem edited is not its own.
     ///
     /// A **Tag** nobody has used comes into being with the edit, and is logged, as with a post.
-    /// A Tag the edit takes off the last **Problem** that carried it, a **Hidden** one counted,
+    /// A Tag the edit takes off the last post, of either kind, that carried it, a **Hidden** one counted,
     /// is deleted in the same step, since a Tag can hold a name; its creation stays logged.
     async fn edit(
         &self,
