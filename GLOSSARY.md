@@ -41,6 +41,10 @@ _Avoid_: Link (as a noun), match, tag
 The optional address where a person can use a Solution without reading its code; the site calls it "¿Dónde se usa?".
 _Avoid_: Demo, homepage, website
 
+**Post**:
+A Problem or a Solution, said when a rule holds for both, as being Hidden or Removed does.
+_Avoid_: Item, entry, content, publication, publicación
+
 **Member**:
 A person in the community who has logged in to the site and picked a Username; there is no Member before the Username is picked.
 A Member is known publicly by their Username.
