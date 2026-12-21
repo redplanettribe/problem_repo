@@ -26,8 +26,8 @@ pub use cleanup::clean_up;
 pub use http::{ImageAddingResponse, ImageResponse, routes, serving_routes, solution_routes};
 pub use infrastructure::{
     Cleaning, DirectoryStore, ImageReadModel, InvalidBucketSettings, JpegCleaner, MeasuredCleaner,
-    MemoryStore, StoreAdapter, UploadKind, avatar_change_cap_reached, image_upload_cap_reached,
-    images_of, judge_upload, log_upload,
+    MemoryStore, PgImageRepository, StoreAdapter, UploadKind, avatar_change_cap_reached,
+    image_upload_cap_reached, images_of, judge_upload, log_upload,
 };
 pub use operator::{
     ImageCommandError, ImageToRemove, ReconcileCommandError, UnreadableImageCommand,

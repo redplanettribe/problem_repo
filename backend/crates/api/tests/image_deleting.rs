@@ -25,7 +25,7 @@ use common::{
     LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
     end_first_day_of, found_problem, hide_the_first, image_form, leave_problems_never_edited,
     leave_problems_posted_by_nobody, logged_in_member, picture, press, problem_edited_at, read,
-    remove_problem_as, stored_keys, with_problem, with_problem_by_nobody,
+    remove_problem_as, stored_keys, with_problem, with_problem_by_nobody, with_uploads,
 };
 
 /// The title of the **Problem** each test deletes from, numbered 1.
@@ -299,14 +299,7 @@ async fn a_deleted_image_still_counts_toward_the_members_day(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
     // Nine uploads already today.
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT 'image', $1, now() - interval '1 hour' FROM generate_series(1, 9)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(1)).await;
     let site = Site::new(&pool);
     let tenth = add(&site, &ana).await;
 

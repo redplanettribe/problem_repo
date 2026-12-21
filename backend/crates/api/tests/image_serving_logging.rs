@@ -11,9 +11,12 @@ mod common;
 
 use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, read, with_problem_by_nobody};
+use common::{
+    Buffer, NewImage, NewProblem, read, with_image_the_store_lacks, with_problem_by_nobody,
+};
 
 /// The key of the **Image** whose objects the store never received.
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -24,15 +27,7 @@ async fn an_image_the_store_lacks_is_logged_with_its_key(pool: PgPool) {
     let problem =
         NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
     let number = with_problem_by_nobody(&pool, problem).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = $2",
-    )
-    .bind(KEY)
-    .bind(number)
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_image_the_store_lacks(&pool, PostNumber::problem(number), NewImage::keyed(KEY)).await;
     let buffer = Buffer::default();
     let writer = buffer.clone();
     let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "info", move || {

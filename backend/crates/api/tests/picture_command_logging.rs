@@ -11,13 +11,15 @@
 mod common;
 
 use api::{
-    ImageToRemove, LogFormat, MemoryStore, StoreAdapter, remove_avatar_by_username,
-    remove_image_by_key, subscriber,
+    ImageToRemove, LogFormat, StoreAdapter, remove_avatar_by_username, remove_image_by_key,
+    subscriber,
 };
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, NewProblem, NewSolution, logged_in_member, with_avatar, with_problem, with_solution,
+    Buffer, NewImage, NewProblem, NewSolution, Site, logged_in_member, with_avatar, with_image,
+    with_problem, with_solution,
 };
 
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -40,28 +42,15 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
         NewProblem::titled(TITLE).described(DESCRIPTION),
     )
     .await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
-         SELECT $1, id, $2, 1600, 1200, now() FROM problems",
-    )
-    .bind(IMAGE_KEY)
-    .bind(IMAGE_DESCRIPTION)
-    .execute(&pool)
-    .await
-    .unwrap();
+    let site = Site::new(&pool);
+    let image = NewImage::keyed(IMAGE_KEY).described(IMAGE_DESCRIPTION);
+    with_image(&site, &ana, PostNumber::problem(1), image).await;
     let solution = NewSolution::named(NAME).described("Así.").at_path(PATH);
     with_solution(&pool, &ana, solution, 1).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, solution_id, description, width, height, added_at)
-         SELECT $1, id, $2, 1600, 1200, now() FROM solutions",
-    )
-    .bind(SOLUTION_IMAGE_KEY)
-    .bind(IMAGE_DESCRIPTION)
-    .execute(&pool)
-    .await
-    .unwrap();
-    with_avatar(&pool, &ana, AVATAR_KEY).await;
-    let store = StoreAdapter::Memory(MemoryStore::default());
+    let image = NewImage::keyed(SOLUTION_IMAGE_KEY).described(IMAGE_DESCRIPTION);
+    with_image(&site, &ana, PostNumber::solution(1), image).await;
+    with_avatar(&site, &ana, AVATAR_KEY).await;
+    let store = StoreAdapter::Memory(site.images.clone());
     let image = ImageToRemove::read(IMAGE_KEY).unwrap();
     let of_the_solution = ImageToRemove::read(SOLUTION_IMAGE_KEY).unwrap();
     let buffer = Buffer::default();

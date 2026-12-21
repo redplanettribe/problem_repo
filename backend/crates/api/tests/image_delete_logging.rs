@@ -11,12 +11,14 @@
 
 mod common;
 
-use api::{LogFormat, StoreAdapter, subscriber};
+use api::{LogFormat, subscriber};
 use axum::http::{Method, StatusCode};
-use domain::images::application::ObjectStore;
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, Site, logged_in_member, send, with_problem};
+use common::{
+    Buffer, NewImage, NewProblem, Site, logged_in_member, send, with_image, with_problem,
+};
 
 /// The key of the **Image** the test deletes.
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -27,21 +29,14 @@ async fn a_deletion_is_logged_and_so_is_each_object_a_failing_store_left(pool: P
     let problem =
         NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
     let number = with_problem(&pool, &ana, problem).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = $2",
-    )
-    .bind(KEY)
-    .bind(number)
-    .execute(&pool)
-    .await
-    .unwrap();
     let site = Site::new(&pool);
-    let store = StoreAdapter::Memory(site.images.clone());
-    for size in ["1600", "400"] {
-        let object = format!("images/{KEY}/{size}.jpg");
-        store.put(&object, b"jpeg".to_vec()).await.unwrap();
-    }
+    with_image(
+        &site,
+        &ana,
+        PostNumber::problem(number),
+        NewImage::keyed(KEY),
+    )
+    .await;
     site.images.fail();
     let buffer = Buffer::default();
     let writer = buffer.clone();

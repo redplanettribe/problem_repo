@@ -10,13 +10,12 @@
 
 mod common;
 
-use api::{LogFormat, MemoryStore, StoreAdapter, subscriber};
-use domain::images::application::ObjectStore;
+use api::{LogFormat, StoreAdapter, subscriber};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problem};
+use common::{Buffer, NewProblem, Site, logged_in_member, with_object, with_problem};
 
 /// The title of the **Problem** whose **Image's** object is left with no row.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -27,17 +26,17 @@ const KEY: &str = "0123456789abcdef0123456789abcdef";
 /// The line of a cleanup that finished.
 const DELETED: &str = "the cleanup deleted the pictures no row points at";
 
-/// Runs the hourly cleanup with `store` as the store, and answers whether it finished and the
+/// Runs the hourly cleanup on `site`, and answers whether it finished and the
 /// lines it logged.
-async fn clean_up_logged(pool: &PgPool, store: &MemoryStore) -> (bool, Buffer) {
+async fn clean_up_logged(site: &Site) -> (bool, Buffer) {
     let buffer = Buffer::default();
     let writer = buffer.clone();
     let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "info", move || {
         writer.clone()
     }));
     let outcome = api::clean_up(
-        pool,
-        &StoreAdapter::Memory(store.clone()),
+        &site.pool,
+        &StoreAdapter::Memory(site.images.clone()),
         &common::block_list_key(),
     )
     .await;
@@ -64,18 +63,17 @@ async fn the_cleanup_logs_how_many_objects_it_deleted_and_a_failing_store_at_err
     )
     .await;
     // The objects of an Image whose row is gone, and of an Avatar Ana replaced.
-    let store = MemoryStore::default();
-    let adapter = StoreAdapter::Memory(store.clone());
+    let site = Site::new(&pool);
     for object in [
         format!("images/{KEY}/1600.jpg"),
         format!("images/{KEY}/400.jpg"),
         format!("avatars/{KEY}.jpg"),
     ] {
-        adapter.put(&object, b"jpeg".to_vec()).await.unwrap();
+        with_object(&site, &object).await;
     }
-    store.let_time_pass(Duration::hours(2));
+    site.images.let_time_pass(Duration::hours(2));
 
-    let (finished, buffer) = clean_up_logged(&pool, &store).await;
+    let (finished, buffer) = clean_up_logged(&site).await;
 
     assert!(finished);
     let deleted = lines_saying(&buffer, DELETED);
@@ -88,8 +86,8 @@ async fn the_cleanup_logs_how_many_objects_it_deleted_and_a_failing_store_at_err
         assert!(!logs.contains(owner), "the log names {owner}: {logs}");
     }
 
-    store.fail();
-    let (finished, buffer) = clean_up_logged(&pool, &store).await;
+    site.images.fail();
+    let (finished, buffer) = clean_up_logged(&site).await;
 
     assert!(!finished);
     let failed = lines_saying(

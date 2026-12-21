@@ -548,7 +548,8 @@ crates/api/src/
                            `server` and the tests, and the cleaner, for `server` and the tests;
                            and for the Members feature's Avatar, MeasuredCleaner, the upload
                            log's judge_upload and log_upload, and avatar_change_cap_reached;
-                           and the Operator's command, for `server`
+                           and the Operator's command, for `server`;
+                           and PgImageRepository, for the tests that arrange an Image
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
                            clean_up_pictures against the image store and logs how many objects
                            it deleted, never whose; a failure is logged at error

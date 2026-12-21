@@ -16,7 +16,6 @@ use api::{
     ImageToRemove, SolutionToRemove, StoreAdapter, remove_image_by_key, remove_solution_by_number,
 };
 use axum::http::{Method, StatusCode, header};
-use domain::images::application::ObjectStore;
 use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -27,7 +26,7 @@ use common::{
     check_repository_as, consent_to_the_older_notice, hide_solution, image_form,
     leave_solutions_never_edited, leave_solutions_posted_by_nobody, let_solutions_age,
     logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
-    with_problem,
+    with_images_the_store_lacks, with_object, with_problem, with_uploads,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -44,6 +43,9 @@ const FORM_PAGE: &str = "/soluciones/1-mapa-de-la-basura/imagen";
 
 /// The form that adds an **Image** to José's **Problem**, numbered 2.
 const PROBLEM_FORM_PAGE: &str = "/problemas/2-no-pasa-el-bus/foto";
+
+/// The **Solution** each test adds to, as its **Images** name it.
+const THE_SOLUTION: PostNumber = PostNumber::solution(1);
 
 /// A sample **Repository** (CONTRIBUTING.md).
 const MAP: &str = "https://github.com/minka-ec/mapa-basura";
@@ -156,21 +158,6 @@ async fn rows(pool: &PgPool) -> (i64, i64) {
     .unwrap()
 }
 
-/// Stores `count` **Images** on the **Solution** numbered 1, with keys of their own and no
-/// objects, as if added before.
-async fn images_already_there(pool: &PgPool, count: u8) {
-    for seed in 0..count {
-        sqlx::query(
-            "INSERT INTO problem_images (key, solution_id, width, height, added_at)
-             SELECT $1, id, 1600, 1200, now() - interval '1 hour' FROM solutions WHERE number = 1",
-        )
-        .bind(format!("{seed:032x}"))
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_adds_an_image_and_the_read_lists_it_with_no_description_of_its_own(
     pool: PgPool,
@@ -216,7 +203,7 @@ async fn the_poster_adds_an_image_and_the_read_lists_it_with_no_description_of_i
 async fn a_description_is_kept_as_one_line_and_the_images_are_listed_in_upload_order(pool: PgPool) {
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
-    images_already_there(&pool, 1).await;
+    with_images_the_store_lacks(&pool, THE_SOLUTION, 1, Duration::HOUR).await;
 
     let added = add_image_as(
         &site,
@@ -241,7 +228,7 @@ async fn a_description_is_kept_as_one_line_and_the_images_are_listed_in_upload_o
 async fn a_fourth_image_is_refused_and_the_read_says_three(pool: PgPool) {
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
-    images_already_there(&pool, 3).await;
+    with_images_the_store_lacks(&pool, THE_SOLUTION, 3, Duration::HOUR).await;
 
     let refused = add(&site, &jose).await;
 
@@ -258,7 +245,7 @@ async fn a_fourth_image_is_refused_and_the_read_says_three(pool: PgPool) {
 async fn two_uploads_at_once_to_a_solution_with_two_images_leave_three(pool: PgPool) {
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
-    images_already_there(&pool, 2).await;
+    with_images_the_store_lacks(&pool, THE_SOLUTION, 2, Duration::HOUR).await;
 
     let (first, second) = tokio::join!(add(&site, &jose), add(&site, &jose));
 
@@ -389,13 +376,7 @@ async fn uploads_to_a_problem_and_to_a_solution_count_toward_the_one_site_wide_c
     let People { jose, .. } = joses_solution(&pool).await;
     let site = Site::new(&pool);
     // 98 uploads across the site in the last hour, by Members who left since.
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT 'image', NULL, now() - interval '10 minutes' FROM generate_series(1, 98)",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_uploads(&pool, None, "image", 98, Duration::minutes(10)).await;
     assert!(
         add_to_the_problem(&site, &jose)
             .await
@@ -682,10 +663,7 @@ async fn the_hourly_cleanup_spares_the_pictures_of_both_kinds_and_deletes_one_no
     let mut held = keys(&pool, &jose).await;
     held.push(of_the_problem);
     let store = StoreAdapter::Memory(site.images.clone());
-    store
-        .put("images/unheld/1600.jpg", b"jpeg".to_vec())
-        .await
-        .unwrap();
+    with_object(&site, "images/unheld/1600.jpg").await;
     site.images.let_time_pass(Duration::minutes(61));
 
     api::clean_up(&pool, &store, &common::block_list_key())

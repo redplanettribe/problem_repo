@@ -11,12 +11,14 @@ mod common;
 
 use api::{SeededPictures, StoreAdapter, seed_pictures};
 use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
+use time::macros::datetime;
 
 use common::{
-    Site, add_image_as, delete_problem_row, delete_solution_row, image_form, picture, read,
-    seeded_vecina, stored_keys, with_avatar,
+    NewImage, Site, add_image_as, delete_problem_row, delete_solution_row, image_form, picture,
+    read, seeded_vecina, stored_keys, with_avatar_the_store_lacks, with_image_the_store_lacks,
 };
 
 /// Seeds the sample pictures into `site`, as `just seed` does after `dev.sql`.
@@ -319,17 +321,11 @@ async fn a_sample_post_that_is_gone_or_full_and_an_avatar_already_chosen_leave_n
     delete_problem_row(&pool, 4).await;
     delete_solution_row(&pool, 2).await;
     for key in ["a".repeat(32), "b".repeat(32), "c".repeat(32)] {
-        sqlx::query(
-            "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-             SELECT $1, id, 1600, 1200, '2026-12-13T12:00:00Z' FROM problems WHERE number = 3",
-        )
-        .bind(key)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let image = NewImage::keyed(&key).added_at(datetime!(2026-12-13 12:00 UTC));
+        with_image_the_store_lacks(&pool, PostNumber::problem(3), image).await;
     }
     let vecina = seeded_vecina(&pool).await;
-    with_avatar(&pool, &vecina, &"d".repeat(32)).await;
+    with_avatar_the_store_lacks(&pool, &vecina, &"d".repeat(32)).await;
 
     let seeded = seed(&site).await;
 

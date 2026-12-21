@@ -19,12 +19,13 @@ use domain::images::application::ObjectStore;
 use domain::members::MemberId;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
     block, consent_to_the_older_notice, from_the_site, leave_the_site_as, logged_in_member,
     picture, read, send, set_avatar_as, stored_keys, upload, upload_in_pieces, uploading,
-    with_problem,
+    with_problem, with_uploads,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -91,19 +92,6 @@ async fn avatar_uploads(pool: &PgPool) -> i64 {
 
 fn object(key: &str) -> String {
     format!("avatars/{key}.jpg")
-}
-
-/// Logs `count` uploads of `kind` by **Members** who left, 30 minutes ago.
-async fn uploads_by_members_who_left(pool: &PgPool, kind: &str, count: i32) {
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT $1, NULL, now() - interval '30 minutes' FROM generate_series(1, $2)",
-    )
-    .bind(kind)
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 // Setting, and what the reads and the address then show.
@@ -448,14 +436,7 @@ async fn a_removed_avatar_still_counts_toward_the_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_members_images_do_not_count_toward_their_avatar_changes(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT 'image', $1, now() - interval '1 hour' FROM generate_series(1, 3)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     assert_sent_to(&set(&site, &ana, "small.webp").await, SAVED);
@@ -483,7 +464,7 @@ async fn an_avatar_counts_toward_the_sites_caps_and_the_one_that_fills_one_tells
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
-    uploads_by_members_who_left(&pool, "image", 99).await;
+    with_uploads(&pool, None, "image", 99, Duration::minutes(30)).await;
     let site = Site::new(&pool);
 
     let filling = set(&site, &ana, "small.webp").await;
@@ -502,7 +483,7 @@ async fn an_avatar_counts_toward_the_sites_caps_and_the_one_that_fills_one_tells
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn avatar_changes_fill_the_sites_cap_for_images_too(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    uploads_by_members_who_left(&pool, "avatar", 99).await;
+    with_uploads(&pool, None, "avatar", 99, Duration::minutes(30)).await;
     let problem =
         NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
     with_problem(&pool, &ana, problem).await;

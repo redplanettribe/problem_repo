@@ -27,15 +27,17 @@ pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
 // what the memory store promises, and the cleaner for the tests that hand it real files until
 // the app holds it. `image remove` and `image reconcile` are for `server`, and the sample
-// pictures for its `seed-pictures`.
+// pictures for its `seed-pictures`. The repository is for the tests that arrange an Image as adding
+// one stores it.
 pub use images::{
     DirectoryStore, ImageCommandError, ImageToRemove, InvalidBucketSettings, JpegCleaner,
-    MemoryStore, ReconcileCommandError, SeedPicturesError, SeededPictures, StoreAdapter,
-    UnreadableImageCommand, reconcile_images, remove_image_by_key, seed_pictures,
+    MemoryStore, PgImageRepository, ReconcileCommandError, SeedPicturesError, SeededPictures,
+    StoreAdapter, UnreadableImageCommand, reconcile_images, remove_image_by_key, seed_pictures,
 };
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
-// needs to log a Member in, stand up a Pending login, or record a consent or a departure without
-// walking through the site, and to read the Login code and the email to the Operator its app sent.
+// needs to log a Member in, stand up a Pending login, record a consent or a departure, or set an
+// Avatar without walking through the site, and to read the Login code and the email to the
+// Operator its app sent.
 pub use members::{
     BlockListKey, CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
     LeavesReapplied, LoginToUnblock, LoginToken, MemberCommandError, MemberToBlock, NoRandomness,

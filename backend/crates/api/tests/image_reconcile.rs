@@ -11,14 +11,23 @@
 
 mod common;
 
-use api::{MemoryStore, ReconcileCommandError, StoreAdapter, reconcile_images};
-use domain::images::application::{DroppedPictures, ObjectStore};
+use api::{ReconcileCommandError, StoreAdapter, reconcile_images};
+use domain::images::application::DroppedPictures;
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, logged_in_member, with_avatar, with_problem, with_solution,
+    LoggedIn, NewImage, NewProblem, NewSolution, Site, leave_solutions_never_edited,
+    logged_in_member, with_avatar, with_avatar_the_store_lacks, with_image,
+    with_image_the_store_lacks, with_object, with_problem, with_solution, with_uploads,
 };
+
+/// The **Problem** numbered 1, as its **Images** name it.
+const THE_PROBLEM: PostNumber = PostNumber::problem(1);
+
+/// The **Solution** numbered 1, as its **Images** name it.
+const THE_SOLUTION: PostNumber = PostNumber::solution(1);
 
 /// The **Image** whose objects the store holds.
 const KEPT_IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -32,14 +41,6 @@ const KEPT_AVATAR: &str = "fedcba9876543210fedcba9876543210";
 /// The **Avatar** whose object was deleted after the dump.
 const GONE_AVATAR: &str = "22222222222222222222222222222222";
 
-/// Puts an object under each of `keys` in `store`.
-async fn put(store: &MemoryStore, keys: &[String]) {
-    let adapter = StoreAdapter::Memory(store.clone());
-    for key in keys {
-        adapter.put(key, b"jpeg".to_vec()).await.unwrap();
-    }
-}
-
 /// The two objects of the **Image** keyed `key`.
 fn image_objects(key: &str) -> [String; 2] {
     [
@@ -48,47 +49,21 @@ fn image_objects(key: &str) -> [String; 2] {
     ]
 }
 
-/// The object of the **Avatar** keyed `key`.
-fn avatar_object(key: &str) -> String {
-    format!("avatars/{key}.jpg")
-}
-
-/// Stores the **Problem** numbered 1, posted by `poster` an hour ago, holding an **Image**
-/// keyed each of `keys`.
-async fn problem_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
+/// Stores the **Problem** numbered 1, posted by `poster` an hour ago.
+async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
     let problem = NewProblem::titled("Falta alumbrado en el parque")
         .described("Desde marzo no hay luz.")
         .posted_ago(Duration::hours(1));
-    let number = with_problem(pool, poster, problem).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT key, id, 1600, 1200, now() FROM problems, unnest($1::text[]) AS key
-         WHERE number = $2",
-    )
-    .bind(keys)
-    .bind(number)
-    .execute(pool)
-    .await
-    .unwrap();
+    with_problem(pool, poster, problem).await;
 }
 
-/// Stores the **Solution** numbered 1, posted by `poster` an hour ago for the **Problem** numbered
-/// 1, holding an **Image** keyed each of `keys`.
-async fn solution_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
+/// Stores the **Solution** numbered 1, posted by `poster` an hour ago for the
+/// **Problem** numbered 1.
+async fn solution_posted_by(pool: &PgPool, poster: &LoggedIn) {
     let solution = NewSolution::named("Mapa de la basura")
         .described("Así.")
         .posted_ago(Duration::hours(1));
-    let number = with_solution(pool, poster, solution, 1).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT key, id, 1600, 1200, now() FROM solutions, unnest($1::text[]) AS key
-         WHERE number = $2",
-    )
-    .bind(keys)
-    .bind(number)
-    .execute(pool)
-    .await
-    .unwrap();
+    with_solution(pool, poster, solution, 1).await;
 }
 
 /// The key of every **Image** row, in order.
@@ -121,12 +96,9 @@ async fn edit_mark_and_uploads(pool: &PgPool) -> (Option<time::OffsetDateTime>, 
     (edited, uploads)
 }
 
-/// What `backend image reconcile` runs, with `store` as the store.
-async fn reconcile(
-    pool: &PgPool,
-    store: &MemoryStore,
-) -> Result<DroppedPictures, ReconcileCommandError> {
-    reconcile_images(pool, &StoreAdapter::Memory(store.clone())).await
+/// What `backend image reconcile` runs on `site`.
+async fn reconcile(site: &Site) -> Result<DroppedPictures, ReconcileCommandError> {
+    reconcile_images(&site.pool, &StoreAdapter::Memory(site.images.clone())).await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -134,20 +106,14 @@ async fn an_image_whose_objects_are_missing_is_dropped_and_one_whose_objects_are
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_images(&pool, &ana, &[KEPT_IMAGE, GONE_IMAGE]).await;
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT 'image', $1, now() FROM generate_series(1, 2)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let site = Site::new(&pool);
+    problem_posted_by(&pool, &ana).await;
+    with_image(&site, &ana, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
+    with_uploads(&pool, Some(&ana), "image", 2, Duration::ZERO).await;
     let before = edit_mark_and_uploads(&pool).await;
-    let store = MemoryStore::default();
-    put(&store, &image_objects(KEPT_IMAGE)).await;
 
-    let dropped = reconcile(&pool, &store).await.unwrap();
+    let dropped = reconcile(&site).await.unwrap();
 
     assert_eq!(
         dropped,
@@ -164,13 +130,16 @@ async fn an_image_whose_objects_are_missing_is_dropped_and_one_whose_objects_are
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_image_missing_either_of_its_two_objects_is_dropped(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_images(&pool, &ana, &[KEPT_IMAGE, GONE_IMAGE]).await;
-    let store = MemoryStore::default();
+    let site = Site::new(&pool);
+    problem_posted_by(&pool, &ana).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
     let [large, _] = image_objects(KEPT_IMAGE);
     let [_, small] = image_objects(GONE_IMAGE);
-    put(&store, &[large, small]).await;
+    with_object(&site, &large).await;
+    with_object(&site, &small).await;
 
-    let dropped = reconcile(&pool, &store).await.unwrap();
+    let dropped = reconcile(&site).await.unwrap();
 
     assert_eq!(dropped.images_of_problems, 2);
     assert!(image_rows(&pool).await.is_empty());
@@ -183,13 +152,19 @@ async fn a_solutions_image_is_dropped_or_kept_as_a_problems_and_each_kind_is_cou
     let ana = logged_in_member(&pool, "Ana").await;
     let half_gone = "33333333333333333333333333333333";
     let on_the_problem = "44444444444444444444444444444444";
-    problem_with_images(&pool, &ana, &[on_the_problem]).await;
-    solution_with_images(&pool, &ana, &[KEPT_IMAGE, GONE_IMAGE, half_gone]).await;
-    let store = MemoryStore::default();
-    put(&store, &image_objects(KEPT_IMAGE)).await;
-    put(&store, &image_objects(half_gone)[..1]).await;
+    let site = Site::new(&pool);
+    problem_posted_by(&pool, &ana).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(on_the_problem)).await;
+    solution_posted_by(&pool, &ana).await;
+    with_image(&site, &ana, THE_SOLUTION, NewImage::keyed(KEPT_IMAGE)).await;
+    // Adding the Image marked the Solution edited, and the test asserts that dropping one does not.
+    leave_solutions_never_edited(&pool).await;
+    with_image_the_store_lacks(&pool, THE_SOLUTION, NewImage::keyed(GONE_IMAGE)).await;
+    with_image_the_store_lacks(&pool, THE_SOLUTION, NewImage::keyed(half_gone)).await;
+    let [large, _] = image_objects(half_gone);
+    with_object(&site, &large).await;
 
-    let dropped = reconcile(&pool, &store).await.unwrap();
+    let dropped = reconcile(&site).await.unwrap();
 
     assert_eq!(
         dropped,
@@ -214,12 +189,11 @@ async fn an_avatar_whose_object_is_missing_is_cleared_and_one_whose_object_is_th
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let bea = logged_in_member(&pool, "Bea").await;
-    with_avatar(&pool, &ana, KEPT_AVATAR).await;
-    with_avatar(&pool, &bea, GONE_AVATAR).await;
-    let store = MemoryStore::default();
-    put(&store, &[avatar_object(KEPT_AVATAR)]).await;
+    let site = Site::new(&pool);
+    with_avatar(&site, &ana, KEPT_AVATAR).await;
+    with_avatar_the_store_lacks(&pool, &bea, GONE_AVATAR).await;
 
-    let dropped = reconcile(&pool, &store).await.unwrap();
+    let dropped = reconcile(&site).await.unwrap();
 
     assert_eq!(
         dropped,
@@ -235,13 +209,14 @@ async fn an_avatar_whose_object_is_missing_is_cleared_and_one_whose_object_is_th
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_second_run_drops_nothing_more(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_images(&pool, &ana, &[KEPT_IMAGE, GONE_IMAGE]).await;
-    with_avatar(&pool, &ana, GONE_AVATAR).await;
-    let store = MemoryStore::default();
-    put(&store, &image_objects(KEPT_IMAGE)).await;
-    reconcile(&pool, &store).await.unwrap();
+    let site = Site::new(&pool);
+    problem_posted_by(&pool, &ana).await;
+    with_image(&site, &ana, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
+    with_avatar_the_store_lacks(&pool, &ana, GONE_AVATAR).await;
+    reconcile(&site).await.unwrap();
 
-    let dropped = reconcile(&pool, &store).await.unwrap();
+    let dropped = reconcile(&site).await.unwrap();
 
     assert_eq!(dropped, DroppedPictures::default());
 }
@@ -249,12 +224,13 @@ async fn a_second_run_drops_nothing_more(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_store_that_fails_drops_nothing_and_fails_the_command(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_images(&pool, &ana, &[GONE_IMAGE]).await;
-    with_avatar(&pool, &ana, GONE_AVATAR).await;
-    let store = MemoryStore::default();
-    store.fail();
+    problem_posted_by(&pool, &ana).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
+    with_avatar_the_store_lacks(&pool, &ana, GONE_AVATAR).await;
+    let site = Site::new(&pool);
+    site.images.fail();
 
-    let outcome = reconcile(&pool, &store).await;
+    let outcome = reconcile(&site).await;
 
     assert_eq!(outcome, Err(ReconcileCommandError::Store));
     assert_eq!(image_rows(&pool).await, [GONE_IMAGE]);
@@ -264,10 +240,11 @@ async fn a_store_that_fails_drops_nothing_and_fails_the_command(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_store_that_holds_nothing_while_rows_point_at_pictures_drops_nothing(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_images(&pool, &ana, &[GONE_IMAGE]).await;
-    with_avatar(&pool, &ana, GONE_AVATAR).await;
+    problem_posted_by(&pool, &ana).await;
+    with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
+    with_avatar_the_store_lacks(&pool, &ana, GONE_AVATAR).await;
 
-    let outcome = reconcile(&pool, &MemoryStore::default()).await;
+    let outcome = reconcile(&Site::new(&pool)).await;
 
     assert_eq!(outcome, Err(ReconcileCommandError::EmptyStore));
     assert_eq!(image_rows(&pool).await, [GONE_IMAGE]);

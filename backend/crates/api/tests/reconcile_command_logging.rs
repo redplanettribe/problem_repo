@@ -10,12 +10,13 @@
 
 mod common;
 
-use api::{LogFormat, MemoryStore, StoreAdapter, reconcile_images, subscriber};
-use domain::images::application::ObjectStore;
+use api::{LogFormat, StoreAdapter, reconcile_images, subscriber};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, NewProblem, NewSolution, logged_in_member, with_avatar, with_problem, with_solution,
+    Buffer, NewImage, NewProblem, NewSolution, Site, logged_in_member, with_avatar_the_store_lacks,
+    with_image_the_store_lacks, with_object, with_problem, with_solution,
 };
 
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -33,34 +34,17 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
     let ana = logged_in_member(&pool, "Ana").await;
     let problem = NewProblem::titled(TITLE).described("Desde marzo no hay luz.");
     with_problem(&pool, &ana, problem).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problems",
-    )
-    .bind(IMAGE_KEY)
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_image_the_store_lacks(&pool, PostNumber::problem(1), NewImage::keyed(IMAGE_KEY)).await;
     let solution = NewSolution::named(NAME).described("Así.").at_path(PATH);
     with_solution(&pool, &ana, solution, 1).await;
-    sqlx::query(
-        "INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT key, id, 1600, 1200, now() FROM solutions, unnest($1::text[]) AS key",
-    )
-    .bind(SOLUTION_IMAGE_KEYS)
-    .execute(&pool)
-    .await
-    .unwrap();
-    with_avatar(&pool, &ana, AVATAR_KEY).await;
+    for key in SOLUTION_IMAGE_KEYS {
+        with_image_the_store_lacks(&pool, PostNumber::solution(1), NewImage::keyed(key)).await;
+    }
+    with_avatar_the_store_lacks(&pool, &ana, AVATAR_KEY).await;
     // One object of no row's, so the store is not empty and every row is dropped.
-    let store = StoreAdapter::Memory(MemoryStore::default());
-    store
-        .put(
-            "avatars/00000000000000000000000000000000.jpg",
-            b"jpeg".to_vec(),
-        )
-        .await
-        .unwrap();
+    let site = Site::new(&pool);
+    with_object(&site, "avatars/00000000000000000000000000000000.jpg").await;
+    let store = StoreAdapter::Memory(site.images.clone());
     let buffer = Buffer::default();
     let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing the command logs at any level names

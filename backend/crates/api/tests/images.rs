@@ -11,20 +11,25 @@ mod common;
 use api::{EmailToOperator, StoreAdapter};
 use axum::http::{StatusCode, header};
 use domain::images::application::ObjectStore;
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::Duration;
+use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
+    LoggedIn, NewImage, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
     consent_to_the_older_notice, end_first_day_of, found_problem, hide_the_first, image_form,
     image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
     reassign_problems_to, stored_keys, until_a_statement_waits, upload, upload_in_pieces,
-    uploading, with_problem,
+    uploading, with_image_the_store_lacks, with_images_the_store_lacks, with_problem, with_uploads,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
 const TITLE: &str = "Falta alumbrado en el parque";
+
+/// That **Problem**, as its **Images** name it.
+const THE_PROBLEM: PostNumber = PostNumber::problem(1);
 
 /// Its page, by the slug of [`TITLE`].
 const PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
@@ -81,48 +86,11 @@ async fn assert_nothing_kept(site: &Site) {
     assert_eq!(rows(&site.pool).await, (0, 0));
 }
 
-/// Stores `count` **Images** on the **Problem** numbered 1, with keys of their own and no
-/// objects, as if added before.
-async fn images_already_there(pool: &PgPool, count: u8) {
-    for seed in 0..count {
-        sqlx::query(
-            "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-             SELECT $1, id, 1600, 1200, now() - interval '1 hour' FROM problems WHERE number = 1",
-        )
-        .bind(format!("{seed:032x}"))
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-}
-
-/// Logs `count` uploads of `kind` (`image` or `avatar`) by `member`, or by **Members** who
-/// left, `ago` (Postgres syntax) before now, as the caps count them.
-async fn uploads_logged(
-    pool: &PgPool,
-    member: Option<&LoggedIn>,
-    kind: &str,
-    count: i32,
-    ago: &str,
-) {
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT $1, $2, now() - $4::interval FROM generate_series(1, $3)",
-    )
-    .bind(kind)
-    .bind(member.map(|member| member.member.id().as_uuid()))
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 /// Fills the site's hourly upload cap but one, with uploads of **Images** and **Avatars** by
 /// **Members** who left, 30 minutes ago.
 async fn site_uploads_but_one(pool: &PgPool) {
-    uploads_logged(pool, None, "image", 60, "30 minutes").await;
-    uploads_logged(pool, None, "avatar", 39, "30 minutes").await;
+    with_uploads(pool, None, "image", 60, Duration::minutes(30)).await;
+    with_uploads(pool, None, "avatar", 39, Duration::minutes(30)).await;
 }
 
 /// The email that tells the Operator an upload filled the site's hourly cap.
@@ -224,14 +192,8 @@ async fn the_read_lists_the_images_in_upload_order_with_the_description_or_none(
 async fn images_of_the_same_moment_are_read_in_the_order_of_their_keys(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     for key in ["b".repeat(32), "a".repeat(32)] {
-        sqlx::query(
-            "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-             SELECT $1, id, 1600, 1200, '2026-12-13T12:00:00Z' FROM problems",
-        )
-        .bind(key)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let image = NewImage::keyed(&key).added_at(datetime!(2026-12-13 12:00 UTC));
+        with_image_the_store_lacks(&pool, THE_PROBLEM, image).await;
     }
 
     let problem = found_problem(&pool, 1, None).await;
@@ -340,7 +302,7 @@ async fn nobody_but_the_poster_is_told_whether_one_more_may_be_added(pool: PgPoo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 2).await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 2, Duration::HOUR).await;
     let site = Site::new(&pool);
     let file = picture("small.webp");
 
@@ -360,21 +322,15 @@ async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwhile(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 2).await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 2, Duration::HOUR).await;
     // Another upload holds the Problem's row and has added the third Image, not yet committed.
     let mut other_upload = pool.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM problems WHERE number = 1 FOR UPDATE")
         .execute(&mut *other_upload)
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = 1",
-    )
-    .bind("f".repeat(32))
-    .execute(&mut *other_upload)
-    .await
-    .unwrap();
+    let third = NewImage::keyed(&"f".repeat(32));
+    with_image_the_store_lacks(&mut *other_upload, THE_PROBLEM, third).await;
     let site = Site::new(&pool);
     let file = picture("small.webp");
 
@@ -395,7 +351,7 @@ async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwh
 async fn a_tenth_image_of_a_day_is_added_and_an_eleventh_is_sent_back_with_the_wait(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(2)).await;
     let site = Site::new(&pool);
 
     let tenth = add(&site, &ana, "", &picture("small.webp")).await;
@@ -421,7 +377,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
 ) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(2)).await;
     // Another upload of hers, to another Problem, holds her row and has logged her tenth, not
     // yet committed.
     let mut other_upload = pool.begin().await.unwrap();
@@ -430,13 +386,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
         .execute(&mut *other_upload)
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at) VALUES ('image', $1, now())",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&mut *other_upload)
-    .await
-    .unwrap();
+    with_uploads(&mut *other_upload, Some(&ana), "image", 1, Duration::ZERO).await;
     let site = Site::new(&pool);
     let file = picture("small.webp");
 
@@ -457,7 +407,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn on_the_first_day_a_third_image_is_added_and_a_fourth_is_sent_back(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    uploads_logged(&pool, Some(&ana), "image", 2, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "image", 2, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     let third = add(&site, &ana, "", &picture("small.webp")).await;
@@ -477,7 +427,7 @@ async fn on_the_first_day_a_third_image_is_added_and_a_fourth_is_sent_back(pool:
 async fn past_the_first_day_a_fourth_image_of_the_day_is_added(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     let fourth = add(&site, &ana, "", &picture("small.webp")).await;
@@ -489,7 +439,7 @@ async fn past_the_first_day_a_fourth_image_of_the_day_is_added(pool: PgPool) {
 async fn a_members_avatar_changes_do_not_count_toward_their_images(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "avatar", 10, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "avatar", 10, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture("small.webp")).await;
@@ -501,7 +451,7 @@ async fn a_members_avatar_changes_do_not_count_toward_their_images(pool: PgPool)
 async fn an_unreadable_or_too_heavy_file_does_not_count_toward_the_day(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(2)).await;
     let site = Site::new(&pool);
     let mut heavy = picture(JPEG);
     heavy.resize(8_000_001, 0);
@@ -551,7 +501,7 @@ async fn an_email_to_the_operator_that_fails_leaves_the_image_added(pool: PgPool
 async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
-    uploads_logged(&pool, None, "image", 300, "3 hours").await;
+    with_uploads(&pool, None, "image", 300, Duration::hours(3)).await;
     let site = Site::new(&pool);
 
     let refused = add(&site, &ana, "", &picture("small.webp")).await;
@@ -570,7 +520,7 @@ async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool
 async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 10, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 10, Duration::hours(2)).await;
 
     let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
@@ -583,7 +533,7 @@ async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(1)).await;
 
     let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
@@ -597,8 +547,8 @@ async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool:
 async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     // Her own three count across the site too.
-    uploads_logged(&pool, Some(&ana), "image", 3, "30 minutes").await;
-    uploads_logged(&pool, None, "avatar", 97, "30 minutes").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::minutes(30)).await;
+    with_uploads(&pool, None, "avatar", 97, Duration::minutes(30)).await;
 
     let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
@@ -611,8 +561,8 @@ async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgP
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_posters_read_says_three_before_any_cap(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 3).await;
-    uploads_logged(&pool, None, "image", 300, "3 hours").await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 3, Duration::HOUR).await;
+    with_uploads(&pool, None, "image", 300, Duration::hours(3)).await;
 
     let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
@@ -692,7 +642,7 @@ async fn a_hidden_problem_takes_no_image_and_its_poster_is_told_so_on_its_page(p
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_fourth_image_is_sent_back_to_the_form(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 3).await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 3, Duration::HOUR).await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture(JPEG)).await;
