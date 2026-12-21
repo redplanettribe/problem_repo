@@ -217,12 +217,12 @@ pub async fn with_problem(pool: &PgPool, poster: &LoggedIn, problem: NewProblem)
 }
 
 /// Stores the next **Problem**, titled "Falta alumbrado en el parque" and posted by `poster` an
-/// hour ago, for a test whose subject is its pictures and not the Problem.
-pub async fn with_problem_an_hour_old(pool: &PgPool, poster: &LoggedIn) {
+/// hour ago, for a test whose subject is its pictures and not the Problem, and answers its number.
+pub async fn with_problem_an_hour_old(pool: &PgPool, poster: &LoggedIn) -> i64 {
     let problem = NewProblem::titled("Falta alumbrado en el parque")
         .described("Desde marzo no hay luz.")
         .posted_ago(Duration::hours(1));
-    with_problem(pool, poster, problem).await;
+    with_problem(pool, poster, problem).await
 }
 
 /// Posts `count` copies of `problem` as posted by `poster`, as [`with_problem`] does, the
