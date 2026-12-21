@@ -89,11 +89,11 @@ async fn not_of_the_second(pool: &PgPool, table: &str) -> i64 {
 
 /// Whether the record of the **Problem** numbered 1 says it was removed within the last
 /// minute and posted `age` ago, give or take a minute.
-async fn recorded_dates_are(pool: &PgPool, age: &str) -> bool {
+async fn recorded_dates_are(pool: &PgPool, age: Duration) -> bool {
     sqlx::query_scalar(
         "SELECT removed_at > now() - interval '1 minute'
-                AND posted_at BETWEEN now() - $1::interval - interval '1 minute'
-                                  AND now() - $1::interval + interval '1 minute'
+                AND posted_at BETWEEN now() - $1 - interval '1 minute'
+                                  AND now() - $1 + interval '1 minute'
          FROM removed_posts WHERE number = 1",
     )
     .bind(age)
@@ -194,7 +194,10 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
     assert_eq!(record["removed_reason"], Value::Null);
     assert_eq!(record["hidden_at"], Value::Null);
     assert_eq!(record["hidden_reason"], Value::Null);
-    assert!(recorded_dates_are(&pool, "1 hour").await, "{record:?}");
+    assert!(
+        recorded_dates_are(&pool, Duration::hours(1)).await,
+        "{record:?}"
+    );
     assert_no_text(&records);
 }
 
@@ -258,7 +261,7 @@ async fn a_problem_posted_more_than_a_day_before_its_removal_is_recorded_with_no
 
     assert_sent_to(&response, REMOVED);
     assert_eq!(records(&pool).await[0]["posted_by"], Value::Null);
-    assert!(recorded_dates_are(&pool, "25 hours").await);
+    assert!(recorded_dates_are(&pool, Duration::hours(25)).await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -602,7 +605,10 @@ async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(po
     assert_eq!(records[0]["posted_by"], id_of(&ana).as_str());
     assert_eq!(records[0]["hidden_at"], Value::Null);
     assert_eq!(records[0]["hidden_reason"], Value::Null);
-    assert!(recorded_dates_are(&pool, "1 hour").await, "{records:?}");
+    assert!(
+        recorded_dates_are(&pool, Duration::hours(1)).await,
+        "{records:?}"
+    );
     assert_no_text(&records);
 }
 
@@ -638,7 +644,10 @@ async fn a_maintainer_removes_a_problem_posted_by_nobody(pool: PgPool) {
     let records = records(&pool).await;
     assert_eq!(records[0]["posted_by"], Value::Null);
     assert_eq!(records[0]["removed_reason"], "personal-data");
-    assert!(recorded_dates_are(&pool, "3 days").await, "{records:?}");
+    assert!(
+        recorded_dates_are(&pool, Duration::days(3)).await,
+        "{records:?}"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
