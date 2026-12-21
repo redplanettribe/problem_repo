@@ -556,8 +556,8 @@ impl InMemorySolutions {
             })
     }
 
-    /// Deletes the **Solution** at `index` with its **Votes**, statements, **Reports** and **Images**, and
-    /// keeps the record `record` builds of it. Answers what went.
+    /// Deletes the **Solution** at `index` with its **Votes**, statements, **Reports** and
+    /// **Images**, and keeps the record `record` builds of it. Answers what went.
     fn erase(
         &self,
         index: usize,

@@ -281,7 +281,8 @@ pub async fn unblock_by_username(
 /// an option of `backend member block`, since blocking again would renew the block.
 ///
 /// It logs the Member's id and how many Votes were removed, `votes_removed` on Problems and
-/// `solution_votes_removed` on Solutions, and never the name, as the other commands on a Member do; a refusal is logged by the binary with the error alone.
+/// `solution_votes_removed` on Solutions, and never the name, as the other
+/// commands on a Member do; a refusal is logged by the binary with the error alone.
 ///
 /// # Errors
 ///

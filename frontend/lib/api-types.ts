@@ -1576,8 +1576,8 @@ export interface paths {
          *     is sent to the home list.
          * @description The "Sí, eliminar" of the confirmation page is a plain HTML form that posts here with no
          *     fields, so every answer but a cross-site request, or a number that is not one, is a `303`.
-         *     The Solution's row, every statement that it addresses a Problem, whoever made it, and the
-         *     Reports about it are deleted for good, whether or not it is Hidden. A record with none of its
+         *     The Solution's row, its Votes, every statement that it addresses a Problem, whoever made it, and
+         *     the Reports about it are deleted for good, whether or not it is Hidden. A record with none of its
          *     content is kept, so its number is never given again and it still counts toward the posting
          *     caps; its address answers the `404` of a number never assigned from then on. The record does
          *     not hold the Repository, which may be posted again at once, as a new Solution. Neither consent

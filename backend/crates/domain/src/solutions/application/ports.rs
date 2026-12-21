@@ -320,8 +320,8 @@ pub struct RemovedSolution {
 /// What became of a removal handed to [`SolutionRepository::remove`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionRemoving {
-    /// The **Solution** was deleted with its statements, **Reports** and **Images**, and its record
-    /// stored.
+    /// The **Solution** was deleted with its **Votes**, statements, **Reports** and **Images**,
+    /// and its record stored.
     Removed(RemovedSolution),
     /// Nothing changed: the **Member** removing already removed it, and its record still names
     /// them, as when "Sí, eliminar" is pressed twice.
@@ -410,8 +410,8 @@ pub trait SolutionRepository {
     async fn unhide(&self, number: i64) -> Result<bool, RepositoryError>;
 
     /// Erases the **Solution** numbered `number`, if `remover` may remove it, at `removed_at` (ADR
-    /// 0022): its row, every statement that it addresses a **Problem**, whoever made it, its
-    /// **Reports**, its links to its **Categories** and **Tags**, every Tag no other post carries,
+    /// 0022): its row, its **Votes**, every statement that it addresses a **Problem**, whoever made
+    /// it, its **Reports**, its links to its **Categories** and **Tags**, every Tag no other post carries,
     /// and the rows of its **Images**, whose keys it answers, are deleted and its record, as
     /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it, stored, in one step,
     /// so the number is never reused and nothing of its content is left. The record does not hold

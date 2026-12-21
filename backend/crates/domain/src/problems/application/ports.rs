@@ -349,7 +349,8 @@ pub struct RemovedVotes {
     pub on_solutions: u64,
 }
 
-/// Where the **Votes** on **Problems** are kept. A **Problem** is named by its public number (ADR 0018).
+/// Where the **Votes** on **Problems** are kept, and where all of a **Member's**, on either kind,
+/// are removed. A **Problem** is named by its public number (ADR 0018).
 ///
 /// Casting and withdrawing are one step each, which acts only on a **Problem** anyone can see, so
 /// a **Hidden** one answers [`Voting::NoPost`], even to the **Member** it is **posted by**.

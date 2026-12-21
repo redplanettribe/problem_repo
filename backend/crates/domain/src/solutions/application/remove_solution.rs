@@ -31,8 +31,8 @@ pub enum RemoveSolutionError {
 }
 
 /// `remover` erases the **Solution** numbered `number` at `now` (spec #333, ADR 0022): its
-/// content, every statement that it addresses a **Problem**, whoever made it, and its **Reports**
-/// are deleted at once, and a record with no content is left, as
+/// content, its **Votes**, every statement that it addresses a **Problem**, whoever made it, and
+/// its **Reports** are deleted at once, and a record with no content is left, as
 /// [`RemovalRecord::new`](crate::problems::RemovalRecord::new) builds it. Its address answers like
 /// a number never assigned from then on (ADR 0018), and its **Repository** may be posted again at
 /// once, as a new **Solution**.
@@ -83,6 +83,7 @@ mod tests {
 
     use super::super::fakes::{InMemorySolutions, a_solution_by};
     use super::super::ports::SolutionPosting;
+    use super::super::ports::SolutionVoteRepository as _;
     use super::*;
     use crate::images::ImageKey;
     use crate::images::application::fakes::InMemoryStore;
@@ -297,6 +298,22 @@ mod tests {
 
         assert_eq!(removal, Err(RemoveSolutionError::NoMember));
         assert_eq!(solutions.solutions().len(), 1);
+    }
+
+    #[test]
+    fn its_votes_go_with_it_and_are_counted() {
+        let solutions = anas_solution();
+        for voter in [ana(), beto()] {
+            block_on(solutions.cast(1, voter, NOW)).unwrap();
+        }
+
+        let removal = remove(&solutions, Remover::Poster(ana())).unwrap();
+
+        let SolutionRemoved::Removed(gone) = removal else {
+            panic!("{removal:?}");
+        };
+        assert_eq!(gone.votes, 2);
+        assert_eq!(solutions.votes(), []);
     }
 
     #[test]

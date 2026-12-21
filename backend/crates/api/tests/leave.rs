@@ -638,9 +638,9 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 
 /// The tables these tests compare: those of Member login, in an order in which rows can be
 /// brought back to them, with the **Block list**, the **Problems**, which name who posted them, the
-/// **Votes** on them, the **Solutions**, the **Votes** on those, what each is said to address and by whom, the checks of
-/// **Repositories**, the log of statements and the records of **Removed** posts, which name who
-/// posted them too; the departures come last.
+/// **Votes** on them, the **Solutions**, the **Votes** on those, what each is said to
+/// address and by whom, the checks of **Repositories**, the log of statements and the records of
+/// **Removed** posts, which name who posted them too; the departures come last.
 const TABLES: [&str; 16] = [
     "members",
     "logins",

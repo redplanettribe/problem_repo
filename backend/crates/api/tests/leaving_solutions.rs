@@ -4,8 +4,8 @@
 //! any more, not even them once they come back as a new **Member**.
 //!
 //! The tables are read only for what shows nowhere else: that no row names who left, and the order
-//! in which a leave and a removal lock the statements. The leave itself is in `leave.rs`, with how
-//! it is applied again after a restore.
+//! in which a leave and a removal lock the **Votes** and the statements. The leave itself is in
+//! `leave.rs`, with how it is applied again after a restore.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

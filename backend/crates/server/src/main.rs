@@ -428,8 +428,8 @@ async fn solution_unhide(number: &str) -> anyhow::Result<()> {
 /// Its **Images** go with it, their objects deleted from the store `IMAGE_STORE` names.
 ///
 /// The log line, written by `api::remove_solution_by_number`, is its output: the number, the
-/// reason and how many statements, **Reports** and **Images** went, never what the **Solution**
-/// was.
+/// reason and how many **Votes**, statements, **Reports** and **Images** went, never what the
+/// **Solution** was.
 async fn solution_remove(number: &str, reason: &str) -> anyhow::Result<()> {
     let solution = SolutionToRemove::read(number, reason)?;
     let store = StoreAdapter::from_config(&Config::from_env()?.image_store)?;
