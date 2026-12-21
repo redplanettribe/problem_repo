@@ -1124,7 +1124,7 @@ crates/api/tests/          one file per feature or contract, driving the router
     reports.rs             with_report(), which stores a Report on a Post
     images.rs              with_image() and with_avatar(), which store an Image or an Avatar with
                            its objects; stored() and stored_keys(), what the store holds
-    time.rs                time passing, one function per thing that ages, such as
+    time.rs                time passing, one function per thing that ages and its scope, such as
                            let_sessions_age() and end_first_day_of()
     backup.rs              back_up() and restore(), the one simulation of a database backup
                            restored, every table and sequence
@@ -1515,7 +1515,7 @@ frontend/
 | A schema change | A new file in `backend/migrations/` ([ADR 0007](docs/adr/0007-migrations-run-as-a-pre-deploy-job-with-expand-contract.md)) |
 | A row of a list maintainers define, such as a **Category** | A new migration too, never the seed or a command; [`docs/maintainers.md`](docs/maintainers.md#adding-or-renaming-a-category) says how, and what else a rename rewrites |
 | A backend test of an entity or a use case | The entity's or the use case's own file |
-| Something several test files of `api` need, or SQL that writes a table in any one of them | The shared test module, `crates/api/tests/common/`, in the file of its feature. SQL that writes a table lives there behind a named helper, even when one file needs it: the helper calls the adapter production stores the row with, and runs SQL only for what no adapter does. A request builder, an HTTP read or a named scenario moves there when two files share it. The only exemption is the schema tests, `crates/api/tests/schema.rs`, whose subject is the SQL |
+| Something several test files of `api` need, or SQL that writes a table in any one of them | The shared test module, `crates/api/tests/common/`, in the file of its feature. SQL that writes a table lives there behind a named helper, even when one file needs it: the helper calls the adapter production stores the row with, and runs SQL only for what no adapter does, or for a test whose subject is a rule the schema holds. A request builder, an HTTP read or a named scenario moves there when two files share it. The only exemption is the schema tests, `crates/api/tests/schema.rs`, whose subject is the SQL |
 | A backend test of an endpoint, a query or a schema rule of a feature | `crates/api/tests/<feature>.rs` |
 | A call to the API from the frontend | A named function in `frontend/lib/api/<feature>.ts` |
 | A frontend helper with no UI | `frontend/lib/` |
@@ -1553,6 +1553,7 @@ Never silence a check to get past it: move the code to where it belongs.
 | No Server Functions or extra Route Handlers | ESLint `no-restricted-syntax` and `pnpm check:render-only` |
 
 The bans in `deny.toml` are a list, not an allowlist: a framework crate missing from it (`hyper`, `sqlx-core`) is caught in review and then added.
+The check on the tests' SQL sees `INSERT INTO`, `UPDATE ` and `DELETE FROM` in capitals, each on one line; a statement written any other way is caught in review.
 ESLint's import rule sees static imports by path; a dynamic `import()` of the raw client, or an API module re-exporting it, is caught in review.
 
 ## Clean Code
