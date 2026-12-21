@@ -259,9 +259,9 @@ export function logInToAddressPath(number: number): string {
 
 /**
  * The Solutions anyone can see that address the Problem with the public `number`, most voted first
- * and, among equals, the one it was said of first leading, and whether the Member whose request is being rendered may propose
- * another, the API knowing who asks from the cookies the client forwards. Null when that person
- * may see no Problem with the number, as `readProblem` answers it.
+ * and, among equals, the one it was said of first leading, and whether the Member whose request
+ * is being rendered may propose another, the API knowing who asks from the cookies the client
+ * forwards. Null when that person may see no Problem with the number, as `readProblem` answers it.
  *
  * Any other failure throws, so the error page renders rather than a page that would claim nobody
  * proposed a Solution.

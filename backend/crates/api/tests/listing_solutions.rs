@@ -484,13 +484,20 @@ async fn votes_change_nothing_in_the_list_newest_first_by_default_and_when_asked
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_narrowed_list_ordered_by_votes_keeps_that_order_across_its_pages(pool: PgPool) {
     store_a_catalogue_with_votes(&pool).await;
+    // Its Tag is that of two others and its Category is not, so each narrowing keeps other ones.
+    let waste = solution_of_day("Mapa de la basura", 6, &["basura"]).tagged(&["mapas"]);
+    let bea = logged_in_member(&pool, "bea").await;
+    with_solution(&pool, &bea, waste, 1).await;
 
     for (narrowing, in_order) in [
         (
             "category=movilidad",
             &["Buses en vivo", "Quito a pie", "Mapa de ciclovías"][..],
         ),
-        ("tag=mapas", &["Buses en vivo", "Mapa de ciclovías"]),
+        (
+            "tag=mapas",
+            &["Buses en vivo", "Mapa de ciclovías", "Mapa de la basura"],
+        ),
         (
             "category=movilidad&tag=mapas",
             &["Buses en vivo", "Mapa de ciclovías"],

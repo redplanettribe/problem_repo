@@ -1,4 +1,4 @@
-//! Offset pagination shared by list endpoints: `?page=&perPage=`, newest first, answered as
+//! Offset pagination shared by list endpoints: `?page=&perPage=`, answered as
 //! `{ items, page, perPage, total }` (backend decision #7).
 
 use serde::{Deserialize, Serialize};
