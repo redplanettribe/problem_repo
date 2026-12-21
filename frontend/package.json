@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "next": "16.5.1",
-    "next-intl": "4.17.2",
+    "next-intl": "4.17.4",
     "openapi-fetch": "0.17.0",
     "pino": "10.4.0",
     "pino-pretty": "13.2.0",
@@ -27,13 +27,13 @@
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "eslint": "10.16.0",
-    "eslint-config-next": "16.5.1",
+    "eslint": "10.17.0",
+    "eslint-config-next": "16.5.3",
     "eslint-config-prettier": "10.2.0",
     "openapi-typesafe": "1.0.0-rc.16",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "typescript": "6.0.3"
   }
 }
