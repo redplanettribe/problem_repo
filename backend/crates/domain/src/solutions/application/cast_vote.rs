@@ -2,7 +2,7 @@ use time::OffsetDateTime;
 
 use super::ports::{NamedSolution, SolutionVoteRepository};
 use crate::members::application::MemberRepository;
-use crate::problems::application::{VoteError, VoteRequest, answer, may_vote};
+use crate::problems::application::{VoteError, VoteRequest, may_vote, voted_post};
 
 /// A **Member** casts a **Vote** on a **Solution** at `now`, that it deserves to be used
 /// (ADR 0027), and answers the **Solution**. The rules are those of a **Vote** on a **Problem**:
@@ -25,7 +25,7 @@ pub async fn cast_vote<M: MemberRepository, V: SolutionVoteRepository>(
 ) -> Result<NamedSolution, VoteError> {
     may_vote(members, request, now).await?;
     let voting = votes.cast(request.number, request.member.id(), now).await?;
-    answer(voting)
+    voted_post(voting)
 }
 
 #[cfg(test)]

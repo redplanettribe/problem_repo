@@ -1420,7 +1420,7 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
 }
 
 #[test]
-fn the_list_of_solutions_takes_a_page_a_category_and_a_tag_and_answers_the_same_to_everyone() {
+fn the_list_of_solutions_takes_a_page_a_category_and_a_tag_and_reads_who_asks() {
     let document = document();
     let list = &document["paths"]["/api/v1/solutions"]["get"];
     let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
@@ -1479,7 +1479,7 @@ fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_and_the_tag_th
 }
 
 #[test]
-fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_everyone() {
+fn the_search_for_solutions_takes_its_words_and_a_page_and_reads_who_asks() {
     let document = document();
     let search = &document["paths"]["/api/v1/solutions/search"]["get"];
     let parameters: Vec<(&str, &str, bool, &str)> = search["parameters"]

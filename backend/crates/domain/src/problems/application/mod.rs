@@ -47,5 +47,5 @@ pub use remove_problem::{ProblemRemoved, RemoveProblemError, remove_problem};
 pub use remove_votes::{RemoveVotesError, remove_votes};
 pub use unhide_problem::{UnhideProblemError, unhide_problem};
 pub use vote_request::{VoteError, VoteRequest};
-pub(crate) use vote_request::{answer, may_vote};
+pub(crate) use vote_request::{may_vote, voted_post};
 pub use withdraw_vote::withdraw_vote;

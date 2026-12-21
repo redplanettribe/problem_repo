@@ -58,8 +58,9 @@ pub(crate) async fn may_vote<M: MemberRepository>(
     Ok(())
 }
 
-/// What storage's answer means to the **Member**.
-pub(crate) fn answer<P>(voting: Voting<P>) -> Result<P, VoteError> {
+/// The post the **Vote** was about, when storage's answer says it was done, or why nothing
+/// changed.
+pub(crate) fn voted_post<P>(voting: Voting<P>) -> Result<P, VoteError> {
     match voting {
         Voting::Done(post) => Ok(post),
         Voting::NoPost => Err(VoteError::NoPost),

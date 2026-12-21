@@ -1,5 +1,6 @@
 //! The adapters: those of the port a **Repository's** host is asked through, and the Postgres
-//! ones, which keep the checks of **Repositories** and the **Solutions**, with the read queries.
+//! ones, which keep the checks of **Repositories**, the **Solutions** and the **Votes** on them, with the read
+//! queries.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits.

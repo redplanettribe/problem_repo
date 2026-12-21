@@ -1,7 +1,7 @@
 use time::OffsetDateTime;
 
 use super::ports::{VoteRepository, VotedProblem};
-use super::vote_request::{VoteError, VoteRequest, answer, may_vote};
+use super::vote_request::{VoteError, VoteRequest, may_vote, voted_post};
 use crate::members::application::MemberRepository;
 
 /// A **Member** withdraws their **Vote** on a **Problem** at `now` (spec #237), and answers the
@@ -25,7 +25,7 @@ pub async fn withdraw_vote<M: MemberRepository, V: VoteRepository>(
 ) -> Result<VotedProblem, VoteError> {
     may_vote(members, request, now).await?;
     let voting = votes.withdraw(request.number, request.member.id()).await?;
-    answer(voting)
+    voted_post(voting)
 }
 
 #[cfg(test)]

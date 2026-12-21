@@ -31,14 +31,14 @@ flowchart TD
 An arrow means "imports" (or, for the frontend, "calls over HTTP").
 No arrow ever points from `infrastructure` to `http`, from the `domain` crate to the `api` crate, or from one feature's layers to another feature's.
 A feature may import what another feature re-exports from its `mod.rs`, its surface, and nothing behind it: a handler of any feature asks for `members::CurrentMember`, and never reaches into `members::http` or `members::infrastructure`.
-What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `VoteRequest`, `VoteError` and `Voting`, what a **Vote** on either kind is asked and answered, `CountedPosts`, `PostingState`, `TagRepository`, the port of the one pool of **Tags**, with `TaggedPosts`, how many posts of each kind a maintainer's command on a **Tag** acted on, and, inside the crate alone, `judged_tags`, which judges the ones typed.
+What every kind of post shares lives in the Problems feature of the `domain` crate and is re-exported from its `mod.rs`: `PostKind`, `PostId`, `PostNumber`, the posting caps (`PostingCaps` and what judges with it), `REPEAT_WINDOW`, `Hiding`, `Remover`, `RemovalRecord` with `ListedRemoval`, `RecordedHide` and `POSTER_KEPT_FOR`, and how a post is filed ([ADR 0027](docs/adr/0027-solutions-carry-their-own-categories-tags-and-votes.md)): `CategoryChoice`, `Tag` and `Tags`, `TagRulings` and `NewTagCap`, with their limits and refusals; and, from its `application`, `VoteRequest`, `VoteError` and `Voting`, what a **Vote** on either kind is asked and answered, `CountedPosts`, `PostingState`, `TagRepository`, the port of the one pool of **Tags**, with `TaggedPosts`, how many posts of each kind a maintainer's command on a **Tag** acted on, and, inside the crate alone, `judged_tags`, which judges the ones typed, and `may_vote` and `voted_post`, which every use case of a **Vote** runs before and after its port.
 The Solutions feature takes what it uses of those from the two surfaces and nothing behind them, as Images already takes the caps, and Members the caps and the hide; they have no module of their own, since a move would change every import and protect nothing.
 The dotted arrows are the write path, described [below](#the-write-path): the Members feature is the first to use it, Reports the second, and Problems the third, for the commands a maintainer runs to hide, show and remove one, for a **Member** posting, editing and removing one, and for **Votes**: a **Member** casting and withdrawing one, and a maintainer removing a **Blocked** **Member's** **Votes**.
 Images is the fourth: a **Member** adding an **Image** to a **Problem** or a **Solution** they posted, through one use case for both kinds, and deleting one, a maintainer erasing one, the hourly cleanup of the store and reconciling it after a restore; setting and removing an **Avatar** are the Members feature's.
 An **Image** names its post by the kind beside the post's identity, since a number or an id names a post only within its kind ([ADR 0018](docs/adr/0018-a-posts-address-is-a-number-with-a-decorative-slug.md)): a write and `ImageRepository` take a `PostNumber`, the kind and the public number an address shows, and `erase` answers one; a read of a post's **Images** takes a `PostId`, the kind and the id the post's own read already holds.
 In the database it is one row of `problem_images` for both kinds, whose `problem_id` or `solution_id` names the post, exactly one of the two, as the check `problem_images_on_one_post` holds ([ADR 0024](docs/adr/0024-images-are-served-by-the-api-from-a-private-bucket-and-only-a-cleaned-copy-is-kept.md)); every statement that names the post matches on `PostKind` for the column, since sqlx checks only literals.
 An **Image's** own address carries only its key, unique across both kinds, so serving it asks the Problems feature's `image_seen_by`, then the Solutions feature's.
-Solutions is the fifth: a **Member** checking a **Repository** with its host, the first step of proposing a **Solution**, and posting the **Solution**, the second, or saying that the one the **Repository** already is addresses the **Problem** too; undoing that; its poster editing one and removing it; the commands a maintainer runs to hide, show and remove one and to delete any statement; and the hourly cleanup of those checks, of the log of statements and of who posted the **Removed** ones.
+Solutions is the fifth: a **Member** checking a **Repository** with its host, the first step of proposing a **Solution**, and posting the **Solution**, the second, or saying that the one the **Repository** already is addresses the **Problem** too; undoing that; a **Member** casting and withdrawing a **Vote** on one; its poster editing one and removing it; the commands a maintainer runs to hide, show and remove one and to delete any statement; and the hourly cleanup of those checks, of the log of statements and of who posted the **Removed** ones.
 
 Two paths cross these layers:
 
@@ -847,8 +847,8 @@ crates/api/src/
       removal_outcome.rs   where the browser is sent after pressing "Sí, eliminar": the list,
                            the login page or the bare number
       voting.rs            what the vote routes of both kinds share: VoteAction, cast or
-                           withdraw, and PillPressed, which asks the use case and turns its
-                           answer into the browser's next page, logging a Blocked Member's
+                           withdraw, and PillPressed, which builds what the feature's use case is
+                           asked and turns its answer into the browser's next page, logging a Blocked Member's
                            refusal
       vote_outcome.rs      where the browser is sent after pressing the pill of either kind: back
                            where it was pressed, built from `desde` (VotedFrom) and the post's
@@ -1137,7 +1137,7 @@ crates/api/src/
                            lock_tags_on() and is_filed_as()
       vote_repository.rs   PgSolutionVoteRepository, the sqlx implementation of
                            SolutionVoteRepository, in the shape of PgVoteRepository
-      storage.rs           what both adapters share: lock_member() and failed()
+      storage.rs           what the adapters share: lock_member() and failed()
       queries.rs           latest_public_check, the Member's latest check that found the Repository
                            public, by either path of a renamed one, which the second step shows
                            and posts with; by_number, one Solution; image_seen_by, whether a
@@ -1691,7 +1691,7 @@ frontend/
 | The mapping from an entity or a read model to a DTO | A `From` beside the DTO in `http` |
 | The mapping from a use case's error to an HTTP status | `crates/api/src/<feature>/http/`, into `AppError` |
 | A new feature | `crates/api/src/<feature>/` and, if it has rules or writes, `crates/domain/src/<feature>/`, copying `problems/` for its reads and `members/` for its writes; nest its routes in `app.rs` |
-| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and a **Public page's** reads list a **Member's** **Hidden** **Problems** and **Solutions** only to them, and the list and the read of one **Problem** say whether they hold a **Vote** on it; never a cookie or a session |
+| A handler that needs to know who is logged in | An argument of type `members::CurrentMember`, or `Option<CurrentMember>` when it only greets, is a form route that answers a logged-out browser with a `303`, as leaving the site does, or is a read whose answer depends on who is asking, as reading one **Problem** shows a **Hidden** one to the **Member** it is **posted by**, and a **Public page's** reads list a **Member's** **Hidden** **Problems** and **Solutions** only to them, and every read of a **Problem** or of a **Solution** that shows its **Votes** says whether they hold one; never a cookie or a session |
 | A type or a rule every kind of post shares, such as a hide, a posting cap or the **Tags** | `crates/domain/src/problems/`, taking a `PostKind` where the kinds differ, re-exported from its `mod.rs` |
 | Something another feature may use | A re-export in the feature's `mod.rs` |
 | An HTTP piece several features use (an extractor, an error, paging) | `crates/api/src/http/` |

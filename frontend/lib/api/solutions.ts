@@ -414,8 +414,8 @@ export async function readSolutionSitemap(): Promise<SolutionSitemap> {
 
 /**
  * Page `page` of the list of every Solution anyone can see, newest first, 20 to a page, narrowed
- * to those filed under the Category whose slug is `category`, if one is given. The answer is the
- * same for everyone, so no session is read. Null when the API answers 404, for a Category it does
+ * to those filed under the Category whose slug is `category`, if one is given. The
+ * session, in the cookies the client forwards, fills `votedByMe` alone. Null when the API answers 404, for a Category it does
  * not hold.
  *
  * Any other failure throws, so the error page renders rather than a page claiming there is no
@@ -438,8 +438,8 @@ export async function listSolutions(
 
 /**
  * Page `page` of the Solutions that hold every word of `words`, best match first, 20 to a page,
- * or the similar Solutions when none matches exactly. The answer is the same for everyone, so no
- * session is read. The words travel in the query string, which neither the site's log nor the
+ * or the similar Solutions when none matches exactly. The session, in the cookies the
+ * client forwards, fills `votedByMe` alone. The words travel in the query string, which neither the site's log nor the
  * API's records.
  *
  * Any failure throws, a search that ran out of time included, so the error page renders rather

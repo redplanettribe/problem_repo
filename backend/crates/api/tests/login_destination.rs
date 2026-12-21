@@ -122,8 +122,9 @@ async fn a_person_another_browser_made_a_member_first_lands_on_the_posting_form(
 }
 
 /// The destinations of a login on the way to voting, each with the page it lands on.
-const ON_THE_WAY_TO_VOTE: [(&str, &str); 2] = [
+const ON_THE_WAY_TO_VOTE: [(&str, &str); 3] = [
     ("problema-12", "/problemas/12"),
+    ("solucion-12", "/soluciones/12"),
     ("mas-votados", "/?orden=votos"),
 ];
 
