@@ -1,9 +1,9 @@
 //! What the router tests share: the site, a request as a browser on the site makes it and what
 //! the API answered, so no test builds the app or its requests by hand. What a test arranges
-//! is in the module of its feature, as the crates split their code, or in `posts.rs` where it is the
-//! same for a **Post** of either kind, with time passing, the
-//! restore of a backup and the logs a test reads in modules of their own; each is re-exported here,
-//! so a test file names any of it as `common::<name>`.
+//! is in the module of its feature, as the crates split their code, or in `posts.rs` where it is
+//! the same for a **Post** of either kind, with time passing, the restore of a backup and the logs
+//! a test reads in modules of their own; each is re-exported here, so a test file names any of it
+//! as `common::<name>`.
 
 // Each test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]

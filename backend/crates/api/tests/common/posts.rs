@@ -16,7 +16,7 @@ use time::{Duration, OffsetDateTime};
 use super::{LoggedIn, Outcome};
 
 /// The table the **Posts** of `kind` are kept in.
-const fn table_of(kind: PostKind) -> &'static str {
+pub(super) const fn table_of(kind: PostKind) -> &'static str {
     match kind {
         PostKind::Problem => "problems",
         PostKind::Solution => "solutions",
@@ -114,9 +114,9 @@ pub async fn set_hide_note_without_a_hide(pool: &PgPool) -> Outcome {
 
 /// Stores on `on`, a pool or a transaction, the record `post` leaves when it was posted
 /// `posted_ago` before now and **Removed** just now, through the adapter a removal stores it with,
-/// and removes nothing. Its poster removed it, or a maintainer, for another reason, when `poster`
-/// is `None` and it was posted by nobody. As in any record, the poster is kept only for a Post
-/// recent enough for a cap to count.
+/// and removes nothing. It is the record of a maintainer's removal for the reason `other`, of a Post
+/// of nobody's when `poster` is `None`. As in any record, the poster is kept only for a Post recent
+/// enough for a cap to count.
 pub async fn with_record(
     on: impl Acquire<'_, Database = Postgres>,
     post: PostNumber,
@@ -124,15 +124,13 @@ pub async fn with_record(
     posted_ago: Duration,
 ) {
     let now = OffsetDateTime::now_utc();
-    let poster = poster.map(|poster| poster.member.id());
-    let remover = poster.map_or(Remover::Maintainer(ReportReason::Other), Remover::Poster);
     let record = RemovalRecord::new(
         post.kind,
         post.number,
         now - posted_ago,
-        poster,
+        poster.map(|poster| poster.member.id()),
         None,
-        remover,
+        Remover::Maintainer(ReportReason::Other),
         now,
     );
     let mut connection = on.acquire().await.unwrap();

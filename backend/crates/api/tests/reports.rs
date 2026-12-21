@@ -779,7 +779,8 @@ async fn report_received_ago(pool: &PgPool, client: &str, ago: Duration) {
 }
 
 /// How long ago it was the same day and time of the year before, or the 28th of February when
-/// today is the 29th.
+/// today is the 29th. Said here again rather than read from the entity, whose rule the cleanup
+/// tested with it applies.
 fn a_year() -> Duration {
     let now = OffsetDateTime::now_utc();
     let a_year_ago = now.replace_year(now.year() - 1);

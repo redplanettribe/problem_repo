@@ -893,7 +893,8 @@ crates/api/src/
   reports/                 the Reports feature, a write that copies members/; its routes are
                            merged into the Problems' and the Solutions' in app.rs, since a
                            Report hangs from a post of either kind
-    mod.rs                 re-exports routes() and solution_routes(), clean_up and the Operator's command
+    mod.rs                 re-exports routes() and solution_routes(), clean_up, the Operator's command
+                           and PgReportRepository, for the tests that arrange a Report
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup
     operator.rs            what `backend report list --since <date>` runs: report_list_since(),
                            which reads the date, and list_reports(), which writes the list
@@ -1109,9 +1110,9 @@ crates/api/tests/          one file per feature or contract, driving the router
                            with_record(), which stores the record a Removed Post leaves,
                            with_report(), which stores a Report on a Post,
                            the pictures' helpers: stored_keys() and upload_in_pieces(),
-                           assert_sent_to(), which checks where a 303 sends
-                           the browser, and said(), which stores that a Member said a Solution
-                           addresses a Problem
+                           assert_sent_to(), which checks where a 303 sends the browser, and
+                           said(), which stores that a Member said a Solution addresses a
+                           Problem
 ```
 
 Each folder's `mod.rs` declares its modules; the map names only the ones worth a note.

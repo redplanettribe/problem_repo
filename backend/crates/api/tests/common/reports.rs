@@ -1,7 +1,7 @@
 //! **Reports** on a **Post**, stored by the adapter that stores one a visitor sends.
 
 use api::PgReportRepository;
-use domain::problems::{PostId, PostKind, PostNumber};
+use domain::problems::{PostId, PostNumber};
 use domain::reports::application::ReportRepository;
 use domain::reports::{Report, TypedReport};
 use sqlx::PgPool;
@@ -9,6 +9,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::Outcome;
+use super::posts::table_of;
 
 /// A **Report** a test arranges: what a person filled in, the client it came from and when it was
 /// received. With no text and no reply address, from a client no test names and received just now
@@ -94,11 +95,8 @@ pub async fn with_reports(pool: &PgPool, post: PostNumber, count: usize, report:
 
 /// The id of `post`, which must be stored.
 async fn post_id(pool: &PgPool, post: PostNumber) -> PostId {
-    let sql = match post.kind {
-        PostKind::Problem => "SELECT id FROM problems WHERE number = $1",
-        PostKind::Solution => "SELECT id FROM solutions WHERE number = $1",
-    };
-    let id: Uuid = sqlx::query_scalar(sql)
+    let sql = format!("SELECT id FROM {} WHERE number = $1", table_of(post.kind));
+    let id: Uuid = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
         .bind(post.number)
         .fetch_one(pool)
         .await

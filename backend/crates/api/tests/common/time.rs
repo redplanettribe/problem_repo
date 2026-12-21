@@ -12,11 +12,12 @@
 //! - `let_<blocks>_lapse_in(from_now)` sets when a block ends to `from_now` from now, in the
 //!   past when `from_now` is negative.
 
-use domain::problems::{PostKind, PostNumber};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use super::LoggedIn;
+use super::posts::table_of;
 
 /// Runs `statement`, whose one parameter is `duration`.
 async fn execute(pool: &PgPool, statement: &'static str, duration: Duration) {
@@ -276,15 +277,10 @@ pub async fn date_logged_statements(pool: &PgPool, ago: Duration) {
 
 /// Sets when `post`, which must be **Hidden**, was hidden to `at`.
 pub async fn hidden_at(pool: &PgPool, post: PostNumber, at: OffsetDateTime) {
-    let sql = match post.kind {
-        PostKind::Problem => {
-            "UPDATE problems SET hidden_at = $2 WHERE number = $1 AND hidden_at IS NOT NULL"
-        }
-        PostKind::Solution => {
-            "UPDATE solutions SET hidden_at = $2 WHERE number = $1 AND hidden_at IS NOT NULL"
-        }
-    };
-    let moved = sqlx::query(sql)
+    let table = table_of(post.kind);
+    let sql =
+        format!("UPDATE {table} SET hidden_at = $2 WHERE number = $1 AND hidden_at IS NOT NULL");
+    let moved = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(post.number)
         .bind(at)
         .execute(pool)
