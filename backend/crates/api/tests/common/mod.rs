@@ -223,6 +223,16 @@ pub async fn until_a_statement_waits(pool: &PgPool) {
     panic!("no statement waited for a lock");
 }
 
+/// How many rows `table` holds, the whole of it: a count of some of them has a name of its own,
+/// or stays in the test that asks it.
+pub async fn count(pool: &PgPool, table: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM {table}");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 /// How many of `rows`, a table and what narrows it, no transaction holds a lock on, so a test can
 /// tell which rows a write under way took and which it still waits for.
 pub async fn unlocked(pool: &PgPool, rows: &str) -> usize {

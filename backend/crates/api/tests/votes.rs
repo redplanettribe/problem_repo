@@ -22,9 +22,9 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, from_the_site, hide_problem, leave_by_command, leave_the_site_as,
-    let_blocks_lapse_in, logged_in_member, press, press_from_another_site, vote_as, with_problem,
-    withdraw_vote_as, without_vote,
+    consent_to_the_older_notice, count, from_the_site, hide_problem, leave_by_command,
+    leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
+    vote_as, with_problem, withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -59,13 +59,6 @@ async fn voters(pool: &PgPool) -> Vec<Uuid> {
     .fetch_all(pool)
     .await
     .unwrap()
-}
-
-async fn vote_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM votes")
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// José, logged in, and a **Problem** posted by Ana for him to vote on.
@@ -186,7 +179,7 @@ async fn a_member_withdraws_their_vote_and_is_sent_back_to_the_problems_page(poo
     let response = withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -198,7 +191,7 @@ async fn withdrawing_again_changes_nothing_and_is_sent_back_the_same(pool: PgPoo
     let response = withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -241,7 +234,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem_and_stores_n
 
         assert_sent_to(&response, "/entrar?destino=problema-1");
     }
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -252,7 +245,7 @@ async fn a_member_who_left_the_site_is_sent_to_log_in(pool: PgPool) {
     let response = vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -267,7 +260,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_not
 
     assert_sent_to(&withdrawn, "/privacidad/aceptar");
     assert_sent_to(&cast, "/privacidad/aceptar");
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -282,7 +275,7 @@ async fn a_blocked_members_cast_is_refused_back_where_the_form_was(pool: PgPool)
     assert_sent_to(&on_its_page, &format!("{ITS_PAGE}?error=voto-bloqueado"));
     assert_sent_to(&newest_first, "/?error=voto-bloqueado#problema-1");
     assert_sent_to(&most_voted, "/?orden=votos&error=voto-bloqueado#problema-1");
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -336,7 +329,7 @@ async fn a_number_nobody_has_answers_its_bare_number(pool: PgPool) {
 
         assert_sent_to(&response, "/problemas/2");
     }
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -350,7 +343,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_not_found(pool: PgPool) {
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
         }
     }
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -378,7 +371,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
     let response = Site::new(&pool).send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 // Reading **Votes**: the count and whether the **Member** asking holds one, in the read of one

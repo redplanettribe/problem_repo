@@ -15,7 +15,8 @@ use sqlx::PgPool;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, from_the_site,
-    hide_the_first, image_form, leave_the_site_as, logged_in_member, picture, read, with_problem,
+    hide_the_first, image_form, leave_the_site_as, logged_in_member, picture, read, stored,
+    with_problem,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -69,14 +70,6 @@ async fn fetch_again(
 /// The object the version of `key` at `size` is kept under.
 fn object(key: &str, size: &str) -> String {
     format!("images/{key}/{size}.jpg")
-}
-
-/// What `site`'s store holds under `object`.
-async fn stored(site: &Site, object: &str) -> Option<Vec<u8>> {
-    StoreAdapter::Memory(site.images.clone())
-        .get(object)
-        .await
-        .unwrap()
 }
 
 /// Empties `site`'s store of both versions of `key`, as a store that lost them would be.

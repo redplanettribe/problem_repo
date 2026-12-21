@@ -20,8 +20,8 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, hidden_at,
-    hide_solution, logged_in_member, press, read, refuse_hides, remove_solution_as, said,
+    Hide, LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, hidden_at,
+    hide_solution, hides, logged_in_member, press, read, refuse_hides, remove_solution_as, said,
     with_problem, with_solution, withdraw_addresses_as,
 };
 
@@ -100,7 +100,7 @@ async fn listed(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Vec<i
 }
 
 /// Every row a write about a **Solution** could store or change.
-async fn stored(pool: &PgPool) -> Vec<Value> {
+async fn rows_about_solutions(pool: &PgPool) -> Vec<Value> {
     sqlx::query_scalar(
         "SELECT to_jsonb(solutions) FROM solutions
          UNION ALL SELECT to_jsonb(said) FROM solution_addresses_problem AS said
@@ -111,23 +111,6 @@ async fn stored(pool: &PgPool) -> Vec<Value> {
     .fetch_all(pool)
     .await
     .unwrap()
-}
-
-/// What a post records of a hide: its number, when, why and the note.
-type Hide = (i64, Option<OffsetDateTime>, Option<String>, Option<String>);
-
-/// What each **Problem**, then each **Solution**, records of a hide.
-async fn hides(pool: &PgPool) -> [Vec<Hide>; 2] {
-    let problems = sqlx::query_as(
-        "SELECT number, hidden_at, hidden_reason, hidden_note FROM problems ORDER BY number",
-    );
-    let solutions = sqlx::query_as(
-        "SELECT number, hidden_at, hidden_reason, hidden_note FROM solutions ORDER BY number",
-    );
-    [
-        problems.fetch_all(pool).await.unwrap(),
-        solutions.fetch_all(pool).await.unwrap(),
-    ]
 }
 
 /// The numbers of the posts `hides` says are **Hidden**.
@@ -147,7 +130,7 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
     let checked = check_repository_as(&pool, &jose, 1, PROPOSED).await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
     assert_eq!(block_jose(&pool, false).await, Ok(None));
-    let before = stored(&pool).await;
+    let before = rows_about_solutions(&pool).await;
     let at_the_block = format!("{PROBLEM_PAGE}?error=bloqueado#proponer");
 
     for (path, form, sent_to) in [
@@ -167,7 +150,7 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
         let refused = press(&pool, &format!("/api/v1/{path}"), form, Some(&jose.cookie)).await;
 
         assert_sent_to(&refused, sent_to);
-        assert_eq!(stored(&pool).await, before, "{path}");
+        assert_eq!(rows_about_solutions(&pool).await, before, "{path}");
     }
 }
 
@@ -190,7 +173,7 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     let removed_while_hidden = remove_solution_as(&pool, &jose, 3).await;
 
     assert_sent_to(&removed_while_hidden, "/?aviso=solucion-eliminada");
-    let [_, solutions] = hides(&pool).await;
+    let solutions = hides(&pool, PostKind::Solution).await;
     assert_eq!(solutions, [(1, None, None, None)]);
 }
 
@@ -209,7 +192,8 @@ async fn hiding_the_posts_hides_every_post_of_either_kind_and_says_how_many_of_e
             solutions: 2
         }))
     );
-    let [problems, solutions] = hides(&pool).await;
+    let problems = hides(&pool, PostKind::Problem).await;
+    let solutions = hides(&pool, PostKind::Solution).await;
     assert_eq!(hidden(&problems), [3]);
     assert_eq!(hidden(&solutions), [2, 3]);
     let hidden_at = problems[2].1;
@@ -243,7 +227,7 @@ async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: P
     hide_solution(&pool, 2, "personal-data", Some("Names a neighbour")).await;
     let then = datetime!(2026-01-05 10:00:00 UTC);
     hidden_at(&pool, PostNumber::solution(2), then).await;
-    let [_, before] = hides(&pool).await;
+    let before = hides(&pool, PostKind::Solution).await;
 
     let blocked = block_jose(&pool, true).await;
 
@@ -254,7 +238,7 @@ async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: P
             solutions: 1
         }))
     );
-    let [_, after] = hides(&pool).await;
+    let after = hides(&pool, PostKind::Solution).await;
     assert_eq!(after[1], before[1]);
     assert_eq!(hidden(&after), [2, 3]);
 }
@@ -281,7 +265,8 @@ async fn a_failure_while_hiding_the_solutions_hides_no_post_and_blocks_nobody(po
     let blocked = block_jose(&pool, true).await;
 
     assert_eq!(blocked, Err(MemberCommandError::Failed));
-    for hides in hides(&pool).await {
+    for kind in [PostKind::Problem, PostKind::Solution] {
+        let hides = hides(&pool, kind).await;
         assert_eq!(hidden(&hides), Vec::<i64>::new());
     }
     let unblocked = unblock_by_username(&pool, &common::block_list_key(), "jose").await;

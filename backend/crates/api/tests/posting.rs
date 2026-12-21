@@ -17,9 +17,9 @@ use uuid::Uuid;
 use api::EmailToOperator;
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, end_first_day_of, from_the_site, hide_problem, let_problems_age,
-    logged_in_member, post_problem_as, press, press_from_another_site, pressing, read,
-    with_problems_by_nobody,
+    consent_to_the_older_notice, count, end_first_day_of, from_the_site, hide_problem,
+    let_problems_age, logged_in_member, post_problem_as, press, press_from_another_site, pressing,
+    read, with_problems_by_nobody,
 };
 
 const POST: &str = "/api/v1/problems";
@@ -39,13 +39,6 @@ type StoredProblem = (String, String, Option<String>, Option<Uuid>);
 async fn stored_problems(pool: &PgPool) -> Vec<StoredProblem> {
     sqlx::query_as("SELECT title, description, place, posted_by FROM problems ORDER BY number")
         .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-async fn problem_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM problems")
-        .fetch_one(pool)
         .await
         .unwrap()
 }
@@ -173,7 +166,7 @@ async fn each_broken_rule_is_answered_with_the_form_and_its_outcome_code_and_sto
 
         assert_sent_to(&response, &format!("/publicar?error={outcome}"));
     }
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -184,7 +177,7 @@ async fn a_blocked_members_problem_is_refused_and_stores_nothing(pool: PgPool) {
     let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/publicar?error=bloqueado");
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -208,7 +201,7 @@ async fn the_same_problem_posted_again_within_ten_minutes_leads_to_the_first_and
     let again = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to_the_first_problem(&again);
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -228,7 +221,7 @@ async fn the_same_problem_posted_again_later_is_refused_as_a_duplicate_with_its_
     let again = post_problem_as(&pool, &jose, another_place).await;
 
     assert_sent_to(&again, "/publicar?error=duplicado&numero=2");
-    assert_eq!(problem_count(&pool).await, 2);
+    assert_eq!(count(&pool, "problems").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -241,7 +234,7 @@ async fn a_hidden_problem_still_counts_as_a_duplicate(pool: PgPool) {
     let again = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&again, "/publicar?error=duplicado&numero=1");
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -286,7 +279,7 @@ async fn identical_posts_at_once_store_one_and_all_lead_to_it(pool: PgPool) {
     for click in clicks {
         assert_sent_to_the_first_problem(&click.await.unwrap());
     }
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -294,7 +287,7 @@ async fn a_post_from_nobody_logged_in_is_sent_to_the_login_page_and_stores_nothi
     let response = press(&pool, POST, STREETLIGHTS, None).await;
 
     assert_sent_to(&response, "/entrar?destino=publicar");
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -305,7 +298,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_not
     let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/privacidad/aceptar");
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -315,7 +308,7 @@ async fn a_post_from_another_origin_is_refused_and_stores_nothing(pool: PgPool) 
     let response = press_from_another_site(&pool, POST, STREETLIGHTS, Some(&jose.cookie)).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -330,7 +323,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
     let response = Site::new(&pool).send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 /// The body of a Problem of its own, titled `Problema <n>`.
@@ -364,7 +357,7 @@ async fn the_sixth_problem_of_a_day_is_refused_with_the_wait_and_stores_nothing(
 
     // The first was posted 5 hours ago, so it leaves the day in 19.
     assert_sent_to(&sixth, "/publicar?error=limite-diario&horas=19");
-    assert_eq!(problem_count(&pool).await, 5);
+    assert_eq!(count(&pool, "problems").await, 5);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -377,7 +370,7 @@ async fn the_third_problem_of_a_first_day_is_refused_with_the_wait_and_stores_no
     let third = post_problem_as(&pool, &jose, &problem_number_of(3)).await;
 
     assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
-    assert_eq!(problem_count(&pool).await, 2);
+    assert_eq!(count(&pool, "problems").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -402,7 +395,7 @@ async fn a_second_problem_within_a_minute_is_refused_with_the_wait_and_stores_no
     let second = post_problem_as(&pool, &jose, &problem_number_of(2)).await;
 
     assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -416,7 +409,7 @@ async fn a_hidden_problem_still_counts_toward_its_posters_caps(pool: PgPool) {
     let third = post_problem_as(&pool, &jose, &problem_number_of(3)).await;
 
     assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
-    assert_eq!(problem_count(&pool).await, 2);
+    assert_eq!(count(&pool, "problems").await, 2);
 }
 
 /// Stores `count` Problems posted by nobody `ago`, as other Members' posts the site-wide caps
@@ -465,7 +458,7 @@ async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_postin
     );
     // The 59 others were posted 30 minutes ago, so the hour lets one more in 30 minutes.
     assert_sent_to(&sixty_first, "/publicar?error=limite-sitio&minutos=30");
-    assert_eq!(problem_count(&pool).await, 60);
+    assert_eq!(count(&pool, "problems").await, 60);
     assert_eq!(site.emails.sent_to_operator(), [hourly_cap_filled_by(60)]);
 }
 
@@ -478,7 +471,7 @@ async fn the_sites_daily_cap_closes_posting_until_the_oldest_problem_leaves_the_
     let response = post_problem_as(&site, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/publicar?error=limite-sitio&horas=21");
-    assert_eq!(problem_count(&pool).await, 200);
+    assert_eq!(count(&pool, "problems").await, 200);
     assert_eq!(site.emails.sent_to_operator(), []);
 }
 
@@ -495,7 +488,7 @@ async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) 
         &sixtieth,
         "/problemas/60-falta-alumbrado-en-el-parque?aviso=publicado",
     );
-    assert_eq!(problem_count(&pool).await, 60);
+    assert_eq!(count(&pool, "problems").await, 60);
 }
 
 // The form's read: whether the Member asking may post now, which `/publicar` asks before the

@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    NODE_PEER, Site, TestResponse, from_the_site, let_login_code_sends_age, logged_in_member,
-    press, press_from_another_site, pressing, read, with_login_code_sends,
+    NODE_PEER, Site, TestResponse, count, from_the_site, let_login_code_sends_age,
+    logged_in_member, press, press_from_another_site, pressing, read, with_login_code_sends,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -136,10 +136,6 @@ fn assert_no_login_attempt(response: &TestResponse) {
     );
 }
 
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_6_digit_code_is_sent_to_the_address_and_the_browser_goes_on_to_the_code_page(
     pool: PgPool,
@@ -224,10 +220,7 @@ async fn what_is_not_an_email_address_sends_the_browser_back_to_the_form(pool: P
         assert_sent_back(&response, "error=correo");
     }
     assert!(site.emails.sent().is_empty());
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        0
-    );
+    assert_eq!(count(&pool, "sent_login_codes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -363,7 +356,7 @@ async fn a_new_request_from_the_same_browser_voids_its_earlier_code(pool: PgPool
     assert_no_login_attempt(&read(&site, ATTEMPT, Some(&earlier)).await);
     let replaced = read(&site, ATTEMPT, Some(&login_cookie(&second))).await;
     assert_eq!(replaced.status, StatusCode::OK);
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 1);
+    assert_eq!(count(&pool, "login_attempts").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -400,7 +393,7 @@ async fn a_request_from_another_browser_leaves_the_first_browsers_code_alone(poo
         assert_eq!(read.status, StatusCode::OK);
     }
     assert_ne!(login_cookie(&first), login_cookie(&other_browser));
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 2);
+    assert_eq!(count(&pool, "login_attempts").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -434,10 +427,7 @@ async fn a_send_over_a_cap_sends_nothing_and_leaves_the_browsers_code_working(po
         read(&site, ATTEMPT, Some(&cookie)).await.status,
         StatusCode::OK
     );
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        1
-    );
+    assert_eq!(count(&pool, "sent_login_codes").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -718,8 +708,5 @@ async fn the_cleanup_leaves_the_login_attempt_whose_code_was_sent(pool: PgPool) 
 
     let read = read(&site, ATTEMPT, Some(&login_cookie(&sent))).await;
     assert_eq!(read.status, StatusCode::OK);
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        1
-    );
+    assert_eq!(count(&pool, "sent_login_codes").await, 1);
 }

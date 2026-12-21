@@ -22,8 +22,9 @@ use common::{
     LoggedIn, NewProblem, NewReport, TestResponse, assert_sent_to, block, check_repository_as,
     consent_to_the_older_notice, date_record_of, delete_solution_row, hide_solution,
     hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member,
-    percent_encoded, post_solution_as, press, press_from_another_site, read_as, remove_problem_as,
-    remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem, with_report,
+    percent_encoded, post_solution_as, press, press_from_another_site, read_as, records,
+    remove_problem_as, remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem,
+    with_report,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -116,14 +117,6 @@ async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64
         .map(|problem| problem["number"].as_i64().unwrap())
         .collect();
     (numbers, solution.body["problemCount"].as_i64().unwrap())
-}
-
-/// Every record of a removal, each as one JSON object of its columns, in order of number.
-async fn records(pool: &PgPool) -> Vec<Value> {
-    sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")
-        .fetch_all(pool)
-        .await
-        .unwrap()
 }
 
 // The poster removes.

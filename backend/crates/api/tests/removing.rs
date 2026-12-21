@@ -24,11 +24,11 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewReport, assert_sent_to, block, consent_to_the_older_notice,
+    LoggedIn, NewProblem, NewReport, assert_sent_to, block, consent_to_the_older_notice, count,
     date_record_of, end_first_day_of, hide_problem, hide_the_first, let_problems_age,
     let_records_age, logged_in_member, post_problem_as, press, press_from_another_site, read,
-    remove_problem_as, with_problem, with_problem_by_nobody, with_problems,
-    with_problems_by_nobody, with_report, with_vote,
+    records, remove_problem_as, rows_a_removal_touches, with_problem, with_problem_by_nobody,
+    with_problems, with_problems_by_nobody, with_report, with_vote,
 };
 
 /// The title of the **Problem** each test removes, numbered 1.
@@ -78,24 +78,14 @@ fn remove_path(number: &str) -> String {
     format!("/api/v1/problems/{number}/remove")
 }
 
-async fn count(pool: &PgPool, query: &'static str) -> i64 {
-    sqlx::query_scalar(query).fetch_one(pool).await.unwrap()
-}
-
-/// How many **Problems**, **Votes**, **Reports** and records of removals are stored.
-async fn stored(pool: &PgPool) -> [i64; 4] {
-    [
-        count(pool, "SELECT count(*) FROM problems").await,
-        count(pool, "SELECT count(*) FROM votes").await,
-        count(pool, "SELECT count(*) FROM reports").await,
-        count(pool, "SELECT count(*) FROM removed_posts").await,
-    ]
-}
-
-/// Every record of a removal, each as one JSON object of its columns, in order of number.
-async fn records(pool: &PgPool) -> Vec<Value> {
-    sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")
-        .fetch_all(pool)
+/// How many rows of `table`, which each name a **Problem**, name another than the one numbered 2.
+async fn not_of_the_second(pool: &PgPool, table: &str) -> i64 {
+    let sql = format!(
+        "SELECT count(*) FROM {table} JOIN problems ON problems.id = problem_id
+         WHERE number <> 2"
+    );
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
         .await
         .unwrap()
 }
@@ -136,7 +126,7 @@ async fn the_poster_removes_their_problem_and_is_sent_to_the_list_with_the_notic
     let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -191,17 +181,14 @@ async fn a_removal_leaves_no_row_that_refers_to_the_problem_and_a_record_with_no
 
     remove_problem_as(&pool, &ana, 1).await;
 
-    let about_another = "SELECT count(*) FROM votes JOIN problems ON problems.id = problem_id
-                         WHERE number <> 2";
-    let reported_another = "SELECT count(*) FROM reports JOIN problems ON problems.id = problem_id
-                            WHERE number <> 2";
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM problems WHERE number = 1").await,
-        0
-    );
-    assert_eq!(count(&pool, about_another).await, 0);
-    assert_eq!(count(&pool, reported_another).await, 0);
-    assert_eq!(stored(&pool).await, [1, 1, 1, 1]);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM problems WHERE number = 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(not_of_the_second(&pool, "votes").await, 0);
+    assert_eq!(not_of_the_second(&pool, "reports").await, 0);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 1, 1, 1]);
     let records = records(&pool).await;
     let record = records[0].as_object().unwrap();
     assert_eq!(record["kind"], "problem");
@@ -234,17 +221,10 @@ async fn a_removal_leaves_none_of_its_links_and_no_row_for_a_tag_it_alone_carrie
 
     remove_problem_as(&pool, &ana, 1).await;
 
-    let links_of_another = "SELECT count(*) FROM problem_categories
-                            JOIN problems ON problems.id = problem_id WHERE number <> 2";
-    let tags_of_another = "SELECT count(*) FROM problem_tags
-                           JOIN problems ON problems.id = problem_id WHERE number <> 2";
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM problem_categories").await,
-        1
-    );
-    assert_eq!(count(&pool, links_of_another).await, 0);
-    assert_eq!(count(&pool, "SELECT count(*) FROM problem_tags").await, 1);
-    assert_eq!(count(&pool, tags_of_another).await, 0);
+    assert_eq!(count(&pool, "problem_categories").await, 1);
+    assert_eq!(not_of_the_second(&pool, "problem_categories").await, 0);
+    assert_eq!(count(&pool, "problem_tags").await, 1);
+    assert_eq!(not_of_the_second(&pool, "problem_tags").await, 0);
     let tags: Vec<String> = sqlx::query_scalar("SELECT display FROM tags")
         .fetch_all(&pool)
         .await
@@ -272,12 +252,9 @@ async fn a_maintainers_removal_of_a_hidden_problem_deletes_the_tag_only_it_carri
     .await
     .unwrap();
 
-    assert_eq!(count(&pool, "SELECT count(*) FROM tags").await, 0);
-    assert_eq!(count(&pool, "SELECT count(*) FROM problem_tags").await, 0);
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM problem_categories").await,
-        0
-    );
+    assert_eq!(count(&pool, "tags").await, 0);
+    assert_eq!(count(&pool, "problem_tags").await, 0);
+    assert_eq!(count(&pool, "problem_categories").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -327,7 +304,7 @@ async fn a_blocked_member_removes_what_they_posted(pool: PgPool) {
     let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -338,7 +315,7 @@ async fn a_member_on_an_older_privacy_notice_removes_without_accepting_it(pool: 
     let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -352,7 +329,7 @@ async fn the_poster_removes_a_hidden_problem_and_the_record_keeps_the_hide_but_n
     let response = remove_problem_as(&pool, &ana, 1).await;
 
     assert_sent_to(&response, REMOVED);
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
     let records = records(&pool).await;
     assert_eq!(records[0]["hidden_reason"], "personal-data");
     let hidden_recently: bool = sqlx::query_scalar(
@@ -378,7 +355,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
     let response = remove_problem_as(&pool, &jose, 1).await;
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, [1, 1, 0, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 1, 0, 0]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -389,7 +366,7 @@ async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
     let response = remove_problem_as(&pool, &jose, 1).await;
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 0, 0, 0]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -399,7 +376,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     let response = press(&pool, &remove_path("1"), "", None).await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
-    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 0, 0, 0]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -409,7 +386,7 @@ async fn a_removal_from_another_origin_is_refused_and_nothing_changes(pool: PgPo
     let response = press_from_another_site(&pool, &remove_path("1"), "", Some(&ana.cookie)).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 0, 0, 0]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -421,7 +398,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
     }
-    assert_eq!(stored(&pool).await, [1, 0, 0, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 0, 0, 0]);
 }
 
 // After a removal.
@@ -496,7 +473,7 @@ async fn a_problem_posted_and_removed_within_the_minute_still_holds_the_minutes_
         json!({ "refusal": "perMinute", "wait": { "minutes": 1 } })
     );
     assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -513,7 +490,7 @@ async fn two_problems_posted_and_removed_on_the_first_day_still_hold_its_cap(poo
         json!({ "refusal": "firstDay", "wait": { "hours": 22 } })
     );
     assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
-    assert_eq!(stored(&pool).await, [0, 0, 0, 2]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 2]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -531,7 +508,7 @@ async fn five_problems_posted_and_removed_in_a_day_still_hold_the_daily_cap(pool
         json!({ "refusal": "perDay", "wait": { "hours": 19 } })
     );
     assert_sent_to(&sixth, "/publicar?error=limite-diario&horas=19");
-    assert_eq!(stored(&pool).await, [0, 0, 0, 5]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 5]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -554,7 +531,7 @@ async fn a_removed_problem_still_counts_toward_the_sites_cap(pool: PgPool) {
         json!({ "refusal": "siteWide", "wait": { "minutes": 30 } })
     );
     assert_sent_to(&response, "/publicar?error=limite-sitio&minutos=30");
-    assert_eq!(stored(&pool).await, [59, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [59, 0, 0, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -642,7 +619,7 @@ async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(po
     let removed = maintainer_removes(&pool, "1", "offensive-or-illegal").await;
 
     assert_eq!(removed, Ok((2, 1)));
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
     let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(read.status, StatusCode::NOT_FOUND);
     let records = records(&pool).await;
@@ -667,7 +644,7 @@ async fn a_maintainer_removes_a_hidden_problem_and_the_record_keeps_the_hide_and
     let removed = maintainer_removes(&pool, "1", "spam").await;
 
     assert_eq!(removed, Ok((0, 0)));
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
     let records = records(&pool).await;
     assert_eq!(records[0]["removed_reason"], "spam");
     assert_eq!(records[0]["hidden_reason"], "personal-data");
@@ -684,7 +661,7 @@ async fn a_maintainer_removes_a_problem_posted_by_nobody(pool: PgPool) {
     let removed = maintainer_removes(&pool, "1", "personal-data").await;
 
     assert_eq!(removed, Ok((0, 0)));
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
     let records = records(&pool).await;
     assert_eq!(records[0]["posted_by"], Value::Null);
     assert_eq!(records[0]["removed_reason"], "personal-data");
@@ -708,7 +685,7 @@ async fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps(poo
         json!({ "refusal": "perMinute", "wait": { "minutes": 1 } })
     );
     assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
-    assert_eq!(stored(&pool).await, [0, 0, 0, 1]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -719,7 +696,7 @@ async fn a_maintainer_removing_a_number_no_problem_has_changes_nothing_and_says_
     let removed = maintainer_removes(&pool, "2", "spam").await;
 
     assert_eq!(removed, Err(ProblemCommandError::NoProblem(2)));
-    assert_eq!(stored(&pool).await, [1, 1, 0, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 1, 0, 0]);
     assert_eq!(
         ProblemCommandError::NoProblem(2).to_string(),
         "no Problem has the number 2; nothing changed"
@@ -742,7 +719,7 @@ async fn a_maintainer_removing_a_removed_problem_changes_nothing_and_says_so(poo
         assert_eq!(again, Err(ProblemCommandError::AlreadyRemoved(number)));
     }
     assert_eq!(records(&pool).await, before);
-    assert_eq!(stored(&pool).await, [0, 0, 0, 2]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [0, 0, 0, 2]);
     assert_eq!(
         ProblemCommandError::AlreadyRemoved(2).to_string(),
         "Problem 2 is already Removed; nothing changed"

@@ -12,7 +12,8 @@ use serde_json::json;
 use sqlx::PgPool;
 
 use common::{
-    assert_sent_to, edit_problem_as, hide_the_first, logged_in_member, post_problem_as, read,
+    assert_sent_to, count, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
+    read, stored_tags,
 };
 
 /// A Problem's text and Category, which every post here adds its Tags to.
@@ -22,22 +23,6 @@ const FILED: &str = "title=Falta+alumbrado+en+el+parque\
 
 /// The page of the first Problem posted, which says it was posted.
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque?aviso=publicado";
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-/// Every **Tag's** row, as its folded and display forms, by folded form.
-async fn stored_tags(pool: &PgPool) -> Vec<(String, String)> {
-    sqlx::query_as("SELECT folded, display FROM tags ORDER BY folded")
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problems_tags_are_stored_and_read_in_lowercase_alphabetical_by_folded_form(

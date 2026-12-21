@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, back_up, block, bring_back,
-    erase_as_a_release_with_posting, erase_as_the_first_release, leave_the_site_as, log_in,
+    count, erase_as_a_release_with_posting, erase_as_the_first_release, leave_the_site_as, log_in,
     logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, restore,
     rows_in, rows_of, send, with_checks, with_departure, with_logged_statements, with_problem,
     with_solution, with_vote,
@@ -47,10 +47,6 @@ async fn rows(pool: &PgPool) -> [i64; 7] {
     .await
     .unwrap();
     <[i64; 7]>::from(counts)
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
 /// The cookies `response` set, each as `name=value; attributes`.
@@ -373,12 +369,13 @@ async fn leaving_touches_nothing_of_another_member(pool: PgPool) {
     let me = read(&pool, ME, Some(&bea.cookie)).await;
     assert_eq!(me.body["username"], "bea");
     assert_eq!(me.body["email"], "bea@example.test");
-    let foreign_rows = count(
-        &pool,
+    let foreign_rows: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM login_attempts WHERE address <> 'bea@example.test')
               + (SELECT count(*) FROM sent_login_codes WHERE address <> 'bea@example.test')",
     )
-    .await;
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(foreign_rows, 0);
 }
 
@@ -419,7 +416,7 @@ async fn a_person_who_comes_back_cannot_pick_their_old_username(pool: PgPool) {
         folded_alike.header(header::LOCATION),
         "/entrar/nombre?error=ocupado&nombre=JOSE"
     );
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+    assert_eq!(count(&pool, "members").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -467,7 +464,7 @@ async fn leaving_from_another_site_is_refused_and_changes_nothing(pool: PgPool) 
     let response = Site::new(&pool).send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+    assert_eq!(count(&pool, "members").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -477,7 +474,7 @@ async fn leaving_refuses_get(pool: PgPool) {
     let response = read(&pool, LEAVE, Some(&jose.cookie)).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+    assert_eq!(count(&pool, "members").await, 1);
 }
 
 /// What the database still holds of `member`: the rows that name their id, the rows that
@@ -541,7 +538,7 @@ async fn the_operators_command_finds_the_member_whatever_the_capitals_and_accent
     .unwrap();
 
     assert_eq!(left, Some(pena.member.id()));
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+    assert_eq!(count(&pool, "members").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -584,7 +581,7 @@ async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
     .unwrap();
 
     assert_eq!(again, None);
-    assert_eq!(count(&pool, "SELECT count(*) FROM departures").await, 1);
+    assert_eq!(count(&pool, "departures").await, 1);
 }
 
 /// The **Member** id each departure still holds, from the latest departure to the earliest.
@@ -642,10 +639,7 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
         departed_member_ids(&pool).await,
         [Some(jose.member.id().as_uuid())]
     );
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM retired_usernames").await,
-        1
-    );
+    assert_eq!(count(&pool, "retired_usernames").await, 1);
 }
 
 /// The tables these tests compare: those of Member login, in an order in which rows can be
@@ -852,13 +846,13 @@ async fn reapplying_the_leave_of_a_blocked_member_lists_their_login_as_the_leave
     let after_the_leave = state(&pool).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
-    assert_eq!(count(&pool, "SELECT count(*) FROM block_list").await, 0);
+    assert_eq!(count(&pool, "block_list").await, 0);
 
     api::reapply_leaves(&pool, &common::block_list_key(), &saved)
         .await
         .unwrap();
 
-    assert_eq!(count(&pool, "SELECT count(*) FROM block_list").await, 1);
+    assert_eq!(count(&pool, "block_list").await, 1);
     assert_eq!(state(&pool).await, after_the_leave);
 }
 
@@ -920,7 +914,7 @@ async fn the_departure_of_a_member_who_joined_after_the_backup_is_recorded_again
         rows_of(&pool, "departures", "to_jsonb(t) - 'id'").await,
         departures_after_the_leave
     );
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
+    assert_eq!(count(&pool, "members").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

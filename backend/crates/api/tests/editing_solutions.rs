@@ -48,7 +48,7 @@ async fn jose_and_his_solution(pool: &PgPool) -> LoggedIn {
 }
 
 /// The whole row of the **Solution**, so a test sees any column that moved.
-async fn stored(pool: &PgPool) -> Value {
+async fn solution_row(pool: &PgPool) -> Value {
     sqlx::query_scalar("SELECT to_jsonb(solutions) FROM solutions WHERE number = 1")
         .fetch_one(pool)
         .await
@@ -90,7 +90,7 @@ async fn the_poster_saves_and_the_read_shows_the_new_text_and_when_it_was_edited
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert!(edited_just_now, "{}", stored(&pool).await);
+    assert!(edited_just_now, "{}", solution_row(&pool).await);
     assert!(after["editedAt"].is_string(), "{after}");
     assert_eq!(after["createdAt"], before["createdAt"]);
 }
@@ -146,30 +146,30 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
     pool: PgPool,
 ) {
     let jose = jose_and_his_solution(&pool).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     let response = edit_solution_as(&pool, &jose, 1, AS_STORED).await;
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(solution_row(&pool).await, before);
     assert_eq!(the_solution(&pool, &jose).await["editedAt"], Value::Null);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_repository_is_the_same_after_any_edit_even_one_that_sends_another(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
     let forged = "&repository=https%3A%2F%2Fcodeberg.org%2Fminka-ec%2Fcortes-de-agua\
                   &host=codeberg.org&host_repository_id=7&path=otra%2Fcosa&licence=GPL-3.0-only";
 
     let unchanged = edit_solution_as(&pool, &jose, 1, &format!("{AS_STORED}{forged}")).await;
-    let untouched = stored(&pool).await;
+    let untouched = solution_row(&pool).await;
     let saved = edit_solution_as(&pool, &jose, 1, &format!("{REWRITTEN}{forged}")).await;
 
     assert_sent_to(&unchanged, &format!("{PAGE}?aviso=editado"));
     assert_eq!(untouched, before);
     assert_sent_to(&saved, "/soluciones/1-plano-de-la-basura?aviso=editado");
-    let after = stored(&pool).await;
+    let after = solution_row(&pool).await;
     assert_eq!(after["name"], "Plano de la basura");
     for column in ["host", "host_repository_id", "path", "licence"] {
         assert_eq!(after[column], before[column], "{column}");
@@ -181,7 +181,7 @@ async fn each_text_rule_refused_returns_to_the_edit_with_its_code_and_changes_no
     pool: PgPool,
 ) {
     let jose = jose_and_his_solution(&pool).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
     let long_name = format!("name={}&description=Algo.", "a".repeat(121));
     let long_description = format!("name=Algo&description={}", "a".repeat(5_001));
     let long_address = format!("example.org%2F{}", "a".repeat(200));
@@ -205,19 +205,19 @@ async fn each_text_rule_refused_returns_to_the_edit_with_its_code_and_changes_no
         let response = edit_solution_as(&pool, &jose, 1, &body).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
-        assert_eq!(stored(&pool).await, before, "{code}");
+        assert_eq!(solution_row(&pool).await, before, "{code}");
     }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     jose_and_his_solution(&pool).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     let response = press(&pool, "/api/v1/solutions/1/edit", REWRITTEN, None).await;
 
     assert_sent_to(&response, "/entrar?destino=solucion-1");
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(solution_row(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -226,12 +226,12 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
 ) {
     let jose = jose_and_his_solution(&pool).await;
     consent_to_the_older_notice(&pool, &jose).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     let response = edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
 
     assert_sent_to(&response, "/privacidad/aceptar");
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(solution_row(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -242,13 +242,13 @@ async fn a_blocked_member_is_sent_to_the_edit_page_whoever_posted_it_and_nothing
     let ana = logged_in_member(&pool, "Ana").await;
     block(&pool, &jose, "spam").await;
     block(&pool, &ana, "spam").await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     for member in [&jose, &ana] {
         let response = edit_solution_as(&pool, member, 1, REWRITTEN).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
-        assert_eq!(stored(&pool).await, before);
+        assert_eq!(solution_row(&pool).await, before);
     }
 }
 
@@ -256,14 +256,14 @@ async fn a_blocked_member_is_sent_to_the_edit_page_whoever_posted_it_and_nothing
 async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: PgPool) {
     jose_and_his_solution(&pool).await;
     let ana = logged_in_member(&pool, "Ana").await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     // A blank name too: that it is not hers answers first.
     for body in [REWRITTEN, "name="] {
         let response = edit_solution_as(&pool, &ana, 1, body).await;
 
         assert_sent_to(&response, "/soluciones/1");
-        assert_eq!(stored(&pool).await, before);
+        assert_eq!(solution_row(&pool).await, before);
     }
 }
 
@@ -271,7 +271,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
 async fn a_solution_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
     leave_solutions_posted_by_nobody(&pool).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     for number in ["1", "2"] {
         let uri = format!("/api/v1/solutions/{number}/edit");
@@ -279,21 +279,21 @@ async fn a_solution_posted_by_nobody_and_a_number_none_has_are_no_solution(pool:
 
         assert_sent_to(&response, &format!("/soluciones/{number}"));
     }
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(solution_row(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_of_a_hidden_solution_is_sent_to_its_page_and_nothing_changes(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
     hide_solution(&pool, 1, "spam", None).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     // A blank name too: that it is Hidden answers first.
     for body in [REWRITTEN, "name="] {
         let response = edit_solution_as(&pool, &jose, 1, body).await;
 
         assert_sent_to(&response, &format!("{PAGE}?error=edicion-oculto"));
-        assert_eq!(stored(&pool).await, before);
+        assert_eq!(solution_row(&pool).await, before);
     }
 }
 
@@ -309,7 +309,7 @@ async fn a_solution_hidden_while_it_is_edited_stays_as_it_was(pool: PgPool) {
     });
 
     assert_sent_to(&response, &format!("{PAGE}?error=edicion-oculto"));
-    assert_eq!(stored(&pool).await["name"], "Mapa de la basura");
+    assert_eq!(solution_row(&pool).await["name"], "Mapa de la basura");
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -353,7 +353,7 @@ async fn an_edit_counts_toward_no_cap(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
-    let before = stored(&pool).await;
+    let before = solution_row(&pool).await;
 
     let response = press_from_another_site(
         &pool,
@@ -364,7 +364,7 @@ async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool
     .await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(solution_row(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

@@ -1112,7 +1112,10 @@ crates/api/tests/          one file per feature or contract, driving the router
                            with_report(), which stores a Report on a Post,
                            with_image() and with_avatar(), which store an Image or an Avatar
                            with its objects,
-                           the pictures' helpers: stored_keys() and upload_in_pieces(),
+                           count(), how many rows a table holds, and a named read of any
+                           other stored shape two files share, such as records(),
+                           the pictures' helpers: stored() and stored_keys(), what the
+                           store holds, and upload_in_pieces(),
                            assert_sent_to(), which checks where a 303 sends the browser, and
                            said(), which stores that a Member said a Solution addresses a
                            Problem

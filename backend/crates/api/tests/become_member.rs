@@ -18,7 +18,7 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    NODE_PEER, Site, TestResponse, departed_member, from_the_site, let_login_attempts_age,
+    NODE_PEER, Site, TestResponse, count, departed_member, from_the_site, let_login_attempts_age,
     logged_in_member, pending_login, press, press_from_another_site, read, send,
     unverified_login_attempt, with_login_attempt,
 };
@@ -79,16 +79,12 @@ fn assert_sent_to(response: &TestResponse, location: &str) {
     assert!(set_cookies(response).is_empty());
 }
 
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
-}
-
 /// Nobody became a **Member** and the **Pending login** is still held.
 async fn assert_nobody_became_a_member(pool: &PgPool) {
-    assert_eq!(count(pool, "SELECT count(*) FROM members").await, 0);
-    assert_eq!(count(pool, "SELECT count(*) FROM logins").await, 0);
-    assert_eq!(count(pool, "SELECT count(*) FROM sessions").await, 0);
-    assert_eq!(count(pool, "SELECT count(*) FROM login_attempts").await, 1);
+    assert_eq!(count(pool, "members").await, 0);
+    assert_eq!(count(pool, "logins").await, 0);
+    assert_eq!(count(pool, "sessions").await, 0);
+    assert_eq!(count(pool, "login_attempts").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -156,8 +152,8 @@ async fn a_pending_login_makes_a_member_once(pool: PgPool) {
     let again = pick(&pool, &cookie, "otra_ana").await;
 
     assert_sent_to(&again, "/entrar?error=caducado");
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "members").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -272,8 +268,8 @@ async fn a_username_that_differs_from_a_members_only_in_capitals_and_accents_is_
     let response = pick(&pool, &cookie, "JOSE").await;
 
     assert_sent_to(&response, "/entrar/nombre?error=ocupado&nombre=JOSE");
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 1);
+    assert_eq!(count(&pool, "members").await, 1);
+    assert_eq!(count(&pool, "login_attempts").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -318,7 +314,7 @@ async fn a_browser_with_no_login_cookie_cannot_become_a_member(pool: PgPool) {
     .await;
 
     assert_sent_to(&response, "/entrar?error=caducado");
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+    assert_eq!(count(&pool, "members").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -368,9 +364,9 @@ async fn of_two_pending_logins_for_one_address_the_second_is_logged_in_as_the_fi
     let session = assert_logged_in(&response, "/?aviso=existente");
     let me = read(&pool, ME, Some(&session)).await;
     assert_eq!(me.body["username"], "Ana");
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 2);
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 0);
+    assert_eq!(count(&pool, "members").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 2);
+    assert_eq!(count(&pool, "login_attempts").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

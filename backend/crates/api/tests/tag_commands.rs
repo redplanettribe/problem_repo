@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
-    read, with_tags_created,
+    LoggedIn, TestResponse, count, edit_problem_as, hide_the_first, logged_in_member,
+    post_problem_as, read, stored_tags, with_tags_created,
 };
 
 /// A Problem's text and Category, titled `title` (with `+` for spaces), to which a post adds
@@ -68,26 +68,10 @@ async fn carried(pool: &PgPool) -> Vec<(i64, Vec<String>)> {
     .unwrap()
 }
 
-/// Every **Tag's** row, as its folded and display forms, by folded form.
-async fn stored_tags(pool: &PgPool) -> Vec<(String, String)> {
-    sqlx::query_as("SELECT folded, display FROM tags ORDER BY folded")
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
 /// Every merge remembered, as the folded form typed and the display form it stands for.
 async fn merges(pool: &PgPool) -> Vec<(String, String)> {
     sqlx::query_as("SELECT folded, display FROM merged_tags ORDER BY folded")
         .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
         .await
         .unwrap()
 }

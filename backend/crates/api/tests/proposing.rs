@@ -18,9 +18,9 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, block, check_repository_as,
-    consent_to_the_notice_in_force, consent_to_the_older_notice, empty_store, hide_the_first,
-    let_repository_checks_age, logged_in_member, percent_encoded, press, read, reassign_problem_to,
-    send, with_checks, with_problem,
+    consent_to_the_notice_in_force, consent_to_the_older_notice, count, empty_store,
+    hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press, read,
+    reassign_problem_to, send, with_checks, with_problem,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -63,14 +63,6 @@ async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestRes
 /// What step two shows when the **Member** must check the **Repository** again.
 fn lapsed() -> Value {
     json!({ "refusal": "repositorio-vencido", "repository": null, "solution": null })
-}
-
-/// How many checks the site keeps.
-async fn checks_kept(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM repository_checks")
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// What `backend problem unhide --number 1` runs.
@@ -142,13 +134,21 @@ async fn each_refusal_of_a_repository_returns_to_the_block_with_its_code(pool: P
     ] {
         assert_refused(&check(&pool, &jose, typed).await, "repositorio-otro-sitio");
     }
-    assert_eq!(checks_kept(&pool).await, 0, "no host was asked");
+    assert_eq!(
+        count(&pool, "repository_checks").await,
+        0,
+        "no host was asked"
+    );
     let missing = check(&pool, &jose, MISSING).await;
     let unanswered = check(&pool, &jose, UNANSWERED).await;
 
     assert_refused(&missing, "repositorio-no-encontrado");
     assert_refused(&unanswered, "repositorio-sin-respuesta");
-    assert_eq!(checks_kept(&pool).await, 2, "both hosts were asked");
+    assert_eq!(
+        count(&pool, "repository_checks").await,
+        2,
+        "both hosts were asked"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -194,7 +194,11 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
         &check(&pool, &jose, MISSING).await,
         "limite-comprobaciones&horas=23",
     );
-    assert_eq!(checks_kept(&pool).await, 20, "no host was asked");
+    assert_eq!(
+        count(&pool, "repository_checks").await,
+        20,
+        "no host was asked"
+    );
 
     let_repository_checks_age(&pool, Duration::DAY).await;
     assert_refused(
@@ -227,7 +231,7 @@ async fn a_problem_nobody_can_see_is_not_found_and_no_host_is_asked(pool: PgPool
     assert_eq!(no_number.status, StatusCode::NOT_FOUND);
     assert_sent_to(&hidden_from_its_poster, "/problemas/1");
     assert_sent_to(&removed, "/problemas/1");
-    assert_eq!(checks_kept(&pool).await, 0);
+    assert_eq!(count(&pool, "repository_checks").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -244,7 +248,11 @@ async fn the_20th_check_of_a_day_is_allowed_and_the_21st_is_refused_with_its_wai
     assert_refused(&nineteenth, "repositorio-no-encontrado");
     assert!(twentieth.header(header::LOCATION).contains("/proponer?"));
     assert_refused(&next, "limite-comprobaciones&minutos=30");
-    assert_eq!(checks_kept(&pool).await, 25, "the 21st asked no host");
+    assert_eq!(
+        count(&pool, "repository_checks").await,
+        25,
+        "the 21st asked no host"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -256,12 +264,12 @@ async fn a_check_whose_host_was_not_asked_spends_none_of_the_20(pool: PgPool) {
         let not_asked = check(&pool, &jose, NOT_ASKED).await;
 
         assert_refused(&not_asked, "repositorio-sin-respuesta");
-        assert_eq!(checks_kept(&pool).await, 19);
+        assert_eq!(count(&pool, "repository_checks").await, 19);
     }
     let unanswered = check(&pool, &jose, UNANSWERED).await;
 
     assert_refused(&unanswered, "repositorio-sin-respuesta");
-    assert_eq!(checks_kept(&pool).await, 20);
+    assert_eq!(count(&pool, "repository_checks").await, 20);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -280,7 +288,7 @@ async fn two_checks_at_once_do_not_both_take_the_last_place(pool: PgPool) {
         })
         .count();
     assert_eq!(refused, 1);
-    assert_eq!(checks_kept(&pool).await, 20);
+    assert_eq!(count(&pool, "repository_checks").await, 20);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -309,7 +317,11 @@ async fn step_two_shows_the_repository_as_its_host_described_it(pool: PgPool) {
         without.body["repository"],
         json!({ "host": "codeberg.org", "path": "minka-ec/cortes-de-agua", "licence": null })
     );
-    assert_eq!(checks_kept(&pool).await, 2, "the reads asked no host");
+    assert_eq!(
+        count(&pool, "repository_checks").await,
+        2,
+        "the reads asked no host"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -365,7 +377,11 @@ async fn step_two_has_nothing_to_show_without_the_members_own_check_of_the_last_
     );
     let_repository_checks_age(&pool, Duration::MINUTE).await;
     assert_eq!(proposal(&pool, &jose, PUBLIC).await.body, lapsed());
-    assert_eq!(checks_kept(&pool).await, 3, "no read asked a host");
+    assert_eq!(
+        count(&pool, "repository_checks").await,
+        3,
+        "no read asked a host"
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -397,7 +413,7 @@ async fn the_hourly_cleanup_deletes_the_checks_older_than_a_day_and_keeps_newer_
         .await
         .unwrap();
 
-    assert_eq!(checks_kept(&pool).await, 3);
+    assert_eq!(count(&pool, "repository_checks").await, 3);
     assert_eq!(
         proposal(&pool, &jose, PUBLIC).await.body["refusal"],
         Value::Null

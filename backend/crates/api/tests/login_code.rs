@@ -15,8 +15,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    NODE_PEER, Site, TestResponse, from_the_site, let_login_code_sends_age, let_login_codes_age,
-    logged_in_member, press, press_from_another_site, read,
+    NODE_PEER, Site, TestResponse, count, from_the_site, let_login_code_sends_age,
+    let_login_codes_age, logged_in_member, press, press_from_another_site, read,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -105,10 +105,6 @@ fn assert_refused(response: &TestResponse, outcome: &str) {
     assert!(set_cookies(response).is_empty());
 }
 
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_returning_member_who_types_their_code_is_logged_in_and_lands_on_the_home_page(
     pool: PgPool,
@@ -137,14 +133,14 @@ async fn a_returning_member_gets_a_fresh_session_and_no_pending_login(pool: PgPo
     let session = assert_logged_in(&response);
     assert_ne!(session, vecina.cookie);
     // The helper's session and this one: logging in on one device leaves the other logged in.
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 2);
+    assert_eq!(count(&pool, "sessions").await, 2);
     assert_eq!(
         read(&site, ME, Some(&vecina.cookie)).await.status,
         StatusCode::OK
     );
     // Asserted on the table: the attempt is deleted, so nothing is left to become a Pending
     // login.
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 0);
+    assert_eq!(count(&pool, "login_attempts").await, 0);
     let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.status, StatusCode::NOT_FOUND);
 }
@@ -173,7 +169,7 @@ async fn a_code_is_accepted_once(pool: PgPool) {
     // The attempt went with the first use: the browser still names it, so its code is one
     // that no longer works, not one from another browser.
     assert_refused(&second_use, "caducado");
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 2);
+    assert_eq!(count(&pool, "sessions").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -190,7 +186,7 @@ async fn a_wrong_code_is_refused_and_takes_one_of_the_5_tries(pool: PgPool) {
         read.body,
         json!({ "email": "vecina@example.test", "triesLeft": 4, "codeCanBeTried": true, "pendingLogin": "none" })
     );
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -229,7 +225,7 @@ async fn a_sixth_try_is_refused_even_with_the_right_code(pool: PgPool) {
         read.body,
         json!({ "email": "vecina@example.test", "triesLeft": 0, "codeCanBeTried": false, "pendingLogin": "none" })
     );
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -260,7 +256,7 @@ async fn an_expired_code_is_refused_and_its_attempt_still_says_whose_it_was(pool
         read.body,
         json!({ "email": "vecina@example.test", "triesLeft": 5, "codeCanBeTried": false, "pendingLogin": "none" })
     );
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -272,13 +268,13 @@ async fn a_code_typed_after_the_cleanup_deleted_its_attempt_no_longer_works(pool
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 0);
+    assert_eq!(count(&pool, "login_attempts").await, 0);
 
     let response = type_code(&site, Some(&asked.cookie), &asked.code).await;
 
     // This is the browser that asked: it is told its code ran out, not that another asked.
     assert_refused(&response, "caducado");
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -295,7 +291,7 @@ async fn a_code_typed_without_a_login_cookie_is_refused_and_takes_no_try(pool: P
     }
     let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.body["triesLeft"], 5);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -311,7 +307,7 @@ async fn a_code_typed_with_a_login_cookie_that_names_no_attempt_takes_no_try(poo
     assert_refused(&response, "caducado");
     let read = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(read.body["triesLeft"], 5);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -366,8 +362,8 @@ async fn the_right_code_for_an_unknown_address_makes_a_pending_login_and_no_sess
 
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(response.header(header::LOCATION), "/entrar/nombre");
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 0);
+    assert_eq!(count(&pool, "sessions").await, 0);
+    assert_eq!(count(&pool, "members").await, 0);
     let me = read(&site, ME, Some(&asked.cookie)).await;
     assert_eq!(me.status, StatusCode::UNAUTHORIZED);
     let attempt = read(&site, ATTEMPT, Some(&asked.cookie)).await;
@@ -398,16 +394,15 @@ async fn a_pending_login_is_held_for_an_hour_and_its_cookie_is_set_again_to_outl
             asked.cookie
         )
     );
-    assert_eq!(
-        count(
-            &pool,
-            "SELECT count(*) FROM login_attempts
+    let held_an_hour: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM login_attempts
              WHERE hold_expires_at = verified_at + interval '1 hour'
-               AND verified_at > now() - interval '1 minute'"
-        )
-        .await,
-        1
-    );
+               AND verified_at > now() - interval '1 minute'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(held_an_hour, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -423,7 +418,7 @@ async fn a_code_typed_again_while_the_pending_login_is_held_goes_on_to_the_usern
     assert_eq!(again.header(header::LOCATION), "/entrar/nombre");
     let attempt = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(attempt.body["triesLeft"], 4);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
+    assert_eq!(count(&pool, "sessions").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -444,14 +439,12 @@ async fn a_new_code_asked_for_from_the_same_browser_discards_its_pending_login(p
 
     let earlier = read(&site, ATTEMPT, Some(&asked.cookie)).await;
     assert_eq!(earlier.status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        count(
-            &pool,
-            "SELECT count(*) FROM login_attempts WHERE verified_at IS NOT NULL"
-        )
-        .await,
-        0
-    );
+    let verified: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM login_attempts WHERE verified_at IS NOT NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(verified, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -496,7 +489,7 @@ async fn typing_a_code_refuses_get(pool: PgPool) {
     let response = read(&site, &uri, Some(&asked.cookie)).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -514,7 +507,7 @@ async fn a_code_typed_on_another_site_logs_nobody_in(pool: PgPool) {
     .await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 1);
 }
 
 #[sqlx::test(

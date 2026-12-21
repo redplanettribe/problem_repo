@@ -88,7 +88,7 @@ async fn post(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestRespons
 }
 
 /// How many **Solutions** are stored, and how many statements that one addresses a **Problem**.
-async fn stored(pool: &PgPool) -> (i64, i64) {
+async fn solutions_and_statements(pool: &PgPool) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM solutions),
                 (SELECT count(*) FROM solution_addresses_problem)",
@@ -127,7 +127,7 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
     let response = post(&pool, &jose, PUBLIC).await;
 
     assert_posted(&response);
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
     let one = read_as(&pool, "/api/v1/solutions/1", None).await;
     let list = read_as(&pool, POST, None).await;
     assert_eq!(one.status, StatusCode::OK);
@@ -262,7 +262,7 @@ async fn without_the_members_own_check_of_the_last_hour_it_is_back_to_step_one(p
     for response in [unchecked, checked_by_another, no_address, lapsed] {
         assert_back_at_the_block(&response, "repositorio-vencido");
     }
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -296,7 +296,7 @@ async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_reposi
     }
     let nothing_typed = post_solution_as(&pool, &jose, 1, &form(&[("repository", PUBLIC)])).await;
     assert_sent_to(&nothing_typed, &format!("{SECOND_STEP}&error=nombre"));
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -313,7 +313,7 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_leaves_one_solu
     assert_posted(&first);
     assert_posted(&repeat);
     assert_back_at_the_block(&later, "ya-atiende&solucion=1");
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -325,7 +325,7 @@ async fn one_form_sent_twice_at_once_leaves_one_solution_and_two_successes(pool:
 
     assert_posted(&one);
     assert_posted(&other);
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -337,7 +337,7 @@ async fn two_members_posting_one_repository_at_once_leave_one_solution(pool: PgP
 
     let (one, other) = tokio::join!(post(&pool, &jose, PUBLIC), post(&pool, &vecina, PUBLIC));
 
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
     let number = listed(&pool, None).await[0];
     let mut sent_to = [one, other].map(|response| {
         assert_eq!(response.status, StatusCode::SEE_OTHER);
@@ -374,7 +374,7 @@ async fn a_post_waits_for_another_of_the_same_repository_under_way(pool: PgPool)
 
     // That one addresses no Problem, so the second step is where this is left.
     assert_sent_to(&response, SECOND_STEP);
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -390,7 +390,7 @@ async fn a_problem_hidden_while_the_solution_is_posted_is_not_found(pool: PgPool
     });
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 /// A maintainer's removal locks the **Problem**, then its poster's row, through the record's
@@ -415,7 +415,7 @@ async fn a_problem_removed_while_its_own_poster_posts_a_solution_for_it_is_not_f
     });
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -445,7 +445,7 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
     );
     assert_back_at_the_block(&hidden, "solucion-no-disponible");
     assert_back_at_the_block(&hidden_from_its_poster, "solucion-no-disponible");
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -471,7 +471,7 @@ async fn the_checks_of_step_one_come_first(pool: PgPool) {
     assert_eq!(no_number.status, StatusCode::NOT_FOUND);
     assert_sent_to(&on_an_older_notice, "/privacidad/aceptar");
     assert_back_at_the_block(&while_blocked, "bloqueado");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -486,7 +486,7 @@ async fn a_problem_hidden_or_removed_between_the_steps_is_not_found(pool: PgPool
 
     assert_sent_to(&hidden, "/problemas/1");
     assert_sent_to(&removed, "/problemas/1");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -645,7 +645,10 @@ async fn checks_kept(pool: &PgPool) -> i64 {
 /// `member` proposes [`UNLICENSED`], new to the site: each step refuses it with `error`, and
 /// nothing is stored but the check of the first.
 async fn assert_both_steps_refuse(pool: &PgPool, member: &LoggedIn, error: &str) {
-    let (solutions, checks) = (stored(pool).await, checks_kept(pool).await);
+    let (solutions, checks) = (
+        solutions_and_statements(pool).await,
+        checks_kept(pool).await,
+    );
 
     let first_step =
         check_repository_as(pool, member, 1, &form(&[("repository", UNLICENSED)])).await;
@@ -653,7 +656,7 @@ async fn assert_both_steps_refuse(pool: &PgPool, member: &LoggedIn, error: &str)
 
     assert_back_at_the_block(&first_step, error);
     assert_back_at_the_block(&second_step, error);
-    assert_eq!(stored(pool).await, solutions);
+    assert_eq!(solutions_and_statements(pool).await, solutions);
     assert_eq!(checks_kept(pool).await, checks + 1);
 }
 
@@ -811,7 +814,7 @@ async fn two_posts_at_once_do_not_both_take_a_members_last_place(pool: PgPool) {
         .filter(|response| response.header(header::LOCATION).contains("limite-minuto"))
         .count();
     assert_eq!(refused, 1);
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 // What the block that proposes a Solution is told, with the Problem's Solutions.

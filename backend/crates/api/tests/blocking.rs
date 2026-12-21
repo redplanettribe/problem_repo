@@ -26,7 +26,7 @@ use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, hidden_at, hide_problem,
-    leave_the_site_as, let_block_of_lapse_in, logged_in_member, press, press_from, read,
+    hides, leave_the_site_as, let_block_of_lapse_in, logged_in_member, press, press_from, read,
     refuse_hides, set_block_end_without_a_reason, set_block_reason,
     set_block_reason_without_an_end, with_login, with_problem, with_problem_by_nobody,
 };
@@ -477,18 +477,6 @@ async fn posted_by(pool: &PgPool, poster: &LoggedIn, title: &str) -> i64 {
     with_problem(pool, poster, NewProblem::titled(title)).await
 }
 
-/// What each **Problem** records of a hide, by its number: when, why and the note.
-async fn hides(
-    pool: &PgPool,
-) -> Vec<(i64, Option<OffsetDateTime>, Option<String>, Option<String>)> {
-    sqlx::query_as(
-        "SELECT number, hidden_at, hidden_reason, hidden_note FROM problems ORDER BY number",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
 /// José posted Problems 1 and 3, and Ana Problem 2.
 async fn jose_and_ana_posted(pool: &PgPool) {
     let jose = logged_in_member(pool, "José").await;
@@ -525,7 +513,7 @@ async fn hiding_the_posts_hides_every_problem_the_member_posted_for_the_blocks_r
             Some("spam".to_owned())
         )
     );
-    let hides = hides(&pool).await;
+    let hides = hides(&pool, PostKind::Problem).await;
     for (number, hidden_at, reason, note) in [&hides[0], &hides[2]] {
         let hidden_at = hidden_at.unwrap();
         assert!(
@@ -544,7 +532,7 @@ async fn a_problem_already_hidden_keeps_its_own_reason_note_and_time(pool: PgPoo
     hide_problem(&pool, 1, "personal-data", Some("Names a neighbour")).await;
     let then = datetime!(2026-01-05 10:00:00 UTC);
     hidden_at(&pool, PostNumber::problem(1), then).await;
-    let earlier = hides(&pool).await[0].clone();
+    let earlier = hides(&pool, PostKind::Problem).await[0].clone();
 
     let hidden = block_hiding_posts(&pool, "jose", "spam", None).await;
 
@@ -555,7 +543,7 @@ async fn a_problem_already_hidden_keeps_its_own_reason_note_and_time(pool: PgPoo
             solutions: 0
         }))
     );
-    let hides = hides(&pool).await;
+    let hides = hides(&pool, PostKind::Problem).await;
     assert_eq!(hides[0], earlier);
     assert_eq!(hides[2].2.as_deref(), Some("spam"));
 }
@@ -575,7 +563,12 @@ async fn a_member_who_posted_nothing_is_blocked_and_no_problem_is_hidden(pool: P
         }))
     );
     assert_eq!(blocks(&pool).await[1].2.as_deref(), Some("other"));
-    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+    assert!(
+        hides(&pool, PostKind::Problem)
+            .await
+            .iter()
+            .all(|hide| hide.1.is_none())
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -589,7 +582,12 @@ async fn without_hide_posts_the_member_is_blocked_and_no_problem_is_hidden(pool:
 
     assert_eq!(blocked, None);
     assert_eq!(blocks(&pool).await[1].2.as_deref(), Some("spam"));
-    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+    assert!(
+        hides(&pool, PostKind::Problem)
+            .await
+            .iter()
+            .all(|hide| hide.1.is_none())
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -603,7 +601,12 @@ async fn a_failure_while_hiding_the_posts_hides_nothing_and_blocks_nobody(pool: 
 
     assert_eq!(hidden, Err(MemberCommandError::Failed));
     assert!(blocks(&pool).await.iter().all(|block| block.1.is_none()));
-    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+    assert!(
+        hides(&pool, PostKind::Problem)
+            .await
+            .iter()
+            .all(|hide| hide.1.is_none())
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -621,7 +624,12 @@ async fn a_block_refused_hides_nothing(pool: PgPool) {
     );
     assert_eq!(nobody, Err(MemberCommandError::NoMember));
     assert!(blocks(&pool).await.iter().all(|block| block.1.is_none()));
-    assert!(hides(&pool).await.iter().all(|hide| hide.1.is_none()));
+    assert!(
+        hides(&pool, PostKind::Problem)
+            .await
+            .iter()
+            .all(|hide| hide.1.is_none())
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -630,10 +638,10 @@ async fn unblocking_shows_no_problem_the_block_hid(pool: PgPool) {
     block_hiding_posts(&pool, "jose", "spam", None)
         .await
         .unwrap();
-    let hidden = hides(&pool).await;
+    let hidden = hides(&pool, PostKind::Problem).await;
 
     unblock(&pool, "jose").await.unwrap();
 
     assert!(blocks(&pool).await.iter().all(|block| block.1.is_none()));
-    assert_eq!(hides(&pool).await, hidden);
+    assert_eq!(hides(&pool, PostKind::Problem).await, hidden);
 }

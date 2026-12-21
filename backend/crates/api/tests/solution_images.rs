@@ -24,9 +24,9 @@ use time::Duration;
 use common::{
     LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
     check_repository_as, consent_to_the_older_notice, hide_solution, image_form,
-    leave_solutions_never_edited, leave_solutions_posted_by_nobody, let_solutions_age,
-    logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
-    with_images_the_store_lacks, with_object, with_problem, with_uploads,
+    images_and_uploads, leave_solutions_never_edited, leave_solutions_posted_by_nobody,
+    let_solutions_age, logged_in_member, percent_encoded, picture, post_solution_as, read, send,
+    stored_keys, upload, with_images_the_store_lacks, with_object, with_problem, with_uploads,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -148,16 +148,6 @@ async fn fetch(site: &Site, key: &str, cookie: Option<&str>) -> StatusCode {
     read(site, &uri, cookie).await.status
 }
 
-/// How many **Images** and how many logged uploads the database holds.
-async fn rows(pool: &PgPool) -> (i64, i64) {
-    sqlx::query_as(
-        "SELECT (SELECT count(*) FROM problem_images), (SELECT count(*) FROM picture_uploads)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_adds_an_image_and_the_read_lists_it_with_no_description_of_its_own(
     pool: PgPool,
@@ -233,7 +223,7 @@ async fn a_fourth_image_is_refused_and_the_read_says_three(pool: PgPool) {
     let refused = add(&site, &jose).await;
 
     assert_sent_to(&refused, FORM_PAGE);
-    assert_eq!(rows(&pool).await, (3, 0));
+    assert_eq!(images_and_uploads(&pool).await, (3, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
     assert_eq!(
         the_solution(&pool, Some(&jose.cookie)).await["imageAdding"],
@@ -255,7 +245,7 @@ async fn two_uploads_at_once_to_a_solution_with_two_images_leave_three(pool: PgP
     ];
     locations.sort();
     assert_eq!(locations, [FORM_PAGE, ADDED]);
-    assert_eq!(rows(&pool).await, (3, 1));
+    assert_eq!(images_and_uploads(&pool).await, (3, 1));
     // Only the Image added keeps its objects; the two before had none in this test.
     assert_eq!(stored_keys(&site).await.len(), 2);
 }
@@ -271,7 +261,7 @@ async fn another_member_and_a_logged_out_browser_add_nothing(pool: PgPool) {
     // As the edit route answers a Solution that is not theirs, and nobody logged in.
     assert_sent_to(&by_ana, "/soluciones/1");
     assert_sent_to(&by_nobody, "/entrar?destino=solucion-1");
-    assert_eq!(rows(&pool).await, (0, 0));
+    assert_eq!(images_and_uploads(&pool).await, (0, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
@@ -298,7 +288,7 @@ async fn the_number_of_a_problem_names_no_solution(pool: PgPool) {
 
     assert_sent_to(&refused, "/soluciones/2");
     assert_eq!(not_a_number.status, StatusCode::NOT_FOUND);
-    assert_eq!(rows(&pool).await, (0, 0));
+    assert_eq!(images_and_uploads(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -331,7 +321,7 @@ async fn a_refused_file_a_blocked_poster_and_an_older_consent_are_answered_as_fo
     assert_sent_to(&long, &format!("{FORM_PAGE}?error=descripcion-larga"));
     assert_sent_to(&blocked, &format!("{PAGE}/editar?error=bloqueado"));
     assert_sent_to(&on_an_older_notice, "/privacidad/aceptar");
-    assert_eq!(rows(&pool).await, (0, 0));
+    assert_eq!(images_and_uploads(&pool).await, (0, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
@@ -362,7 +352,7 @@ async fn uploads_to_a_problem_and_to_a_solution_count_toward_the_one_cap_of_the_
         &fourth_to_the_problem,
         &format!("{PROBLEM_FORM_PAGE}?error=limite-primer-dia&horas=24"),
     );
-    assert_eq!(rows(&pool).await, (3, 3));
+    assert_eq!(images_and_uploads(&pool).await, (3, 3));
     assert_eq!(stored_keys(&site).await.len(), 6);
     // Both reads say so before he picks a file.
     for post in ["/api/v1/solutions/1", "/api/v1/problems/2"] {
@@ -395,7 +385,7 @@ async fn uploads_to_a_problem_and_to_a_solution_count_toward_the_one_site_wide_c
         &to_the_problem,
         &format!("{PROBLEM_FORM_PAGE}?error=limite-sitio"),
     );
-    assert_eq!(rows(&pool).await, (2, 100));
+    assert_eq!(images_and_uploads(&pool).await, (2, 100));
     assert_eq!(
         the_solution(&pool, Some(&jose.cookie)).await["imageAdding"],
         json!({ "refusal": "siteWide", "wait": null })
@@ -427,7 +417,7 @@ async fn the_poster_deletes_an_image_and_its_addresses_answer_404(pool: PgPool) 
         ]
     );
     // The deleted one still counts toward his uploads of the day.
-    assert_eq!(rows(&pool).await, (1, 2));
+    assert_eq!(images_and_uploads(&pool).await, (1, 2));
     assert_eq!(fetch(&site, &held[1], None).await, StatusCode::OK);
 }
 
@@ -465,7 +455,7 @@ async fn an_image_of_a_problem_is_not_deleted_through_the_solution_of_its_poster
     let refused = delete(&site, Some(&jose.cookie), key).await;
 
     assert_sent_to(&refused, "/soluciones/1");
-    assert_eq!(rows(&pool).await, (1, 1));
+    assert_eq!(images_and_uploads(&pool).await, (1, 1));
     assert_eq!(fetch(&site, key, None).await, StatusCode::OK);
 }
 
@@ -488,7 +478,7 @@ async fn an_image_of_a_hidden_solution_answers_its_poster_alone_who_cannot_add_a
     assert_eq!(to_ana, StatusCode::NOT_FOUND);
     assert_eq!(to_jose, StatusCode::OK);
     assert_sent_to(&another, &format!("{PAGE}?error=edicion-oculto"));
-    assert_eq!(rows(&pool).await, (1, 1));
+    assert_eq!(images_and_uploads(&pool).await, (1, 1));
     assert_eq!(stored_keys(&site).await.len(), 2);
     let solution = the_solution(&pool, Some(&jose.cookie)).await;
     assert_eq!(solution["images"][0]["key"], key);
@@ -509,7 +499,7 @@ async fn the_poster_deletes_an_image_of_their_hidden_solution(pool: PgPool) {
     let deleted = delete(&site, Some(&jose.cookie), &key).await;
 
     assert_sent_to(&deleted, DELETED);
-    assert_eq!(rows(&pool).await, (0, 1));
+    assert_eq!(images_and_uploads(&pool).await, (0, 1));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
@@ -524,7 +514,7 @@ async fn a_blocked_poster_still_deletes_an_image_of_their_solution(pool: PgPool)
     let deleted = delete(&site, Some(&jose.cookie), &key).await;
 
     assert_sent_to(&deleted, DELETED);
-    assert_eq!(rows(&pool).await, (0, 1));
+    assert_eq!(images_and_uploads(&pool).await, (0, 1));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 

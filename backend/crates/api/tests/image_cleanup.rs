@@ -17,9 +17,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewImage, NewProblem, NewSolution, Site, let_sessions_age, logged_in_member, read,
-    stored_keys, with_avatar, with_image, with_image_the_store_lacks, with_object, with_problem,
-    with_problem_by_nobody, with_solution, with_uploads,
+    LoggedIn, NewImage, NewProblem, NewSolution, Site, count, let_sessions_age, logged_in_member,
+    read, stored_keys, with_avatar, with_image, with_image_the_store_lacks, with_object,
+    with_problem, with_problem_by_nobody, with_solution, with_uploads,
 };
 
 /// The key of the **Image** a row points at.
@@ -47,14 +47,6 @@ async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
         .described("Desde marzo no hay luz.")
         .posted_ago(Duration::hours(1));
     with_problem(pool, poster, problem).await;
-}
-
-/// How many rows the log of uploads holds.
-async fn logged_uploads(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM picture_uploads")
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// What the poster of the **Problem** numbered 1 reads of adding one more **Image** to it.
@@ -149,7 +141,7 @@ async fn the_uploads_older_than_a_day_are_forgotten_and_the_caps_count_the_same(
 
     clean_up(&Site::new(&pool)).await.unwrap();
 
-    assert_eq!(logged_uploads(&pool).await, 3);
+    assert_eq!(count(&pool, "picture_uploads").await, 3);
     assert_eq!(before["refusal"], "firstDay");
     assert_eq!(image_adding(&pool, &ana).await, before);
 }
@@ -173,7 +165,7 @@ async fn a_store_that_fails_fails_the_cleanup_and_the_other_cleanups_still_run(p
         .unwrap();
     assert_eq!(sessions, 0, "the Members' cleanup ran");
     assert_eq!(
-        logged_uploads(&pool).await,
+        count(&pool, "picture_uploads").await,
         0,
         "the log of uploads was pruned"
     );

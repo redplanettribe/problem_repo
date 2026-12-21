@@ -104,7 +104,7 @@ async fn may_withdraw(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) ->
 }
 
 /// How many statements are stored, and how many are in the log.
-async fn stored(pool: &PgPool) -> (i64, i64) {
+async fn statements_and_log(pool: &PgPool) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM solution_addresses_problem),
                 (SELECT count(*) FROM address_statements)",
@@ -146,7 +146,7 @@ async fn a_repository_the_problem_already_lists_is_answered_with_its_solution_an
             &format!("{SECOND_PAGE}?error=ya-atiende&solucion=1#proponer"),
         );
     }
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -183,7 +183,7 @@ async fn a_solution_of_another_problem_leads_to_step_two_which_shows_it_by_eithe
             })
         );
     }
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -201,7 +201,7 @@ async fn a_hidden_solution_is_not_available_at_any_step_even_to_its_poster(pool:
         let said = say_addresses_as(&pool, member, 1, 1).await;
         assert_back_at_the_block(&said, "solucion-no-disponible");
     }
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -237,7 +237,7 @@ async fn a_solution_said_to_address_another_problem_is_on_both_and_nobody_reads_
     .await
     .unwrap();
     assert_eq!(said, (jose.member.id().as_uuid(), true));
-    assert_eq!(stored(&pool).await, (2, 1));
+    assert_eq!(statements_and_log(&pool).await, (2, 1));
     let one = read(&pool, "/api/v1/solutions/1", Some(&ana.cookie)).await;
     let problems: Vec<_> = one.body["problems"]
         .as_array()
@@ -278,7 +278,7 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_later_it_alread
     for response in [by_another, later] {
         assert_back_at_the_block(&response, "ya-atiende&solucion=1");
     }
-    assert_eq!(stored(&pool).await, (2, 1));
+    assert_eq!(statements_and_log(&pool).await, (2, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -292,7 +292,7 @@ async fn one_button_pressed_twice_at_once_stores_one_statement_and_two_successes
 
     assert_said(&one);
     assert_said(&other);
-    assert_eq!(stored(&pool).await, (2, 1));
+    assert_eq!(statements_and_log(&pool).await, (2, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -313,7 +313,7 @@ async fn two_members_saying_it_at_once_store_one_statement(pool: PgPool) {
             format!("{FIRST_PAGE}?error=ya-atiende&solucion=1#proponer"),
         ]
     );
-    assert_eq!(stored(&pool).await, (2, 1));
+    assert_eq!(statements_and_log(&pool).await, (2, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -359,7 +359,7 @@ async fn saying_it_needs_a_member_who_may_write_and_a_problem_and_a_solution_any
         .await;
         assert_eq!(no_number.status, StatusCode::NOT_FOUND, "{path}");
     }
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 // The cap on statements.
@@ -381,7 +381,7 @@ async fn assert_one_more_is_the_last(
 
     assert_back_at_the_block(&check(pool, jose, 1, NEW_NAME).await, error);
     assert_back_at_the_block(&say_addresses_as(pool, jose, 1, 1).await, error);
-    assert_eq!(stored(pool).await, (1, i64::from(logged) + 1));
+    assert_eq!(statements_and_log(pool).await, (1, i64::from(logged) + 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -441,7 +441,7 @@ async fn posting_a_solution_logs_no_statement_and_no_posting_cap_stops_one(pool:
     );
 
     let posted = post_solution_as(&pool, &jose, 2, &form).await;
-    let logged_by_posting = stored(&pool).await;
+    let logged_by_posting = statements_and_log(&pool).await;
     let checked = check(&pool, &jose, 1, NEW_NAME).await;
 
     assert_sent_to(&posted, &format!("{SECOND_PAGE}?aviso=solucion-publicada"));
@@ -480,7 +480,7 @@ async fn two_statements_at_once_do_not_both_take_a_members_last_place(pool: PgPo
         })
         .count();
     assert_eq!(refused, 1);
-    assert_eq!(stored(&pool).await, (2, 1));
+    assert_eq!(statements_and_log(&pool).await, (2, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -493,7 +493,7 @@ async fn the_hourly_cleanup_prunes_the_log_after_a_day_and_keeps_every_statement
         .await
         .unwrap();
 
-    assert_eq!(stored(&pool).await, (1, 2));
+    assert_eq!(statements_and_log(&pool).await, (1, 2));
 }
 
 // Undoing it.
@@ -508,7 +508,7 @@ async fn only_who_said_it_undoes_it_and_the_read_tells_them_so(pool: PgPool) {
     }
     let by_another = withdraw_addresses_as(&pool, &ana, 1, 1).await;
     assert_sent_to(&by_another, &format!("{FIRST_PAGE}?error=desenlazar-ajena"));
-    assert_eq!(stored(&pool).await, (2, 1));
+    assert_eq!(statements_and_log(&pool).await, (2, 1));
 
     assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
     assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
@@ -518,7 +518,7 @@ async fn only_who_said_it_undoes_it_and_the_read_tells_them_so(pool: PgPool) {
         solutions_of(&pool, 2, None).await["solutions"][0]["number"],
         1
     );
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(statements_and_log(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -530,7 +530,7 @@ async fn the_last_statement_of_a_solution_stays_and_one_about_a_hidden_problem_c
     assert_eq!(may_withdraw(&pool, 2, Some(&ana)).await, false);
     let last = withdraw_addresses_as(&pool, &ana, 2, 1).await;
     assert_sent_to(&last, &format!("{SECOND_PAGE}?error=desenlazar-ultima"));
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 
     // The other statement is about a Hidden Problem, so this one is not the last.
     said_a_day_ago(&pool, &ana).await;
@@ -541,7 +541,7 @@ async fn the_last_statement_of_a_solution_stays_and_one_about_a_hidden_problem_c
         &one_of_two,
         &format!("{SECOND_PAGE}?aviso=solucion-desenlazada"),
     );
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -573,7 +573,7 @@ async fn two_statements_withdrawn_at_once_leave_the_solution_one(pool: PgPool) {
         })
         .count();
     assert_eq!(refused, 1);
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -582,14 +582,14 @@ async fn a_blocked_member_and_one_on_an_older_notice_undo_their_own(pool: PgPool
     said_a_day_ago(&pool, &jose).await;
     consent_to_the_older_notice(&pool, &jose).await;
     assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 
     consent_to_the_notice_in_force(&pool, &jose).await;
     said_a_day_ago(&pool, &jose).await;
     block(&pool, &jose, "spam").await;
     assert_eq!(may_withdraw(&pool, 1, Some(&jose)).await, true);
     assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(statements_and_log(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -604,7 +604,7 @@ async fn undoing_what_a_hidden_or_removed_solution_addresses_is_not_available_to
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
     block(&pool, &jose, "spam").await;
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
-    assert_eq!(stored(&pool).await, (2, 0));
+    assert_eq!(statements_and_log(&pool).await, (2, 0));
 
     delete_solution_row(&pool, 1).await;
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
@@ -636,7 +636,7 @@ async fn nothing_is_undone_logged_out_nor_where_the_problem_or_the_solution_is_n
     );
     assert_eq!(may, false);
     assert_sent_to(&on_a_hidden_problem, "/problemas/1");
-    assert_eq!(stored(&pool).await, (2, 0));
+    assert_eq!(statements_and_log(&pool).await, (2, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -646,7 +646,7 @@ async fn what_a_member_said_stays_once_they_left_and_their_log_goes(pool: PgPool
 
     leave_the_site_as(&pool, &jose).await;
 
-    assert_eq!(stored(&pool).await, (2, 0));
+    assert_eq!(statements_and_log(&pool).await, (2, 0));
     let by_another = withdraw_addresses_as(&pool, &ana, 1, 1).await;
     assert_sent_to(&by_another, &format!("{FIRST_PAGE}?error=desenlazar-ajena"));
 }

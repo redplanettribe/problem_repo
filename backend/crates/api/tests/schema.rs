@@ -12,7 +12,7 @@ use api::{MIGRATOR, SchemaError, check_schema};
 use axum::http::StatusCode;
 use sqlx::{PgPool, Row};
 
-use common::read;
+use common::{count, read};
 
 fn embedded_versions() -> Vec<i64> {
     MIGRATOR
@@ -1180,13 +1180,6 @@ async fn run(connection: &mut sqlx::PgConnection, statement: &str, id: &str) {
         .execute(connection)
         .await
         .unwrap_or_else(|error| panic!("{statement}: {error}"));
-}
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// The name of the rule of the schema that refused a write.

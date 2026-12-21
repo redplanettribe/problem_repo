@@ -14,7 +14,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    Outcome, TestResponse, clear_departed_member_ids, consent_to_the_older_notice,
+    Outcome, TestResponse, clear_departed_member_ids, consent_to_the_older_notice, count,
     date_sessions_of, delete_member_row, insert_departure_row, insert_login_attempt_row,
     insert_login_row, insert_member_row, insert_retired_username_row, insert_session_row,
     insert_two_equal_login_code_sends, let_sessions_age, log_in, logged_in_member, read, send,
@@ -28,10 +28,6 @@ const NOBODY: &str = "019af5a0-6c00-7000-8000-0000000000ff";
 const TOKEN_HASH: [u8; 32] = [1; 32];
 
 const NOT_NULL_VIOLATION: &str = "23502";
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
-}
 
 fn violated(result: Outcome) -> String {
     let error = result.expect_err("the schema accepted the row");
@@ -58,7 +54,7 @@ async fn members_whose_usernames_fold_differently_can_both_exist(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 2);
+    assert_eq!(count(&pool, "members").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -89,7 +85,7 @@ async fn the_same_subject_under_another_issuer_is_another_login(pool: PgPool) {
     .await
     .unwrap();
 
-    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 2);
+    assert_eq!(count(&pool, "logins").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -178,7 +174,7 @@ async fn a_login_attempt_is_unverified_or_a_pending_login_verified_and_held(pool
     .await
     .unwrap();
 
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 2);
+    assert_eq!(count(&pool, "login_attempts").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -212,10 +208,7 @@ async fn a_login_attempt_cannot_have_fewer_than_no_tries_left(pool: PgPool) {
 async fn every_sent_login_code_is_its_own_row(pool: PgPool) {
     insert_two_equal_login_code_sends(&pool).await.unwrap();
 
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        2
-    );
+    assert_eq!(count(&pool, "sent_login_codes").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -246,11 +239,11 @@ async fn a_departure_names_a_member_who_is_gone_and_can_forget_their_id(pool: Pg
 
     clear_departed_member_ids(&pool).await.unwrap();
 
-    let forgotten = count(
-        &pool,
-        "SELECT count(*) FROM departures WHERE member_id IS NULL",
-    )
-    .await;
+    let forgotten: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM departures WHERE member_id IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(forgotten, 1);
 }
 
@@ -592,9 +585,9 @@ async fn the_cleanup_leaves_the_members_whose_sessions_ended(pool: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 0);
-    assert_eq!(count(&pool, "SELECT count(*) FROM members").await, 1);
-    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 1);
+    assert_eq!(count(&pool, "sessions").await, 0);
+    assert_eq!(count(&pool, "members").await, 1);
+    assert_eq!(count(&pool, "logins").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -618,5 +611,5 @@ async fn seeding_twice_leaves_the_three_sample_members_each_with_one_login(pool:
             member("019af5a0-6c00-7000-8000-0000000000a3", "ciclista"),
         ]
     );
-    assert_eq!(count(&pool, "SELECT count(*) FROM logins").await, 3);
+    assert_eq!(count(&pool, "logins").await, 3);
 }

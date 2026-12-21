@@ -1,5 +1,6 @@
 //! What a test arranges the same way for a **Post** of either kind: a **Hidden** one, a hide
-//! under way, and the record a **Removed** one leaves.
+//! under way, and the record a **Removed** one leaves; and the reads of what a hide and a removal
+//! leave stored.
 //!
 //! A Post is hidden by the maintainer's commands, and a record is stored by the adapter a removal
 //! stores it with. SQL is left only for what neither does, each behind a function named for what
@@ -10,10 +11,11 @@ use api::{
 };
 use domain::problems::{PostKind, PostNumber, RemovalRecord, Remover};
 use domain::reports::ReportReason;
+use serde_json::Value;
 use sqlx::{Acquire, PgExecutor, PgPool, Postgres};
 use time::{Duration, OffsetDateTime};
 
-use super::{LoggedIn, Outcome};
+use super::{LoggedIn, Outcome, count};
 
 /// The table the **Posts** of `kind` are kept in.
 pub(super) const fn table_of(kind: PostKind) -> &'static str {
@@ -54,6 +56,21 @@ pub async fn write_hide(executor: impl PgExecutor<'_>, post: PostNumber) {
         .await
         .unwrap();
     assert_eq!(hidden.rows_affected(), 1, "no such post: {post:?}");
+}
+
+/// What a **Post** records of a hide: its number, when, why and the note.
+pub type Hide = (i64, Option<OffsetDateTime>, Option<String>, Option<String>);
+
+/// What each **Post** of `kind` records of a hide, **Hidden** or not, in order of number.
+pub async fn hides(pool: &PgPool, kind: PostKind) -> Vec<Hide> {
+    let table = table_of(kind);
+    let sql = format!(
+        "SELECT number, hidden_at, hidden_reason, hidden_note FROM {table} ORDER BY number"
+    );
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await
+        .unwrap()
 }
 
 /// Makes the database refuse every hide of a **Post** of `kind` from now on, for a test about what
@@ -144,4 +161,23 @@ pub async fn delete_record_rows(pool: &PgPool) {
         .execute(pool)
         .await
         .unwrap();
+}
+
+/// Every record of a removal, each as one JSON object of its columns, in order of number.
+pub async fn records(pool: &PgPool) -> Vec<Value> {
+    sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// How many **Problems**, **Votes**, **Reports** and records of removals are stored: what the
+/// removal of a Problem takes, and what it leaves.
+pub async fn rows_a_removal_touches(pool: &PgPool) -> [i64; 4] {
+    [
+        count(pool, "problems").await,
+        count(pool, "votes").await,
+        count(pool, "reports").await,
+        count(pool, "removed_posts").await,
+    ]
 }

@@ -8,9 +8,8 @@
 
 mod common;
 
-use api::{EmailToOperator, StoreAdapter};
+use api::EmailToOperator;
 use axum::http::{StatusCode, header};
-use domain::images::application::ObjectStore;
 use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -20,9 +19,10 @@ use time::macros::datetime;
 use common::{
     LoggedIn, NewImage, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
     consent_to_the_older_notice, end_first_day_of, found_problem, hide_the_first, image_form,
-    image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
-    reassign_problems_to, stored_keys, until_a_statement_waits, upload, upload_in_pieces,
-    uploading, with_image_the_store_lacks, with_images_the_store_lacks, with_problem, with_uploads,
+    image_form_up_to_the_file, images_and_uploads, logged_in_member, picture, post_problem_as,
+    press, read, reassign_problems_to, stored, stored_keys, until_a_statement_waits, upload,
+    upload_in_pieces, uploading, with_image_the_store_lacks, with_images_the_store_lacks,
+    with_problem, with_uploads,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -62,28 +62,10 @@ async fn add(site: &Site, member: &LoggedIn, description: &str, file: &[u8]) -> 
     add_image_as(site, member, "/api/v1/problems/1", body).await
 }
 
-/// The bytes `site`'s store holds under `key`.
-async fn stored(site: &Site, key: &str) -> Option<Vec<u8>> {
-    StoreAdapter::Memory(site.images.clone())
-        .get(key)
-        .await
-        .unwrap()
-}
-
-/// How many **Images** and how many logged uploads the database holds.
-async fn rows(pool: &PgPool) -> (i64, i64) {
-    sqlx::query_as(
-        "SELECT (SELECT count(*) FROM problem_images), (SELECT count(*) FROM picture_uploads)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
-}
-
 /// Asserts that nothing of an upload was kept: no object, no row and no logged upload.
 async fn assert_nothing_kept(site: &Site) {
     assert_eq!(stored_keys(site).await, Vec::<String>::new());
-    assert_eq!(rows(&site.pool).await, (0, 0));
+    assert_eq!(images_and_uploads(&site.pool).await, (0, 0));
 }
 
 /// Fills the site's hourly upload cap but one, with uploads of **Images** and **Avatars** by
@@ -152,7 +134,7 @@ async fn each_of_the_three_formats_is_added_and_kept_twice_under_the_key_the_rea
     }
     expected_keys.sort();
     assert_eq!(stored_keys(&site).await, expected_keys);
-    assert_eq!(rows(&pool).await, (3, 3));
+    assert_eq!(images_and_uploads(&pool).await, (3, 3));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -314,7 +296,7 @@ async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPo
     ];
     locations.sort();
     assert_eq!(locations, [FORM_PAGE, ADDED]);
-    assert_eq!(rows(&pool).await, (3, 1));
+    assert_eq!(images_and_uploads(&pool).await, (3, 1));
     // Only the Image added keeps its objects; the two before had none in this test.
     assert_eq!(stored_keys(&site).await.len(), 2);
 }
@@ -341,7 +323,7 @@ async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwh
     let (response, ()) = tokio::join!(add(&site, &ana, "", &file), commit_once_the_upload_waits);
 
     assert_sent_to(&response, FORM_PAGE);
-    assert_eq!(rows(&pool).await, (3, 0));
+    assert_eq!(images_and_uploads(&pool).await, (3, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
@@ -368,7 +350,7 @@ async fn a_tenth_image_of_a_day_is_added_and_an_eleventh_is_sent_back_with_the_w
         &format!("{FORM_PAGE}?error=limite-diario&horas=22"),
     );
     assert_eq!(stored_keys(&site).await, kept);
-    assert_eq!(rows(&pool).await, (1, 10));
+    assert_eq!(images_and_uploads(&pool).await, (1, 10));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -400,7 +382,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
         &response,
         &format!("{FORM_PAGE}?error=limite-diario&horas=22"),
     );
-    assert_eq!(rows(&pool).await, (0, 10));
+    assert_eq!(images_and_uploads(&pool).await, (0, 10));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
@@ -420,7 +402,7 @@ async fn on_the_first_day_a_third_image_is_added_and_a_fourth_is_sent_back(pool:
         &format!("{FORM_PAGE}?error=limite-primer-dia&horas=23"),
     );
     assert_eq!(stored_keys(&site).await.len(), 2);
-    assert_eq!(rows(&pool).await, (1, 3));
+    assert_eq!(images_and_uploads(&pool).await, (1, 3));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -463,7 +445,7 @@ async fn an_unreadable_or_too_heavy_file_does_not_count_toward_the_day(pool: PgP
     assert_sent_to(&unreadable, &format!("{FORM_PAGE}?error=ilegible"));
     assert_sent_to(&too_heavy, &format!("{FORM_PAGE}?error=pesada"));
     assert_sent_to(&tenth, ADDED);
-    assert_eq!(rows(&pool).await, (1, 10));
+    assert_eq!(images_and_uploads(&pool).await, (1, 10));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -480,7 +462,7 @@ async fn the_upload_that_fills_the_sites_cap_is_added_and_tells_the_operator_and
     assert_sent_to(&hundredth, ADDED);
     assert_sent_to(&next, &format!("{FORM_PAGE}?error=limite-sitio"));
     assert_eq!(stored_keys(&site).await.len(), 2);
-    assert_eq!(rows(&pool).await, (1, 100));
+    assert_eq!(images_and_uploads(&pool).await, (1, 100));
     assert_eq!(site.emails.sent_to_operator(), [hourly_upload_cap_filled()]);
 }
 
@@ -494,7 +476,7 @@ async fn an_email_to_the_operator_that_fails_leaves_the_image_added(pool: PgPool
     let hundredth = add(&site, &ana, "", &picture("small.webp")).await;
 
     assert_sent_to(&hundredth, ADDED);
-    assert_eq!(rows(&pool).await, (1, 100));
+    assert_eq!(images_and_uploads(&pool).await, (1, 100));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -649,7 +631,7 @@ async fn a_fourth_image_is_sent_back_to_the_form(pool: PgPool) {
 
     assert_sent_to(&response, FORM_PAGE);
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
-    assert_eq!(rows(&pool).await, (3, 0));
+    assert_eq!(images_and_uploads(&pool).await, (3, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

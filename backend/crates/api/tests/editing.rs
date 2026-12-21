@@ -17,9 +17,9 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, block, consent_to_the_older_notice, edit_problem_as,
-    hide_the_first, let_problem_edits_age, logged_in_member, post_problem_as, press,
-    press_from_another_site, problem_edited_at, read, vote_as, with_problem,
+    LoggedIn, NewProblem, assert_sent_to, block, consent_to_the_older_notice, count,
+    edit_problem_as, hide_the_first, let_problem_edits_age, logged_in_member, post_problem_as,
+    press, press_from_another_site, problem_edited_at, read, vote_as, with_problem,
     with_problem_by_nobody, with_problem_under_no_category,
 };
 
@@ -74,7 +74,7 @@ async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
 }
 
 /// The **Problem** numbered 1 as stored: its texts, edit date and both timestamps.
-async fn stored(pool: &PgPool) -> Value {
+async fn problem_as_stored(pool: &PgPool) -> Value {
     sqlx::query_scalar(
         "SELECT jsonb_build_object(
                     'title', title, 'description', description, 'place', place,
@@ -159,13 +159,17 @@ async fn a_saved_edit_sets_the_edit_date_and_moves_the_last_change_and_the_sitem
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
     let sitemap_before = sitemap_change(&pool).await;
 
     edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
-    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
-    let after = stored(&pool).await;
+    assert!(
+        edited_just_now(&pool).await,
+        "{}",
+        problem_as_stored(&pool).await
+    );
+    let after = problem_as_stored(&pool).await;
     assert_eq!(after["created_at"], before["created_at"]);
     assert_ne!(sitemap_change(&pool).await, sitemap_before);
     let problem = the_problem(&pool, &ana).await;
@@ -196,7 +200,7 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
     let sitemap_before = sitemap_change(&pool).await;
 
     let response = edit_problem_as(
@@ -208,7 +212,7 @@ async fn a_save_that_changes_nothing_once_cleaned_is_answered_as_saved_and_write
     .await;
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
     assert_eq!(before["edited_at"], Value::Null);
     assert_eq!(sitemap_change(&pool).await, sitemap_before);
 }
@@ -254,7 +258,11 @@ async fn an_edit_that_changes_only_the_categories_is_saved_and_marked_edited(poo
     .await;
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
+    assert!(
+        edited_just_now(&pool).await,
+        "{}",
+        problem_as_stored(&pool).await
+    );
     let (categories, _) = filed(&pool, &ana).await;
     assert_eq!(
         categories,
@@ -278,7 +286,11 @@ async fn an_edit_that_changes_only_the_tags_is_saved_and_marked_edited(pool: PgP
     .await;
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
+    assert!(
+        edited_just_now(&pool).await,
+        "{}",
+        problem_as_stored(&pool).await
+    );
     let (_, tags) = filed(&pool, &ana).await;
     assert_eq!(tags, json!(["alumbrado público", "parque"]));
 }
@@ -295,7 +307,7 @@ async fn the_same_categories_and_tags_in_another_order_or_spelling_write_nothing
     .await;
     // As if the first edit was a day ago, so a second mark would show.
     let_problem_edits_age(&pool, Duration::DAY).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = edit_problem_as(
         &pool,
@@ -306,7 +318,7 @@ async fn the_same_categories_and_tags_in_another_order_or_spelling_write_nothing
     .await;
 
     assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
     let (categories, tags) = filed(&pool, &ana).await;
     assert_eq!(categories.as_array().unwrap().len(), 2);
     assert_eq!(tags, json!(["alumbrado", "parque"]));
@@ -317,7 +329,7 @@ async fn each_refusal_of_posting_lands_on_the_edit_page_with_its_code_and_stores
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
     let filed_before = filed(&pool, &ana).await;
     let cases = [
         (String::new(), "categoria"),
@@ -340,25 +352,17 @@ async fn each_refusal_of_posting_lands_on_the_edit_page_with_its_code_and_stores
         let response = edit_problem_as(&pool, &ana, 1, &format!("{AS_STORED}{fields}")).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
-        assert_eq!(stored(&pool).await, before, "{code}");
+        assert_eq!(problem_as_stored(&pool).await, before, "{code}");
         assert_eq!(filed(&pool, &ana).await, filed_before, "{code}");
     }
-    assert_eq!(tag_rows(&pool).await, 0);
-}
-
-/// How many **Tags** have a row.
-async fn tag_rows(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM tags")
-        .fetch_one(pool)
-        .await
-        .unwrap()
+    assert_eq!(count(&pool, "tags").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_from_before_categories_reads_with_none_and_its_edit_waits_for_one(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     with_problem_under_no_category(&pool, Some(&ana), the_problem_titled(TITLE)).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     assert_eq!(filed(&pool, &ana).await, (json!([]), json!([])));
     let unchanged_text = edit_problem_as(&pool, &ana, 1, AS_STORED).await;
@@ -372,12 +376,16 @@ async fn a_problem_from_before_categories_reads_with_none_and_its_edit_waits_for
 
     assert_sent_to(&unchanged_text, &format!("{EDIT_PAGE}?error=categoria"));
     assert_sent_to(&retitled, &format!("{EDIT_PAGE}?error=categoria"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 
     let ticked = edit_problem_as(&pool, &ana, 1, &format!("{AS_STORED}&category=comunidad")).await;
 
     assert_sent_to(&ticked, &format!("{PAGE}?aviso=editado"));
-    assert!(edited_just_now(&pool).await, "{}", stored(&pool).await);
+    assert!(
+        edited_just_now(&pool).await,
+        "{}",
+        problem_as_stored(&pool).await
+    );
     assert_eq!(
         filed(&pool, &ana).await.0,
         json!([{ "slug": "comunidad", "name": "Comunidad y cultura" }])
@@ -429,7 +437,7 @@ async fn two_edits_at_once_leave_the_problem_as_one_of_them_within_the_limits(po
         "{slugs:?} {tags:?}"
     );
     // The Tags the first save put on and the second took off have no row left.
-    assert_eq!(tag_rows(&pool).await, 6);
+    assert_eq!(count(&pool, "tags").await, 6);
 }
 
 // Each refusal stores nothing.
@@ -437,12 +445,12 @@ async fn two_edits_at_once_leave_the_problem_as_one_of_them_within_the_limits(po
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = press(&pool, "/api/v1/problems/1/edit", RETITLED, None).await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -451,12 +459,12 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
 ) {
     let ana = ana_and_her_problem(&pool).await;
     consent_to_the_older_notice(&pool, &ana).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert_sent_to(&response, "/privacidad/aceptar");
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -465,12 +473,12 @@ async fn a_blocked_member_is_sent_to_the_edit_page_named_as_stored_and_nothing_c
 ) {
     let ana = ana_and_her_problem(&pool).await;
     block(&pool, &ana, "spam").await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
 
     assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -478,13 +486,13 @@ async fn a_blocked_member_editing_a_problem_that_is_not_theirs_hears_about_the_b
     ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
     block(&pool, &jose, "spam").await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;
 
     // The block is checked before the Problem is looked for, so the edit page names it.
     assert_sent_to(&response, &format!("{EDIT_PAGE}?error=bloqueado"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -492,7 +500,7 @@ async fn each_broken_rule_sends_the_member_to_the_edit_page_with_the_posting_for
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
     let long_title = "a".repeat(121);
     let long_description = "a".repeat(5_001);
     let long_place = "a".repeat(81);
@@ -517,7 +525,7 @@ async fn each_broken_rule_sends_the_member_to_the_edit_page_with_the_posting_for
         let response = edit_problem_as(&pool, &ana, 1, &body).await;
 
         assert_sent_to(&response, &format!("{EDIT_PAGE}?error={code}"));
-        assert_eq!(stored(&pool).await, before, "{code}");
+        assert_eq!(problem_as_stored(&pool).await, before, "{code}");
     }
 }
 
@@ -527,7 +535,7 @@ async fn an_edit_making_the_problem_another_the_member_posted_names_that_one_and
 ) {
     let ana = ana_and_her_problem(&pool).await;
     problem_titled(&pool, Some(&ana), "Baches en la calle Larga").await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     // The Place differs, and is not compared.
     let response = edit_problem_as(
@@ -539,7 +547,7 @@ async fn an_edit_making_the_problem_another_the_member_posted_names_that_one_and
     .await;
 
     assert_sent_to(&response, &format!("{EDIT_PAGE}?error=duplicado&numero=2"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -557,13 +565,13 @@ async fn the_same_text_another_member_posted_is_no_duplicate(pool: PgPool) {
 async fn the_poster_of_a_hidden_problem_is_sent_to_its_page_and_nothing_changes(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     hide_the_first(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     // A blank title too: that it is Hidden answers first.
     let response = edit_problem_as(&pool, &ana, 1, "title=&description=Algo.").await;
 
     assert_sent_to(&response, &format!("{PAGE}?error=edicion-oculto"));
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 // Nobody but the poster edits.
@@ -572,24 +580,24 @@ async fn the_poster_of_a_hidden_problem_is_sent_to_its_page_and_nothing_changes(
 async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_posted_by_nobody_is_no_problem_to_a_member(pool: PgPool) {
     problem_titled(&pool, None, TITLE).await;
     let jose = logged_in_member(&pool, "José").await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -604,7 +612,7 @@ async fn a_number_no_problem_has_sends_the_member_to_the_bare_address(pool: PgPo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let response = press_from_another_site(
         &pool,
@@ -615,13 +623,13 @@ async fn an_edit_from_another_origin_is_refused_and_nothing_changes(pool: PgPool
     .await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     for number in ["uno", "01", "-1", "1-falta-alumbrado"] {
         let uri = format!("/api/v1/problems/{number}/edit");
@@ -629,7 +637,7 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
     }
-    assert_eq!(stored(&pool).await, before);
+    assert_eq!(problem_as_stored(&pool).await, before);
 }
 
 // What is not an edit.
@@ -638,16 +646,20 @@ async fn a_number_that_is_not_a_number_is_a_plain_404(pool: PgPool) {
 async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alone(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    let before = stored(&pool).await;
+    let before = problem_as_stored(&pool).await;
 
     let voted = vote_as(&pool, &jose, 1, "desde=").await;
     assert_eq!(voted.status, StatusCode::SEE_OTHER);
-    let after_the_vote = stored(&pool).await;
+    let after_the_vote = problem_as_stored(&pool).await;
     hide_the_first(&pool).await;
-    let after_the_hide = stored(&pool).await;
+    let after_the_hide = problem_as_stored(&pool).await;
     api::unhide_problem_by_number(&pool, 1).await.unwrap();
 
-    for after in [after_the_vote, after_the_hide, stored(&pool).await] {
+    for after in [
+        after_the_vote,
+        after_the_hide,
+        problem_as_stored(&pool).await,
+    ] {
         assert_eq!(after, before);
     }
 }

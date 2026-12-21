@@ -21,7 +21,8 @@ use time::macros::datetime;
 
 use common::{
     LoggedIn, NewProblem, NewReport, back_up, hide_problem, logged_in_member, record_removed_at,
-    remove_problem_as, restore, rows_in, with_problem, with_report, with_vote,
+    records, remove_problem_as, restore, rows_a_removal_touches, rows_in, with_problem,
+    with_report, with_vote,
 };
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
@@ -80,27 +81,6 @@ const TABLES: [&str; 4] = ["problems", "votes", "reports", "removed_posts"];
 /// What the database holds: every row of each of [`TABLES`].
 async fn state(pool: &PgPool) -> Vec<String> {
     rows_in(pool, &TABLES).await
-}
-
-/// Every record of a removal, each as one JSON object of its columns, in order of number.
-async fn records(pool: &PgPool) -> Vec<Value> {
-    sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-/// How many **Problems**, **Votes**, **Reports** and records of removals are stored.
-async fn stored(pool: &PgPool) -> [i64; 4] {
-    let count = |table: &str| format!("SELECT count(*) FROM {table}");
-    let mut stored = [0; 4];
-    for (stored, table) in stored.iter_mut().zip(TABLES) {
-        *stored = sqlx::query_scalar(sqlx::AssertSqlSafe(count(table)))
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    }
-    stored
 }
 
 /// The sequence that numbers the **Problems**.
@@ -173,7 +153,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
     let after_the_removals = state(&pool).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
-    assert_eq!(stored(&pool).await, [3, 2, 2, 0]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [3, 2, 2, 0]);
 
     let reapplied = reapply(&pool, &saved).await;
 
@@ -184,7 +164,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
             removed_again: 2,
         }
     );
-    assert_eq!(stored(&pool).await, [1, 0, 0, 2]);
+    assert_eq!(rows_a_removal_touches(&pool).await, [1, 0, 0, 2]);
     assert_eq!(state(&pool).await, after_the_removals);
 }
 

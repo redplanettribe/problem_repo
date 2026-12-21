@@ -482,3 +482,11 @@ pub async fn with_tag_no_problem_carries(pool: &PgPool, folded: &str, display: &
         .await
         .unwrap();
 }
+
+/// Every **Tag's** row, as its folded and display forms, by folded form.
+pub async fn stored_tags(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as("SELECT folded, display FROM tags ORDER BY folded")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}

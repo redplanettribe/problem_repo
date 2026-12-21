@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    NewProblem, assert_sent_to, logged_in_member, post_problem_as, read,
+    NewProblem, assert_sent_to, count, logged_in_member, post_problem_as, read,
     with_problem_under_no_category,
 };
 
@@ -20,14 +20,6 @@ const TEXT: &str = "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+n
 
 /// The page of the first Problem posted, which says it was posted.
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque?aviso=publicado";
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
 
 /// The slugs of the **Categories** in `categories`, a read's field, in its order.
 fn slugs(categories: &Value) -> Vec<&str> {

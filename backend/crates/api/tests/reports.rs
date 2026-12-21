@@ -18,7 +18,7 @@ use time::{Duration, OffsetDateTime};
 
 use api::EmailToOperator;
 use common::{
-    NODE_PEER, NewProblem, NewReport, Site, TestResponse, assert_sent_to, from_the_site,
+    NODE_PEER, NewProblem, NewReport, Site, TestResponse, assert_sent_to, count, from_the_site,
     hide_problem, insert_report_row, let_reports_age, logged_in_member, press_from,
     press_from_another_site, with_problem_by_nobody, with_problems_by_nobody, with_report,
     with_reports,
@@ -100,13 +100,6 @@ async fn stored_reports(pool: &PgPool) -> Vec<StoredReport> {
     .fetch_all(pool)
     .await
     .unwrap()
-}
-
-async fn report_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM reports")
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// The browser is sent to the Problem's page, which thanks the person.
@@ -217,7 +210,7 @@ async fn a_report_the_operator_cannot_be_emailed_is_answered_as_received_and_kep
     let response = Post::form(SPAM).send_to(&site).await;
 
     assert_received(&response);
-    assert_eq!(report_count(&pool).await, 1);
+    assert_eq!(count(&pool, "reports").await, 1);
     assert_eq!(site.emails.sent_to_operator(), []);
 }
 
@@ -316,7 +309,7 @@ async fn each_refusal_is_answered_with_the_form_and_its_outcome_and_stores_nothi
 
         assert_sent_to(&response, &format!("{REPORT_PAGE}?error={outcome}"));
     }
-    assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
     assert_eq!(site.emails.sent_to_operator(), []);
 }
 
@@ -330,7 +323,7 @@ async fn a_report_that_fills_the_honeypot_is_answered_as_received_and_discarded(
         .await;
 
     assert_received(&response);
-    assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
     assert_eq!(site.emails.sent_to_operator(), []);
 }
 
@@ -346,7 +339,7 @@ async fn a_second_report_of_a_problem_from_a_client_within_24_hours_is_answered_
     let response = Post::form("reason=other").send_to(&site).await;
 
     assert_received(&response);
-    assert_eq!(report_count(&pool).await, 1);
+    assert_eq!(count(&pool, "reports").await, 1);
     let bodies: Vec<String> = site
         .emails
         .sent_to_operator()
@@ -369,7 +362,7 @@ async fn a_report_of_a_problem_24_hours_after_the_clients_last_one_is_stored(poo
     let response = Post::form("reason=other").send(&pool).await;
 
     assert_received(&response);
-    assert_eq!(report_count(&pool).await, 2);
+    assert_eq!(count(&pool, "reports").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -383,7 +376,7 @@ async fn another_client_reporting_the_same_problem_is_stored(pool: PgPool) {
         .await;
 
     assert_received(&response);
-    assert_eq!(report_count(&pool).await, 2);
+    assert_eq!(count(&pool, "reports").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -393,7 +386,7 @@ async fn a_report_of_a_number_no_problem_has_is_answered_with_that_numbers_addre
     let response = Post::form(SPAM).of_number("99").send(&pool).await;
 
     assert_sent_to(&response, "/problemas/99");
-    assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -408,7 +401,7 @@ async fn a_report_of_a_hidden_problem_is_answered_with_its_numbers_address_and_s
     let response = Post::form(SPAM).send_to(&site).await;
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
     assert!(site.emails.sent_to_operator().is_empty());
 }
 
@@ -422,7 +415,7 @@ async fn a_report_of_what_cannot_be_a_number_is_a_not_found_problem(pool: PgPool
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(response.body["status"], 404);
     }
-    assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -432,7 +425,7 @@ async fn a_report_from_another_origin_is_refused_and_stores_nothing(pool: PgPool
     let response = press_from_another_site(&pool, "/api/v1/problems/1/reports", SPAM, None).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(report_count(&pool).await, 0);
+    assert_eq!(count(&pool, "reports").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -499,7 +492,7 @@ async fn a_clients_fourth_report_of_an_hour_is_refused_and_stores_nothing_while_
     let refused = Post::form(SPAM).of_number("4").send_to(&site).await;
 
     assert_sent_to(&refused, &format!("{}?error=limite", form_of(4)));
-    assert_eq!(report_count(&pool).await, 3);
+    assert_eq!(count(&pool, "reports").await, 3);
     assert_eq!(site.emails.sent_to_operator().len(), 3);
 
     let other = Post::form(SPAM)
@@ -512,7 +505,7 @@ async fn a_clients_fourth_report_of_an_hour_is_refused_and_stores_nothing_while_
         other.header(header::LOCATION),
         "/problemas/4-falta-alumbrado-en-el-parque?aviso=reporte"
     );
-    assert_eq!(report_count(&pool).await, 4);
+    assert_eq!(count(&pool, "reports").await, 4);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -530,7 +523,7 @@ async fn a_report_from_a_client_is_stored_once_its_hourly_window_has_rolled_over
         response.header(header::LOCATION),
         "/problemas/4-falta-alumbrado-en-el-parque?aviso=reporte"
     );
-    assert_eq!(report_count(&pool).await, 4);
+    assert_eq!(count(&pool, "reports").await, 4);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -557,7 +550,7 @@ async fn a_clients_eleventh_report_of_a_day_is_refused_and_stores_nothing_while_
     let refused = Post::form(SPAM).of_number("11").send(&pool).await;
 
     assert_sent_to(&refused, &format!("{}?error=limite", form_of(11)));
-    assert_eq!(report_count(&pool).await, 10);
+    assert_eq!(count(&pool, "reports").await, 10);
 
     let other = Post::form(SPAM)
         .of_number("11")
@@ -566,7 +559,7 @@ async fn a_clients_eleventh_report_of_a_day_is_refused_and_stores_nothing_while_
         .await;
 
     assert!(other.header(header::LOCATION).ends_with("?aviso=reporte"));
-    assert_eq!(report_count(&pool).await, 11);
+    assert_eq!(count(&pool, "reports").await, 11);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -590,7 +583,7 @@ async fn a_report_from_a_client_is_stored_once_its_daily_window_has_rolled_over(
             .header(header::LOCATION)
             .ends_with("?aviso=reporte")
     );
-    assert_eq!(report_count(&pool).await, 11);
+    assert_eq!(count(&pool, "reports").await, 11);
 }
 
 /// The warning that heads the email of the **Report** that fills a site-wide cap.
@@ -623,7 +616,7 @@ async fn at_the_sites_hourly_cap_reports_are_stored_the_one_that_fills_it_warns_
     for response in [&twenty_ninth, &thirtieth, &thirty_first] {
         assert_received(response);
     }
-    assert_eq!(report_count(&pool).await, 31);
+    assert_eq!(count(&pool, "reports").await, 31);
     let bodies: Vec<String> = site
         .emails
         .sent_to_operator()
@@ -682,7 +675,7 @@ async fn at_the_sites_daily_cap_the_report_that_fills_it_warns_and_emails_resume
         .send_to(&site)
         .await;
 
-    assert_eq!(report_count(&pool).await, 102);
+    assert_eq!(count(&pool, "reports").await, 102);
     let bodies: Vec<String> = site
         .emails
         .sent_to_operator()
@@ -847,5 +840,5 @@ async fn after_the_cleanup_a_report_within_24_hours_of_the_clients_last_is_still
     let response = Post::form(SPAM).send(&pool).await;
 
     assert_received(&response);
-    assert_eq!(report_count(&pool).await, 1);
+    assert_eq!(count(&pool, "reports").await, 1);
 }

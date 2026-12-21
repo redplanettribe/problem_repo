@@ -15,9 +15,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, assert_sent_to, edit_problem_as, hide_the_first, let_problems_age, let_records_age,
-    logged_in_member, post_problem_as, remove_problem_as, with_tag_no_problem_carries,
-    with_tags_created,
+    LoggedIn, assert_sent_to, count, edit_problem_as, hide_the_first, let_problems_age,
+    let_records_age, logged_in_member, post_problem_as, remove_problem_as,
+    with_tag_no_problem_carries, with_tags_created,
 };
 
 /// A Problem's text and Category, which every form here adds its Tags to.
@@ -41,14 +41,6 @@ fn new_tags(prefix: &str, count: usize) -> String {
         .map(|n| format!("{prefix}{n}"))
         .collect::<Vec<_>>()
         .join("%2C+")
-}
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// How many rows of the log of **Tags** created name `member`.

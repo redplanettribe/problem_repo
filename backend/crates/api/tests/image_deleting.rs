@@ -22,7 +22,7 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block, count,
     end_first_day_of, found_problem, hide_the_first, image_form, leave_problems_never_edited,
     leave_problems_posted_by_nobody, logged_in_member, picture, press, problem_edited_at, read,
     remove_problem_as, stored_keys, with_problem, with_problem_by_nobody, with_uploads,
@@ -115,14 +115,6 @@ async fn addresses_answer(site: &Site, key: &str, cookie: Option<&str>) -> [Stat
             .status;
     }
     answers
-}
-
-/// How many uploads the log holds.
-async fn uploads_logged(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM picture_uploads")
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// When the **Problem** numbered 1 was last edited, as text, or `None`.
@@ -305,7 +297,7 @@ async fn a_deleted_image_still_counts_toward_the_members_day(pool: PgPool) {
 
     delete(&site, &tenth, Some(&ana.cookie)).await;
 
-    assert_eq!(uploads_logged(&pool).await, 10);
+    assert_eq!(count(&pool, "picture_uploads").await, 10);
     let eleventh = send_add(&site, &ana).await;
     assert_eq!(eleventh.status, StatusCode::SEE_OTHER);
     assert!(

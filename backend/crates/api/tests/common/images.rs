@@ -19,7 +19,8 @@ use time::{Duration, OffsetDateTime};
 use super::block_list_key;
 use super::problems::caps_refusing_nothing;
 use super::{
-    BOUNDARY, LoggedIn, NODE_PEER, OnTheSite, Site, TestResponse, from_the_site, multipart_type,
+    BOUNDARY, LoggedIn, NODE_PEER, OnTheSite, Site, TestResponse, count, from_the_site,
+    multipart_type,
 };
 
 /// A browser on the site sending a form that holds a picture to `uri`, with `body` as
@@ -238,6 +239,23 @@ pub async fn stored_keys(site: &Site) -> Vec<String> {
         .collect();
     keys.sort();
     keys
+}
+
+/// The bytes `site`'s store holds under `key`, or `None` when it holds no such object.
+pub async fn stored(site: &Site, key: &str) -> Option<Vec<u8>> {
+    StoreAdapter::Memory(site.images.clone())
+        .get(key)
+        .await
+        .unwrap()
+}
+
+/// How many **Images**, of **Posts** of either kind, and how many logged uploads, of **Avatars**
+/// too, the database holds.
+pub async fn images_and_uploads(pool: &PgPool) -> (i64, i64) {
+    (
+        count(pool, "problem_images").await,
+        count(pool, "picture_uploads").await,
+    )
 }
 
 /// The body a browser sends for the form that adds an **Image**: `description`, then `file`
