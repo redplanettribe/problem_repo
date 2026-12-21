@@ -8,66 +8,44 @@
 mod common;
 
 use api::{
-    ProblemToHide, ProblemToRemove, SolutionToHide, SolutionToRemove, hide_problem_by_number,
-    hide_solution_by_number, problem_number_given, remove_problem_by_number,
-    remove_solution_by_number, solution_number_given, unhide_problem_by_number,
-    unhide_solution_by_number,
+    SolutionToRemove, remove_solution_by_number, solution_number_given, unhide_solution_by_number,
 };
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
+use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+use uuid::uuid;
 
-use common::{TestResponse, empty_store, logged_in_member, send};
+use common::{
+    NewProblem, NewSolution, SolutionRow, TestResponse, hide_problem, hide_solution,
+    insert_solution_row, logged_in_member, read, reassign_problem_to, reassign_solution_to,
+    remove_problem, said_by_nobody, unhide_problem, with_problem_by_nobody,
+    with_problem_under_no_category, with_solution_by_nobody,
+};
 
-/// Stores a Problem titled `title`, posted by nobody and filed under `categories`. Problems are
-/// numbered in the order stored, from 1.
+/// Stores a Problem titled `title`, posted by nobody and filed under `categories`, or under
+/// none as from before Categories existed when there are none. Problems are numbered in the
+/// order stored, from 1.
 async fn store_problem(pool: &PgPool, title: &str, categories: &[&str]) {
-    sqlx::query("INSERT INTO problems (title, description) VALUES ($1, 'Lo cuenta un vecino.')")
-        .bind(title)
-        .execute(pool)
-        .await
-        .unwrap();
-    for slug in categories {
-        sqlx::query(
-            "INSERT INTO problem_categories (problem_id, category_slug)
-             SELECT id, $2 FROM problems WHERE title = $1",
-        )
-        .bind(title)
-        .bind(slug)
-        .execute(pool)
-        .await
-        .unwrap();
+    let problem = NewProblem::titled(title).under(categories);
+    if categories.is_empty() {
+        with_problem_under_no_category(pool, None, problem).await;
+    } else {
+        with_problem_by_nobody(pool, problem).await;
     }
 }
 
 /// Stores a Solution named `name`, posted `day` days into 2026 by nobody, in a **Repository** of
 /// its own, that addresses the Problems numbered `problems`. Solutions are numbered in the order
 /// stored, from 1.
-async fn store_solution(pool: &PgPool, name: &str, day: i32, problems: &[i64]) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, created_at,
-                                updated_at)
-         VALUES ('github.com', (SELECT count(*) + 1 FROM solutions),
-                 'minka-ec/r' || (SELECT count(*) + 1 FROM solutions), $1, 'Así.',
-                 timestamptz '2026-01-01 00:00:00Z' + $2 * interval '1 day',
-                 timestamptz '2026-01-01 00:00:00Z' + $2 * interval '1 day')",
-    )
-    .bind(name)
-    .bind(day)
-    .execute(pool)
-    .await
-    .unwrap();
-    for problem in problems {
-        sqlx::query(
-            "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-             SELECT solutions.id, problems.id, now()
-             FROM solutions, problems WHERE solutions.name = $1 AND problems.number = $2",
-        )
-        .bind(name)
-        .bind(problem)
-        .execute(pool)
-        .await
-        .unwrap();
+async fn store_solution(pool: &PgPool, name: &str, day: i64, problems: &[i64]) {
+    let solution =
+        NewSolution::named(name).posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(day));
+    let number = with_solution_by_nobody(pool, solution).await;
+    for &problem in problems {
+        said_by_nobody(pool, number, problem, OffsetDateTime::now_utc()).await;
     }
 }
 
@@ -88,13 +66,7 @@ async fn store_a_catalogue(pool: &PgPool) {
 
 /// The list with `query`, read by whoever `cookie` logs in, or by nobody.
 async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
-    send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/solutions?{query}"),
-        cookie,
-    )
-    .await
+    read(pool, &format!("/api/v1/solutions?{query}"), cookie).await
 }
 
 async fn list(pool: &PgPool, query: &str) -> TestResponse {
@@ -113,21 +85,9 @@ fn names(response: &TestResponse) -> Vec<&str> {
 
 /// The slugs the sitemap read lists for the Solutions' lists.
 async fn categories_in_the_sitemap(pool: &PgPool) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/solutions/sitemap", None).await;
+    let response = read(pool, "/api/v1/solutions/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["categories"].clone()
-}
-
-/// What `backend problem hide --number <number> --reason spam` runs.
-async fn hide_problem(pool: &PgPool, number: &str) {
-    let problem = ProblemToHide::read(number, "spam", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-/// What `backend solution hide --number <number> --reason spam` runs.
-async fn hide_solution(pool: &PgPool, number: &str) {
-    let solution = SolutionToHide::read(number, "spam", None).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -168,17 +128,18 @@ async fn each_solution_listed_is_the_card_of_a_public_page_without_whether_it_is
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, licence, name, description,
-                                where_to_use, posted_by, created_at, updated_at)
-         VALUES ('gitlab.com', 7, 'minka-ec/buses', 'AGPL-3.0-only', 'Buses en vivo',
-                 E'Dónde viene\nel bus.', 'https://buses.example', $1,
-                 '2026-12-02 08:30:00-05', '2026-12-03 09:00:00-05')",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let buses = NewSolution::named("Buses en vivo")
+        .described("Dónde viene\nel bus.")
+        .in_repository(RepositoryHost::GitLab, 7, "minka-ec/buses")
+        .licensed("AGPL-3.0-only")
+        .used_at("https://buses.example")
+        .posted_at(datetime!(2026-12-02 08:30 -5));
+    let row = SolutionRow {
+        posted_by: Some(&ana),
+        updated_at: Some(datetime!(2026-12-03 09:00 -5)),
+        ..SolutionRow::of(buses)
+    };
+    insert_solution_row(&pool, &row).await;
 
     let response = list(&pool, "").await;
 
@@ -231,22 +192,14 @@ async fn the_list_is_paged_as_the_list_of_problems_is(pool: PgPool) {
 async fn two_solutions_posted_at_the_same_instant_are_ordered_by_id_on_every_page(pool: PgPool) {
     // The one stored first has the lesser id, so the order of storing cannot pass for the
     // order by id, greatest first.
-    for (id, name, repository) in [
-        ("00000000-0000-7000-8000-000000000001", "Otra", 1_i64),
-        ("ffffffff-ffff-7fff-bfff-ffffffffffff", "Una", 2),
+    for (id, name) in [
+        (uuid!("00000000-0000-7000-8000-000000000001"), "Otra"),
+        (uuid!("ffffffff-ffff-7fff-bfff-ffffffffffff"), "Una"),
     ] {
-        sqlx::query(
-            "INSERT INTO solutions (id, host, host_repository_id, path, name, description,
-                                    created_at, updated_at)
-             VALUES ($1::uuid, 'github.com', $3, 'minka-ec/r' || $3, $2, 'Así.',
-                     '2026-01-02Z', '2026-01-02Z')",
-        )
-        .bind(id)
-        .bind(name)
-        .bind(repository)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let solution = NewSolution::named(name)
+            .with_id(id)
+            .posted_at(datetime!(2026-01-02 00:00 UTC));
+        with_solution_by_nobody(&pool, solution).await;
     }
 
     let whole = list(&pool, "").await;
@@ -372,13 +325,9 @@ async fn a_hidden_solution_is_in_no_list_for_its_poster_either_until_it_is_shown
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     store_a_catalogue(&pool).await;
-    sqlx::query("UPDATE solutions SET posted_by = $1 WHERE number = 3")
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_solution_to(&pool, 3, &ana).await;
 
-    hide_solution(&pool, "3").await;
+    hide_solution(&pool, 3, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         let whole = list_as(&pool, "", cookie).await;
@@ -426,18 +375,10 @@ async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_li
     store_a_catalogue(&pool).await;
     // Ana posted both the Problem and its Solution: she sees her Hidden Problem elsewhere, and
     // the list is narrowed for her as for anyone.
-    sqlx::query("UPDATE problems SET posted_by = $1 WHERE number = 1")
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE solutions SET posted_by = $1 WHERE number = 1")
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_problem_to(&pool, 1, &ana).await;
+    reassign_solution_to(&pool, 1, &ana).await;
 
-    hide_problem(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         let narrowed = list_as(&pool, "category=movilidad", cookie).await;
@@ -453,9 +394,7 @@ async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_li
         assert_eq!(whole.body["total"], 5, "{cookie:?}");
     }
 
-    unhide_problem_by_number(&pool, problem_number_given("1").unwrap())
-        .await
-        .unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     assert_eq!(
         names(&list(&pool, "category=movilidad").await),
@@ -467,19 +406,13 @@ async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_li
 async fn a_solution_whose_only_problem_under_a_category_is_removed_leaves_that_list(pool: PgPool) {
     store_a_catalogue(&pool).await;
 
-    let problem = ProblemToRemove::read("3", "spam").unwrap();
-    remove_problem_by_number(&pool, &empty_store(), &problem)
-        .await
-        .unwrap();
+    remove_problem(&pool, 3, "spam").await.unwrap();
 
     assert_eq!(
         names(&list(&pool, "category=salud").await),
         ["Quito a pie", "Mapa de ciclovías"]
     );
-    let problem = ProblemToRemove::read("2", "spam").unwrap();
-    remove_problem_by_number(&pool, &empty_store(), &problem)
-        .await
-        .unwrap();
+    remove_problem(&pool, 2, "spam").await.unwrap();
     assert_eq!(names(&list(&pool, "category=salud").await), [] as [&str; 0]);
     assert_eq!(list(&pool, "").await.body["total"], 5);
 }
@@ -524,10 +457,10 @@ async fn a_category_whose_only_solutions_or_problems_are_hidden_is_not_in_the_si
     store_solution(&pool, "Buses en vivo", 1, &[1]).await;
     store_solution(&pool, "Turnos", 2, &[2]).await;
 
-    hide_solution(&pool, "1").await;
+    hide_solution(&pool, 1, "spam", None).await;
     assert_eq!(categories_in_the_sitemap(&pool).await, json!(["salud"]));
 
-    hide_problem(&pool, "2").await;
+    hide_problem(&pool, 2, "spam", None).await;
     assert_eq!(categories_in_the_sitemap(&pool).await, json!([]));
     // What the sitemap leaves out is the list that is empty.
     for category in ["movilidad", "salud"] {
@@ -538,9 +471,7 @@ async fn a_category_whose_only_solutions_or_problems_are_hidden_is_not_in_the_si
     unhide_solution_by_number(&pool, solution_number_given("1").unwrap())
         .await
         .unwrap();
-    unhide_problem_by_number(&pool, problem_number_given("2").unwrap())
-        .await
-        .unwrap();
+    unhide_problem(&pool, 2).await.unwrap();
     assert_eq!(
         categories_in_the_sitemap(&pool).await,
         json!(["movilidad", "salud"])

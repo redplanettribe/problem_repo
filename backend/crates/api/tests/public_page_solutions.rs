@@ -8,56 +8,40 @@
 
 mod common;
 
-use api::{
-    SolutionToHide, hide_solution_by_number, solution_number_given, unhide_solution_by_number,
-};
+use api::{solution_number_given, unhide_solution_by_number};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
-use common::{LoggedIn, TestResponse, hide_the_first, logged_in_member, send};
+use common::{
+    LoggedIn, NewProblem, NewSolution, hide_solution, hide_the_first, leave_by_command,
+    logged_in_member, read_as, send, with_problem, with_problems,
+    with_solution_addressing_no_problem,
+};
+
+/// The **Problem** each poster posts, long ago.
+fn sin_luz() -> NewProblem {
+    NewProblem::titled("Sin luz")
+        .described("Así.")
+        .posted_ago(Duration::days(9))
+}
 
 /// `poster` posts the next **Problem**, long ago.
 async fn posts_a_problem(pool: &PgPool, poster: &LoggedIn) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at)
-         VALUES ('Sin luz', 'Así.', $1, now() - interval '9 days')",
-    )
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    with_problem(pool, poster, sin_luz()).await;
 }
 
-/// `poster` posts the next **Solution**, named `name`, with no licence.
+/// `poster` posts the next **Solution**, named `name`, with no licence. It addresses no
+/// **Problem**, so the counts of Problems are the test's own.
 async fn posts(pool: &PgPool, poster: &LoggedIn, name: &str) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', n, 'otra/' || n, $1, 'Así.', $2, now(), now()
-         FROM (SELECT count(*) + 1 AS n FROM solutions)",
-    )
-    .bind(name)
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// What `backend solution hide --number <number> --reason spam` runs.
-async fn hide(pool: &PgPool, number: &str) {
-    let solution = SolutionToHide::read(number, "spam", None).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
-}
-
-async fn read(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
-    let cookie = reader.map(|reader| reader.cookie.as_str());
-    send(pool, Method::GET, uri, cookie).await
+    let solution = NewSolution::named(name).described("Así.");
+    with_solution_addressing_no_problem(pool, poster, solution).await;
 }
 
 /// The read at `path`, after `/api/v1/members/`, as `reader` asks it, which must be found.
 async fn page_at(pool: &PgPool, path: &str, reader: Option<&LoggedIn>) -> Value {
-    let response = read(pool, &format!("/api/v1/members/{path}"), reader).await;
+    let response = read_as(pool, &format!("/api/v1/members/{path}"), reader).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.body);
     response.body
 }
@@ -85,7 +69,7 @@ async fn assert_listed_and_counted(pool: &PgPool, reader: Option<&LoggedIn>, exp
 
 /// How many **Solutions** the **Member's** own read says they posted.
 async fn own_count(pool: &PgPool, member: &LoggedIn) -> Value {
-    let me = read(pool, "/api/v1/me", Some(member)).await;
+    let me = read_as(pool, "/api/v1/me", Some(member)).await;
     assert_eq!(me.status, StatusCode::OK, "{}", me.body);
     me.body["solutionCount"].clone()
 }
@@ -96,11 +80,11 @@ async fn a_members_solutions_come_newest_first_with_what_a_card_shows(pool: PgPo
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Mapa de la basura").await;
     posts(&pool, &jose, "Cortes de agua").await;
-    posts(&pool, &ana, "Buses").await;
-    sqlx::query("UPDATE solutions SET licence = 'MIT' WHERE number = 3")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let buses = NewSolution::named("Buses")
+        .described("Así.")
+        .at_path("otra/3")
+        .licensed("MIT");
+    with_solution_addressing_no_problem(&pool, &ana, buses).await;
 
     let page = page_at(&pool, "ana/solutions", None).await;
 
@@ -159,7 +143,7 @@ async fn a_hidden_solution_is_listed_marked_and_counted_to_its_poster_alone(pool
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Mapa").await;
     posts(&pool, &ana, "Buses").await;
-    hide(&pool, "1").await;
+    hide_solution(&pool, 1, "spam", None).await;
 
     assert_listed_and_counted(&pool, Some(&ana), &["Buses", "Mapa"]).await;
     assert_eq!(own_count(&pool, &ana).await, 2);
@@ -191,7 +175,7 @@ async fn the_poster_is_told_one_is_hidden_on_every_page_and_nobody_else_is(pool:
     hide_the_first(&pool).await;
 
     let before = page_at(&pool, "ana/solutions", Some(&ana)).await;
-    hide(&pool, "1").await;
+    hide_solution(&pool, 1, "spam", None).await;
 
     assert_eq!(before["anyHidden"], false);
     for path in ["ana/solutions?perPage=1", "ana/solutions?perPage=1&page=2"] {
@@ -226,8 +210,8 @@ async fn a_removed_solution_is_in_nobodys_list_and_no_count(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_list_counts_the_members_problems_as_their_own_list_does(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    posts_a_problem(&pool, &ana).await;
-    posts_a_problem(&pool, &ana).await;
+    // Two of them: a Member cannot post the same Problem twice.
+    with_problems(&pool, &ana, 2, &sin_luz()).await;
     hide_the_first(&pool).await;
 
     for (reader, count) in [(None, 1), (Some(&ana), 2)] {
@@ -287,14 +271,7 @@ async fn what_the_list_of_problems_refuses_this_one_refuses_alike(pool: PgPool) 
     logged_in_member(&pool, "Ana").await;
     let carla = logged_in_member(&pool, "Carla").await;
     posts(&pool, &carla, "Mapa").await;
-    api::leave_by_username(
-        &pool,
-        &common::empty_store(),
-        &common::block_list_key(),
-        "Carla",
-    )
-    .await
-    .unwrap();
+    leave_by_command(&pool, &carla).await;
 
     for (username, query, status) in [
         ("carla", "", StatusCode::NOT_FOUND),
@@ -305,8 +282,8 @@ async fn what_the_list_of_problems_refuses_this_one_refuses_alike(pool: PgPool) 
         ("ana", "?perPage=abc", StatusCode::BAD_REQUEST),
     ] {
         let uri = |list: &str| format!("/api/v1/members/{username}/{list}{query}");
-        let solutions = read(&pool, &uri("solutions"), None).await;
-        let problems = read(&pool, &uri("problems"), None).await;
+        let solutions = read_as(&pool, &uri("solutions"), None).await;
+        let problems = read_as(&pool, &uri("problems"), None).await;
 
         assert_eq!(solutions.status, status, "{username}{query}");
         assert_eq!(solutions.status, problems.status, "{username}{query}");

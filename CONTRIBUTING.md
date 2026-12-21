@@ -215,7 +215,7 @@ It runs every check CI runs, and you can run one part while you work:
 
 | Command | What it checks |
 |---|---|
-| `just check-backend` | Rust formatting, clippy, the tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources, squawk on new migrations |
+| `just check-backend` | No `api` test file writing a table with SQL outside `tests/common/` but the schema tests, Rust formatting, clippy, the tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources, squawk on new migrations |
 | `just check-frontend` | The generated API types, no Route Handlers or Server Functions, ESLint, Prettier, TypeScript, the production build |
 | `just check-workflows` | The GitHub workflows (actionlint, zizmor), the Renovate config, the issue forms and the scripts under `.github/` |
 | `just check-infra` | Every Terraform root: `fmt`, `validate` and `terraform test` against mocked providers, no credentials needed; shellcheck and the tests of `infra/`'s scripts |

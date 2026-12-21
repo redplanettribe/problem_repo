@@ -6,99 +6,50 @@
 
 mod common;
 
-use api::{ProblemToHide, hide_problem_by_number, problem_number_given, unhide_problem_by_number};
-use axum::http::{Method, StatusCode};
-use domain::problems::Tag;
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use uuid::Uuid;
+use time::Duration;
+use time::macros::datetime;
 
-use common::{TestResponse, logged_in_member, post_problem_as, send};
+use common::{
+    LoggedIn, NewProblem, TestResponse, hide_problem, logged_in_member, post_problem_as, read,
+    unhide_problem, with_problem, with_problem_under_no_category, with_vote,
+};
 
-/// Stores a Problem titled `title`, posted `day` days into 2026 by nobody, filed under
-/// `categories` and carrying `tags` as typed, the way posting stores them: a Tag that folds
-/// like one stored is that one. Problems are numbered in the order stored, from 1.
-async fn store_problem(pool: &PgPool, title: &str, day: i32, categories: &[&str], tags: &[&str]) {
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         VALUES ($1, 'Lo cuenta un vecino.',
-                 timestamptz '2026-01-01 00:00:00Z' + $2 * interval '1 day',
-                 timestamptz '2026-01-01 00:00:00Z' + $2 * interval '1 day')
-         RETURNING id",
-    )
-    .bind(title)
-    .bind(day)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    for slug in categories {
-        sqlx::query("INSERT INTO problem_categories (problem_id, category_slug) VALUES ($1, $2)")
-            .bind(id)
-            .bind(slug)
-            .execute(pool)
-            .await
-            .unwrap();
+/// Posts a Problem titled `title` as `poster`, `day` days into 2026, filed under `categories`,
+/// or under none as from before Categories existed when there are none, and carrying `tags` as
+/// typed. Problems are numbered in the order stored, from 1.
+async fn store_problem(
+    pool: &PgPool,
+    poster: &LoggedIn,
+    title: &str,
+    day: i64,
+    categories: &[&str],
+    tags: &[&str],
+) {
+    let problem = NewProblem::titled(title)
+        .posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(day))
+        .under(categories)
+        .tagged(tags);
+    if categories.is_empty() {
+        with_problem_under_no_category(pool, Some(poster), problem).await;
+    } else {
+        with_problem(pool, poster, problem).await;
     }
-    for typed in tags {
-        let tag = Tag::new(typed).unwrap();
-        let tag_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO tags (id, folded, display) VALUES ($1, $2, $3)
-             ON CONFLICT (folded) DO UPDATE SET folded = EXCLUDED.folded
-             RETURNING id",
-        )
-        .bind(Uuid::now_v7())
-        .bind(tag.folded())
-        .bind(tag.display())
-        .fetch_one(pool)
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO problem_tags (problem_id, tag_id) VALUES ($1, $2)")
-            .bind(id)
-            .bind(tag_id)
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-}
-
-/// What `backend problem hide --number <number> --reason spam` runs.
-async fn hide(pool: &PgPool, number: &str) {
-    let problem = ProblemToHide::read(number, "spam", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-/// What `backend problem unhide --number <number>` runs.
-async fn unhide(pool: &PgPool, number: &str) {
-    unhide_problem_by_number(pool, problem_number_given(number).unwrap())
-        .await
-        .unwrap();
 }
 
 /// A **Vote** from a new Member on the Problem numbered `number`, `count` times over.
 async fn vote_for(pool: &PgPool, number: i64, count: usize) {
     for voter in 0..count {
         let member = logged_in_member(pool, &format!("votante{number}x{voter}")).await;
-        sqlx::query(
-            "INSERT INTO votes (problem_id, member_id, cast_at)
-             SELECT id, $2, now() FROM problems WHERE number = $1",
-        )
-        .bind(number)
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+        with_vote(pool, &member, number).await;
     }
 }
 
 /// The list with `query`, read by whoever `cookie` logs in, or by nobody.
 async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
-    send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/problems?{query}"),
-        cookie,
-    )
-    .await
+    read(pool, &format!("/api/v1/problems?{query}"), cookie).await
 }
 
 async fn list(pool: &PgPool, query: &str) -> TestResponse {
@@ -115,10 +66,13 @@ fn titles(body: &Value) -> Vec<&str> {
 }
 
 /// Three Problems under `movilidad`, one of them under `salud` too, one under `salud` alone and
-/// one under none, as from before Categories existed: oldest first, numbered 1 to 5.
-async fn store_a_catalogue(pool: &PgPool) {
+/// one under none, as from before Categories existed: oldest first, numbered 1 to 5, posted
+/// by Vecina, who is answered.
+async fn store_a_catalogue(pool: &PgPool) -> LoggedIn {
+    let vecina = logged_in_member(pool, "Vecina").await;
     store_problem(
         pool,
+        &vecina,
         "Buses llenos",
         1,
         &["movilidad"],
@@ -127,6 +81,7 @@ async fn store_a_catalogue(pool: &PgPool) {
     .await;
     store_problem(
         pool,
+        &vecina,
         "Ciclovía rota",
         2,
         &["movilidad", "salud"],
@@ -135,14 +90,24 @@ async fn store_a_catalogue(pool: &PgPool) {
     .await;
     store_problem(
         pool,
+        &vecina,
         "Semáforo apagado",
         3,
         &["movilidad"],
         &["la floresta"],
     )
     .await;
-    store_problem(pool, "Centro de salud cerrado", 4, &["salud"], &["buses"]).await;
-    store_problem(pool, "Bache de antes", 5, &[], &["buses"]).await;
+    store_problem(
+        pool,
+        &vecina,
+        "Centro de salud cerrado",
+        4,
+        &["salud"],
+        &["buses"],
+    )
+    .await;
+    store_problem(pool, &vecina, "Bache de antes", 5, &[], &["buses"]).await;
+    vecina
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -218,9 +183,11 @@ async fn a_narrowed_list_by_votes_puts_the_most_voted_first(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_narrowed_list_is_paged_and_its_total_counts_only_its_problems(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "Vecina").await;
     for day in 1..=5 {
         store_problem(
             &pool,
+            &vecina,
             &format!("Basura {day}"),
             day,
             &["basura"],
@@ -228,7 +195,7 @@ async fn a_narrowed_list_is_paged_and_its_total_counts_only_its_problems(pool: P
         )
         .await;
     }
-    store_problem(&pool, "Otra cosa", 6, &["salud"], &[]).await;
+    store_problem(&pool, &vecina, "Otra cosa", 6, &["salud"], &[]).await;
 
     let first = list(&pool, "category=basura&perPage=2").await;
     let last = list(&pool, "category=basura&tag=esquinas&perPage=2&page=3").await;
@@ -347,7 +314,7 @@ async fn a_tag_only_a_hidden_problem_carries_is_a_404_to_its_poster_too_until_it
     assert_eq!(posted.status, StatusCode::SEE_OTHER);
     let as_ana = Some(ana.cookie.as_str());
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     assert_eq!(
         list(&pool, "tag=perros-bravos").await.status,
@@ -365,7 +332,7 @@ async fn a_tag_only_a_hidden_problem_carries_is_a_404_to_its_poster_too_until_it
     assert_eq!(category.status, StatusCode::OK);
     assert_eq!(category.body["total"], 0);
 
-    unhide(&pool, "1").await;
+    unhide_problem(&pool, 1).await.unwrap();
 
     let response = list_as(&pool, "tag=perros+bravos", as_ana).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -379,7 +346,7 @@ async fn a_hidden_problem_is_in_no_narrowed_list_though_its_tag_is_carried_by_an
 ) {
     store_a_catalogue(&pool).await;
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     let by_tag = list(&pool, "tag=buses").await;
     let by_category = list(&pool, "category=movilidad").await;
@@ -392,16 +359,17 @@ async fn a_hidden_problem_is_in_no_narrowed_list_though_its_tag_is_carried_by_an
 }
 
 async fn popular(pool: &PgPool) -> Vec<String> {
-    let response = send(pool, Method::GET, "/api/v1/problems/tags/popular", None).await;
+    let response = read(pool, "/api/v1/problems/tags/popular", None).await;
     assert_eq!(response.status, StatusCode::OK);
     serde_json::from_value(response.body).unwrap()
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_popular_tags_come_most_used_first_ties_by_folded_name(pool: PgPool) {
-    store_a_catalogue(&pool).await;
+    let vecina = store_a_catalogue(&pool).await;
     store_problem(
         &pool,
+        &vecina,
         "Árboles secos",
         6,
         &["medio-ambiente"],
@@ -417,12 +385,21 @@ async fn the_popular_tags_come_most_used_first_ties_by_folded_name(pool: PgPool)
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_popular_tags_are_twenty_at_most(pool: PgPool) {
+    let vecina = logged_in_member(&pool, "Vecina").await;
     let tags: Vec<String> = (10..35).map(|n| format!("barrio {n}")).collect();
     let tags: Vec<&str> = tags.iter().map(String::as_str).collect();
     for (day, chunk) in (1..).zip(tags.chunks(5)) {
-        store_problem(&pool, &format!("Problema {day}"), day, &["otro"], chunk).await;
+        store_problem(
+            &pool,
+            &vecina,
+            &format!("Problema {day}"),
+            day,
+            &["otro"],
+            chunk,
+        )
+        .await;
     }
-    store_problem(&pool, "Otro más", 9, &["otro"], &["barrio 34"]).await;
+    store_problem(&pool, &vecina, "Otro más", 9, &["otro"], &["barrio 34"]).await;
 
     let popular = popular(&pool).await;
 
@@ -433,30 +410,40 @@ async fn the_popular_tags_are_twenty_at_most(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn hiding_a_problem_lowers_its_tags_counts_and_unhiding_restores_them(pool: PgPool) {
-    store_problem(&pool, "Uno", 1, &["otro"], &["agua", "luz", "propia"]).await;
-    store_problem(&pool, "Dos", 2, &["otro"], &["agua", "luz"]).await;
-    store_problem(&pool, "Tres", 3, &["otro"], &["luz"]).await;
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    store_problem(
+        &pool,
+        &vecina,
+        "Uno",
+        1,
+        &["otro"],
+        &["agua", "luz", "propia"],
+    )
+    .await;
+    store_problem(&pool, &vecina, "Dos", 2, &["otro"], &["agua", "luz"]).await;
+    store_problem(&pool, &vecina, "Tres", 3, &["otro"], &["luz"]).await;
 
     assert_eq!(popular(&pool).await, ["luz", "agua", "propia"]);
 
-    hide(&pool, "3").await;
-    hide(&pool, "1").await;
+    hide_problem(&pool, 3, "spam", None).await;
+    hide_problem(&pool, 1, "spam", None).await;
     assert_eq!(popular(&pool).await, ["agua", "luz"]);
 
-    unhide(&pool, "1").await;
-    unhide(&pool, "3").await;
+    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 3).await.unwrap();
     assert_eq!(popular(&pool).await, ["luz", "agua", "propia"]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn with_no_tags_on_the_site_there_are_no_popular_ones(pool: PgPool) {
-    store_problem(&pool, "Sin etiquetas", 1, &["otro"], &[]).await;
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    store_problem(&pool, &vecina, "Sin etiquetas", 1, &["otro"], &[]).await;
 
     assert_eq!(popular(&pool).await, Vec::<String>::new());
 }
 
 async fn sitemap_categories(pool: &PgPool) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/problems/sitemap", None).await;
+    let response = read(pool, "/api/v1/problems/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["categories"].clone()
 }
@@ -465,16 +452,16 @@ async fn sitemap_categories(pool: &PgPool) -> Value {
 async fn the_sitemap_lists_the_slugs_of_the_categories_holding_a_visible_problem_in_the_lists_order(
     pool: PgPool,
 ) {
-    store_a_catalogue(&pool).await;
-    store_problem(&pool, "Solo oculto", 6, &["educacion"], &[]).await;
-    hide(&pool, "6").await;
+    let vecina = store_a_catalogue(&pool).await;
+    store_problem(&pool, &vecina, "Solo oculto", 6, &["educacion"], &[]).await;
+    hide_problem(&pool, 6, "spam", None).await;
 
     assert_eq!(
         sitemap_categories(&pool).await,
         json!(["movilidad", "salud"])
     );
 
-    unhide(&pool, "6").await;
+    unhide_problem(&pool, 6).await.unwrap();
     assert_eq!(
         sitemap_categories(&pool).await,
         json!(["movilidad", "salud", "educacion"])

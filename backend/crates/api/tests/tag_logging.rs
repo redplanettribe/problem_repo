@@ -1,29 +1,22 @@
 //! What posting a **Problem** with **Categories** and **Tags** leaves in the logs, through the
 //! router and the same subscriber the `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member, post_problem_as};
+use common::{capture_logs, logged_in_member, post_problem_as};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_post_is_logged_with_no_tag_and_no_category_it_carried(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing a post logs at any level holds them.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let posted = post_problem_as(
         &pool,

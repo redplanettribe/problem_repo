@@ -10,4 +10,5 @@ mod operator;
 
 pub use cleanup::clean_up;
 pub use http::{routes, solution_routes};
+pub use infrastructure::PgReportRepository;
 pub use operator::{ListReportsError, list_reports, report_list_since};

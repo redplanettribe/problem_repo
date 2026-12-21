@@ -9,16 +9,19 @@
 
 mod common;
 
-use api::{SolutionToHide, hide_solution_by_number};
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
+use time::Duration;
+use time::macros::datetime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+    LoggedIn, NODE_PEER, NewProblem, NewReport, NewSolution, Site, TestResponse, assert_sent_to,
+    from_the_site, hide_solution, let_reports_age, logged_in_member, press_from,
+    press_from_another_site, reports_for_reason_received_at, with_problems, with_reports,
+    with_solutions,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The visitor's address, as Cloudflare names it to Node, and somebody else's.
 const VISITOR: &str = "203.0.113.7";
@@ -34,51 +37,27 @@ const SPAM: &str = "reason=spam&text=Es+publicidad+de+una+tienda.&reply_address=
 /// José, who posted three **Problems** and three **Solutions**, each kind numbered from 1.
 async fn joses_posts(pool: &PgPool) -> LoggedIn {
     let jose = logged_in_member(pool, "José").await;
-    for statement in [
-        "INSERT INTO problems (title, description, posted_by)
-         SELECT 'Falta alumbrado en el parque', '', $1 FROM generate_series(1, 3)",
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', i, 'minka-ec/mapa-' || i, 'Mapa de la basura', '', $1, now(), now()
-         FROM generate_series(1, 3) AS i",
-    ] {
-        sqlx::query(statement)
-            .bind(jose.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
-    }
+    with_problems(
+        pool,
+        &jose,
+        3,
+        &NewProblem::titled("Falta alumbrado en el parque"),
+    )
+    .await;
+    with_solutions(pool, &jose, 3, &NewSolution::named("Mapa de la basura"), 1).await;
     jose
-}
-
-/// A browser at `client`, logged in as `member` or not, posts the form `body` to `uri`.
-async fn post(
-    site: &Site,
-    uri: &str,
-    body: &str,
-    client: &str,
-    member: Option<&LoggedIn>,
-) -> TestResponse {
-    let mut request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, FORM)
-        .header("cf-connecting-ip", client);
-    if let Some(member) = member {
-        request = request.header(header::COOKIE, &member.cookie);
-    }
-    let request = request.body(Body::from(body.to_owned())).unwrap();
-    site.send_from(NODE_PEER, request).await
 }
 
 /// A logged-out [`VISITOR`] reports the **Solution** numbered `number` with the form `body`.
 async fn report_solution(site: &Site, number: &str, body: &str) -> TestResponse {
     let uri = format!("/api/v1/solutions/{number}/reports");
-    post(site, &uri, body, VISITOR, None).await
+    press_from(site, VISITOR, &uri, body, None).await
 }
 
 /// A logged-out [`VISITOR`] reports the **Problem** numbered `number` with the form `body`.
 async fn report_problem(site: &Site, number: &str, body: &str) -> TestResponse {
     let uri = format!("/api/v1/problems/{number}/reports");
-    post(site, &uri, body, VISITOR, None).await
+    press_from(site, VISITOR, &uri, body, None).await
 }
 
 fn assert_received(response: &TestResponse) {
@@ -101,15 +80,6 @@ async fn listed(pool: &PgPool) -> Vec<String> {
         .collect()
 }
 
-/// Moves every stored **Report** `interval` back in time, as if it had been received earlier.
-async fn received_earlier(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE reports SET received_at = received_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 // Sending one.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -122,7 +92,7 @@ async fn a_logged_out_person_and_a_member_each_report_a_solution_and_are_thanked
 
     let nobodys = report_solution(&site, "1", SPAM).await;
     let uri = "/api/v1/solutions/1/reports";
-    let anas = post(&site, uri, "reason=other", ANOTHER, Some(&ana)).await;
+    let anas = press_from(&site, ANOTHER, uri, "reason=other", Some(&ana.cookie)).await;
 
     assert_received(&nobodys);
     assert_received(&anas);
@@ -192,13 +162,19 @@ async fn a_hidden_or_unknown_solution_is_answered_with_its_numbers_address_even_
     pool: PgPool,
 ) {
     let jose = joses_posts(&pool).await;
-    let hide = SolutionToHide::read("1", "spam", None).unwrap();
-    hide_solution_by_number(&pool, &hide).await.unwrap();
+    hide_solution(&pool, 1, "spam", None).await;
     let site = Site::new(&pool);
 
     for (number, reporter) in [("1", None), ("1", Some(&jose)), ("99", None)] {
         let uri = format!("/api/v1/solutions/{number}/reports");
-        let response = post(&site, &uri, SPAM, VISITOR, reporter).await;
+        let response = press_from(
+            &site,
+            VISITOR,
+            &uri,
+            SPAM,
+            reporter.map(|member| member.cookie.as_str()),
+        )
+        .await;
 
         assert_sent_to(&response, &format!("/soluciones/{number}"));
     }
@@ -217,13 +193,6 @@ async fn what_cannot_be_a_number_is_not_found_and_what_is_no_form_or_another_sit
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from("{}"))
         .unwrap();
-    let cross_site = Request::builder()
-        .method(Method::POST)
-        .uri(uri)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .body(Body::from(SPAM))
-        .unwrap();
 
     for number in ["01", "uno", "-1"] {
         let response = report_solution(&site, number, SPAM).await;
@@ -231,7 +200,7 @@ async fn what_cannot_be_a_number_is_not_found_and_what_is_no_form_or_another_sit
         assert_eq!(response.body["detail"], "no Solution has this number");
     }
     let not_a_form = site.send_from(NODE_PEER, not_a_form).await;
-    let cross_site = site.send_from(NODE_PEER, cross_site).await;
+    let cross_site = press_from_another_site(&site, uri, SPAM, None).await;
 
     assert_eq!(not_a_form.status, StatusCode::BAD_REQUEST);
     assert_eq!(cross_site.status, StatusCode::FORBIDDEN);
@@ -255,7 +224,7 @@ async fn a_second_one_within_24_hours_is_not_stored_twice_and_the_same_numbers_p
     assert_received(&second);
     assert_eq!(listed(&pool).await, ["Problem 1", "Solution 1"]);
 
-    received_earlier(&pool, "24 hours").await;
+    let_reports_age(&pool, Duration::hours(24)).await;
     assert_received(&report_solution(&site, "1", SPAM).await);
     assert_eq!(listed(&pool).await.len(), 3);
 }
@@ -285,20 +254,15 @@ async fn a_clients_reports_about_both_kinds_count_toward_one_cap(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn reports_about_both_kinds_fill_the_sites_one_cap(pool: PgPool) {
     joses_posts(&pool).await;
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, client, received_at)
-         SELECT (SELECT id FROM problems WHERE number = 1), 'spam', '', '192.0.2.' || i,
-                now() - interval '1 minute'
-         FROM generate_series(1, 29) AS i",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let from_others = NewReport::for_reason("spam")
+        .sent_from("192.0.2.{n}")
+        .received_ago(Duration::MINUTE);
+    with_reports(&pool, PostNumber::problem(1), 29, &from_others).await;
     let site = Site::new(&pool);
 
     let thirtieth = report_solution(&site, "1", SPAM).await;
     let uri = "/api/v1/solutions/1/reports";
-    let thirty_first = post(&site, uri, SPAM, ANOTHER, None).await;
+    let thirty_first = press_from(&site, ANOTHER, uri, SPAM, None).await;
 
     assert_received(&thirtieth);
     assert_received(&thirty_first);
@@ -322,18 +286,12 @@ async fn report_list_says_which_kind_each_is_about_and_its_address_a_hidden_solu
     let site = Site::new(&pool);
     report_problem(&site, "1", "reason=other").await;
     report_solution(&site, "1", SPAM).await;
-    let hide = SolutionToHide::read("1", "spam", None).unwrap();
-    hide_solution_by_number(&pool, &hide).await.unwrap();
+    hide_solution(&pool, 1, "spam", None).await;
     for (reason, at) in [
-        ("other", "2026-12-01T10:00:00Z"),
-        ("spam", "2026-12-02T11:30:05Z"),
+        ("other", datetime!(2026-12-01 10:00:00 UTC)),
+        ("spam", datetime!(2026-12-02 11:30:05 UTC)),
     ] {
-        sqlx::query("UPDATE reports SET received_at = $1::timestamptz WHERE reason = $2")
-            .bind(at)
-            .bind(reason)
-            .execute(&pool)
-            .await
-            .unwrap();
+        reports_for_reason_received_at(&pool, reason, at).await;
     }
 
     let list = report_list(&pool).await;
@@ -364,17 +322,17 @@ async fn removing_a_post_of_either_kind_takes_its_own_reports_off_the_list_alone
     report_solution(&site, "1", SPAM).await;
     report_solution(&site, "2", SPAM).await;
 
-    post(
+    press_from(
         &site,
+        VISITOR,
         "/api/v1/solutions/1/remove",
         "",
-        VISITOR,
-        Some(&jose),
+        Some(&jose.cookie),
     )
     .await;
     assert_eq!(listed(&pool).await, ["Problem 1", "Solution 2"]);
 
     let uri = "/api/v1/problems/1/remove";
-    post(&site, uri, "", VISITOR, Some(&jose)).await;
+    press_from(&site, VISITOR, uri, "", Some(&jose.cookie)).await;
     assert_eq!(listed(&pool).await, ["Solution 2"]);
 }

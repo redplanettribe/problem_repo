@@ -5,30 +5,32 @@
 //! addresses a **Problem**. Hiding one is in `hiding_solutions.rs`.
 //!
 //! The tables are read only for what shows nowhere else: the record of a removal, and the order
-//! in which a removal and a leave lock their rows. The restore copies the rows of the tables a
-//! removal touches, and the number sequence, as `removals_after_a_restore.rs` does.
+//! in which a removal and a leave lock their rows. A backup is taken and restored whole, by
+//! `common/backup.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
 use api::{
-    AddressingToStop, MemoryStore, ProblemToRemove, ReapplyRemovalsError,
-    ReapplySolutionRemovalsError, RemovalsReapplied, SolutionCommandError, SolutionToHide,
-    SolutionToRemove, StoreAdapter, UnreadableSolutionCommand, hide_solution_by_number,
-    list_removals, list_solution_removals, problem_removals_since, reapply_removals,
-    reapply_solution_removals, remove_problem_by_number, remove_solution_by_number,
-    solution_removals_since, stop_addressing,
+    AddressingToStop, ReapplyRemovalsError, ReapplySolutionRemovalsError, RemovalsReapplied,
+    SolutionCommandError, SolutionToRemove, UnreadableSolutionCommand, list_removals,
+    list_solution_removals, problem_removals_since, reapply_removals, reapply_solution_removals,
+    remove_solution_by_number, solution_removals_since, stop_addressing, unhide_solution_by_number,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NODE_PEER, Site, assert_sent_to, from_the_site, logged_in_member, said, send,
-    until_a_statement_waits,
+    LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, date_solutions,
+    hide_solution, hide_the_first, leave_by_the_form, logged_in_member, read, record_removed_at,
+    remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unlocked,
+    until_a_statement_waits, with_problem, with_problem_by_nobody, with_record, with_report,
+    with_solution,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -46,60 +48,36 @@ async fn three_of_each(pool: &PgPool) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     let jose = logged_in_member(pool, "José").await;
     for title in ["Falta alumbrado", "Sin agua", "Calle rota"] {
-        sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Así.', $2)")
-            .bind(title)
-            .bind(ana.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
     for _ in 1..=3 {
-        let number = next_solution(pool, &jose).await;
-        said(pool, &jose, number, 1, OffsetDateTime::now_utc()).await;
+        next_solution(pool, &jose).await;
     }
     said(pool, &ana, 1, 2, OffsetDateTime::now_utc()).await;
     People { ana, jose }
 }
 
-/// Stores the next **Solution**, posted by `poster`, and answers its number.
+/// Stores the next **Solution**, posted by `poster` for the first **Problem**, and answers its
+/// number.
 async fn next_solution(pool: &PgPool, poster: &LoggedIn) -> i64 {
-    sqlx::query_scalar(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', coalesce(max(host_repository_id), 0) + 1, 'minka-ec/mapa', 'Mapa',
-                'Muestra.', $1, now(), now()
-         FROM solutions
-         RETURNING number",
-    )
-    .bind(poster.member.id().as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    let solution = NewSolution::named("Mapa")
+        .described("Muestra.")
+        .at_path("minka-ec/mapa");
+    with_solution(pool, poster, solution, 1).await
 }
 
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
-}
-
-/// `member` presses the button that posts to `path` under the API, and is sent to `location`.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str, location: &str) {
-    let request = from_the_site(Method::POST, &format!("/api/v1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
-    assert_sent_to(&response, location);
+/// A **Report** on each of the three **Solutions**.
+async fn report_every_solution(pool: &PgPool) {
+    for number in 1..=3 {
+        let report = NewReport::for_reason("spam").saying("Vende");
+        with_report(pool, PostNumber::solution(number), report).await;
+    }
 }
 
 /// The poster presses "Sí, eliminar" on the **Solution** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
-    let path = format!("solutions/{number}/remove");
-    press(pool, poster, &path, "/?aviso=solucion-eliminada").await;
-}
-
-async fn leave(pool: &PgPool, member: &LoggedIn) {
-    press(pool, member, "me/leave", "/?aviso=despedida").await;
+    let response = remove_solution_as(pool, poster, number).await;
+    assert_sent_to(&response, "/?aviso=solucion-eliminada");
 }
 
 /// What `backend solution remove --number <number> --reason <reason>` runs.
@@ -112,12 +90,6 @@ async fn remove(pool: &PgPool, number: i64, reason: &str) -> Result<(), Solution
 async fn stop(pool: &PgPool, number: i64, problem: i64) -> Result<(), SolutionCommandError> {
     let addressing = AddressingToStop::read(&number.to_string(), &problem.to_string()).unwrap();
     stop_addressing(pool, &addressing).await
-}
-
-/// What `backend solution hide --number <number> --reason spam --note <a note>` runs.
-async fn hide(pool: &PgPool, number: i64) {
-    let solution = SolutionToHide::read(&number.to_string(), "spam", Some("Vende algo")).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
 /// What `backend solution removals --since <since>` prints.
@@ -137,18 +109,9 @@ async fn reapply(pool: &PgPool, list: &str) -> (usize, usize) {
     (listed, removed_again)
 }
 
-/// What `backend problem remove --number <number> --reason other` runs.
-async fn remove_the_problem(pool: &PgPool, number: i64) {
-    let problem = ProblemToRemove::read(&number.to_string(), "other").unwrap();
-    let store = StoreAdapter::Memory(MemoryStore::default());
-    remove_problem_by_number(pool, &store, &problem)
-        .await
-        .unwrap();
-}
-
 /// The numbers of the `posts` that the read at `path` under the API answers a stranger.
-async fn read(pool: &PgPool, path: &str, posts: &str) -> Vec<i64> {
-    let read = send(pool, Method::GET, &format!("/api/v1/{path}"), None).await;
+async fn numbers_at(pool: &PgPool, path: &str, posts: &str) -> Vec<i64> {
+    let read = read(pool, &format!("/api/v1/{path}"), None).await;
     assert_eq!(read.status, StatusCode::OK, "{path}");
     let posts = read.body[posts].as_array().unwrap();
     posts
@@ -159,17 +122,17 @@ async fn read(pool: &PgPool, path: &str, posts: &str) -> Vec<i64> {
 
 /// The numbers of the **Problems** the **Solution** numbered `number` says it addresses.
 async fn addressed_by(pool: &PgPool, number: i64) -> Vec<i64> {
-    read(pool, &format!("solutions/{number}"), "problems").await
+    numbers_at(pool, &format!("solutions/{number}"), "problems").await
 }
 
 /// The numbers of the **Solutions** the **Problem** numbered `number` lists.
 async fn solutions_of(pool: &PgPool, number: i64) -> Vec<i64> {
-    read(pool, &format!("problems/{number}/solutions"), "solutions").await
+    numbers_at(pool, &format!("problems/{number}/solutions"), "solutions").await
 }
 
 async fn status_of(pool: &PgPool, number: i64) -> StatusCode {
     let uri = format!("/api/v1/solutions/{number}");
-    send(pool, Method::GET, &uri, None).await.status
+    read(pool, &uri, None).await.status
 }
 
 /// The record of the **Removed** **Solution** numbered `number`, as a JSON object of its
@@ -192,12 +155,7 @@ async fn a_maintainer_removes_a_solution_with_its_statements_and_reports_and_the
     pool: PgPool,
 ) {
     three_of_each(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'spam', 'Vende', now() FROM solutions",
-    )
-    .await;
+    report_every_solution(&pool).await;
 
     assert_eq!(remove(&pool, 1, "spam").await, Ok(()));
 
@@ -215,7 +173,7 @@ async fn a_maintainer_removes_a_solution_with_its_statements_and_reports_and_the
 async fn it_leaves_the_record_the_posters_removal_leaves_with_the_reason(pool: PgPool) {
     let people = three_of_each(&pool).await;
     // One moment for all, so that the records differ only in what the remover decides.
-    run(&pool, "UPDATE solutions SET created_at = now()").await;
+    date_solutions(&pool, Duration::ZERO).await;
 
     poster_removes(&pool, &people.jose, 1).await;
     remove(&pool, 2, "personal-data").await.unwrap();
@@ -239,8 +197,8 @@ async fn it_leaves_the_record_the_posters_removal_leaves_with_the_reason(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn one_posted_by_nobody_and_a_hidden_one_are_removed_too(pool: PgPool) {
     let people = three_of_each(&pool).await;
-    hide(&pool, 2).await;
-    leave(&pool, &people.jose).await;
+    hide_solution(&pool, 2, "spam", Some("Vende algo")).await;
+    leave_by_the_form(&pool, &people.jose).await;
 
     for number in [1, 2] {
         assert_eq!(remove(&pool, number, "other").await, Ok(()));
@@ -258,12 +216,7 @@ async fn one_posted_by_nobody_and_a_hidden_one_are_removed_too(pool: PgPool) {
 async fn a_number_no_solution_has_and_one_already_removed_are_told_apart(pool: PgPool) {
     three_of_each(&pool).await;
     // A Problem was Removed with a number no Solution ever had.
-    run(
-        &pool,
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at)
-         VALUES ('problem', 9, now(), now())",
-    )
-    .await;
+    with_record(&pool, PostNumber::problem(9), None, Duration::ZERO).await;
     remove(&pool, 1, "spam").await.unwrap();
     let recorded = record(&pool, 1).await;
 
@@ -308,12 +261,9 @@ async fn assert_takes_the_poster_first(
         .unwrap();
     let ((), free) = tokio::join!(write, async {
         until_a_statement_waits(pool).await;
-        let free = sqlx::query("SELECT FROM solutions WHERE number = 1 FOR UPDATE SKIP LOCKED")
-            .fetch_all(pool)
-            .await
-            .unwrap();
+        let free = unlocked(pool, "solutions WHERE number = 1").await;
         leaving.rollback().await.unwrap();
-        free.len()
+        free
     });
     assert_eq!(free, 1);
 }
@@ -343,7 +293,7 @@ async fn a_removal_applied_again_takes_the_posters_row_first_too(pool: PgPool) {
 
 // The list of removals, and applying it again to a restored backup.
 
-/// The tables a removal touches, in an order in which a restore can fill them.
+/// The tables a removal touches, which these tests compare.
 const TABLES: [&str; 5] = [
     "problems",
     "solutions",
@@ -354,62 +304,7 @@ const TABLES: [&str; 5] = [
 
 /// Every row of each of [`TABLES`], each table as one JSON array in a fixed order.
 async fn rows(pool: &PgPool) -> Vec<String> {
-    let mut rows = Vec::new();
-    for table in TABLES {
-        let sql = format!(
-            "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)), '[]')::text
-             FROM {table} t"
-        );
-        let held = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
-        rows.push(held.fetch_one(pool).await.unwrap());
-    }
-    rows
-}
-
-/// A backup of the database: its [`rows`] and where the **Solutions'** number sequence stood.
-struct Backup {
-    rows: Vec<String>,
-    sequence: (i64, bool),
-}
-
-async fn back_up(pool: &PgPool) -> Backup {
-    let sequence = sqlx::query_as("SELECT last_value, is_called FROM solutions_number_seq");
-    Backup {
-        rows: rows(pool).await,
-        sequence: sequence.fetch_one(pool).await.unwrap(),
-    }
-}
-
-async fn restore(pool: &PgPool, backup: &Backup) {
-    for table in TABLES.iter().rev() {
-        let sql = format!("DELETE FROM {table}");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-    for (table, rows) in TABLES.iter().zip(&backup.rows) {
-        common::restore_rows(pool, table, rows).await;
-    }
-    sqlx::query("SELECT setval('solutions_number_seq', $1, $2)")
-        .bind(backup.sequence.0)
-        .bind(backup.sequence.1)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Moves when the post of `kind` numbered `number` was removed to `removed_at`.
-async fn removed_at(pool: &PgPool, kind: &str, number: i64, removed_at: &str) {
-    sqlx::query(
-        "UPDATE removed_posts SET removed_at = $3::timestamptz WHERE kind = $1 AND number = $2",
-    )
-    .bind(kind)
-    .bind(number)
-    .bind(removed_at)
-    .execute(pool)
-    .await
-    .unwrap();
+    rows_in(pool, &TABLES).await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -418,11 +313,11 @@ async fn each_kinds_list_holds_its_own_removals_since_the_date(pool: PgPool) {
     poster_removes(&pool, &people.jose, 1).await;
     remove(&pool, 2, "spam").await.unwrap();
     remove(&pool, 3, "other").await.unwrap();
-    remove_the_problem(&pool, 1).await;
-    removed_at(&pool, "solution", 1, "2026-12-01 10:00:00Z").await;
-    removed_at(&pool, "solution", 2, "2026-12-02 11:30:00.25Z").await;
-    removed_at(&pool, "solution", 3, "2026-11-30 23:59:59Z").await;
-    removed_at(&pool, "problem", 1, "2026-12-03 09:00:00Z").await;
+    remove_problem(&pool, 1, "other").await.unwrap();
+    record_removed_at(&pool, "solution", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
+    record_removed_at(&pool, "solution", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
+    record_removed_at(&pool, "solution", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
+    record_removed_at(&pool, "problem", 1, datetime!(2026-12-03 09:00:00 UTC)).await;
 
     assert_eq!(
         removals(&pool, "2026-12-01").await,
@@ -442,13 +337,8 @@ async fn reapplying_the_list_to_a_restored_backup_leaves_the_database_as_the_rem
     pool: PgPool,
 ) {
     let people = three_of_each(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'spam', 'Vende', now() FROM solutions",
-    )
-    .await;
-    hide(&pool, 2).await;
+    report_every_solution(&pool).await;
+    hide_solution(&pool, 2, "spam", Some("Vende algo")).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &people.jose, 1).await;
     remove(&pool, 2, "personal-data").await.unwrap();
@@ -481,12 +371,7 @@ async fn a_number_the_backup_never_held_stays_taken_and_those_of_problems_do_not
     assert_eq!(reapply(&pool, &saved).await, (1, 0));
 
     assert_eq!(next_solution(&pool, &people.jose).await, 7);
-    let problem: i64 = sqlx::query_scalar(
-        "INSERT INTO problems (title, description) VALUES ('Otro', 'Así.') RETURNING number",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let problem = with_problem_by_nobody(&pool, NewProblem::titled("Otro").described("Así.")).await;
     assert_eq!(problem, 4);
 }
 
@@ -549,7 +434,7 @@ async fn a_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included(pool: PgPool) {
     let people = three_of_each(&pool).await;
-    leave(&pool, &people.ana).await;
+    leave_by_the_form(&pool, &people.ana).await;
     assert_eq!(addressed_by(&pool, 1).await, [1, 2]);
 
     assert_eq!(stop(&pool, 1, 2).await, Ok(()));
@@ -557,7 +442,7 @@ async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included
     assert_eq!(solutions_of(&pool, 2).await, Vec::<i64>::new());
 
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
-    let solution = send(&pool, Method::GET, "/api/v1/solutions/1", None).await;
+    let solution = read(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(solution.status, StatusCode::OK);
     assert_eq!(solution.body["problems"], json!([]));
     assert_eq!(solution.body["problemCount"], 0);
@@ -567,21 +452,13 @@ async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn it_reaches_a_hidden_solution_and_a_hidden_problem(pool: PgPool) {
     three_of_each(&pool).await;
-    hide(&pool, 1).await;
-    common::hide_the_first(&pool).await;
+    hide_solution(&pool, 1, "spam", Some("Vende algo")).await;
+    hide_the_first(&pool).await;
 
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
 
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL",
-    )
-    .await;
-    run(
-        &pool,
-        "UPDATE problems SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL",
-    )
-    .await;
+    unhide_solution_by_number(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
     assert_eq!(addressed_by(&pool, 1).await, [2]);
 }
 

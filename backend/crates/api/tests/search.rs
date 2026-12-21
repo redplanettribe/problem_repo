@@ -7,29 +7,27 @@
 
 mod common;
 
-use api::{
-    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, TagToMerge, hide_problem_by_number,
-    merge_tag_by_name, problem_number_given, refuse_tag_by_name, remove_problem_by_number,
-    tag_given, unhide_problem_by_number,
-};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use api::{TagToMerge, merge_tag_by_name, refuse_tag_by_name, tag_given};
+use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use uuid::Uuid;
+use time::Duration;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, edit_problem_as, from_the_site, logged_in_member,
-    percent_encoded, post_problem_as, seeded_vecina, send,
+    LoggedIn, NewProblem, TestResponse, date_problem_titled, edit_problem_as, hide_problem,
+    logged_in_member, percent_encoded, post_problem_as, read, remove_problem, seeded_vecina,
+    unhide_problem, with_problem, with_problem_by_nobody, with_vote,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
+/// Filed under the catch-all Category, as posting files one, and described as
+/// [`NewProblem::titled`] describes it unless `described` says otherwise.
 struct Stored<'a> {
     title: &'a str,
     place: Option<&'a str>,
-    description: &'a str,
+    description: Option<&'a str>,
     days_ago: i32,
-    posted_by: Option<Uuid>,
+    posted_by: Option<&'a LoggedIn>,
 }
 
 impl<'a> Stored<'a> {
@@ -37,7 +35,7 @@ impl<'a> Stored<'a> {
         Self {
             title,
             place: None,
-            description: "",
+            description: None,
             days_ago: 0,
             posted_by: None,
         }
@@ -52,7 +50,7 @@ impl<'a> Stored<'a> {
 
     fn described(self, description: &'a str) -> Self {
         Self {
-            description,
+            description: Some(description),
             ..self
         }
     }
@@ -61,34 +59,32 @@ impl<'a> Stored<'a> {
         Self { days_ago, ..self }
     }
 
-    fn posted_by(self, member: Uuid) -> Self {
+    fn posted_by(self, member: &'a LoggedIn) -> Self {
         Self {
             posted_by: Some(member),
             ..self
         }
     }
 
-    /// Stores it, numbered after those stored before it.
+    /// Stores it, numbered after those stored before it: posted by its Member, or by nobody.
     async fn store(self, pool: &PgPool) {
-        sqlx::query(
-            "INSERT INTO problems (title, place, description, posted_by, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, now() - $5 * interval '1 day', now() - $5 * interval '1 day')",
-        )
-        .bind(self.title)
-        .bind(self.place)
-        .bind(self.description)
-        .bind(self.posted_by)
-        .bind(self.days_ago)
-        .execute(pool)
-        .await
-        .unwrap();
+        let mut problem = NewProblem::titled(self.title)
+            .at_place(self.place)
+            .posted_ago(Duration::days(i64::from(self.days_ago)));
+        if let Some(description) = self.description {
+            problem = problem.described(description);
+        }
+        match self.posted_by {
+            Some(poster) => with_problem(pool, poster, problem).await,
+            None => with_problem_by_nobody(pool, problem).await,
+        };
     }
 }
 
 /// Searches `words` as `cookie`'s browser, or logged out.
 async fn search_as(pool: &PgPool, words: &str, cookie: Option<&str>) -> TestResponse {
     let uri = format!("/api/v1/problems/search?q={}", percent_encoded(words));
-    send(pool, Method::GET, &uri, cookie).await
+    read(pool, &uri, cookie).await
 }
 
 /// Searches `words` logged out.
@@ -176,7 +172,7 @@ async fn a_word_of_the_description_finds_the_problem(pool: PgPool) {
 async fn a_word_of_the_posters_username_does_not_find_the_problem(pool: PgPool) {
     let gaviota = logged_in_member(&pool, "Gaviota").await;
     Stored::titled("Baches en la calle")
-        .posted_by(gaviota.member.id().as_uuid())
+        .posted_by(&gaviota)
         .store(&pool)
         .await;
 
@@ -361,15 +357,13 @@ async fn equal_matches_are_newest_first(pool: PgPool) {
 /// Stores 25 Problems that hold `vidrio`, `Vidrio 1` the oldest and `Vidrio 25` the newest, and
 /// one that does not.
 async fn twenty_five_with_vidrio(pool: &PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Vidrio ' || n, '', now() - (30 - n) * interval '1 day',
-                now() - (30 - n) * interval '1 day'
-         FROM generate_series(1, 25) AS n",
-    )
-    .execute(pool)
-    .await
-    .unwrap();
+    for n in 1..=25 {
+        let title = format!("Vidrio {n}");
+        Stored::titled(&title)
+            .posted_days_ago(30 - n)
+            .store(pool)
+            .await;
+    }
     Stored::titled("Baches en la calle").store(pool).await;
 }
 
@@ -390,13 +384,7 @@ async fn twenty_are_found_to_a_page_with_the_total_across_pages(pool: PgPool) {
 async fn the_second_page_holds_the_rest(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=vidrio&page=2",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=vidrio&page=2", None).await;
 
     let expected: Vec<String> = (1..=5).rev().map(|n| format!("Vidrio {n}")).collect();
     assert_eq!(titles(&response), expected);
@@ -408,13 +396,7 @@ async fn the_second_page_holds_the_rest(pool: PgPool) {
 async fn a_page_past_the_last_finds_nothing_with_the_true_total(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=vidrio&page=3",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=vidrio&page=3", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -434,13 +416,7 @@ async fn a_page_past_the_last_finds_nothing_with_the_true_total(pool: PgPool) {
 async fn page_zero_is_a_bad_request(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=vidrio&page=0",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=vidrio&page=0", None).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -453,9 +429,8 @@ async fn page_zero_is_a_bad_request(pool: PgPool) {
 async fn per_page_sets_the_size_of_a_page(pool: PgPool) {
     twenty_five_with_vidrio(&pool).await;
 
-    let response = send(
+    let response = read(
         &pool,
-        Method::GET,
         "/api/v1/problems/search?q=vidrio&page=2&perPage=10",
         None,
     )
@@ -469,12 +444,6 @@ async fn per_page_sets_the_size_of_a_page(pool: PgPool) {
 
 // Who finds what.
 
-/// What `backend problem hide --number <number> --reason spam` runs.
-async fn hide(pool: &PgPool, number: &str) {
-    let problem = ProblemToHide::read(number, "spam", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again_once_unhidden(
     pool: PgPool,
@@ -482,14 +451,14 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     Stored::titled("Vidrio roto en la plaza")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::titled("Vidrio roto en el parque")
         .store(&pool)
         .await;
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str()), Some(jose.cookie.as_str())] {
         let response = search_as(&pool, "vidrio", cookie).await;
@@ -501,9 +470,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
         assert_eq!(response.body["total"], 1, "{cookie:?}");
     }
 
-    unhide_problem_by_number(&pool, problem_number_given("1").unwrap())
-        .await
-        .unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     assert_eq!(found(&pool, "plaza").await, ["Vidrio roto en la plaza"]);
 }
@@ -512,14 +479,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
 async fn a_removed_problem_is_not_found(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
-    let problem = ProblemToRemove::read("1", "spam").unwrap();
-    remove_problem_by_number(
-        &pool,
-        &StoreAdapter::Memory(MemoryStore::default()),
-        &problem,
-    )
-    .await
-    .unwrap();
+    remove_problem(&pool, 1, "spam").await.unwrap();
 
     assert_eq!(search(&pool, "vidrio").await.body, nothing_found("vidrio"));
 }
@@ -529,17 +489,16 @@ async fn an_edited_problem_is_found_by_its_new_title_and_not_by_its_old(pool: Pg
     let ana = logged_in_member(&pool, "Ana").await;
     Stored::titled("Falta alumbrado en el parque")
         .described("Desde marzo no hay luz.")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
-    let edit = from_the_site(Method::POST, "/api/v1/problems/1/edit")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(
-            "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&category=salud",
-        ))
-        .unwrap();
-    let edited = Site::new(&pool).send_from(NODE_PEER, edit).await;
+    let edited = edit_problem_as(
+        &pool,
+        &ana,
+        1,
+        "title=Baches+en+la+calle+Larga&description=Desde+marzo+no+hay+luz.&category=salud",
+    )
+    .await;
     assert_eq!(edited.status, StatusCode::SEE_OTHER);
 
     assert_eq!(found(&pool, "baches").await, ["Baches en la calle Larga"]);
@@ -553,21 +512,14 @@ async fn voted_by_me_follows_the_session_and_nothing_else_does(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     Stored::titled("Vidrio roto en la plaza")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::titled("Vidrio roto en el parque")
         .posted_days_ago(1)
         .store(&pool)
         .await;
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $1, now() FROM problems WHERE number = 2",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_vote(&pool, &ana, 2).await;
 
     let logged_out = search(&pool, "vidrio").await;
     let as_ana = search_as(&pool, "vidrio", Some(&ana.cookie)).await;
@@ -606,7 +558,7 @@ async fn each_item_is_what_the_list_sends_of_it(pool: PgPool) {
         .await;
 
     let searched = search(&pool, "vidrio").await;
-    let listed = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let listed = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(searched.body["items"], listed.body["items"]);
 }
@@ -642,7 +594,7 @@ async fn a_hundred_and_one_characters_are_searched_as_the_first_hundred(pool: Pg
 async fn an_empty_search_finds_nothing(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
-    let response = send(&pool, Method::GET, "/api/v1/problems/search?q=", None).await;
+    let response = read(&pool, "/api/v1/problems/search?q=", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body, nothing_found(""));
@@ -652,7 +604,7 @@ async fn an_empty_search_finds_nothing(pool: PgPool) {
 async fn a_search_with_no_words_finds_nothing(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
-    let response = send(&pool, Method::GET, "/api/v1/problems/search", None).await;
+    let response = read(&pool, "/api/v1/problems/search", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body, nothing_found(""));
@@ -794,21 +746,18 @@ async fn filler_words_are_similar_to_nothing(pool: PgPool) {
 async fn at_most_twenty_similar_problems_come_back_on_one_page_whatever_page_and_per_page_say(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Semáforo ' || n, '', now() - (30 - n) * interval '1 day',
-                now() - (30 - n) * interval '1 day'
-         FROM generate_series(1, 25) AS n",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    for n in 1..=25 {
+        let title = format!("Semáforo {n}");
+        Stored::titled(&title)
+            .posted_days_ago(30 - n)
+            .store(&pool)
+            .await;
+    }
     let newest: Vec<String> = (6..=25).rev().map(|n| format!("Semáforo {n}")).collect();
 
     for query in ["", "&page=2", "&perPage=5", "&page=3&perPage=100"] {
-        let response = send(
+        let response = read(
             &pool,
-            Method::GET,
             &format!("/api/v1/problems/search?q=semafaro{query}"),
             None,
         )
@@ -826,12 +775,12 @@ async fn at_most_twenty_similar_problems_come_back_on_one_page_whatever_page_and
 async fn a_hidden_problem_is_similar_to_nothing_for_its_poster_either(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     Stored::titled("Semáforo dañado en la esquina")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::titled("Semáforo apagado").store(&pool).await;
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         let response = search_as(&pool, "semafaro", cookie).await;
@@ -849,7 +798,7 @@ async fn a_similar_problem_is_what_the_list_sends_of_it(pool: PgPool) {
         .await;
 
     let similar = search(&pool, "semafaro").await;
-    let list = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let list = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(similar.body["items"], list.body["items"]);
 }
@@ -891,21 +840,6 @@ async fn posted(pool: &PgPool, username: &str, body: &str) -> LoggedIn {
     let member = logged_in_member(pool, username).await;
     assert_saved(&post_problem_as(pool, &member, body).await);
     member
-}
-
-/// Backdates the **Problem** titled `title` to `days_ago` days back, to order the matches as
-/// `Stored::posted_days_ago` does.
-async fn backdate(pool: &PgPool, title: &str, days_ago: i32) {
-    sqlx::query(
-        "UPDATE problems
-         SET created_at = now() - $2 * interval '1 day', updated_at = now() - $2 * interval '1 day'
-         WHERE title = $1",
-    )
-    .bind(title)
-    .bind(days_ago)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -994,7 +928,7 @@ async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_ma
         "title=Botellas+rotas&description=Nadie+recoge.&category=otro&tags=vidrio",
     )
     .await;
-    backdate(&pool, "Botellas rotas", 3).await;
+    date_problem_titled(&pool, "Botellas rotas", Duration::days(3)).await;
     Stored::titled("Basura en el parque")
         .at("Al lado del vidrio")
         .posted_days_ago(2)
@@ -1006,7 +940,7 @@ async fn a_tag_match_ranks_as_a_place_match_between_a_title_and_a_description_ma
         "title=Cristales+en+la+acera&description=Nadie+recoge.&category=otro&tags=vidrio",
     )
     .await;
-    backdate(&pool, "Cristales en la acera", 1).await;
+    date_problem_titled(&pool, "Cristales en la acera", Duration::DAY).await;
     Stored::titled("Botellas en la calle")
         .described("Nadie recoge el vidrio.")
         .store(&pool)
@@ -1143,13 +1077,7 @@ async fn the_dev_seed_shows_every_state_of_search(pool: PgPool) {
     let first = search(&pool, "barrio").await;
     assert_eq!(first.body["total"], 22, "{}", first.body);
     assert_eq!(first.body["items"].as_array().unwrap().len(), 20);
-    let second = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=barrio&page=2",
-        None,
-    )
-    .await;
+    let second = read(&pool, "/api/v1/problems/search?q=barrio&page=2", None).await;
     assert_eq!(second.body["items"].as_array().unwrap().len(), 2);
 }
 
@@ -1169,7 +1097,7 @@ async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_includ
         "title=Basura+en+la+plaza&description=Nada.&category=salud&tags=Groser%C3%ADa",
     )
     .await;
-    hide(&pool, "2").await;
+    hide_problem(&pool, 2, "spam", None).await;
     assert_eq!(found(&pool, "groseria").await, ["Falta una rampa"]);
 
     refuse_tag_by_name(&pool, &tag_given("groseria").unwrap())
@@ -1181,7 +1109,7 @@ async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_includ
         nothing_found("groseria")
     );
     assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
-    unhide_problem_by_number(&pool, 2).await.unwrap();
+    unhide_problem(&pool, 2).await.unwrap();
     assert_eq!(
         search(&pool, "groseria").await.body,
         nothing_found("groseria")

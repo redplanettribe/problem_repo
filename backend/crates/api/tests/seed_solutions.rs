@@ -9,15 +9,16 @@
 mod common;
 
 use api::HostsAdapter;
-use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::solutions::application::{HostAnswer, PublicRepository, RepositoryHosts};
-use domain::solutions::{RepositoryAddress, SolutionText};
+use domain::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, from_the_site, percent_encoded, seeded_member, seeded_vecina, send,
+    LoggedIn, NewSolution, SolutionRow, check_repository_as, insert_solution_row, numbers,
+    percent_encoded, proposal_shown_to, read, seeded_member, seeded_vecina, send,
+    without_statement,
 };
 
 /// The dev seed, run again below to show that it is idempotent.
@@ -27,23 +28,23 @@ const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 const PAGE_OF_5: &str = "/problemas/5-cuidado-de-ninos-entre-vecinos";
 
 /// What `uri` answers `reader`, which must be found.
-async fn read(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> Value {
+async fn found_at(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> Value {
     let cookie = reader.map(|reader| reader.cookie.as_str());
-    let response = send(pool, Method::GET, uri, cookie).await;
+    let response = read(pool, uri, cookie).await;
     assert_eq!(response.status, StatusCode::OK, "{uri}: {}", response.body);
     response.body
 }
 
 /// The **Solution** numbered `number`, as `reader` is answered.
 async fn solution(pool: &PgPool, number: i64, reader: Option<&LoggedIn>) -> Value {
-    read(pool, &format!("/api/v1/solutions/{number}"), reader).await
+    found_at(pool, &format!("/api/v1/solutions/{number}"), reader).await
 }
 
 /// The number of each **Solution** of the **Problem** numbered `problem` and whether `reader` may
 /// undo that it addresses it, in order.
 async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Vec<(i64, bool)> {
     let uri = format!("/api/v1/problems/{problem}/solutions");
-    read(pool, &uri, reader).await["solutions"]
+    found_at(pool, &uri, reader).await["solutions"]
         .as_array()
         .unwrap()
         .iter()
@@ -58,46 +59,15 @@ async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) ->
 
 /// The numbers of the **Problems** the read of a **Solution** lists, in order.
 fn problems_of(solution: &Value) -> Vec<i64> {
-    solution["problems"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|problem| problem["number"].as_i64().unwrap())
-        .collect()
-}
-
-/// The numbers of the posts on a page of a list or of a search, in order.
-fn numbers(page: &Value) -> Vec<i64> {
-    page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|item| item["number"].as_i64().unwrap())
-        .collect()
+    numbers(&solution["problems"])
 }
 
 /// Where `member` is sent on giving `repository` on the page of the **Problem** numbered 5.
 async fn propose_for_5(pool: &PgPool, member: &LoggedIn, repository: &str) -> String {
-    let request = from_the_site(Method::POST, "/api/v1/problems/5/solutions/check")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(format!(
-            "repository={}",
-            percent_encoded(repository)
-        )))
-        .unwrap();
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+    let body = format!("repository={}", percent_encoded(repository));
+    let response = check_repository_as(pool, member, 5, &body).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{repository}");
     response.header(header::LOCATION).to_owned()
-}
-
-/// What the second step of proposing `repository` for the **Problem** numbered 5 shows `member`.
-async fn proposal_for_5(pool: &PgPool, member: &LoggedIn, repository: &str) -> Value {
-    let uri = format!(
-        "/api/v1/problems/5/solutions/proposal?repository={}",
-        percent_encoded(repository)
-    );
-    read(pool, &uri, Some(member)).await
 }
 
 /// The second step of proposing the **Repository** at `address` for the **Problem** numbered 5.
@@ -184,7 +154,7 @@ async fn the_dev_seed_shows_every_state_of_a_solution(pool: PgPool) {
 
     // Hidden: its poster's alone, and gone from the Problem it addresses.
     assert_eq!(solution(&pool, 6, Some(&vecina)).await["hidden"], true);
-    let to_nobody = send(&pool, Method::GET, "/api/v1/solutions/6", None).await;
+    let to_nobody = read(&pool, "/api/v1/solutions/6", None).await;
     assert_eq!(to_nobody.status, StatusCode::NOT_FOUND);
     assert_eq!(solutions_of(&pool, 4, Some(&vecina)).await, []);
 
@@ -298,7 +268,7 @@ async fn a_seeded_repository_given_on_another_problem_leads_to_the_confirmation(
             continue;
         }
         assert_eq!(sent_to, second_step(&address));
-        let shown = proposal_for_5(&pool, asker, &address).await;
+        let shown = proposal_shown_to(&pool, asker, 5, &address).await;
         assert_eq!(shown["refusal"], Value::Null, "{address}");
         assert_eq!(shown["solution"]["number"], repository.number, "{address}");
     }
@@ -350,7 +320,7 @@ async fn the_samples_the_seed_leaves_free_answer_as_their_names_say(pool: PgPool
             propose_for_5(&pool, &ciclista, given).await,
             second_step(current)
         );
-        let shown = proposal_for_5(&pool, &ciclista, current).await;
+        let shown = proposal_shown_to(&pool, &ciclista, 5, current).await;
         assert_eq!(shown["refusal"], Value::Null, "{current}");
         assert_eq!(shown["solution"], Value::Null, "{current}");
     }
@@ -370,7 +340,7 @@ async fn the_public_pages_of_the_sample_members_list_their_solutions(pool: PgPoo
         ("ciclista", None),
     ] {
         let uri = format!("/api/v1/members/{username}/solutions");
-        let page = read(&pool, &uri, reader).await;
+        let page = found_at(&pool, &uri, reader).await;
         let numbers: Vec<Value> = page["solutions"]["items"]
             .as_array()
             .unwrap()
@@ -398,17 +368,17 @@ async fn the_public_pages_of_the_sample_members_list_their_solutions(pool: PgPoo
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn the_list_of_the_sample_solutions_has_a_second_page(pool: PgPool) {
-    let first = read(&pool, "/api/v1/solutions", None).await;
-    let second = read(&pool, "/api/v1/solutions?page=2", None).await;
+    let first = found_at(&pool, "/api/v1/solutions", None).await;
+    let second = found_at(&pool, "/api/v1/solutions?page=2", None).await;
 
     assert_eq!(first["total"], 21);
     assert_eq!(
-        numbers(&first),
+        numbers(&first["items"]),
         [
             22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 5, 4, 3, 2
         ]
     );
-    assert_eq!(numbers(&second), [1]);
+    assert_eq!(numbers(&second["items"]), [1]);
 }
 
 #[sqlx::test(
@@ -420,14 +390,14 @@ async fn a_category_lists_several_sample_solutions_one_none_and_one_solution_is_
 ) {
     let under = async |category: &str| {
         let uri = format!("/api/v1/solutions?category={category}");
-        numbers(&read(&pool, &uri, None).await)
+        numbers(&found_at(&pool, &uri, None).await["items"])
     };
 
     assert_eq!(under("movilidad").await, [22, 14, 11, 4, 3, 2]);
 
     // "Otro" holds a Problem anyone sees and no Solution; "Economía" only the Hidden Problem.
-    let other = read(&pool, "/api/v1/problems?category=otro", None).await;
-    assert_eq!(numbers(&other), [12]);
+    let other = found_at(&pool, "/api/v1/problems?category=otro", None).await;
+    assert_eq!(numbers(&other["items"]), [12]);
     assert_eq!(under("otro").await, Vec::<i64>::new());
     assert_eq!(under("economia").await, Vec::<i64>::new());
 
@@ -435,7 +405,7 @@ async fn a_category_lists_several_sample_solutions_one_none_and_one_solution_is_
     assert_eq!(problems_of(&solution(&pool, 7, None).await), [23, 14]);
     for (category, holds) in [("comunidad", 23), ("educacion", 14)] {
         let uri = format!("/api/v1/problems/{holds}");
-        let filed = read(&pool, &uri, None).await["categories"].clone();
+        let filed = found_at(&pool, &uri, None).await["categories"].clone();
         assert_eq!(filed.as_array().unwrap().len(), 1, "{filed}");
         assert_eq!(filed[0]["slug"], category);
         assert!(under(category).await.contains(&7), "{category}");
@@ -463,9 +433,9 @@ async fn each_word_the_seed_names_finds_what_its_comment_says(pool: PgPool) {
     ] {
         for (kind, expected) in [("problems", problems), ("solutions", solutions)] {
             let uri = format!("/api/v1/{kind}/search?q={}", percent_encoded(word));
-            let found = read(&pool, &uri, None).await;
+            let found = found_at(&pool, &uri, None).await;
             assert_eq!(found["similar"], false, "{kind}, {word}: {found}");
-            assert_eq!(numbers(&found), expected, "{kind}, {word}");
+            assert_eq!(numbers(&found["items"]), expected, "{kind}, {word}");
         }
     }
 
@@ -473,7 +443,7 @@ async fn each_word_the_seed_names_finds_what_its_comment_says(pool: PgPool) {
     for (word, problems, solutions) in [("minka", 0, 21), ("barrio", 22, 0)] {
         for (kind, expected) in [("problems", problems), ("solutions", solutions)] {
             let uri = format!("/api/v1/{kind}/search?q={word}");
-            let found = read(&pool, &uri, None).await;
+            let found = found_at(&pool, &uri, None).await;
             assert_eq!(found["similar"], false, "{kind}, {word}: {found}");
             assert_eq!(found["total"], expected, "{kind}, {word}");
         }
@@ -514,13 +484,8 @@ async fn each_word_the_seed_names_is_held_only_where_its_comment_says(pool: PgPo
 )]
 async fn seeding_again_changes_no_solution_and_brings_back_no_statement(pool: PgPool) {
     // tendera undid hers on 18.
-    sqlx::query(
-        "DELETE FROM solution_addresses_problem
-         USING problems WHERE problems.id = problem_id AND problems.number = 18",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let tendera = seeded_member(&pool, "tendera").await;
+    without_statement(&pool, &tendera, 2, 18).await;
     let rows = solution_rows(&pool).await;
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
@@ -539,31 +504,29 @@ async fn seeding_again_changes_no_solution_and_brings_back_no_statement(pool: Pg
 )]
 async fn seeding_again_does_not_bring_back_a_removed_solution(pool: PgPool) {
     let vecina = seeded_vecina(&pool).await;
-    let remove = from_the_site(Method::POST, "/api/v1/solutions/2/remove")
-        .header(header::COOKIE, &vecina.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let removed = Site::new(&pool).send_from(NODE_PEER, remove).await;
+    let uri = "/api/v1/solutions/2/remove";
+    let removed = send(&pool, Method::POST, uri, Some(&vecina.cookie)).await;
     assert_eq!(removed.status, StatusCode::SEE_OTHER);
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
-    let read = send(&pool, Method::GET, "/api/v1/solutions/2", None).await;
+    let read = read(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(read.status, StatusCode::NOT_FOUND);
     assert_eq!(solutions_of(&pool, 1, None).await, [(3, false), (4, false)]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_dev_seed_loads_onto_a_database_where_solution_2_was_posted_locally(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO solutions (number, host, host_repository_id, path, name, description,
-                                created_at, updated_at)
-         VALUES (2, 'github.com', 900000001, 'minka-ec/mapa-basura', 'Posted locally', 'Así.',
-                 now(), now())",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let posted = NewSolution::named("Posted locally").in_repository(
+        RepositoryHost::GitHub,
+        900_000_001,
+        "minka-ec/mapa-basura",
+    );
+    let row = SolutionRow {
+        number: Some(2),
+        ..SolutionRow::of(posted)
+    };
+    insert_solution_row(&pool, &row).await;
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 

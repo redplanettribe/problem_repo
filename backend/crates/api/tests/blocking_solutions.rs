@@ -11,16 +11,18 @@
 mod common;
 
 use api::{MemberCommandError, MemberToBlock, block_by_username, unblock_by_username};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use domain::members::application::PostsHidden;
+use domain::problems::{PostKind, PostNumber};
 use serde_json::Value;
 use sqlx::PgPool;
+use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, said,
-    send,
+    Hide, LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, hidden_at,
+    hide_solution, hides, logged_in_member, press, read, refuse_hides, remove_solution_as, said,
+    with_problem, with_solution, withdraw_addresses_as,
 };
 
 /// The page of the **Problem** numbered 1.
@@ -47,41 +49,27 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         (&ana, "Sin agua"),
         (&jose, "Calle rota"),
     ] {
-        sqlx::query(
-            "INSERT INTO problems (title, description, posted_by, created_at)
-             VALUES ($1, 'Así.', $2, now() - interval '9 days')",
-        )
-        .bind(title)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
+        let problem = NewProblem::titled(title)
+            .described("Así.")
+            .posted_ago(Duration::days(9));
+        with_problem(pool, poster, problem).await;
     }
     for (number, poster, name) in [
         (1, &ana, "Alertas"),
         (2, &jose, "Cortes"),
         (3, &jose, "Rutas"),
     ] {
-        sqlx::query(
-            "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                    created_at, updated_at)
-             VALUES ('github.com', $1, 'otra/' || $2, $2, 'Así.', $3,
-                     now() - interval '9 days', now() - interval '9 days')",
-        )
-        .bind(number)
-        .bind(name)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-        said(pool, poster, number, 1, long_ago(number)).await;
+        let solution = NewSolution::named(name)
+            .described("Así.")
+            .posted_at(long_ago(number));
+        with_solution(pool, poster, solution, 1).await;
     }
     said(pool, &jose, 1, 2, long_ago(1)).await;
     People { ana, jose }
 }
 
-/// When the statements about the **Solution** numbered `solution` were said: nine days ago, a
-/// minute later for each number.
+/// When the **Solution** numbered `solution` was posted and the statements about it were said:
+/// nine days ago, a minute later for each number.
 fn long_ago(solution: i64) -> OffsetDateTime {
     OffsetDateTime::now_utc() - Duration::days(9) + Duration::minutes(solution)
 }
@@ -99,21 +87,11 @@ async fn block_jose(
     block_by_username(pool, &common::block_list_key(), &member).await
 }
 
-/// `member` posts the form `body` to `path` under the API.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str, body: &'static str) -> TestResponse {
-    let request = from_the_site(Method::POST, &format!("/api/v1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
 /// The numbers of the **Solutions** the **Problem** numbered `problem` lists for `reader`.
 async fn listed(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Vec<i64> {
     let uri = format!("/api/v1/problems/{problem}/solutions");
     let cookie = reader.map(|reader| reader.cookie.as_str());
-    let list = send(pool, Method::GET, &uri, cookie).await;
+    let list = read(pool, &uri, cookie).await;
     assert_eq!(list.status, StatusCode::OK);
     let solutions = list.body["solutions"].as_array().unwrap().iter();
     solutions
@@ -122,7 +100,7 @@ async fn listed(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> Vec<i
 }
 
 /// Every row a write about a **Solution** could store or change.
-async fn stored(pool: &PgPool) -> Vec<Value> {
+async fn rows_about_solutions(pool: &PgPool) -> Vec<Value> {
     sqlx::query_scalar(
         "SELECT to_jsonb(solutions) FROM solutions
          UNION ALL SELECT to_jsonb(said) FROM solution_addresses_problem AS said
@@ -135,31 +113,10 @@ async fn stored(pool: &PgPool) -> Vec<Value> {
     .unwrap()
 }
 
-/// What a post records of a hide: its number, when, why and the note.
-type Hide = (i64, Option<OffsetDateTime>, Option<String>, Option<String>);
-
-/// What each **Problem**, then each **Solution**, records of a hide.
-async fn hides(pool: &PgPool) -> [Vec<Hide>; 2] {
-    let problems = sqlx::query_as(
-        "SELECT number, hidden_at, hidden_reason, hidden_note FROM problems ORDER BY number",
-    );
-    let solutions = sqlx::query_as(
-        "SELECT number, hidden_at, hidden_reason, hidden_note FROM solutions ORDER BY number",
-    );
-    [
-        problems.fetch_all(pool).await.unwrap(),
-        solutions.fetch_all(pool).await.unwrap(),
-    ]
-}
-
 /// The numbers of the posts `hides` says are **Hidden**.
 fn hidden(hides: &[Hide]) -> Vec<i64> {
     let hidden = hides.iter().filter(|hide| hide.1.is_some());
     hidden.map(|hide| hide.0).collect()
-}
-
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
 }
 
 // What a Blocked Member may do.
@@ -170,10 +127,10 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
 ) {
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
     // Checked before the block, so that only the block stands between them and posting.
-    let checked = press(&pool, &jose, "problems/1/solutions/check", PROPOSED).await;
+    let checked = check_repository_as(&pool, &jose, 1, PROPOSED).await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
     assert_eq!(block_jose(&pool, false).await, Ok(None));
-    let before = stored(&pool).await;
+    let before = rows_about_solutions(&pool).await;
     let at_the_block = format!("{PROBLEM_PAGE}?error=bloqueado#proponer");
 
     for (path, form, sent_to) in [
@@ -190,10 +147,10 @@ async fn a_blocked_member_is_refused_at_each_of_the_four_writes_and_nothing_is_s
             "/soluciones/2-cortes/editar?error=bloqueado",
         ),
     ] {
-        let refused = press(&pool, &jose, path, form).await;
+        let refused = press(&pool, &format!("/api/v1/{path}"), form, Some(&jose.cookie)).await;
 
         assert_sent_to(&refused, sent_to);
-        assert_eq!(stored(&pool).await, before, "{path}");
+        assert_eq!(rows_about_solutions(&pool).await, before, "{path}");
     }
 }
 
@@ -204,8 +161,8 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     let People { jose, .. } = ana_and_jose_posted(&pool).await;
     block_jose(&pool, false).await.unwrap();
 
-    let undone = press(&pool, &jose, "problems/2/solutions/1/withdraw", "").await;
-    let removed = press(&pool, &jose, "solutions/2/remove", "").await;
+    let undone = withdraw_addresses_as(&pool, &jose, 2, 1).await;
+    let removed = remove_solution_as(&pool, &jose, 2).await;
 
     assert_sent_to(&undone, "/problemas/2-sin-agua?aviso=solucion-desenlazada");
     assert_eq!(listed(&pool, 2, None).await, Vec::<i64>::new());
@@ -213,10 +170,10 @@ async fn a_blocked_member_undoes_their_statement_and_removes_their_solution_hidd
     assert_eq!(listed(&pool, 1, None).await, [1, 3]);
 
     block_jose(&pool, true).await.unwrap();
-    let removed_while_hidden = press(&pool, &jose, "solutions/3/remove", "").await;
+    let removed_while_hidden = remove_solution_as(&pool, &jose, 3).await;
 
     assert_sent_to(&removed_while_hidden, "/?aviso=solucion-eliminada");
-    let [_, solutions] = hides(&pool).await;
+    let solutions = hides(&pool, PostKind::Solution).await;
     assert_eq!(solutions, [(1, None, None, None)]);
 }
 
@@ -235,7 +192,8 @@ async fn hiding_the_posts_hides_every_post_of_either_kind_and_says_how_many_of_e
             solutions: 2
         }))
     );
-    let [problems, solutions] = hides(&pool).await;
+    let problems = hides(&pool, PostKind::Problem).await;
+    let solutions = hides(&pool, PostKind::Solution).await;
     assert_eq!(hidden(&problems), [3]);
     assert_eq!(hidden(&solutions), [2, 3]);
     let hidden_at = problems[2].1;
@@ -266,13 +224,10 @@ async fn what_the_member_said_of_other_peoples_solutions_is_still_there(pool: Pg
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: PgPool) {
     ana_and_jose_posted(&pool).await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = '2026-01-05T10:00:00Z', hidden_reason = 'personal-data',
-                              hidden_note = 'Names a neighbour' WHERE number = 2",
-    )
-    .await;
-    let [_, before] = hides(&pool).await;
+    hide_solution(&pool, 2, "personal-data", Some("Names a neighbour")).await;
+    let then = datetime!(2026-01-05 10:00:00 UTC);
+    hidden_at(&pool, PostNumber::solution(2), then).await;
+    let before = hides(&pool, PostKind::Solution).await;
 
     let blocked = block_jose(&pool, true).await;
 
@@ -283,7 +238,7 @@ async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: P
             solutions: 1
         }))
     );
-    let [_, after] = hides(&pool).await;
+    let after = hides(&pool, PostKind::Solution).await;
     assert_eq!(after[1], before[1]);
     assert_eq!(hidden(&after), [2, 3]);
 }
@@ -296,7 +251,7 @@ async fn without_hide_posts_their_solutions_stay_visible(pool: PgPool) {
 
     assert_eq!(blocked, Ok(None));
     assert_eq!(listed(&pool, 1, None).await, [1, 2, 3]);
-    let page = send(&pool, Method::GET, "/api/v1/solutions/2", None).await;
+    let page = read(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(page.status, StatusCode::OK);
 }
 
@@ -305,23 +260,13 @@ async fn a_failure_while_hiding_the_solutions_hides_no_post_and_blocks_nobody(po
     ana_and_jose_posted(&pool).await;
     // The Solutions are the last write of the transaction, so their failing proves the block and
     // the Problems' hide are rolled back with it.
-    run(
-        &pool,
-        "CREATE FUNCTION refuse_a_hide() RETURNS trigger LANGUAGE plpgsql AS
-         $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
-    )
-    .await;
-    run(
-        &pool,
-        "CREATE TRIGGER refuse_a_hide BEFORE UPDATE OF hidden_at ON solutions
-         FOR EACH ROW EXECUTE FUNCTION refuse_a_hide()",
-    )
-    .await;
+    refuse_hides(&pool, PostKind::Solution).await;
 
     let blocked = block_jose(&pool, true).await;
 
     assert_eq!(blocked, Err(MemberCommandError::Failed));
-    for hides in hides(&pool).await {
+    for kind in [PostKind::Problem, PostKind::Solution] {
+        let hides = hides(&pool, kind).await;
         assert_eq!(hidden(&hides), Vec::<i64>::new());
     }
     let unblocked = unblock_by_username(&pool, &common::block_list_key(), "jose").await;

@@ -10,22 +10,20 @@
 
 mod common;
 
-use api::{
-    MemberCommandError, MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number,
-    problem_number_given, remove_votes_by_username, unhide_problem_by_number,
-};
+use api::{MemberCommandError, remove_votes_by_username};
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::Value;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
+    consent_to_the_older_notice, count, from_the_site, hide_problem, leave_by_command,
+    leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
+    read_the_first, unhide_problem, vote_as, with_problem, withdraw_vote_as, without_vote,
 };
-
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// The title of the **Problem** each test votes on, numbered 1.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -36,38 +34,10 @@ const ITS_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
 /// Stores the **Problem** numbered 1, titled [`TITLE`], posted by `poster`, last changed a day
 /// ago.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ($1, 'Desde marzo no hay luz.', $2, now() - interval '1 day', now() - interval '1 day')",
-    )
-    .bind(TITLE)
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-async fn hide_the_problem(pool: &PgPool) {
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
-/// A browser on the site posting `body` to `uri`, as `cookie`'s Member.
-fn pressing(uri: &str, body: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(body.to_owned())).unwrap()
+    let problem = NewProblem::titled(TITLE)
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::days(1));
+    with_problem(pool, poster, problem).await;
 }
 
 fn cast_path(number: &str) -> String {
@@ -76,25 +46,6 @@ fn cast_path(number: &str) -> String {
 
 fn withdraw_path(number: &str) -> String {
     format!("/api/v1/problems/{number}/vote/withdraw")
-}
-
-/// `member` presses the pill of the **Problem** numbered 1 to cast a **Vote**, from the place
-/// `body` names.
-async fn cast_from(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = pressing(&cast_path("1"), body, Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-/// `member` presses the pill of the **Problem** numbered 1 on its page, to cast a **Vote**.
-async fn cast(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    cast_from(pool, member, "").await
-}
-
-/// `member` presses the filled pill of the **Problem** numbered 1 on its page, to withdraw
-/// their **Vote**.
-async fn withdraw(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    let request = pressing(&withdraw_path("1"), "", Some(&member.cookie));
-    Site::new(pool).send_from(NODE_PEER, request).await
 }
 
 /// Who holds a **Vote** on the **Problem** numbered 1, in no particular order.
@@ -106,13 +57,6 @@ async fn voters(pool: &PgPool) -> Vec<Uuid> {
     .fetch_all(pool)
     .await
     .unwrap()
-}
-
-async fn vote_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM votes")
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// José, logged in, and a **Problem** posted by Ana for him to vote on.
@@ -133,7 +77,7 @@ async fn a_member_casts_a_vote_and_is_sent_back_to_the_problems_page(pool: PgPoo
     let jose = jose_and_anas_problem(&pool).await;
     let before = OffsetDateTime::now_utc();
 
-    let response = cast(&pool, &jose).await;
+    let response = vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
     assert_eq!(voters(&pool).await, [id_of(&jose)]);
@@ -147,13 +91,13 @@ async fn a_member_casts_a_vote_and_is_sent_back_to_the_problems_page(pool: PgPoo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn casting_again_changes_nothing_and_is_sent_back_the_same(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
     let first_cast_at: OffsetDateTime = sqlx::query_scalar("SELECT cast_at FROM votes")
         .fetch_one(&pool)
         .await
         .unwrap();
 
-    let response = cast(&pool, &jose).await;
+    let response = vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
     assert_eq!(voters(&pool).await, [id_of(&jose)]);
@@ -169,7 +113,7 @@ async fn a_member_may_vote_for_a_problem_they_posted(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
 
-    let response = cast(&pool, &ana).await;
+    let response = vote_as(&pool, &ana, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
     assert_eq!(voters(&pool).await, [id_of(&ana)]);
@@ -179,8 +123,8 @@ async fn a_member_may_vote_for_a_problem_they_posted(pool: PgPool) {
 async fn from_the_list_the_member_is_sent_back_to_the_problems_card_in_that_order(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
 
-    let newest_first = cast_from(&pool, &jose, "desde=lista").await;
-    let most_voted = cast_from(&pool, &jose, "desde=mas-votados").await;
+    let newest_first = vote_as(&pool, &jose, 1, "desde=lista").await;
+    let most_voted = vote_as(&pool, &jose, 1, "desde=mas-votados").await;
 
     assert_sent_to(&newest_first, "/#problema-1");
     assert_sent_to(&most_voted, "/?orden=votos#problema-1");
@@ -198,7 +142,7 @@ async fn any_other_desde_sends_the_member_back_to_the_problems_page(pool: PgPool
         "desde=%2Fperfil",
         "otro=lista",
     ] {
-        let response = cast_from(&pool, &jose, body).await;
+        let response = vote_as(&pool, &jose, 1, body).await;
 
         assert_sent_to(&response, ITS_PAGE);
     }
@@ -215,9 +159,9 @@ async fn a_vote_leaves_the_problems_last_change_as_it_was(pool: PgPool) {
     };
     let before = last_change().await;
 
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
     let after_cast = last_change().await;
-    withdraw(&pool, &jose).await;
+    withdraw_vote_as(&pool, &jose, 1, "").await;
     let after_withdraw = last_change().await;
 
     assert_eq!((after_cast, after_withdraw), (before, before));
@@ -228,24 +172,24 @@ async fn a_vote_leaves_the_problems_last_change_as_it_was(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_withdraws_their_vote_and_is_sent_back_to_the_problems_page(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
 
-    let response = withdraw(&pool, &jose).await;
+    let response = withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn withdrawing_again_changes_nothing_and_is_sent_back_the_same(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
-    withdraw(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
+    withdraw_vote_as(&pool, &jose, 1, "").await;
 
-    let response = withdraw(&pool, &jose).await;
+    let response = withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, ITS_PAGE);
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -253,11 +197,11 @@ async fn withdrawing_never_removes_another_members_vote(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
     let jose = logged_in_member(&pool, "José").await;
-    cast(&pool, &ana).await;
+    vote_as(&pool, &ana, 1, "").await;
 
-    let without_a_vote = withdraw(&pool, &jose).await;
-    cast(&pool, &jose).await;
-    let with_a_vote = withdraw(&pool, &jose).await;
+    let without_a_vote = withdraw_vote_as(&pool, &jose, 1, "").await;
+    vote_as(&pool, &jose, 1, "").await;
+    let with_a_vote = withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&without_a_vote, ITS_PAGE);
     assert_sent_to(&with_a_vote, ITS_PAGE);
@@ -267,14 +211,9 @@ async fn withdrawing_never_removes_another_members_vote(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_withdraw_from_the_list_is_sent_back_to_the_problems_card(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    let from = |body: &str| pressing(&withdraw_path("1"), body, Some(&jose.cookie));
 
-    let newest_first = Site::new(&pool)
-        .send_from(NODE_PEER, from("desde=lista"))
-        .await;
-    let most_voted = Site::new(&pool)
-        .send_from(NODE_PEER, from("desde=mas-votados"))
-        .await;
+    let newest_first = withdraw_vote_as(&pool, &jose, 1, "desde=lista").await;
+    let most_voted = withdraw_vote_as(&pool, &jose, 1, "desde=mas-votados").await;
 
     assert_sent_to(&newest_first, "/#problema-1");
     assert_sent_to(&most_voted, "/?orden=votos#problema-1");
@@ -289,77 +228,61 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem_and_stores_n
     jose_and_anas_problem(&pool).await;
 
     for path in [cast_path("1"), withdraw_path("1")] {
-        let response = Site::new(&pool)
-            .send_from(NODE_PEER, pressing(&path, "desde=lista", None))
-            .await;
+        let response = press(&pool, &path, "desde=lista", None).await;
 
         assert_sent_to(&response, "/entrar?destino=problema-1");
     }
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_who_left_the_site_is_sent_to_log_in(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    api::leave_by_username(
-        &pool,
-        &common::empty_store(),
-        &common::block_list_key(),
-        "jose",
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    leave_by_command(&pool, &jose).await;
 
-    let response = cast(&pool, &jose).await;
+    let response = vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_nothing(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    vote_as(&pool, &jose, 1, "").await;
+    consent_to_the_older_notice(&pool, &jose).await;
 
-    let withdrawn = withdraw(&pool, &jose).await;
-    sqlx::query("DELETE FROM votes")
-        .execute(&pool)
-        .await
-        .unwrap();
-    let cast = cast(&pool, &jose).await;
+    let withdrawn = withdraw_vote_as(&pool, &jose, 1, "").await;
+    without_vote(&pool, &jose, 1).await;
+    let cast = vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&withdrawn, "/privacidad/aceptar");
     assert_sent_to(&cast, "/privacidad/aceptar");
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_cast_is_refused_back_where_the_form_was(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    block(&pool, "jose").await;
+    block(&pool, &jose, "spam").await;
 
-    let on_its_page = cast(&pool, &jose).await;
-    let newest_first = cast_from(&pool, &jose, "desde=lista").await;
-    let most_voted = cast_from(&pool, &jose, "desde=mas-votados").await;
+    let on_its_page = vote_as(&pool, &jose, 1, "").await;
+    let newest_first = vote_as(&pool, &jose, 1, "desde=lista").await;
+    let most_voted = vote_as(&pool, &jose, 1, "desde=mas-votados").await;
 
     assert_sent_to(&on_its_page, &format!("{ITS_PAGE}?error=voto-bloqueado"));
     assert_sent_to(&newest_first, "/?error=voto-bloqueado#problema-1");
     assert_sent_to(&most_voted, "/?orden=votos&error=voto-bloqueado#problema-1");
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_withdraw_is_refused_and_their_earlier_vote_stays(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
-    block(&pool, "jose").await;
+    vote_as(&pool, &jose, 1, "").await;
+    block(&pool, &jose, "spam").await;
 
-    let response = withdraw(&pool, &jose).await;
+    let response = withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_sent_to(&response, &format!("{ITS_PAGE}?error=voto-bloqueado"));
     assert_eq!(voters(&pool).await, [id_of(&jose)]);
@@ -368,11 +291,9 @@ async fn a_blocked_members_withdraw_is_refused_and_their_earlier_vote_stays(pool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_voting_on_a_problem_nobody_sees_is_sent_to_its_bare_number(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    block(&pool, "jose").await;
+    block(&pool, &jose, "spam").await;
 
-    let response = Site::new(&pool)
-        .send_from(NODE_PEER, pressing(&cast_path("7"), "", Some(&jose.cookie)))
-        .await;
+    let response = vote_as(&pool, &jose, 7, "").await;
 
     assert_sent_to(&response, "/problemas/7");
 }
@@ -384,12 +305,12 @@ async fn a_hidden_problem_answers_its_bare_number_to_its_poster_too_and_keeps_it
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
     let jose = logged_in_member(&pool, "José").await;
-    cast(&pool, &jose).await;
-    hide_the_problem(&pool).await;
+    vote_as(&pool, &jose, 1, "").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for member in [&jose, &ana] {
-        let cast = cast_from(&pool, member, "desde=lista").await;
-        let withdrawn = withdraw(&pool, member).await;
+        let cast = vote_as(&pool, member, 1, "desde=lista").await;
+        let withdrawn = withdraw_vote_as(&pool, member, 1, "").await;
 
         assert_sent_to(&cast, "/problemas/1");
         assert_sent_to(&withdrawn, "/problemas/1");
@@ -402,13 +323,11 @@ async fn a_number_nobody_has_answers_its_bare_number(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
 
     for path in [cast_path("2"), withdraw_path("2")] {
-        let response = Site::new(&pool)
-            .send_from(NODE_PEER, pressing(&path, "", Some(&jose.cookie)))
-            .await;
+        let response = press(&pool, &path, "", Some(&jose.cookie)).await;
 
         assert_sent_to(&response, "/problemas/2");
     }
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -417,32 +336,21 @@ async fn a_number_that_is_not_a_number_is_a_plain_not_found(pool: PgPool) {
 
     for number in ["uno", "01", "-1", "1-falta-alumbrado-en-el-parque"] {
         for path in [cast_path(number), withdraw_path(number)] {
-            let response = Site::new(&pool)
-                .send_from(NODE_PEER, pressing(&path, "", Some(&jose.cookie)))
-                .await;
+            let response = press(&pool, &path, "", Some(&jose.cookie)).await;
 
             assert_eq!(response.status, StatusCode::NOT_FOUND, "{path}");
         }
     }
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_vote_from_another_origin_is_refused_and_changes_nothing(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
 
     for path in [cast_path("1"), withdraw_path("1")] {
-        let request = Request::builder()
-            .method(Method::POST)
-            .uri(path)
-            .header("sec-fetch-site", "cross-site")
-            .header(header::CONTENT_TYPE, FORM)
-            .header(header::COOKIE, &jose.cookie)
-            .body(Body::empty())
-            .unwrap();
-
-        let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+        let response = press_from_another_site(&pool, &path, "", Some(&jose.cookie)).await;
 
         assert_eq!(response.status, StatusCode::FORBIDDEN);
     }
@@ -461,38 +369,28 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
     let response = Site::new(&pool).send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
-    assert_eq!(vote_count(&pool).await, 0);
+    assert_eq!(count(&pool, "votes").await, 0);
 }
 
 // Reading **Votes**: the count and whether the **Member** asking holds one, in the read of one
 // **Problem** and in the list, and the list ordered by **Votes**.
 
-/// Stores `count` more **Problems** posted by `poster`, titled `Problema <number>`, the newest
-/// last, a day apart and all older than a day.
-async fn problems_posted_by(pool: &PgPool, poster: &LoggedIn, count: i32) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         SELECT 'Problema', '', $1, now() - ($2 + 2 - n) * interval '1 day',
-                now() - ($2 + 2 - n) * interval '1 day'
-         FROM generate_series(1, $2) AS n",
-    )
-    .bind(poster.member.id().as_uuid())
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Stores `count` more **Problems** posted by `poster`, titled `Problema`, the newest last, a
+/// day apart and all older than a day, each described apart, as one Member cannot post the same
+/// Problem twice.
+async fn problems_posted_by(pool: &PgPool, poster: &LoggedIn, count: i64) {
+    for n in 1..=count {
+        let problem = NewProblem::titled("Problema")
+            .described(&format!("Lo cuenta un vecino. ({n})"))
+            .posted_ago(Duration::days(count + 2 - n));
+        with_problem(pool, poster, problem).await;
+    }
 }
 
 /// `member` casts a **Vote** on the **Problem** numbered `number`, from its page.
 async fn cast_on(pool: &PgPool, member: &LoggedIn, number: i64) {
-    let request = pressing(&cast_path(&number.to_string()), "", Some(&member.cookie));
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+    let response = vote_as(pool, member, number, "").await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
-}
-
-/// The read of the **Problem** numbered 1, by whoever's `cookie` it is.
-async fn read_as(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
-    common::send(pool, Method::GET, "/api/v1/problems/1", cookie).await
 }
 
 /// `votes` and `votedByMe` of a **Problem** as a read answers it.
@@ -506,7 +404,7 @@ fn votes_of(problem: &Value) -> (i64, bool) {
 /// The list at `query`, by whoever's `cookie` it is.
 async fn list_as(pool: &PgPool, query: &str, cookie: Option<&str>) -> TestResponse {
     let uri = format!("/api/v1/problems{query}");
-    common::send(pool, Method::GET, &uri, cookie).await
+    common::read(pool, &uri, cookie).await
 }
 
 /// Each listed **Problem's** number, `votes` and `votedByMe`, in the list's order.
@@ -549,11 +447,11 @@ async fn four_problems_with_votes(pool: &PgPool) -> [LoggedIn; 3] {
 async fn a_problem_with_one_vote_reads_voted_by_me_only_to_the_member_who_holds_it(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     let bea = logged_in_member(&pool, "bea").await;
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
 
-    let to_the_voter = read_as(&pool, Some(&jose.cookie)).await;
-    let to_another_member = read_as(&pool, Some(&bea.cookie)).await;
-    let to_nobody = read_as(&pool, None).await;
+    let to_the_voter = read_the_first(&pool, Some(&jose.cookie)).await;
+    let to_another_member = read_the_first(&pool, Some(&bea.cookie)).await;
+    let to_nobody = read_the_first(&pool, None).await;
 
     assert_eq!(votes_of(&to_the_voter.body), (1, true));
     assert_eq!(votes_of(&to_another_member.body), (1, false));
@@ -564,8 +462,8 @@ async fn a_problem_with_one_vote_reads_voted_by_me_only_to_the_member_who_holds_
 async fn a_problem_with_no_votes_reads_none_to_anyone(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
 
-    let to_a_member = read_as(&pool, Some(&jose.cookie)).await;
-    let to_nobody = read_as(&pool, None).await;
+    let to_a_member = read_the_first(&pool, Some(&jose.cookie)).await;
+    let to_nobody = read_the_first(&pool, None).await;
     let listed_to_nobody = list_as(&pool, "", None).await;
 
     assert_eq!(votes_of(&to_a_member.body), (0, false));
@@ -576,12 +474,12 @@ async fn a_problem_with_no_votes_reads_none_to_anyone(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_withdrawn_vote_no_longer_counts(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
 
-    withdraw(&pool, &jose).await;
+    withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_eq!(
-        votes_of(&read_as(&pool, Some(&jose.cookie)).await.body),
+        votes_of(&read_the_first(&pool, Some(&jose.cookie)).await.body),
         (0, false)
     );
 }
@@ -589,11 +487,14 @@ async fn a_withdrawn_vote_no_longer_counts(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_vote_still_counts(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    cast(&pool, &jose).await;
+    vote_as(&pool, &jose, 1, "").await;
 
-    block(&pool, "José").await;
+    block(&pool, &jose, "spam").await;
 
-    assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
+    assert_eq!(
+        votes_of(&read_the_first(&pool, None).await.body),
+        (1, false)
+    );
     assert_eq!(listed(&list_as(&pool, "", None).await), [(1, 1, false)]);
 }
 
@@ -673,14 +574,11 @@ async fn the_total_and_the_paging_are_the_same_in_either_order(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_is_in_neither_order_and_comes_back_with_its_votes(pool: PgPool) {
     four_problems_with_votes(&pool).await;
-    let hide = ProblemToHide::read("3", "spam", None).unwrap();
-    hide_problem_by_number(&pool, &hide).await.unwrap();
+    hide_problem(&pool, 3, "spam", None).await;
 
     let hidden_by_votes = numbers_listed(&pool, "?order=votes").await;
     let hidden_newest = numbers_listed(&pool, "").await;
-    unhide_problem_by_number(&pool, problem_number_given("3").unwrap())
-        .await
-        .unwrap();
+    unhide_problem(&pool, 3).await.unwrap();
 
     assert_eq!(hidden_by_votes, [1, 4, 2]);
     assert_eq!(hidden_newest, [4, 2, 1]);
@@ -694,14 +592,17 @@ async fn a_hidden_problem_is_in_neither_order_and_comes_back_with_its_votes(pool
 async fn after_a_member_who_voted_leaves_the_site_the_counts_drop(pool: PgPool) {
     let [ana, jose, _] = four_problems_with_votes(&pool).await;
 
-    let left = common::send(&pool, Method::POST, "/api/v1/me/leave", Some(&jose.cookie)).await;
+    let left = leave_the_site_as(&pool, &jose).await;
 
     assert_eq!(left.status, StatusCode::SEE_OTHER);
     assert_eq!(
         listed(&list_as(&pool, "?order=votes", Some(&ana.cookie)).await),
         [(4, 1, false), (3, 1, true), (1, 1, false), (2, 0, false)]
     );
-    assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
+    assert_eq!(
+        votes_of(&read_the_first(&pool, None).await.body),
+        (1, false)
+    );
 }
 
 // Removing a **Blocked** **Member's** **Votes**: the Operator's command, called through the
@@ -727,9 +628,8 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
     pool: PgPool,
 ) {
     let [ana, jose, bea] = four_problems_with_votes(&pool).await;
-    let problem = ProblemToHide::read("3", "spam", None).unwrap();
-    hide_problem_by_number(&pool, &problem).await.unwrap();
-    block(&pool, "jose").await;
+    hide_problem(&pool, 3, "spam", None).await;
+    block(&pool, &jose, "spam").await;
 
     let removed = remove_votes_of(&pool, "JOSÉ").await;
 
@@ -737,7 +637,7 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
     let mut expected = vec![(1, id_of(&bea)), (3, id_of(&ana)), (4, id_of(&bea))];
     expected.sort_unstable();
     assert_eq!(every_vote(&pool).await, expected);
-    unhide_problem_by_number(&pool, 3).await.unwrap();
+    unhide_problem(&pool, 3).await.unwrap();
     assert_eq!(
         listed(&list_as(&pool, "?order=votes", Some(&jose.cookie)).await),
         [(4, 1, false), (3, 1, false), (1, 1, false), (2, 0, false)]
@@ -747,8 +647,8 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_with_no_votes_has_none_removed_and_nothing_changes(pool: PgPool) {
     four_problems_with_votes(&pool).await;
-    logged_in_member(&pool, "Carla").await;
-    block(&pool, "carla").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    block(&pool, &carla, "spam").await;
     let before = every_vote(&pool).await;
 
     let removed = remove_votes_of(&pool, "carla").await;
@@ -779,15 +679,9 @@ async fn removing_the_votes_of_a_member_who_is_not_blocked_says_so_and_changes_n
 async fn removing_the_votes_of_a_member_whose_block_has_lapsed_but_is_not_lifted_changes_nothing(
     pool: PgPool,
 ) {
-    four_problems_with_votes(&pool).await;
-    block(&pool, "jose").await;
-    sqlx::query(
-        "UPDATE logins SET blocked_until = now() - interval '1 minute'
-         WHERE blocked_until IS NOT NULL",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let [_, jose, _] = four_problems_with_votes(&pool).await;
+    block(&pool, &jose, "spam").await;
+    let_blocks_lapse_in(&pool, -Duration::MINUTE).await;
     let before = every_vote(&pool).await;
 
     let removed = remove_votes_of(&pool, "jose").await;

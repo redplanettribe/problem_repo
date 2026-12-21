@@ -6,25 +6,20 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{assert_sent_to, logged_in_member, post_problem_as, send};
+use common::{
+    NewProblem, assert_sent_to, count, logged_in_member, post_problem_as, read,
+    with_problem_under_no_category,
+};
 
 /// A Problem's text, which every post here adds its Categories to.
 const TEXT: &str = "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.";
 
 /// The page of the first Problem posted, which says it was posted.
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque?aviso=publicado";
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
 
 /// The slugs of the **Categories** in `categories`, a read's field, in its order.
 fn slugs(categories: &Value) -> Vec<&str> {
@@ -40,7 +35,7 @@ fn slugs(categories: &Value) -> Vec<&str> {
 async fn the_twelve_categories_are_read_by_anyone_in_the_lists_order_with_slug_and_name(
     pool: PgPool,
 ) {
-    let response = send(&pool, Method::GET, "/api/v1/problems/categories", None).await;
+    let response = read(&pool, "/api/v1/problems/categories", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -71,7 +66,7 @@ async fn a_problem_filed_under_one_category_is_answered_with_its_page_and_read_w
     let response = post_problem_as(&pool, &ana, &format!("{TEXT}&category=salud")).await;
 
     assert_sent_to(&response, FIRST_PAGE);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(
         read.body["categories"],
         json!([{ "slug": "salud", "name": "Salud" }])
@@ -88,7 +83,7 @@ async fn a_problem_filed_under_three_is_read_with_them_in_the_lists_order_whatev
     let response = post_problem_as(&pool, &ana, &body).await;
 
     assert_sent_to(&response, FIRST_PAGE);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(
         slugs(&read.body["categories"]),
         ["movilidad", "salud", "educacion"]
@@ -129,7 +124,7 @@ async fn a_slug_the_list_does_not_hold_counts_as_not_ticked(pool: PgPool) {
     let response = post_problem_as(&pool, &ana, &body).await;
 
     assert_sent_to(&response, FIRST_PAGE);
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
     assert_eq!(slugs(&read.body["categories"]), ["otro"]);
 }
 
@@ -140,20 +135,12 @@ async fn the_list_and_the_search_carry_each_problems_categories_and_the_public_p
     let ana = logged_in_member(&pool, "Ana").await;
     let body = format!("{TEXT}&category=seguridad&category=movilidad&tags=parque");
     post_problem_as(&pool, &ana, &body).await;
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Sin agua', 'Desde ayer.')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let sin_agua = NewProblem::titled("Sin agua").described("Desde ayer.");
+    with_problem_under_no_category(&pool, None, sin_agua).await;
 
-    let list = send(&pool, Method::GET, "/api/v1/problems", None).await;
-    let search = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=alumbrado",
-        None,
-    )
-    .await;
-    let public_page = send(&pool, Method::GET, "/api/v1/members/ana/problems", None).await;
+    let list = read(&pool, "/api/v1/problems", None).await;
+    let search = read(&pool, "/api/v1/problems/search?q=alumbrado", None).await;
+    let public_page = read(&pool, "/api/v1/members/ana/problems", None).await;
 
     let items = list.body["items"].as_array().unwrap();
     assert_eq!(items[0]["title"], "Sin agua");

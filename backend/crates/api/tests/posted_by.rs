@@ -6,38 +6,35 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use common::{LoggedIn, logged_in_member, send};
+use common::{
+    LoggedIn, NewProblem, hide_problem, logged_in_member, read, read_as, with_problem,
+    with_problem_by_nobody,
+};
 
 /// Stores the next **Problem**, posted by `poster`, or by nobody when `None`.
 async fn posted_by(pool: &PgPool, poster: Option<&LoggedIn>) {
-    sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ('Sin luz', '', $1)")
-        .bind(poster.map(|poster| poster.member.id().as_uuid()))
-        .execute(pool)
-        .await
-        .unwrap();
+    let problem = NewProblem::titled("Sin luz");
+    match poster {
+        Some(poster) => with_problem(pool, poster, problem).await,
+        None => with_problem_by_nobody(pool, problem).await,
+    };
 }
 
 /// What `reader` (nobody when `None`) reads of the **Problem** numbered `number`.
-async fn read(pool: &PgPool, number: i64, reader: Option<&LoggedIn>) -> Value {
+async fn the_problem(pool: &PgPool, number: i64, reader: Option<&LoggedIn>) -> Value {
     let uri = format!("/api/v1/problems/{number}");
-    let response = send(
-        pool,
-        Method::GET,
-        &uri,
-        reader.map(|reader| reader.cookie.as_str()),
-    )
-    .await;
+    let response = read_as(pool, &uri, reader).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
 
 /// **Posted by** of every listed **Problem**, by number.
 async fn listed_posted_by(pool: &PgPool) -> Vec<(Value, Value)> {
-    let response = send(pool, Method::GET, "/api/v1/problems", None).await;
+    let response = read(pool, "/api/v1/problems", None).await;
     response.body["items"]
         .as_array()
         .unwrap()
@@ -71,10 +68,10 @@ async fn posted_by_carries_the_username_as_typed_and_folded_in_the_read_of_one(p
     posted_by(&pool, None).await;
 
     assert_eq!(
-        read(&pool, 1, None).await["postedBy"],
+        the_problem(&pool, 1, None).await["postedBy"],
         json!({ "username": "José_Peña", "usernameFolded": "jose_pena" })
     );
-    assert_eq!(read(&pool, 2, None).await["postedBy"], Value::Null);
+    assert_eq!(the_problem(&pool, 2, None).await["postedBy"], Value::Null);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -83,9 +80,12 @@ async fn only_the_poster_reads_a_problem_as_posted_by_them(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     posted_by(&pool, Some(&ana)).await;
 
-    assert_eq!(read(&pool, 1, Some(&ana)).await["postedByMe"], true);
-    assert_eq!(read(&pool, 1, Some(&jose)).await["postedByMe"], false);
-    assert_eq!(read(&pool, 1, None).await["postedByMe"], false);
+    assert_eq!(the_problem(&pool, 1, Some(&ana)).await["postedByMe"], true);
+    assert_eq!(
+        the_problem(&pool, 1, Some(&jose)).await["postedByMe"],
+        false
+    );
+    assert_eq!(the_problem(&pool, 1, None).await["postedByMe"], false);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -93,20 +93,17 @@ async fn a_problem_posted_by_nobody_is_posted_by_none_of_its_readers(pool: PgPoo
     let ana = logged_in_member(&pool, "Ana").await;
     posted_by(&pool, None).await;
 
-    assert_eq!(read(&pool, 1, Some(&ana)).await["postedByMe"], false);
-    assert_eq!(read(&pool, 1, None).await["postedByMe"], false);
+    assert_eq!(the_problem(&pool, 1, Some(&ana)).await["postedByMe"], false);
+    assert_eq!(the_problem(&pool, 1, None).await["postedByMe"], false);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_of_a_hidden_problem_reads_it_as_theirs(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     posted_by(&pool, Some(&ana)).await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    hide_problem(&pool, 1, "spam", None).await;
 
-    let problem = read(&pool, 1, Some(&ana)).await;
+    let problem = the_problem(&pool, 1, Some(&ana)).await;
 
     assert_eq!(problem["hidden"], true);
     assert_eq!(problem["postedByMe"], true);

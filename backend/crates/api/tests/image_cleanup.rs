@@ -9,14 +9,18 @@
 
 mod common;
 
-use api::{MemoryStore, StoreAdapter};
-use axum::http::{Method, StatusCode};
-use domain::images::application::ObjectStore;
+use api::StoreAdapter;
+use axum::http::StatusCode;
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, let_time_pass, logged_in_member, send};
+use common::{
+    LoggedIn, NewImage, NewProblem, NewSolution, Site, count, let_sessions_age, logged_in_member,
+    read, stored_keys, with_avatar, with_image, with_image_the_store_lacks, with_object,
+    with_problem_an_hour_old, with_problem_by_nobody, with_solution, with_uploads,
+};
 
 /// The key of the **Image** a row points at.
 const IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -27,105 +31,37 @@ const AVATAR: &str = "fedcba9876543210fedcba9876543210";
 /// Just over the hour an object no row points at is kept for.
 const OVER_AN_HOUR: Duration = Duration::minutes(61);
 
-/// Puts an object under each of `keys` in `store`.
-async fn put(store: &MemoryStore, keys: &[&str]) {
-    let adapter = StoreAdapter::Memory(store.clone());
-    for key in keys {
-        adapter.put(key, b"jpeg".to_vec()).await.unwrap();
-    }
-}
-
-/// The key of every object `store` holds, in order.
-async fn stored_keys(store: &MemoryStore) -> Vec<String> {
-    let adapter = StoreAdapter::Memory(store.clone());
-    let mut keys: Vec<_> = adapter
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|object| object.key)
-        .collect();
-    keys.sort();
-    keys
-}
-
-/// Runs the hourly cleanup with `store` as the store.
-async fn clean_up(pool: &PgPool, store: &MemoryStore) -> Result<(), api::CleanUpError> {
+/// Runs the hourly cleanup on `site`.
+async fn clean_up(site: &Site) -> Result<(), api::CleanUpError> {
     api::clean_up(
-        pool,
-        &StoreAdapter::Memory(store.clone()),
+        &site.pool,
+        &StoreAdapter::Memory(site.images.clone()),
         &common::block_list_key(),
     )
     .await
 }
 
-/// Stores the **Problem** numbered 1, posted by `poster` an hour ago, with the **Image** keyed
-/// [`IMAGE`].
-async fn problem_with_an_image(pool: &PgPool, poster: &LoggedIn) {
-    sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-             VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $2,
-                     now() - interval '1 hour', now() - interval '1 hour')
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problem",
-    )
-    .bind(IMAGE)
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// Logs `count` uploads of **Images** by `member`, uploaded `ago` (Postgres syntax) before now.
-async fn uploads(pool: &PgPool, member: &LoggedIn, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT 'image', $1, now() - $3::interval FROM generate_series(1, $2)",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// How many rows the log of uploads holds.
-async fn logged_uploads(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM picture_uploads")
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
 /// What the poster of the **Problem** numbered 1 reads of adding one more **Image** to it.
 async fn image_adding(pool: &PgPool, poster: &LoggedIn) -> Value {
-    let response = send(
-        pool,
-        Method::GET,
-        "/api/v1/problems/1",
-        Some(&poster.cookie),
-    )
-    .await;
+    let response = read(pool, "/api/v1/problems/1", Some(&poster.cookie)).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["imageAdding"].clone()
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_object_no_row_points_at_is_deleted_once_it_is_more_than_an_hour_old(pool: PgPool) {
-    let store = MemoryStore::default();
-    put(&store, &["images/old/1600.jpg", "avatars/old.jpg"]).await;
-    store.let_time_pass(OVER_AN_HOUR);
-    put(&store, &["images/young/1600.jpg", "images/young/400.jpg"]).await;
-    store.let_time_pass(Duration::minutes(59));
+    let site = Site::new(&pool);
+    with_object(&site, "images/old/1600.jpg").await;
+    with_object(&site, "avatars/old.jpg").await;
+    site.images.let_time_pass(OVER_AN_HOUR);
+    with_object(&site, "images/young/1600.jpg").await;
+    with_object(&site, "images/young/400.jpg").await;
+    site.images.let_time_pass(Duration::minutes(59));
 
-    clean_up(&pool, &store).await.unwrap();
+    clean_up(&site).await.unwrap();
 
     assert_eq!(
-        stored_keys(&store).await,
+        stored_keys(&site).await,
         ["images/young/1600.jpg", "images/young/400.jpg"]
     );
 }
@@ -135,83 +71,69 @@ async fn the_objects_of_a_solutions_image_are_kept_at_any_age(pool: PgPool) {
     // The cleanup reads every key of the one table and asks nothing of the post, so the release
     // that knows no Image of a Solution spares them too after a rollback (ADR 0024).
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions
-                 (host, host_repository_id, path, name, description, posted_by, created_at,
-                  updated_at)
-             VALUES ('github.com', 1, 'ana/mapa-basura', 'Mapa de la basura',
-                     'Dice cuándo pasa el camión', $2, now(), now())
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM solution",
-    )
-    .bind(IMAGE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
-    let store = MemoryStore::default();
+    let solution = NewSolution::named("Mapa de la basura").described("Dice cuándo pasa el camión");
+    let problem = with_problem_by_nobody(&pool, NewProblem::titled("Sin recolección")).await;
+    let number = with_solution(&pool, &ana, solution, problem).await;
+    let site = Site::new(&pool);
+    let image = NewImage::keyed(IMAGE);
+    with_image(&site, &ana, PostNumber::solution(number), image).await;
+    with_object(&site, "images/old/1600.jpg").await;
     let objects = [
         format!("images/{IMAGE}/1600.jpg"),
         format!("images/{IMAGE}/400.jpg"),
     ];
-    put(&store, &[&objects[0], &objects[1], "images/old/1600.jpg"]).await;
-    store.let_time_pass(OVER_AN_HOUR);
+    site.images.let_time_pass(OVER_AN_HOUR);
 
-    clean_up(&pool, &store).await.unwrap();
+    clean_up(&site).await.unwrap();
 
     let mut kept = objects.to_vec();
     kept.sort();
-    assert_eq!(stored_keys(&store).await, kept);
+    assert_eq!(stored_keys(&site).await, kept);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_objects_of_a_live_image_and_of_a_live_avatar_are_kept_at_any_age(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_an_image(&pool, &ana).await;
-    sqlx::query("UPDATE members SET avatar_key = $1 WHERE id = $2")
-        .bind(AVATAR)
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_problem_an_hour_old(&pool, &ana).await;
+    let site = Site::new(&pool);
+    let image = NewImage::keyed(IMAGE);
+    with_image(&site, &ana, PostNumber::problem(1), image).await;
+    with_avatar(&site, &ana, AVATAR).await;
     let held = [
         format!("avatars/{AVATAR}.jpg"),
         format!("images/{IMAGE}/1600.jpg"),
         format!("images/{IMAGE}/400.jpg"),
     ];
-    let store = MemoryStore::default();
-    put(&store, &held.each_ref().map(String::as_str)).await;
     // Another key's objects under the names the held ones have.
-    put(
-        &store,
-        &[
-            &format!("avatars/{IMAGE}.jpg"),
-            &format!("images/{AVATAR}/1600.jpg"),
-        ],
-    )
-    .await;
-    store.let_time_pass(Duration::days(400));
+    with_object(&site, &format!("avatars/{IMAGE}.jpg")).await;
+    with_object(&site, &format!("images/{AVATAR}/1600.jpg")).await;
+    site.images.let_time_pass(Duration::days(400));
 
-    clean_up(&pool, &store).await.unwrap();
+    clean_up(&site).await.unwrap();
 
-    assert_eq!(stored_keys(&store).await, held);
+    assert_eq!(stored_keys(&site).await, held);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_uploads_older_than_a_day_are_forgotten_and_the_caps_count_the_same(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_with_an_image(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
+    with_image_the_store_lacks(&pool, PostNumber::problem(1), NewImage::keyed(IMAGE)).await;
     // Ana's first day: three uploads in it reach her cap; the older ones count toward nothing.
-    uploads(&pool, &ana, 3, "12 hours").await;
-    uploads(&pool, &ana, 5, "1 day 1 minute").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(12)).await;
+    with_uploads(
+        &pool,
+        Some(&ana),
+        "image",
+        5,
+        Duration::DAY + Duration::MINUTE,
+    )
+    .await;
     let before = image_adding(&pool, &ana).await;
 
-    clean_up(&pool, &MemoryStore::default()).await.unwrap();
+    clean_up(&Site::new(&pool)).await.unwrap();
 
-    assert_eq!(logged_uploads(&pool).await, 3);
+    assert_eq!(count(&pool, "picture_uploads").await, 3);
     assert_eq!(before["refusal"], "firstDay");
     assert_eq!(image_adding(&pool, &ana).await, before);
 }
@@ -219,14 +141,14 @@ async fn the_uploads_older_than_a_day_are_forgotten_and_the_caps_count_the_same(
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_store_that_fails_fails_the_cleanup_and_the_other_cleanups_still_run(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    uploads(&pool, &ana, 2, "2 days").await;
-    let_time_pass(&pool, "90 days").await;
-    let store = MemoryStore::default();
-    put(&store, &["avatars/old.jpg"]).await;
-    store.let_time_pass(OVER_AN_HOUR);
-    store.fail();
+    with_uploads(&pool, Some(&ana), "image", 2, Duration::days(2)).await;
+    let_sessions_age(&pool, Duration::days(90)).await;
+    let site = Site::new(&pool);
+    with_object(&site, "avatars/old.jpg").await;
+    site.images.let_time_pass(OVER_AN_HOUR);
+    site.images.fail();
 
-    let outcome = clean_up(&pool, &store).await;
+    let outcome = clean_up(&site).await;
 
     assert!(outcome.is_err());
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
@@ -235,7 +157,7 @@ async fn a_store_that_fails_fails_the_cleanup_and_the_other_cleanups_still_run(p
         .unwrap();
     assert_eq!(sessions, 0, "the Members' cleanup ran");
     assert_eq!(
-        logged_uploads(&pool).await,
+        count(&pool, "picture_uploads").await,
         0,
         "the log of uploads was pruned"
     );

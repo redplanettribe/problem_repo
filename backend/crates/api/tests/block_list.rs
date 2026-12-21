@@ -12,29 +12,17 @@
 
 mod common;
 
-use api::{
-    LoginToUnblock, MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
-    unblock_login_by_email,
-};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use api::{LoginToUnblock, MemberCommandError, UnreadableMemberCommand, unblock_login_by_email};
+use axum::http::{StatusCode, header};
 use sqlx::PgPool;
-use sqlx::postgres::PgQueryResult;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    NODE_PEER, Site, block_list_key, from_the_site, logged_in_member, pending_login, send,
-    session_cookie_from,
+    LoggedIn, block, block_list_key, come_back, constraint_broken, insert_block_list_row,
+    leave_the_site_as, let_blocks_lapse_in, let_listed_block_of_lapse_in,
+    let_listed_blocks_lapse_in, logged_in_member, press,
 };
-
-/// What `backend member block --username <username> --reason <reason>` runs.
-async fn block(pool: &PgPool, username: &str, reason: &str) {
-    let member = MemberToBlock::read(username, reason, None).unwrap();
-    block_by_username(pool, &block_list_key(), &member)
-        .await
-        .unwrap();
-}
 
 /// What `backend login unblock --email <email>` runs.
 async fn unblock_login(pool: &PgPool, email: &str) -> Result<(), MemberCommandError> {
@@ -42,41 +30,22 @@ async fn unblock_login(pool: &PgPool, email: &str) -> Result<(), MemberCommandEr
     unblock_login_by_email(pool, &block_list_key(), &login).await
 }
 
-/// The **Member** logged in with `cookie` presses "Sí, dejar el sitio".
-async fn leave(pool: &PgPool, cookie: &str) {
-    let left = send(pool, Method::POST, "/api/v1/me/leave", Some(cookie)).await;
+/// `member` presses "Sí, dejar el sitio".
+async fn leave(pool: &PgPool, member: &LoggedIn) {
+    let left = leave_the_site_as(pool, member).await;
     assert_eq!(left.status, StatusCode::SEE_OTHER);
-}
-
-/// Someone who proved just now that they control `email` picks the **Username** `username`
-/// and consents, through the router, as anyone becoming a **Member** does. Answers the
-/// `Cookie` header their browser sends from then on.
-async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
-    let cookie = pending_login(pool, email).await;
-    let request = from_the_site(Method::POST, "/api/v1/members")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, cookie)
-        .body(Body::from(format!(
-            "username={username}&is_15_or_older=on&accepts_privacy_notice=on"
-        )))
-        .unwrap();
-    let became = Site::new(pool).send_from(NODE_PEER, request).await;
-    assert_eq!(became.status, StatusCode::SEE_OTHER);
-    assert_eq!(became.header(header::LOCATION), "/?aviso=bienvenida");
-    session_cookie_from(&became)
 }
 
 /// The **Member** logged in with `cookie` posts a **Problem** from the form at `/publicar`;
 /// answers where their browser is sent.
 async fn post_a_problem(pool: &PgPool, cookie: &str) -> String {
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, cookie)
-        .body(Body::from(
-            "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
-        ))
-        .unwrap();
-    let posted = Site::new(pool).send_from(NODE_PEER, request).await;
+    let posted = press(
+        pool,
+        "/api/v1/problems",
+        "title=Falta+alumbrado+en+el+parque&description=Desde+marzo+no+hay+luz.&category=salud",
+        Some(cookie),
+    )
+    .await;
     assert_eq!(posted.status, StatusCode::SEE_OTHER);
     posted.header(header::LOCATION).to_owned()
 }
@@ -129,9 +98,9 @@ fn hash_of(email: &str) -> Vec<u8> {
 /// with.
 async fn jose_leaves_blocked(pool: &PgPool) -> (String, (OffsetDateTime, String)) {
     let jose = logged_in_member(pool, "José").await;
-    block(pool, "José", "spam").await;
+    block(pool, &jose, "spam").await;
     let blocked = block_on(pool, &jose.email).await.unwrap();
-    leave(pool, &jose.cookie).await;
+    leave(pool, &jose).await;
     (jose.email, blocked)
 }
 
@@ -156,15 +125,12 @@ async fn a_blocked_member_who_leaves_is_listed_under_the_hash_of_their_login_and
 async fn a_member_who_leaves_without_a_block_in_force_adds_nothing_to_the_list(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
-    block(&pool, "Beto", "spam").await;
+    block(&pool, &beto, "spam").await;
     // Lapsed, though the cleanup has yet to lift it.
-    sqlx::query("UPDATE logins SET blocked_until = now() - interval '1 minute' WHERE blocked_until IS NOT NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_blocks_lapse_in(&pool, -Duration::MINUTE).await;
 
-    leave(&pool, &ana.cookie).await;
-    leave(&pool, &beto.cookie).await;
+    leave(&pool, &ana).await;
+    leave(&pool, &beto).await;
 
     assert_eq!(listed(&pool).await, []);
 }
@@ -232,10 +198,7 @@ async fn someone_who_leaves_blocked_and_becomes_a_member_again_through_another_a
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn someone_who_comes_back_once_the_date_has_passed_is_not_blocked(pool: PgPool) {
     let (email, _) = jose_leaves_blocked(&pool).await;
-    sqlx::query("UPDATE block_list SET blocked_until = now() - interval '1 minute'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let_listed_blocks_lapse_in(&pool, -Duration::MINUTE).await;
 
     come_back(&pool, &email, "pepe").await;
 
@@ -247,8 +210,8 @@ async fn someone_who_comes_back_once_the_date_has_passed_is_not_blocked(pool: Pg
 async fn login_unblock_takes_that_address_alone_off_the_list(pool: PgPool) {
     let (email, _) = jose_leaves_blocked(&pool).await;
     let ana = logged_in_member(&pool, "Ana").await;
-    block(&pool, "Ana", "other").await;
-    leave(&pool, &ana.cookie).await;
+    block(&pool, &ana, "other").await;
+    leave(&pool, &ana).await;
 
     // As the maintainer may type it: the address as the person wrote it to them.
     let unblocked = unblock_login(&pool, &format!("  {} ", email.to_uppercase())).await;
@@ -264,7 +227,7 @@ async fn login_unblock_takes_that_address_alone_off_the_list(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn login_unblock_says_so_when_the_list_holds_no_entry_for_the_address(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    block(&pool, "José", "spam").await;
+    block(&pool, &jose, "spam").await;
 
     // A Member who has not left is on no list, Blocked or not.
     let unblocked = unblock_login(&pool, &jose.email).await;
@@ -305,21 +268,14 @@ fn login_unblock_refuses_what_is_not_an_email_address() {
 async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_before(pool: PgPool) {
     for username in ["Ana", "Beto"] {
         let member = logged_in_member(&pool, username).await;
-        block(&pool, username, "spam").await;
-        leave(&pool, &member.cookie).await;
+        block(&pool, &member, "spam").await;
+        leave(&pool, &member).await;
     }
-    for (email, interval) in [
-        ("ana@example.test", "-1 minute"),
-        ("beto@example.test", "1 minute"),
+    for (email, from_now) in [
+        ("ana@example.test", -Duration::MINUTE),
+        ("beto@example.test", Duration::MINUTE),
     ] {
-        sqlx::query(
-            "UPDATE block_list SET blocked_until = now() + $2::interval WHERE login_hash = $1",
-        )
-        .bind(hash_of(email))
-        .bind(interval)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let_listed_block_of_lapse_in(&pool, &hash_of(email), from_now).await;
     }
 
     api::clean_up(&pool, &common::empty_store(), &block_list_key())
@@ -329,15 +285,6 @@ async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_befo
     let listed = listed(&pool).await;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].0, hash_of("beto@example.test"));
-}
-
-/// The constraint the database named when it refused `result`'s statement.
-fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<String> {
-    let error = result.unwrap_err();
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
-        .map(str::to_owned)
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -350,14 +297,7 @@ async fn a_listed_block_holds_a_sha256_and_one_of_the_four_reasons(pool: PgPool)
         ),
         (vec![0_u8; 20], "spam", "block_list_login_hash_is_sha256"),
     ] {
-        let inserted = sqlx::query(
-            "INSERT INTO block_list (login_hash, blocked_reason, blocked_until)
-             VALUES ($1, $2, now() + interval '1 day')",
-        )
-        .bind(hash)
-        .bind(reason)
-        .execute(&pool)
-        .await;
+        let inserted = insert_block_list_row(&pool, &hash, reason).await;
 
         assert_eq!(constraint_broken(inserted).as_deref(), Some(constraint));
     }

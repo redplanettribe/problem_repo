@@ -27,23 +27,25 @@ pub use http::csrf::{InvalidPublicOrigin, PublicOrigin};
 // The memory store is for the tests' app, the directory store for the tests that hold it to
 // what the memory store promises, and the cleaner for the tests that hand it real files until
 // the app holds it. `image remove` and `image reconcile` are for `server`, and the sample
-// pictures for its `seed-pictures`.
+// pictures for its `seed-pictures`. The repository is for the tests that arrange an Image as adding
+// one stores it.
 pub use images::{
     DirectoryStore, ImageCommandError, ImageToRemove, InvalidBucketSettings, JpegCleaner,
-    MemoryStore, ReconcileCommandError, SeedPicturesError, SeededPictures, StoreAdapter,
-    UnreadableImageCommand, reconcile_images, remove_image_by_key, seed_pictures,
+    MemoryStore, PgImageRepository, ReconcileCommandError, SeedPicturesError, SeededPictures,
+    StoreAdapter, UnreadableImageCommand, reconcile_images, remove_image_by_key, seed_pictures,
 };
 // The cleanup, the Operator's commands and the sender are for `server`; the rest is what a test
-// needs to log a Member in or stand up a Pending login without walking through the login flow,
-// and to read the Login code and the email to the Operator its app sent.
+// needs to log a Member in, stand up a Pending login, record a consent or a departure, or set an
+// Avatar without walking through the site, and to read the Login code and the email to the
+// Operator its app sent.
 pub use members::{
     BlockListKey, CONSENT_VERSION, EmailToOperator, InvalidSesSettings, LOGIN_COOKIE,
     LeavesReapplied, LoginToUnblock, LoginToken, MemberCommandError, MemberToBlock, NoRandomness,
-    OperatorCommandError, PgLoginAttemptRepository, PgSessionRepository, ReapplyLeavesError,
-    RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken, UnreadableMemberCommand,
-    block_by_username, insert_member, leave_by_username, list_departures, login_cookie,
-    reapply_leaves, remove_avatar_by_username, remove_votes_by_username, send_operator_email_test,
-    session_cookie, unblock_by_username, unblock_login_by_email,
+    OperatorCommandError, PgLoginAttemptRepository, PgMemberRepository, PgSessionRepository,
+    ReapplyLeavesError, RecordingSender, SESSION_COOKIE, SenderAdapter, SessionToken,
+    UnreadableMemberCommand, block_by_username, insert_member, leave_by_username, list_departures,
+    login_cookie, reapply_leaves, remove_avatar_by_username, remove_votes_by_username,
+    send_operator_email_test, session_cookie, unblock_by_username, unblock_login_by_email,
 };
 pub use operator_arguments::NotADate;
 pub use platform::config::{
@@ -54,21 +56,28 @@ pub use platform::db::{MIGRATOR, SchemaError, check_schema};
 pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
-// The threshold of similar Problems is for the test that holds it within the spec's bounds.
+// The threshold of similar Problems is for the test that holds it within the spec's bounds, and
+// the repositories and `store_removal` for the tests that arrange a Problem, a Vote and the record
+// of a Removed Post as posting, voting and removing store them.
 pub use problems::{
-    ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,
-    RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD, UnreadableProblemCommand,
-    hide_problem_by_number, list_removals, problem_number_given, problem_removals_since,
-    reapply_removals, remove_problem_by_number, unhide_problem_by_number,
+    ListRemovalsError, PgProblemRepository, PgVoteRepository, ProblemCommandError, ProblemToHide,
+    ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD,
+    UnreadableProblemCommand, hide_problem_by_number, list_removals, problem_number_given,
+    problem_removals_since, reapply_removals, remove_problem_by_number, store_removal,
+    unhide_problem_by_number,
 };
 pub use problems::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,
 };
-pub use reports::{ListReportsError, list_reports, report_list_since};
+// The repository is for the tests that arrange a Report as sending one stores it.
+pub use reports::{ListReportsError, PgReportRepository, list_reports, report_list_since};
+// The repositories are for the tests that arrange a Solution, what it addresses and a check of a
+// Repository as posting, saying and checking store them.
 pub use solutions::{
-    AddressingToStop, HostsAdapter, ReapplySolutionRemovalsError, SolutionCommandError,
-    SolutionToHide, SolutionToRemove, UnreadableSolutionCommand, hide_solution_by_number,
-    list_solution_removals, reapply_solution_removals, remove_solution_by_number,
-    solution_number_given, solution_removals_since, stop_addressing, unhide_solution_by_number,
+    AddressingToStop, HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository,
+    ReapplySolutionRemovalsError, SolutionCommandError, SolutionToHide, SolutionToRemove,
+    UnreadableSolutionCommand, hide_solution_by_number, list_solution_removals,
+    reapply_solution_removals, remove_solution_by_number, solution_number_given,
+    solution_removals_since, stop_addressing, unhide_solution_by_number,
 };

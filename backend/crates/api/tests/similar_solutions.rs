@@ -18,10 +18,10 @@
 
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{TestResponse, percent_encoded, send};
+use common::{TestResponse, percent_encoded, read};
 
 /// Typos and parts of words, each with the seed's Solution it must find.
 const FOUND: [(&str, &str); 14] = [
@@ -68,7 +68,7 @@ const MISSED: [(&str, &str); 5] = [
 /// Searches `word` logged out.
 async fn search(pool: &PgPool, word: &str) -> TestResponse {
     let uri = format!("/api/v1/solutions/search?q={}", percent_encoded(word));
-    let response = send(pool, Method::GET, &uri, None).await;
+    let response = read(pool, &uri, None).await;
     assert_eq!(response.status, StatusCode::OK, "{word}: {}", response.body);
     response
 }

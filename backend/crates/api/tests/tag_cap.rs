@@ -9,15 +9,15 @@
 
 mod common;
 
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, assert_sent_to, edit_problem_as, from_the_site, hide_the_first,
-    logged_in_member, post_problem_as,
+    LoggedIn, assert_sent_to, count, edit_problem_as, hide_the_first, let_problems_age,
+    let_records_age, logged_in_member, post_problem_as, remove_problem_as,
+    with_tag_no_problem_carries, with_tags_created,
 };
 
 /// A Problem's text and Category, which every form here adds its Tags to.
@@ -43,14 +43,6 @@ fn new_tags(prefix: &str, count: usize) -> String {
         .join("%2C+")
 }
 
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
 /// How many rows of the log of **Tags** created name `member`.
 async fn created_by(pool: &PgPool, member: &LoggedIn) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM tag_creations WHERE member_id = $1")
@@ -60,31 +52,8 @@ async fn created_by(pool: &PgPool, member: &LoggedIn) -> i64 {
         .unwrap()
 }
 
-/// Logs `count` **Tags** created by `member` `ago` (Postgres syntax) before now, as earlier
-/// forms would have.
-async fn log_created(pool: &PgPool, member: &LoggedIn, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO tag_creations (id, member_id, created_at)
-         SELECT gen_random_uuid(), $1, now() - $2::interval FROM generate_series(1, $3)",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(ago)
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// Moves every **Problem** posted, and every record of a **Removed** one, two minutes into
-/// the past, so the cap by the minute lets the next post in. Nothing sleeps.
-async fn let_posts_age(pool: &PgPool) {
-    for statement in [
-        "UPDATE problems SET created_at = created_at - interval '2 minutes'",
-        "UPDATE removed_posts SET posted_at = posted_at - interval '2 minutes'",
-    ] {
-        sqlx::query(statement).execute(pool).await.unwrap();
-    }
-}
+/// Long enough for the minute to pass in which a **Member** may post only one **Problem**.
+const PAST_THE_MINUTE_CAP: Duration = Duration::minutes(2);
 
 /// The folded form of every **Tag** that has a row, in order.
 async fn tag_rows(pool: &PgPool) -> Vec<String> {
@@ -109,7 +78,8 @@ async fn the_twentieth_new_tag_of_a_day_passes_and_the_twenty_first_is_refused_o
 
     let twentieth = edit_problem_as(&pool, &ana, 1, &tagged(FILED, &new_tags("d", 2))).await;
     let edited = edit_problem_as(&pool, &ana, 1, &tagged(FILED, "d1%2C+d2%2C+e1")).await;
-    let_posts_age(&pool).await;
+    let_problems_age(&pool, PAST_THE_MINUTE_CAP).await;
+    let_records_age(&pool, PAST_THE_MINUTE_CAP).await;
     let posted = post_problem_as(&pool, &ana, &tagged(ANOTHER, "e1")).await;
 
     assert_sent_to(
@@ -130,7 +100,7 @@ async fn the_twentieth_new_tag_of_a_day_passes_and_the_twenty_first_is_refused_o
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_form_that_would_cross_the_cap_creates_no_tag_and_stores_nothing(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    log_created(&pool, &ana, 18, "1 hour").await;
+    with_tags_created(&pool, &ana, 18, Duration::hours(1)).await;
 
     let posted = post_problem_as(&pool, &ana, &tagged(FILED, &new_tags("a", 3))).await;
 
@@ -148,7 +118,7 @@ async fn a_member_at_the_cap_still_posts_and_edits_with_tags_that_exist(pool: Pg
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
     post_problem_as(&pool, &beto, &tagged(ANOTHER, "buses%2C+ciclov%C3%ADa")).await;
-    log_created(&pool, &ana, 20, "1 hour").await;
+    with_tags_created(&pool, &ana, 20, Duration::hours(1)).await;
 
     let posted = post_problem_as(&pool, &ana, &tagged(FILED, "Buses")).await;
     let edited = edit_problem_as(&pool, &ana, 2, &tagged(FILED, "CICLOVIA%2C+buses")).await;
@@ -169,17 +139,13 @@ async fn a_member_at_the_cap_still_posts_and_edits_with_tags_that_exist(pool: Pg
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_tag_whose_problem_was_removed_still_counts_toward_the_day(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    log_created(&pool, &ana, 19, "1 hour").await;
+    with_tags_created(&pool, &ana, 19, Duration::hours(1)).await;
     post_problem_as(&pool, &ana, &tagged(FILED, "nuevo")).await;
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/remove")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let removed = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let removed = remove_problem_as(&pool, &ana, 1).await;
     assert_eq!(removed.status, StatusCode::SEE_OTHER);
     assert_eq!(count(&pool, "tags").await, 0);
-    let_posts_age(&pool).await;
+    let_problems_age(&pool, PAST_THE_MINUTE_CAP).await;
+    let_records_age(&pool, PAST_THE_MINUTE_CAP).await;
 
     let posted = post_problem_as(&pool, &ana, &tagged(ANOTHER, "otro")).await;
 
@@ -231,8 +197,8 @@ async fn clean_up(pool: &PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_forgets_the_tags_created_more_than_a_day_ago_and_keeps_the_rest(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    log_created(&pool, &ana, 2, "1 day 1 minute").await;
-    log_created(&pool, &ana, 3, "23 hours 59 minutes").await;
+    with_tags_created(&pool, &ana, 2, Duration::days(1) + Duration::MINUTE).await;
+    with_tags_created(&pool, &ana, 3, Duration::hours(23) + Duration::minutes(59)).await;
 
     clean_up(&pool).await;
 
@@ -246,15 +212,12 @@ async fn the_cleanup_deletes_every_tag_no_problem_carries_and_keeps_one_a_hidden
     let ana = logged_in_member(&pool, "Ana").await;
     post_problem_as(&pool, &ana, &tagged(FILED, "oculta")).await;
     hide_the_first(&pool).await;
-    let_posts_age(&pool).await;
+    let_problems_age(&pool, PAST_THE_MINUTE_CAP).await;
+    let_records_age(&pool, PAST_THE_MINUTE_CAP).await;
     post_problem_as(&pool, &ana, &tagged(ANOTHER, "visible")).await;
     // As a release rolled back to leaves one: its removal deletes the links by `ON DELETE`,
     // and not the row.
-    sqlx::query("INSERT INTO tags (id, folded, display) VALUES ($1, 'huerfana', 'huérfana')")
-        .bind(Uuid::now_v7())
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_tag_no_problem_carries(&pool, "huerfana", "huérfana").await;
 
     clean_up(&pool).await;
 

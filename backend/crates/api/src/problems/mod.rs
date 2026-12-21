@@ -20,10 +20,12 @@
 //! code of a refusal by a posting cap and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
 //! search takes, its time limit, what it compares when nothing matches and how similar that
-//! must be, and its list the **Category** one is narrowed by; and where **Votes** are kept, for the
-//! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code outside the crate's routes to call: its
-//! part of the hourly cleanup, and the commands of `operator` and `tag_operator`, which the
-//! binary's `backend problem` and `backend tag` subcommands call through the crate's root.
+//! must be, and its list the **Category** one is narrowed by; and `PgVoteRepository`, for the
+//! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code
+//! outside the crate's routes to call: its part of the hourly cleanup; the commands of `operator`
+//! and `tag_operator`, which the binary's `backend problem` and `backend tag` subcommands call
+//! through the crate's root; and `PgProblemRepository` and, again, `PgVoteRepository`, for the
+//! tests that arrange a **Problem** and a **Vote**.
 
 mod cleanup;
 mod http;
@@ -38,10 +40,10 @@ pub use http::{
     problem_path, public_page_routes, routes,
 };
 pub use infrastructure::{
-    AddressedProblemReadModel, PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
-    addressed_by, begin_search, by_number, category_by_slug, count_posted_by_member,
-    forget_posters_before, image_seen_by, lock_visible_problem, removals_since, removed,
-    removed_by, store_removal, stored_hiding, words_to_compare,
+    AddressedProblemReadModel, PgProblemRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX,
+    SIMILAR_PROBLEMS_THRESHOLD, addressed_by, begin_search, by_number, category_by_slug,
+    count_posted_by_member, forget_posters_before, image_seen_by, lock_visible_problem,
+    removals_since, removed, removed_by, store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

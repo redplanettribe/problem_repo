@@ -3,100 +3,52 @@
 //! lists the removals of the database about to be replaced, and
 //! `backend problem reapply-removals` applies that list again to the restored one. Both are
 //! called through the functions the `api` crate re-exports, on a freshly migrated Postgres per
-//! test; the restore copies the rows of the tables a removal touches, and the number sequence,
-//! as `leave.rs` restores the tables a leave touches.
+//! test; a backup is taken and restored whole, by `common/backup.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
 use api::{
-    MemoryStore, ProblemToHide, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied,
-    StoreAdapter, hide_problem_by_number, list_removals, problem_removals_since, reapply_removals,
-    remove_problem_by_number,
+    ReapplyRemovalsError, RemovalsReapplied, list_removals, problem_removals_since,
+    reapply_removals,
 };
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
+use time::macros::datetime;
 
-use common::{LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{
+    LoggedIn, NewProblem, NewReport, back_up, counts_a_removal_changes, hide_problem,
+    logged_in_member, record_removed_at, records, remove_problem, remove_problem_as, restore,
+    rows_in, with_problem, with_report, with_vote,
+};
 
-/// Stores the next **Problem**, posted by `poster`, and answers its number.
+/// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
+/// again and again here, so each copy's description ends with its id: a **Member** cannot post
+/// the same Problem twice.
 async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) -> i64 {
-    sqlx::query_scalar(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1, now(), now())
-         RETURNING number",
-    )
-    .bind(poster.member.id().as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    let problem = NewProblem::titled("Falta alumbrado en el parque");
+    let description = format!("Desde marzo no hay luz. {}", problem.id());
+    with_problem(pool, poster, problem.described(&description)).await
 }
 
 /// A **Vote** by `voter` and a **Report** on the **Problem** numbered `number`.
 async fn vote_and_report(pool: &PgPool, voter: &LoggedIn, number: i64) {
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $2, now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .bind(voter.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, received_at)
-         SELECT id, 'personal-data', 'Da mi nombre', now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .execute(pool)
-    .await
-    .unwrap();
+    with_vote(pool, voter, number).await;
+    let report = NewReport::for_reason("personal-data").saying("Da mi nombre");
+    with_report(pool, PostNumber::problem(number), report).await;
 }
 
 /// `poster` presses "Sí, eliminar" on the **Problem** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/remove"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &poster.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let response = Site::new(pool).send_from(NODE_PEER, request).await;
+    let response = remove_problem_as(pool, poster, number).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(
         response.header(header::LOCATION),
         "/?aviso=problema-eliminado"
     );
-}
-
-/// What `backend problem remove --number <number> --reason <reason>` runs.
-async fn maintainer_removes(pool: &PgPool, number: i64, reason: &str) {
-    let problem = ProblemToRemove::read(&number.to_string(), reason).unwrap();
-    remove_problem_by_number(
-        pool,
-        &StoreAdapter::Memory(MemoryStore::default()),
-        &problem,
-    )
-    .await
-    .unwrap();
-}
-
-/// What `backend problem hide --number <number> --reason spam --note <a note>` runs.
-async fn hide(pool: &PgPool, number: i64) {
-    let problem = ProblemToHide::read(&number.to_string(), "spam", Some("Vende algo")).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-/// Moves when the **Problem** numbered `number` was removed to `removed_at`.
-async fn removed_at(pool: &PgPool, number: i64, removed_at: &str) {
-    sqlx::query("UPDATE removed_posts SET removed_at = $2::timestamptz WHERE number = $1")
-        .bind(number)
-        .bind(removed_at)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// What `backend problem removals --since <since>` prints.
@@ -111,86 +63,16 @@ async fn reapply(pool: &PgPool, list: &str) -> RemovalsReapplied {
     reapply_removals(pool, list).await.unwrap()
 }
 
-/// The tables a removal touches, in an order in which a restore can fill them.
+/// The tables a removal touches, which these tests compare.
 const TABLES: [&str; 4] = ["problems", "votes", "reports", "removed_posts"];
-
-/// A backup of the database: every row of each of [`TABLES`], and where the number sequence
-/// stood.
-struct Backup {
-    rows: Vec<String>,
-    sequence: (i64, bool),
-}
-
-/// Every row of `table` as one JSON array in a fixed order.
-async fn rows_of(pool: &PgPool, table: &str) -> String {
-    let sql = format!(
-        "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)), '[]')::text FROM {table} t"
-    );
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-async fn back_up(pool: &PgPool) -> Backup {
-    let mut rows = Vec::new();
-    for table in TABLES {
-        rows.push(rows_of(pool, table).await);
-    }
-    let sequence = sqlx::query_as("SELECT last_value, is_called FROM problems_number_seq")
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    Backup { rows, sequence }
-}
-
-/// Restores `backup`: what [`TABLES`] hold and the number sequence are replaced by what they
-/// held then.
-async fn restore(pool: &PgPool, backup: &Backup) {
-    for table in TABLES.iter().rev() {
-        let sql = format!("DELETE FROM {table}");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-    for (table, rows) in TABLES.iter().zip(&backup.rows) {
-        common::restore_rows(pool, table, rows).await;
-    }
-    let (last_value, is_called) = backup.sequence;
-    sqlx::query("SELECT setval('problems_number_seq', $1, $2)")
-        .bind(last_value)
-        .bind(is_called)
-        .execute(pool)
-        .await
-        .unwrap();
-}
 
 /// What the database holds: every row of each of [`TABLES`].
 async fn state(pool: &PgPool) -> Vec<String> {
-    back_up(pool).await.rows
+    rows_in(pool, &TABLES).await
 }
 
-/// Every record of a removal, each as one JSON object of its columns, in order of number.
-async fn records(pool: &PgPool) -> Vec<Value> {
-    sqlx::query_scalar("SELECT to_jsonb(removed_posts) FROM removed_posts ORDER BY number")
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-/// How many **Problems**, **Votes**, **Reports** and records of removals are stored.
-async fn stored(pool: &PgPool) -> [i64; 4] {
-    let count = |table: &str| format!("SELECT count(*) FROM {table}");
-    let mut stored = [0; 4];
-    for (stored, table) in stored.iter_mut().zip(TABLES) {
-        *stored = sqlx::query_scalar(sqlx::AssertSqlSafe(count(table)))
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    }
-    stored
-}
+/// The sequence that numbers the **Problems**.
+const NUMBERS: &str = "problems_number_seq";
 
 /// The day the list is asked from in the tests that apply it again: before any removal.
 const LONG_AGO: &str = "2000-01-01";
@@ -206,11 +88,11 @@ async fn the_list_holds_each_removal_since_the_date_with_a_maintainers_reason_an
         problem_posted_by(&pool, &ana).await;
     }
     poster_removes(&pool, &ana, 1).await;
-    maintainer_removes(&pool, 2, "spam").await;
-    maintainer_removes(&pool, 3, "other").await;
-    removed_at(&pool, 1, "2026-12-01 10:00:00Z").await;
-    removed_at(&pool, 2, "2026-12-02 11:30:00.25Z").await;
-    removed_at(&pool, 3, "2026-11-30 23:59:59Z").await;
+    remove_problem(&pool, 2, "spam").await.unwrap();
+    remove_problem(&pool, 3, "other").await.unwrap();
+    record_removed_at(&pool, "problem", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
+    record_removed_at(&pool, "problem", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
+    record_removed_at(&pool, "problem", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
 
     let list = removals(&pool, "2026-12-01").await;
 
@@ -224,8 +106,8 @@ async fn the_list_holds_each_removal_since_the_date_with_a_maintainers_reason_an
 async fn the_list_reaches_as_far_back_as_the_date_asks(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
-    maintainer_removes(&pool, 1, "personal-data").await;
-    removed_at(&pool, 1, "2019-05-04 08:00:00Z").await;
+    remove_problem(&pool, 1, "personal-data").await.unwrap();
+    record_removed_at(&pool, "problem", 1, datetime!(2019-05-04 08:00:00 UTC)).await;
 
     assert_eq!(
         removals(&pool, "2019-05-04").await,
@@ -252,14 +134,14 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
     problem_posted_by(&pool, &bea).await;
     vote_and_report(&pool, &bea, anas).await;
     vote_and_report(&pool, &ana, beas).await;
-    hide(&pool, beas).await;
+    hide_problem(&pool, beas, "spam", Some("Vende algo")).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &ana, anas).await;
-    maintainer_removes(&pool, beas, "personal-data").await;
+    remove_problem(&pool, beas, "personal-data").await.unwrap();
     let after_the_removals = state(&pool).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
-    assert_eq!(stored(&pool).await, [3, 2, 2, 0]);
+    assert_eq!(counts_a_removal_changes(&pool).await, [3, 2, 2, 0]);
 
     let reapplied = reapply(&pool, &saved).await;
 
@@ -270,7 +152,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
             removed_again: 2,
         }
     );
-    assert_eq!(stored(&pool).await, [1, 0, 0, 2]);
+    assert_eq!(counts_a_removal_changes(&pool).await, [1, 0, 0, 2]);
     assert_eq!(state(&pool).await, after_the_removals);
 }
 
@@ -279,8 +161,10 @@ async fn the_record_written_again_holds_the_listed_date_and_reason(pool: PgPool)
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
     let backup = back_up(&pool).await;
-    maintainer_removes(&pool, 1, "offensive-or-illegal").await;
-    removed_at(&pool, 1, "2026-12-02 11:30:00Z").await;
+    remove_problem(&pool, 1, "offensive-or-illegal")
+        .await
+        .unwrap();
+    record_removed_at(&pool, "problem", 1, datetime!(2026-12-02 11:30:00 UTC)).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
 
@@ -299,7 +183,7 @@ async fn a_posters_removal_written_again_holds_the_listed_date_no_reason_and_the
     problem_posted_by(&pool, &ana).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &ana, 1).await;
-    removed_at(&pool, 1, "2026-12-02 11:30:00Z").await;
+    record_removed_at(&pool, "problem", 1, datetime!(2026-12-02 11:30:00 UTC)).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
 
@@ -321,7 +205,7 @@ async fn a_listed_number_the_backup_already_records_is_skipped(pool: PgPool) {
     problem_posted_by(&pool, &ana).await;
     poster_removes(&pool, &ana, 1).await;
     let backup = back_up(&pool).await;
-    maintainer_removes(&pool, 2, "spam").await;
+    remove_problem(&pool, 2, "spam").await.unwrap();
     let after_the_removals = state(&pool).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
@@ -358,8 +242,11 @@ async fn reapplying_the_list_twice_changes_nothing_the_second_time(pool: PgPool)
             removed_again: 0,
         }
     );
-    assert_eq!(state(&pool).await, after_the_first.rows);
-    assert_eq!(back_up(&pool).await.sequence, after_the_first.sequence);
+    assert_eq!(state(&pool).await, after_the_first.rows_in(&TABLES));
+    assert_eq!(
+        back_up(&pool).await.sequence(NUMBERS),
+        after_the_first.sequence(NUMBERS)
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -419,7 +306,7 @@ async fn a_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
             "{unreadable:?}: {refused:?}"
         );
     }
-    assert_eq!(state(&pool).await, backup.rows);
+    assert_eq!(state(&pool).await, backup.rows_in(&TABLES));
     assert_eq!(problem_posted_by(&pool, &ana).await, 2);
 }
 
@@ -438,6 +325,9 @@ async fn an_empty_list_changes_nothing(pool: PgPool) {
             removed_again: 0,
         }
     );
-    assert_eq!(state(&pool).await, before.rows);
-    assert_eq!(back_up(&pool).await.sequence, before.sequence);
+    assert_eq!(state(&pool).await, before.rows_in(&TABLES));
+    assert_eq!(
+        back_up(&pool).await.sequence(NUMBERS),
+        before.sequence(NUMBERS)
+    );
 }

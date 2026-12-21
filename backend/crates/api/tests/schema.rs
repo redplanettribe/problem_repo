@@ -9,10 +9,10 @@
 mod common;
 
 use api::{MIGRATOR, SchemaError, check_schema};
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use sqlx::{PgPool, Row};
 
-use common::send;
+use common::{count, read};
 
 fn embedded_versions() -> Vec<i64> {
     MIGRATOR
@@ -425,13 +425,7 @@ async fn a_problem_posted_by_the_release_before_search_is_found_by_a_word_typed_
     .unwrap();
 
     // Only the fold finds `banos`: the stemmer drops the í of `jardín` but keeps the ñ of `baños`.
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/search?q=banos+jardin",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/problems/search?q=banos+jardin", None).await;
 
     assert_eq!(response.status, StatusCode::OK, "{}", response.body);
     assert_eq!(response.body["similar"], false);
@@ -1079,13 +1073,7 @@ async fn a_word_of_a_problems_classification_is_found_with_and_without_its_accen
     // Found by the search of this release, which reads the `search` column, either way.
     // `ciclov%C3%ADa` is "ciclovía", encoded.
     for typed in ["ciclov%C3%ADa", "ciclovia", "CICLOVIA"] {
-        let response = send(
-            &pool,
-            Method::GET,
-            &format!("/api/v1/problems/search?q={typed}"),
-            None,
-        )
-        .await;
+        let response = read(&pool, &format!("/api/v1/problems/search?q={typed}"), None).await;
         assert_eq!(response.status, StatusCode::OK, "{}", response.body);
         assert_eq!(response.body["similar"], false, "{typed:?}");
         assert_eq!(response.body["total"], 1, "{typed:?}");
@@ -1192,13 +1180,6 @@ async fn run(connection: &mut sqlx::PgConnection, statement: &str, id: &str) {
         .execute(connection)
         .await
         .unwrap_or_else(|error| panic!("{statement}: {error}"));
-}
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
-        .await
-        .unwrap()
 }
 
 /// The name of the rule of the schema that refused a write.

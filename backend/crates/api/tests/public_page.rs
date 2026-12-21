@@ -14,51 +14,26 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use common::{LoggedIn, TestResponse, logged_in_member, seeded_vecina, send};
+use common::{
+    LoggedIn, NewProblem, TestResponse, hide_problem, leave_by_command, logged_in_member, read,
+    seeded_vecina, send, with_problem, with_vote,
+};
 
 /// `poster` posts the next **Problem**, titled `title`.
 async fn posts(pool: &PgPool, poster: &LoggedIn, title: &str) {
-    sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, '', $2)")
-        .bind(title)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// What `backend problem hide --number <number>` leaves behind.
-async fn hide(pool: &PgPool, number: i64) {
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = $1")
-        .bind(number)
-        .execute(pool)
-        .await
-        .unwrap();
+    with_problem(pool, poster, NewProblem::titled(title)).await;
 }
 
 /// `voter` holds a **Vote** on the **Problem** numbered `number`.
 async fn votes_for(pool: &PgPool, voter: &LoggedIn, number: i64) {
-    sqlx::query(
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT id, $2, now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .bind(voter.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    with_vote(pool, voter, number).await;
 }
 
 /// The **Public page's** read at `path`, after `/api/v1/members/`, as `reader` asks it, or as
 /// nobody when `None`.
 async fn public_page_at(pool: &PgPool, path: &str, reader: Option<&LoggedIn>) -> TestResponse {
     let uri = format!("/api/v1/members/{path}");
-    send(
-        pool,
-        Method::GET,
-        &uri,
-        reader.map(|reader| reader.cookie.as_str()),
-    )
-    .await
+    read(pool, &uri, reader.map(|reader| reader.cookie.as_str())).await
 }
 
 /// The **Public page** of `username` as `reader` reads it, which must be found.
@@ -141,7 +116,7 @@ async fn another_member_and_nobody_see_neither_the_hidden_problems_nor_their_cou
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Sin luz").await;
     posts(&pool, &ana, "Sin agua").await;
-    hide(&pool, 2).await;
+    hide_problem(&pool, 2, "spam", None).await;
 
     for reader in [Some(&jose), None] {
         let page = public_page(&pool, "ana", reader).await;
@@ -160,7 +135,7 @@ async fn the_owner_sees_their_hidden_problems_marked_and_counted_and_is_told_the
     let ana = logged_in_member(&pool, "Ana").await;
     posts(&pool, &ana, "Sin luz").await;
     posts(&pool, &ana, "Sin agua").await;
-    hide(&pool, 2).await;
+    hide_problem(&pool, 2, "spam", None).await;
 
     let page = public_page(&pool, "ana", Some(&ana)).await;
 
@@ -179,7 +154,7 @@ async fn the_owner_is_told_something_is_hidden_on_every_page_and_nobody_else_is(
         posts(&pool, &ana, &format!("Problema {n}")).await;
     }
     // The oldest, so the only Hidden one is on page 2 and not on page 1.
-    hide(&pool, 1).await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for path in ["ana/problems", "ana/problems?page=2"] {
         let to_ana = public_page_at(&pool, path, Some(&ana)).await;
@@ -305,14 +280,7 @@ async fn a_member_who_left_the_site_answers_not_found(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     posts(&pool, &ana, "Sin luz").await;
 
-    api::leave_by_username(
-        &pool,
-        &common::empty_store(),
-        &common::block_list_key(),
-        "Ana",
-    )
-    .await
-    .unwrap();
+    leave_by_command(&pool, &ana).await;
 
     assert_not_found(&public_page_at(&pool, "ana/problems", None).await);
 }
@@ -349,13 +317,7 @@ async fn a_bad_page_answers_as_the_lists_does(pool: PgPool) {
         "page=99999999999",
     ] {
         let page = public_page_at(&pool, &format!("ana/problems?{query}"), None).await;
-        let list = send(
-            &pool,
-            Method::GET,
-            &format!("/api/v1/problems?{query}"),
-            None,
-        )
-        .await;
+        let list = read(&pool, &format!("/api/v1/problems?{query}"), None).await;
 
         assert_eq!(page.status, StatusCode::BAD_REQUEST, "{query}");
         assert_eq!(page.status, list.status, "{query}");
@@ -482,19 +444,13 @@ async fn the_dev_seeds_hidden_problem_is_read_by_vecina_alone(pool: PgPool) {
     let vecina = seeded_vecina(&pool).await;
     let other = logged_in_member(&pool, "Otra").await;
 
-    let to_vecina = send(
-        &pool,
-        Method::GET,
-        "/api/v1/problems/3",
-        Some(&vecina.cookie),
-    )
-    .await;
+    let to_vecina = read(&pool, "/api/v1/problems/3", Some(&vecina.cookie)).await;
 
     assert_eq!(to_vecina.status, StatusCode::OK, "{}", to_vecina.body);
     assert_eq!(to_vecina.body["hidden"], true);
     assert_eq!(to_vecina.body["postedByMe"], true);
     for reader in [Some(other.cookie.as_str()), None] {
-        let response = send(&pool, Method::GET, "/api/v1/problems/3", reader).await;
+        let response = read(&pool, "/api/v1/problems/3", reader).await;
         assert_eq!(response.status, StatusCode::NOT_FOUND);
     }
 }
@@ -506,7 +462,7 @@ async fn the_dev_seeds_hidden_problem_is_read_by_vecina_alone(pool: PgPool) {
 async fn one_of_vecinas_shown_problems_in_the_dev_seed_was_edited_after_it_was_posted(
     pool: PgPool,
 ) {
-    let response = send(&pool, Method::GET, "/api/v1/problems/2", None).await;
+    let response = read(&pool, "/api/v1/problems/2", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body["hidden"], false);

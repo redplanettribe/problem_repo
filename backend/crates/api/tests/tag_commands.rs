@@ -11,13 +11,14 @@ use api::{
     TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,
 };
-use axum::http::{Method, StatusCode, header};
+use axum::http::{StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, edit_problem_as, hide_the_first, logged_in_member, post_problem_as,
-    send,
+    LoggedIn, TestResponse, assert_sent_to, count, edit_problem_as, hide_the_first,
+    logged_in_member, post_problem_as, read, stored_tags, with_tags_created,
 };
 
 /// A Problem's text and Category, titled `title` (with `+` for spaces), to which a post adds
@@ -33,11 +34,6 @@ fn assert_saved(response: &TestResponse) {
     assert!(!location.contains("error="), "{location}");
 }
 
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
-    assert_eq!(response.header(header::LOCATION), location);
-}
-
 /// A new **Member** named `username` posts a Problem titled `title` carrying `tags`, as typed
 /// and form-encoded; each post here is its own Member's, so no posting cap is reached.
 async fn posted(pool: &PgPool, username: &str, title: &str, tags: &str) -> LoggedIn {
@@ -49,13 +45,7 @@ async fn posted(pool: &PgPool, username: &str, title: &str, tags: &str) -> Logge
 
 /// The **Tags** the **Problem** numbered `number` is read with.
 async fn tags_of(pool: &PgPool, number: i64) -> serde_json::Value {
-    let read = send(
-        pool,
-        Method::GET,
-        &format!("/api/v1/problems/{number}"),
-        None,
-    )
-    .await;
+    let read = read(pool, &format!("/api/v1/problems/{number}"), None).await;
     read.body["tags"].clone()
 }
 
@@ -73,26 +63,10 @@ async fn carried(pool: &PgPool) -> Vec<(i64, Vec<String>)> {
     .unwrap()
 }
 
-/// Every **Tag's** row, as its folded and display forms, by folded form.
-async fn stored_tags(pool: &PgPool) -> Vec<(String, String)> {
-    sqlx::query_as("SELECT folded, display FROM tags ORDER BY folded")
-        .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
 /// Every merge remembered, as the folded form typed and the display form it stands for.
 async fn merges(pool: &PgPool) -> Vec<(String, String)> {
     sqlx::query_as("SELECT folded, display FROM merged_tags ORDER BY folded")
         .fetch_all(pool)
-        .await
-        .unwrap()
-}
-
-async fn count(pool: &PgPool, table: &str) -> i64 {
-    // `table` is one of this file's own literals.
-    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-        .fetch_one(pool)
         .await
         .unwrap()
 }
@@ -273,14 +247,7 @@ async fn after_a_merge_the_old_word_on_a_form_is_stored_as_the_target_and_create
     merge(&pool, "basuras", "basura").await.unwrap();
     let beto = logged_in_member(&pool, "Beto").await;
     // Beto is at the cap on new Tags: the merged word costs nothing.
-    sqlx::query(
-        "INSERT INTO tag_creations (member_id, created_at)
-         SELECT $1, now() - interval '1 hour' FROM generate_series(1, 20)",
-    )
-    .bind(beto.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_tags_created(&pool, &beto, 20, Duration::hours(1)).await;
 
     let response = post_problem_as(
         &pool,
@@ -315,25 +282,12 @@ async fn after_a_merge_the_old_word_on_the_edit_form_is_stored_as_the_target(poo
     assert_eq!(tags_of(&pool, 1).await, json!(["basura", "metro"]));
 }
 
-/// Logs `count` **Tags** created by `member` an hour ago, as earlier forms would have.
-async fn log_created(pool: &PgPool, member: &LoggedIn, count: i32) {
-    sqlx::query(
-        "INSERT INTO tag_creations (id, member_id, created_at)
-         SELECT gen_random_uuid(), $1, now() - interval '1 hour' FROM generate_series(1, $2)",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_word_merged_into_a_tag_with_no_row_is_free_of_the_cap_on_a_post(pool: PgPool) {
     // No Problem carries either word, so the merge leaves `basura` with no row.
     merge(&pool, "basuras", "basura").await.unwrap();
     let beto = logged_in_member(&pool, "Beto").await;
-    log_created(&pool, &beto, 20).await;
+    with_tags_created(&pool, &beto, 20, Duration::hours(1)).await;
 
     let typed_new = post_problem_as(&pool, &beto, &format!("{}&tags=otra", filed("Uno"))).await;
     let merged = post_problem_as(&pool, &beto, &format!("{}&tags=Basuras", filed("Uno"))).await;
@@ -358,7 +312,7 @@ async fn a_word_merged_into_a_tag_whose_last_problem_dropped_it_is_free_of_the_c
     let dropped = edit_problem_as(&pool, &ana, 1, &filed("Uno")).await;
     assert_saved(&dropped);
     assert!(stored_tags(&pool).await.is_empty());
-    log_created(&pool, &ana, 19).await;
+    with_tags_created(&pool, &ana, 19, Duration::hours(1)).await;
 
     let typed_new = edit_problem_as(&pool, &ana, 1, &format!("{}&tags=otra", filed("Uno"))).await;
     let merged = edit_problem_as(&pool, &ana, 1, &format!("{}&tags=basuras", filed("Uno"))).await;

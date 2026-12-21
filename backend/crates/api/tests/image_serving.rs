@@ -7,15 +7,16 @@
 
 mod common;
 
-use api::{StoreAdapter, problem_number_given, unhide_problem_by_number};
+use api::StoreAdapter;
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, from_the_site, hide_the_first, image_form,
-    logged_in_member, multipart_type, picture, send,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, from_the_site,
+    hide_the_first, image_form, leave_the_site_as, logged_in_member, picture, read, stored,
+    unhide_problem, with_problem,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -25,24 +26,11 @@ const SIZES: [&str; 2] = ["1600", "400"];
 /// through the upload route; and the **Image's** key.
 async fn ana_and_her_image(site: &Site) -> (LoggedIn, String) {
     let ana = logged_in_member(&site.pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&site.pool)
-    .await
-    .unwrap();
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-        .header(header::CONTENT_TYPE, multipart_type())
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(image_form(
-            "",
-            "foto.jpg",
-            &picture("sideways-with-gps.jpg"),
-        )))
-        .unwrap();
-    let response = site.send_from(NODE_PEER, request).await;
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&site.pool, &ana, problem).await;
+    let body = image_form("", "foto.jpg", &picture("sideways-with-gps.jpg"));
+    let response = add_image_as(site, &ana, "/api/v1/problems/1", body).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     let key: String = sqlx::query_scalar("SELECT key FROM problem_images")
         .fetch_one(&site.pool)
@@ -58,11 +46,11 @@ fn address(key: &str, size: &str) -> String {
 
 /// `cookie`'s Member, or nobody, fetches the **Image** `key` at `size`.
 async fn fetch(site: &Site, key: &str, size: &str, cookie: Option<&str>) -> TestResponse {
-    fetch_holding(site, key, size, cookie, None).await
+    read(site, &address(key, size), cookie).await
 }
 
 /// `cookie`'s Member, or nobody, fetches the **Image** `key` at `size` again, holding a copy
-/// whose entity tag is `etag`.
+/// whose entity tag is `etag` as its `If-None-Match`.
 async fn fetch_again(
     site: &Site,
     key: &str,
@@ -70,22 +58,8 @@ async fn fetch_again(
     cookie: Option<&str>,
     etag: &str,
 ) -> TestResponse {
-    fetch_holding(site, key, size, cookie, Some(etag)).await
-}
-
-/// `cookie`'s Member, or nobody, fetches the **Image** `key` at `size`, with `etag` as its
-/// `If-None-Match` when there is one.
-async fn fetch_holding(
-    site: &Site,
-    key: &str,
-    size: &str,
-    cookie: Option<&str>,
-    etag: Option<&str>,
-) -> TestResponse {
-    let mut request = from_the_site(Method::GET, &address(key, size));
-    if let Some(etag) = etag {
-        request = request.header(header::IF_NONE_MATCH, etag);
-    }
+    let mut request =
+        from_the_site(Method::GET, &address(key, size)).header(header::IF_NONE_MATCH, etag);
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }
@@ -98,27 +72,12 @@ fn object(key: &str, size: &str) -> String {
     format!("images/{key}/{size}.jpg")
 }
 
-/// What `site`'s store holds under `object`.
-async fn stored(site: &Site, object: &str) -> Option<Vec<u8>> {
-    StoreAdapter::Memory(site.images.clone())
-        .get(object)
-        .await
-        .unwrap()
-}
-
 /// Empties `site`'s store of both versions of `key`, as a store that lost them would be.
 async fn lose_the_objects(site: &Site, key: &str) {
     let store = StoreAdapter::Memory(site.images.clone());
     for size in SIZES {
         store.delete(&object(key, size)).await.unwrap();
     }
-}
-
-/// What `backend problem unhide --number 1` runs.
-async fn unhide_the_first(pool: &PgPool) {
-    unhide_problem_by_number(pool, problem_number_given("1").unwrap())
-        .await
-        .unwrap();
 }
 
 /// Asserts that `response` carries the headers every answer with a picture carries, with
@@ -278,7 +237,7 @@ async fn an_image_of_a_problem_shown_again_answers_200_to_all(pool: PgPool) {
     let (ana, key) = ana_and_her_image(&site).await;
     let bea = logged_in_member(&pool, "Bea").await;
     hide_the_first(&pool).await;
-    unhide_the_first(&pool).await;
+    unhide_problem(&pool, 1).await.unwrap();
 
     for size in SIZES {
         for cookie in [None, Some(bea.cookie.as_str()), Some(ana.cookie.as_str())] {
@@ -314,7 +273,7 @@ async fn an_image_still_answers_200_after_its_poster_leaves_the_site(pool: PgPoo
     let site = Site::new(&pool);
     let (ana, key) = ana_and_her_image(&site).await;
 
-    let left = send(&pool, Method::POST, "/api/v1/me/leave", Some(&ana.cookie)).await;
+    let left = leave_the_site_as(&pool, &ana).await;
     assert_eq!(left.status, StatusCode::SEE_OTHER);
 
     for size in SIZES {

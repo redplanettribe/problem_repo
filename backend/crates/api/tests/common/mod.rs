@@ -1,38 +1,64 @@
-//! What the router tests share: the app, a request as a browser on the site makes it, a
-//! **Member** who is already logged in and a person with a **Pending login**, so no test
-//! walks through the login flow, the emails the app was asked to send and the store it keeps
-//! pictures in.
-//!
-//! The Member, their Login, their session and the Pending login are stored by the same
-//! functions the API uses, so each token is hashed in one place.
+//! What the router tests share: the site, a request as a browser on the site makes it and what
+//! the API answered, so no test builds the app or its requests by hand. What a test arranges
+//! is in the module of its feature, as the crates split their code, or in `posts.rs` where it is
+//! the same for a **Post** of either kind, with time passing, the restore of a backup and the logs
+//! a test reads in modules of their own; each is re-exported here, so a test file names any of it
+//! as `common::<name>`.
 
 // Each test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]
 
-use std::io;
+mod backup;
+mod images;
+mod logging;
+mod member_rows;
+mod members;
+mod posts;
+mod problems;
+mod reports;
+mod solutions;
+mod time;
+
+// A test file that uses nothing of a module leaves its re-export unused.
+#[allow(unused_imports)]
+pub use backup::*;
+#[allow(unused_imports)]
+pub use images::*;
+#[allow(unused_imports)]
+pub use logging::*;
+#[allow(unused_imports)]
+pub use member_rows::*;
+#[allow(unused_imports)]
+pub use members::*;
+#[allow(unused_imports)]
+pub use posts::*;
+#[allow(unused_imports)]
+pub use problems::*;
+#[allow(unused_imports)]
+pub use reports::*;
+#[allow(unused_imports)]
+pub use solutions::*;
+#[allow(unused_imports)]
+pub use time::*;
+
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use api::{
-    AppState, BlockListKey, CONSENT_VERSION, HostsAdapter, JpegCleaner, LOGIN_COOKIE, LoginToken,
-    MemoryStore, PgLoginAttemptRepository, PgSessionRepository, ProblemToHide, RecordingSender,
-    SESSION_COOKIE, SenderAdapter, SessionToken, StoreAdapter, hide_problem_by_number,
-    insert_member, login_cookie, router, session_cookie,
+    AppState, BlockListKey, HostsAdapter, JpegCleaner, MemoryStore, RecordingSender, SenderAdapter,
+    StoreAdapter, router,
 };
 use axum::body::{Body, Bytes};
 use axum::extract::ConnectInfo;
 use axum::http::header::{self, HeaderMap};
 use axum::http::{Method, Request, StatusCode};
-use domain::images::application::ObjectStore;
-use domain::members::application::{LoginAttemptRepository, start_session};
-use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
 use http_body_util::{BodyExt, Channel};
-use serde_json::{Map, Value};
+use serde_json::Value;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use sqlx::postgres::PgPoolOptions;
 use tower::ServiceExt;
-use uuid::Uuid;
 
 /// What the API answered.
 pub struct TestResponse {
@@ -56,8 +82,14 @@ impl TestResponse {
 
 /// Asserts that `response` sends the browser to `location`.
 pub fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     assert_eq!(response.header(header::LOCATION), location);
+}
+
+/// The cookies `response` set, each as `name=value; attributes`.
+pub fn set_cookies(response: &TestResponse) -> Vec<&str> {
+    let values = response.headers.get_all(header::SET_COOKIE);
+    values.iter().map(|value| value.to_str().unwrap()).collect()
 }
 
 /// Node's address as Rust sees it in the production container: every request arrives from
@@ -79,13 +111,19 @@ pub fn empty_store() -> StoreAdapter {
 }
 
 /// The site as one test sees it: its database, the emails it was asked to send, **Login
-/// codes** and those to the **Operator**, and the store its pictures are kept in.
+/// codes** and those to the **Operator**, and the store its pictures are kept in. A clone is
+/// the same site: it shares the emails, the store and the cleaner.
+#[derive(Clone)]
 pub struct Site {
     pub pool: PgPool,
     pub emails: RecordingSender,
     pub images: MemoryStore,
     /// The one cleaner of the site, so that requests sent at once share its line.
     pub cleaner: JpegCleaner,
+    /// The build's version the health probe reports.
+    version: &'static str,
+    /// The origin the CSRF check compares `Origin` with.
+    public_origin: &'static str,
 }
 
 impl Site {
@@ -95,14 +133,41 @@ impl Site {
             emails: RecordingSender::default(),
             images: MemoryStore::default(),
             cleaner: JpegCleaner::new(),
+            version: "dev",
+            public_origin: "http://localhost:3000",
         }
     }
 
+    /// A site whose database can never be reached, standing in for a stopped `db`: its pool
+    /// connects lazily to a closed port, so a request that never reads the database is
+    /// answered, and one that does fails after half a second.
+    pub fn without_a_database() -> Self {
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(500))
+            .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
+            .unwrap();
+        Self::new(&pool)
+    }
+
+    /// The site served from `public_origin`, such as `https://soluciones.example`.
+    pub fn with_public_origin(self, public_origin: &'static str) -> Self {
+        Self {
+            public_origin,
+            ..self
+        }
+    }
+
+    /// The site built as `version`, a git SHA or `dev`.
+    pub fn with_version(self, version: &'static str) -> Self {
+        Self { version, ..self }
+    }
+
+    /// The one application state of the tests.
     fn state(&self) -> AppState {
         AppState {
             pool: self.pool.clone(),
-            version: "dev",
-            public_origin: "http://localhost:3000".parse().unwrap(),
+            version: self.version,
+            public_origin: self.public_origin.parse().unwrap(),
             email_sender: SenderAdapter::Recording(self.emails.clone()),
             block_list_key: block_list_key(),
             image_store: StoreAdapter::Memory(self.images.clone()),
@@ -130,20 +195,6 @@ impl Site {
             bytes: body,
         }
     }
-}
-
-/// The key of every object `site`'s store holds, in order.
-pub async fn stored_keys(site: &Site) -> Vec<String> {
-    let store = StoreAdapter::Memory(site.images.clone());
-    let mut keys: Vec<String> = store
-        .list()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|object| object.key)
-        .collect();
-    keys.sort();
-    keys
 }
 
 /// `text` as a form or a query string carries it: every byte but a letter or a digit escaped.
@@ -178,6 +229,36 @@ pub async fn until_a_statement_waits(pool: &PgPool) {
     panic!("no statement waited for a lock");
 }
 
+/// How many rows `table` holds, the whole of it: a count of some of them has a name of its own,
+/// or stays in the test that asks it. `table` is always a literal of the tests.
+pub async fn count(pool: &PgPool, table: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM {table}");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// The constraint the database named when it refused `result`'s statement.
+pub fn constraint_broken(result: Outcome) -> Option<String> {
+    let error = result.unwrap_err();
+    error
+        .as_database_error()
+        .and_then(|error| error.constraint())
+        .map(str::to_owned)
+}
+
+/// How many of `rows`, a table and what narrows it, no transaction holds a lock on, so a test can
+/// tell which rows a write under way took and which it still waits for.
+pub async fn unlocked(pool: &PgPool, rows: &str) -> usize {
+    let sql = format!("SELECT FROM {rows} FOR UPDATE SKIP LOCKED");
+    let free = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    free.len()
+}
+
 /// A request as a browser on the site's own pages makes it, to be finished with a body.
 pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder {
     Request::builder()
@@ -187,16 +268,104 @@ pub fn from_the_site(method: Method, uri: &str) -> axum::http::request::Builder 
         .header("sec-fetch-site", "same-origin")
 }
 
-/// Sends a request as a browser on the site's own pages does, with `cookie` as its `Cookie`
-/// header when there is one.
-pub async fn send(pool: &PgPool, method: Method, uri: &str, cookie: Option<&str>) -> TestResponse {
+/// Where a test sends a request: its [`Site`], or only its database, for a test that reads no
+/// email and no picture.
+pub trait OnTheSite {
+    /// The site the request reaches.
+    fn site(&self) -> Site;
+}
+
+impl OnTheSite for PgPool {
+    fn site(&self) -> Site {
+        Site::new(self)
+    }
+}
+
+impl OnTheSite for Site {
+    fn site(&self) -> Site {
+        self.clone()
+    }
+}
+
+/// The `Content-Type` of the body a browser sends when it presses a form of the site.
+pub const FORM: &str = "application/x-www-form-urlencoded";
+
+/// Sends a request with no body as a browser on the site's own pages does, with `cookie` as its
+/// `Cookie` header when there is one.
+pub async fn send(
+    on: &impl OnTheSite,
+    method: Method,
+    uri: &str,
+    cookie: Option<&str>,
+) -> TestResponse {
     let mut request = from_the_site(method, uri);
     if let Some(cookie) = cookie {
         request = request.header(header::COOKIE, cookie);
     }
-    Site::new(pool)
+    on.site()
         .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
         .await
+}
+
+/// A browser on the site reading `uri`, with `cookie` as its `Cookie` header: a **Member's**
+/// session, a **Pending login**, or none for nobody.
+pub async fn read(on: &impl OnTheSite, uri: &str, cookie: Option<&str>) -> TestResponse {
+    send(on, Method::GET, uri, cookie).await
+}
+
+/// A browser on the site pressing a form that posts to `uri`, with `body` as the browser writes
+/// it and `cookie` as its `Cookie` header: a **Member's** session, a **Pending login**, or none
+/// for nobody.
+pub async fn press(
+    on: &impl OnTheSite,
+    uri: &str,
+    body: impl Into<String>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    on.site()
+        .send_from(NODE_PEER, pressing(uri, body, cookie))
+        .await
+}
+
+/// [`press`] by the visitor at `client`, whom Cloudflare names to Node in `cf-connecting-ip`,
+/// for a route that counts or keeps who sent it.
+pub async fn press_from(
+    on: &impl OnTheSite,
+    client: &str,
+    uri: &str,
+    body: impl Into<String>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    let mut request = pressing(uri, body, cookie);
+    request
+        .headers_mut()
+        .insert("cf-connecting-ip", client.parse().unwrap());
+    on.site().send_from(NODE_PEER, request).await
+}
+
+/// [`press`] from a page of another site, as `sec-fetch-site: cross-site` says, which the CSRF
+/// check refuses (ADR 0011).
+pub async fn press_from_another_site(
+    on: &impl OnTheSite,
+    uri: &str,
+    body: impl Into<String>,
+    cookie: Option<&str>,
+) -> TestResponse {
+    let mut request = pressing(uri, body, cookie);
+    request
+        .headers_mut()
+        .insert("sec-fetch-site", "cross-site".parse().unwrap());
+    on.site().send_from(NODE_PEER, request).await
+}
+
+/// The request [`press`] sends, for a test that sends it itself: several at once, from another
+/// peer, or with a header of its own.
+pub fn pressing(uri: &str, body: impl Into<String>, cookie: Option<&str>) -> Request<Body> {
+    let mut request = from_the_site(Method::POST, uri).header(header::CONTENT_TYPE, FORM);
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    request.body(Body::from(body.into())).unwrap()
 }
 
 /// Sends `body` from Node in pieces of 4 KiB, inside the request `request` builds around it,
@@ -228,313 +397,10 @@ pub async fn upload_in_pieces(
     (response, read.load(Ordering::SeqCst))
 }
 
-/// What `backend problem hide --number 1 --reason personal-data` runs.
-pub async fn hide_the_first(pool: &PgPool) {
-    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-/// A **Member** logged in on one device.
-pub struct LoggedIn {
-    pub member: Member,
-    /// The address of the Member's email **Login**.
-    pub email: String,
-    /// The `Cookie` header the Member's browser sends.
-    pub cookie: String,
-}
-
-/// Creates a **Member** called `username` who consented to the current **Privacy notice**
-/// just now, with the email **Login** `<username>@example.test`, and logs them in.
-pub async fn logged_in_member(pool: &PgPool, username: &str) -> LoggedIn {
-    let member = Member::new(
-        MemberId::new(Uuid::now_v7()),
-        Username::new(username).unwrap(),
-        CONSENT_VERSION,
-        // Whole seconds, so the Member reads back from Postgres, which keeps microseconds,
-        // exactly as it was stored.
-        OffsetDateTime::now_utc().replace_nanosecond(0).unwrap(),
-    );
-    let email = format!("{}@example.test", member.username().folded());
-    let mut transaction = pool.begin().await.unwrap();
-    insert_member(&mut transaction, &member, &email)
-        .await
-        .unwrap();
-    transaction.commit().await.unwrap();
-    let cookie = log_in(pool, &member).await;
-    LoggedIn {
-        member,
-        email,
-        cookie,
-    }
-}
-
-/// Logs `member` in on one more device and answers the `Cookie` header that browser sends.
-pub async fn log_in(pool: &PgPool, member: &Member) -> String {
-    let token = SessionToken::generate().unwrap();
-    let sessions = PgSessionRepository::new(pool);
-    start_session(
-        &sessions,
-        token.hash(),
-        member.id(),
-        OffsetDateTime::now_utc(),
-    )
-    .await
-    .unwrap();
-    cookie_header(&session_cookie(&token), SESSION_COOKIE)
-}
-
-/// The dev seed's `vecina` (backend/seeds/dev.sql), logged in on one device.
-pub async fn seeded_vecina(pool: &PgPool) -> LoggedIn {
-    seeded_member(pool, "vecina").await
-}
-
-/// The dev seed's `username`, logged in on one device. Only their id is read back; the seed
-/// already stored them.
-pub async fn seeded_member(pool: &PgPool, username: &str) -> LoggedIn {
-    let id: Uuid = sqlx::query_scalar("SELECT id FROM members WHERE username = $1")
-        .bind(username)
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    let member = Member::new(
-        MemberId::new(id),
-        Username::new(username).unwrap(),
-        CONSENT_VERSION,
-        OffsetDateTime::now_utc(),
-    );
-    let cookie = log_in(pool, &member).await;
-    LoggedIn {
-        member,
-        email: format!("{username}@example.test"),
-        cookie,
-    }
-}
-
-/// Stands up a **Pending login**: a browser proved just now that it controls `email`
-/// (lowercase, as it is stored), which is no **Member**'s **Login**, and has yet to pick a
-/// **Username**. Answers the `Cookie` header that browser sends.
-pub async fn pending_login(pool: &PgPool, email: &str) -> String {
-    let token = LoginToken::generate().unwrap();
-    let code_hash = token.code_hash(LoginCode::new(123_456).unwrap());
-    let now = OffsetDateTime::now_utc();
-    let address = EmailAddress::new(email).unwrap();
-    let attempt = LoginAttempt::start(token.hash(), address, code_hash, now);
-    let attempts = PgLoginAttemptRepository::new(pool);
-    attempts.start(&attempt, "203.0.113.7", now).await.unwrap();
-    let held = attempts
-        .hold_as_pending_login(token.hash(), now, LoginAttempt::hold_ends(now))
-        .await
-        .unwrap();
-    assert!(held, "the attempt was not held as a Pending login");
-    cookie_header(&login_cookie(&token), LOGIN_COOKIE)
-}
-
-/// The `Cookie` header of the session `response` started, as the browser sends it from then
-/// on.
-pub fn session_cookie_from(response: &TestResponse) -> String {
-    let set_cookie = response
-        .headers
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .map(|value| value.to_str().unwrap())
-        .find(|value| value.starts_with(&format!("{SESSION_COOKIE}=")))
-        .expect("no session cookie");
-    cookie_header(set_cookie, SESSION_COOKIE)
-}
-
-/// The `Cookie` header a browser sends after being answered `set_cookie`, which sets the
-/// cookie called `name`: its name and value, without the attributes.
-fn cookie_header(set_cookie: &str, name: &str) -> String {
-    let pair = set_cookie.split(';').next().unwrap();
-    assert!(pair.starts_with(name), "{set_cookie}");
-    pair.to_owned()
-}
-
-/// Lets `interval` (Postgres syntax, such as `59 minutes`) pass for every login attempt and
-/// **Pending login**, by moving when its code expires, when it was verified and when its hold
-/// ends that far into the past. Nothing sleeps.
-pub async fn let_login_attempts_age(pool: &PgPool, interval: &str) {
-    sqlx::query(
-        "UPDATE login_attempts
-         SET code_expires_at = code_expires_at - $1::interval,
-             verified_at = verified_at - $1::interval,
-             hold_expires_at = hold_expires_at - $1::interval",
-    )
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// Lets `interval` (Postgres syntax, such as `29 days`) pass for every session, by moving when
-/// it started and when it was last seen that far into the past. Nothing sleeps.
-pub async fn let_time_pass(pool: &PgPool, interval: &str) {
-    sqlx::query(
-        "UPDATE sessions
-         SET created_at = created_at - $1::interval, last_seen_at = last_seen_at - $1::interval",
-    )
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// Every byte a log subscriber writes, shared with the test that reads it.
-#[derive(Clone, Default)]
-pub struct Buffer(Arc<Mutex<Vec<u8>>>);
-
-impl io::Write for Buffer {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Buffer {
-    pub fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-
-    /// Each line parsed as one JSON object.
-    pub fn lines(&self) -> Vec<Map<String, Value>> {
-        self.text()
-            .lines()
-            .map(|line| match serde_json::from_str(line) {
-                Ok(Value::Object(object)) => object,
-                _ => panic!("not a JSON object: {line}"),
-            })
-            .collect()
-    }
-}
-
-/// Puts back into `table` the rows of `rows`, a JSON array of `to_jsonb` rows, as a restore of a
-/// backup does. Generated columns, such as a Problem's `search`, are left for the database to
-/// compute, as `pg_restore` leaves them.
-pub async fn restore_rows(pool: &PgPool, table: &str, rows: &str) {
-    let columns: String = sqlx::query_scalar(
-        "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute
-         WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
-           AND attgenerated = ''",
-    )
-    .bind(table)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    let sql = format!(
-        "INSERT INTO {table} ({columns})
-         SELECT {columns} FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(rows)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// The boundary between the parts of the multipart bodies the tests send.
 pub const BOUNDARY: &str = "problem-repo-test-boundary";
 
 /// The `Content-Type` of a multipart body the tests send.
 pub fn multipart_type() -> String {
     format!("multipart/form-data; boundary={BOUNDARY}")
-}
-
-/// The body a browser sends for the form that adds an **Image**: `description`, then `file`
-/// as a file called `file_name`, as the form orders them.
-pub fn image_form(description: &str, file_name: &str, file: &[u8]) -> Vec<u8> {
-    let mut body = image_form_up_to_the_file(description, file_name);
-    body.extend_from_slice(file);
-    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
-    body
-}
-
-/// What comes before the file's bytes in [`image_form`]; with only part of a file after it, a
-/// body Next.js cut short above 10 MiB.
-pub fn image_form_up_to_the_file(description: &str, file_name: &str) -> Vec<u8> {
-    format!(
-        "--{BOUNDARY}\r\n\
-         Content-Disposition: form-data; name=\"description\"\r\n\r\n\
-         {description}\r\n\
-         --{BOUNDARY}\r\n\
-         Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
-         Content-Type: image/jpeg\r\n\r\n"
-    )
-    .into_bytes()
-}
-
-/// The body a browser sends for the form on `/perfil` that sets the **Avatar**: `file` alone,
-/// as a file called `file_name`.
-pub fn avatar_form(file_name: &str, file: &[u8]) -> Vec<u8> {
-    let mut body = format!(
-        "--{BOUNDARY}\r\n\
-         Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
-         Content-Type: image/jpeg\r\n\r\n"
-    )
-    .into_bytes();
-    body.extend_from_slice(file);
-    body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
-    body
-}
-
-/// The file `name` of `tests/pictures/`, described in its README.md.
-pub fn picture(name: &str) -> Vec<u8> {
-    std::fs::read(format!(
-        "{}/tests/pictures/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    ))
-    .unwrap()
-}
-
-/// `member`'s browser on the site posting the form at `/publicar` with `body`, as the browser
-/// writes it.
-pub async fn post_problem_as(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    let request = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body.to_owned()))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-/// `member`'s browser on the site saving the edit form of the **Problem** numbered `number`
-/// with `body`, as the browser writes it.
-pub async fn edit_problem_as(
-    pool: &PgPool,
-    member: &LoggedIn,
-    number: i64,
-    body: &str,
-) -> TestResponse {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/edit"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(body.to_owned()))
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
-
-/// Stores that `member` said at `said_at` that the **Solution** numbered `solution` addresses the
-/// **Problem** numbered `problem`, and logs nothing.
-pub async fn said(
-    pool: &PgPool,
-    member: &LoggedIn,
-    solution: i64,
-    problem: i64,
-    said_at: OffsetDateTime,
-) {
-    sqlx::query(
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT solutions.id, problems.id, $1, $4
-         FROM solutions, problems WHERE solutions.number = $2 AND problems.number = $3",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(solution)
-    .bind(problem)
-    .bind(said_at)
-    .execute(pool)
-    .await
-    .unwrap();
 }

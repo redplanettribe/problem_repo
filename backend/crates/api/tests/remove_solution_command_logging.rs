@@ -2,23 +2,25 @@
 //! the logs, through the functions the `backend` binary calls and the same subscriber it
 //! installs, writing to a buffer.
 //!
-//! A binary of its own with one test, as `solution_command_logging.rs` is: the subscriber is the
-//! test thread's default, and tracing caches per call site whether anything listens, so tests
-//! running beside it on other threads without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
 use api::{
-    AddressingToStop, LogFormat, SolutionToRemove, list_solution_removals,
-    reapply_solution_removals, remove_solution_by_number, solution_removals_since, stop_addressing,
-    subscriber,
+    AddressingToStop, SolutionToRemove, list_solution_removals, reapply_solution_removals,
+    remove_solution_by_number, solution_removals_since, stop_addressing,
 };
+use domain::problems::PostNumber;
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
-use common::{Buffer, logged_in_member};
+use common::{
+    NewProblem, NewReport, NewSolution, capture_logs, logged_in_member, said, with_problems,
+    with_report, with_solutions,
+};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_who_said_it(
@@ -26,36 +28,19 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let id = ana.member.id().as_uuid();
-    for statement in [
-        "INSERT INTO problems (title, description, posted_by)
-         SELECT 'Falta alumbrado', 'Desde marzo.', $1 FROM generate_series(1, 2)",
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, where_to_use,
-                                posted_by, created_at, updated_at)
-         SELECT 'github.com', n, 'minka-ec/mapa-basura', 'Mapita', 'Camiones de la zona.',
-                'https://uso.example.org', $1, now(), now()
-         FROM generate_series(1, 2) AS n",
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT solutions.id, problems.id, $1, now() FROM solutions, problems",
-    ] {
-        sqlx::query(statement)
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
+    let problem = NewProblem::titled("Falta alumbrado").described("Desde marzo.");
+    with_problems(&pool, &ana, 2, &problem).await;
+    let mapita = NewSolution::named("Mapita")
+        .described("Camiones de la zona.")
+        .at_path("minka-ec/mapa-basura")
+        .used_at("https://uso.example.org");
+    for solution in with_solutions(&pool, &ana, 2, &mapita, 1).await {
+        said(&pool, &ana, solution, 2, OffsetDateTime::now_utc()).await;
+        let report = NewReport::for_reason("spam").saying("Mapita vende rifas");
+        with_report(&pool, PostNumber::solution(solution), report).await;
     }
-    sqlx::query(
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'spam', 'Mapita vende rifas', now() FROM solutions",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing the commands log at any level holds text.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let addressing = AddressingToStop::read("1", "2").unwrap();
     stop_addressing(&pool, &addressing).await.unwrap();

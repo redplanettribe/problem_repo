@@ -3,76 +3,45 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use api::{AppState, router};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
-use http_body_util::BodyExt;
+mod common;
+
+use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tower::ServiceExt;
+use time::Duration;
+use time::macros::datetime;
+use uuid::uuid;
+
+use common::{NewProblem, ProblemRow, insert_problem_row, read, send, with_problem_by_nobody};
 
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
-struct TestResponse {
-    status: StatusCode,
-    content_type: String,
-    body: Value,
-}
-
-async fn request(pool: PgPool, method: Method, uri: &str) -> TestResponse {
-    let response = router(AppState {
-        pool,
-        version: "dev",
-        public_origin: "http://localhost:3000".parse().unwrap(),
-        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
-        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
-        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
-        image_cleaner: api::JpegCleaner::new(),
-        repository_hosts: api::HostsAdapter::Sample,
-    })
-    .oneshot(
-        Request::builder()
-            .method(method)
-            .uri(uri)
-            // What a browser sends from the site's own pages; the CSRF check refuses a write
-            // without it (ADR 0011).
-            .header("sec-fetch-site", "same-origin")
-            .body(Body::empty())
-            .unwrap(),
-    )
-    .await
-    .unwrap();
-    let status = response.status();
-    let content_type = response
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .map(|value| value.to_str().unwrap().to_owned())
-        .unwrap_or_default();
-    let body = response.into_body().collect().await.unwrap().to_bytes();
-    TestResponse {
-        status,
-        content_type,
-        body: serde_json::from_slice(&body).unwrap(),
+/// Stores `count` Problems posted by nobody, titled `Problem 1` (oldest) to `Problem <count>`
+/// (newest), one day apart.
+async fn insert_problems(pool: &PgPool, count: i64) {
+    for n in 1..=count {
+        let problem = NewProblem::titled(&format!("Problem {n}"))
+            .described(&format!("Description {n}"))
+            .posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(n));
+        with_problem_by_nobody(pool, problem).await;
     }
 }
 
-async fn get(pool: PgPool, uri: &str) -> TestResponse {
-    request(pool, Method::GET, uri).await
+/// The row of a Problem titled `title` with a blank description, every other column at the
+/// schema's default.
+fn titled(title: &str) -> ProblemRow<'_> {
+    ProblemRow {
+        title,
+        ..ProblemRow::default()
+    }
 }
 
-/// Inserts `count` Problems titled `Problem 1` (oldest) to `Problem <count>` (newest), one day apart.
-async fn insert_problems(pool: &PgPool, count: i32) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Problem ' || n, 'Description ' || n,
-                timestamptz '2026-01-01 00:00:00Z' + n * interval '1 day',
-                timestamptz '2026-01-01 00:00:00Z' + n * interval '1 day'
-         FROM generate_series(1, $1) AS n",
-    )
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
+/// The row of the Problem numbered 7, titled `title` with a blank description.
+fn numbered_7(title: &str) -> ProblemRow<'_> {
+    ProblemRow {
+        number: Some(7),
+        ..titled(title)
+    }
 }
 
 fn titles(body: &Value) -> Vec<&str> {
@@ -86,10 +55,10 @@ fn titles(body: &Value) -> Vec<&str> {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_empty_table_lists_no_problems(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
     assert_eq!(
         response.body,
         json!({
@@ -105,7 +74,7 @@ async fn an_empty_table_lists_no_problems(pool: PgPool) {
 async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     // 7 to 26, the sample search needs (spec #268), fill the first page, so 1 to 6 are on the
     // second: four of vecina's and tendera's one; vecina's Hidden 3 is not listed.
-    let response = get(pool, "/api/v1/problems?page=2").await;
+    let response = read(&pool, "/api/v1/problems?page=2", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -126,7 +95,7 @@ async fn the_seeded_problems_are_listed_newest_first(pool: PgPool) {
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems?order=votes").await;
+    let response = read(&pool, "/api/v1/problems?order=votes", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     let listed: Vec<(i64, i64)> = response.body["items"]
@@ -150,17 +119,21 @@ async fn the_seeded_problems_are_listed_by_votes_with_the_newer_of_the_tie_first
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (id, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-0000000000aa', 'Niños sin agua, otra vez',
-                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
-                 '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
+    insert_problem_row(
+        &pool,
+        &ProblemRow {
+            id: Some(uuid!("019af5a0-6c00-7000-8000-0000000000aa")),
+            title: "Niños sin agua, otra vez",
+            description: "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
+            created_at: Some(datetime!(2026-11-02 08:30:00 -5)),
+            updated_at: Some(datetime!(2026-11-03 09:00:00.5 -5)),
+            ..ProblemRow::default()
+        },
     )
-    .execute(&pool)
     .await
     .unwrap();
 
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(
         response.body["items"][0],
@@ -183,12 +156,9 @@ async fn a_listed_problem_has_its_number_slug_and_excerpt_and_no_description(poo
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn new_problems_get_a_uuid_v7_id_and_timestamps_by_default(pool: PgPool) {
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('Title', '')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    insert_problem_row(&pool, &titled("Title")).await.unwrap();
 
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     let item = &response.body["items"][0];
     let id = item["id"].as_str().unwrap();
@@ -199,9 +169,7 @@ async fn new_problems_get_a_uuid_v7_id_and_timestamps_by_default(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blank_title_is_rejected_by_the_schema(pool: PgPool) {
-    let result = sqlx::query("INSERT INTO problems (title, description) VALUES ('  ', '')")
-        .execute(&pool)
-        .await;
+    let result = insert_problem_row(&pool, &titled("  ")).await;
 
     let error = result.unwrap_err();
     let constraint = error
@@ -214,9 +182,9 @@ async fn a_blank_title_is_rejected_by_the_schema(pool: PgPool) {
 async fn pages_split_the_list_newest_first(pool: PgPool) {
     insert_problems(&pool, 5).await;
 
-    let first = get(pool.clone(), "/api/v1/problems?page=1&perPage=2").await;
-    let last = get(pool.clone(), "/api/v1/problems?page=3&perPage=2").await;
-    let past_the_end = get(pool, "/api/v1/problems?page=4&perPage=2").await;
+    let first = read(&pool, "/api/v1/problems?page=1&perPage=2", None).await;
+    let last = read(&pool, "/api/v1/problems?page=3&perPage=2", None).await;
+    let past_the_end = read(&pool, "/api/v1/problems?page=4&perPage=2", None).await;
 
     assert_eq!(titles(&first.body), ["Problem 5", "Problem 4"]);
     assert_eq!(
@@ -239,16 +207,21 @@ async fn pages_split_the_list_newest_first(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn equal_timestamps_are_ordered_by_id_newest_first(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (id, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-000000000001', 'Older', '', '2026-01-01Z', '2026-01-01Z'),
-                ('019af5a0-6c00-7000-8000-000000000002', 'Newer', '', '2026-01-01Z', '2026-01-01Z')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    for (id, title) in [
+        (uuid!("019af5a0-6c00-7000-8000-000000000001"), "Older"),
+        (uuid!("019af5a0-6c00-7000-8000-000000000002"), "Newer"),
+    ] {
+        let at = Some(datetime!(2026-01-01 00:00 UTC));
+        let row = ProblemRow {
+            id: Some(id),
+            created_at: at,
+            updated_at: at,
+            ..titled(title)
+        };
+        insert_problem_row(&pool, &row).await.unwrap();
+    }
 
-    let response = get(pool, "/api/v1/problems").await;
+    let response = read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(titles(&response.body), ["Newer", "Older"]);
 }
@@ -257,7 +230,7 @@ async fn equal_timestamps_are_ordered_by_id_newest_first(pool: PgPool) {
 async fn per_page_is_capped_at_100(pool: PgPool) {
     insert_problems(&pool, 101).await;
 
-    let response = get(pool, "/api/v1/problems?perPage=1000").await;
+    let response = read(&pool, "/api/v1/problems?perPage=1000", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body["perPage"], 100);
@@ -275,10 +248,14 @@ async fn invalid_query_params_are_problem_details(pool: PgPool) {
         "perPage=1.5",
         "page=99999999999",
     ] {
-        let response = get(pool.clone(), &format!("/api/v1/problems?{query}")).await;
+        let response = read(&pool, &format!("/api/v1/problems?{query}"), None).await;
 
         assert_eq!(response.status, StatusCode::BAD_REQUEST, "{query}");
-        assert_eq!(response.content_type, "application/problem+json", "{query}");
+        assert_eq!(
+            response.header(header::CONTENT_TYPE),
+            "application/problem+json",
+            "{query}"
+        );
         assert_eq!(response.body["type"], "about:blank", "{query}");
         assert_eq!(response.body["title"], "Bad Request", "{query}");
         assert_eq!(response.body["status"], 400, "{query}");
@@ -288,20 +265,26 @@ async fn invalid_query_params_are_problem_details(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_unknown_route_is_a_not_found_problem(pool: PgPool) {
-    let response = get(pool, "/api/v1/nothing-here").await;
+    let response = read(&pool, "/api/v1/nothing-here", None).await;
 
     assert_eq!(response.status, StatusCode::NOT_FOUND);
-    assert_eq!(response.content_type, "application/problem+json");
+    assert_eq!(
+        response.header(header::CONTENT_TYPE),
+        "application/problem+json"
+    );
     assert_eq!(response.body["title"], "Not Found");
     assert_eq!(response.body["status"], 404);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_unsupported_method_is_a_method_not_allowed_problem(pool: PgPool) {
-    let response = request(pool, Method::DELETE, "/api/v1/problems").await;
+    let response = send(&pool, Method::DELETE, "/api/v1/problems", None).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(response.content_type, "application/problem+json");
+    assert_eq!(
+        response.header(header::CONTENT_TYPE),
+        "application/problem+json"
+    );
     assert_eq!(response.body["status"], 405);
 }
 
@@ -316,11 +299,7 @@ async fn numbered(pool: &PgPool) -> Vec<(i64, String)> {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn new_problems_are_numbered_in_the_order_they_are_inserted(pool: PgPool) {
     for title in ["First", "Second", "Third"] {
-        sqlx::query("INSERT INTO problems (title, description) VALUES ($1, '')")
-            .bind(title)
-            .execute(&pool)
-            .await
-            .unwrap();
+        insert_problem_row(&pool, &titled(title)).await.unwrap();
     }
 
     assert_eq!(
@@ -335,15 +314,11 @@ async fn new_problems_are_numbered_in_the_order_they_are_inserted(pool: PgPool) 
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_problems_with_the_same_number_are_rejected_by_the_schema(pool: PgPool) {
-    sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'First', '')")
-        .execute(&pool)
+    insert_problem_row(&pool, &numbered_7("First"))
         .await
         .unwrap();
 
-    let result =
-        sqlx::query("INSERT INTO problems (number, title, description) VALUES (7, 'Second', '')")
-            .execute(&pool)
-            .await;
+    let result = insert_problem_row(&pool, &numbered_7("Second")).await;
 
     let error = result.unwrap_err();
     let constraint = error
@@ -511,7 +486,7 @@ fn posted_by(username: &str) -> Value {
 )]
 async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
     // The first page holds 26 to 7, the sample search needs; 1 to 6 are on the second.
-    let response = get(pool, "/api/v1/problems?page=2").await;
+    let response = read(&pool, "/api/v1/problems?page=2", None).await;
     let (vecina, tendera) = (posted_by("vecina"), posted_by("tendera"));
 
     let shown: Vec<(&Value, &Value, &Value)> = response.body["items"]
@@ -537,8 +512,8 @@ async fn a_listed_problem_carries_its_place_and_the_username_it_was_posted_by(po
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
 async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool: PgPool) {
-    let with_a_place = get(pool.clone(), "/api/v1/problems/1").await;
-    let without_one = get(pool, "/api/v1/problems/4").await;
+    let with_a_place = read(&pool, "/api/v1/problems/1", None).await;
+    let without_one = read(&pool, "/api/v1/problems/4", None).await;
 
     assert_eq!(with_a_place.body["place"], "Quito");
     assert_eq!(with_a_place.body["postedBy"], posted_by("vecina"));
@@ -548,12 +523,9 @@ async fn a_problem_is_read_with_its_place_and_the_username_it_was_posted_by(pool
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_dev_seed_loads_onto_a_database_where_problem_7_was_posted_locally(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (number, title, description) VALUES (7, 'Posted locally', '')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    insert_problem_row(&pool, &numbered_7("Posted locally"))
+        .await
+        .unwrap();
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
@@ -567,8 +539,7 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 
-    sqlx::query("INSERT INTO problems (title, description) VALUES ('After the seed', '')")
-        .execute(&pool)
+    insert_problem_row(&pool, &titled("After the seed"))
         .await
         .unwrap();
 
@@ -580,20 +551,24 @@ async fn after_running_the_dev_seed_twice_a_new_problem_takes_the_next_number(po
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_is_read_by_its_number_in_full(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO problems (id, number, title, description, created_at, updated_at)
-         VALUES ('019af5a0-6c00-7000-8000-0000000000bb', 7, 'Niños sin agua, otra vez',
-                 'Primer párrafo,\ncon un salto.\n\nSegundo párrafo.',
-                 '2026-11-02 08:30:00-05', '2026-11-03 09:00:00.5-05')",
+    insert_problem_row(
+        &pool,
+        &ProblemRow {
+            id: Some(uuid!("019af5a0-6c00-7000-8000-0000000000bb")),
+            number: Some(7),
+            title: "Niños sin agua, otra vez",
+            description: "Primer párrafo,\ncon un salto.\n\nSegundo párrafo.",
+            created_at: Some(datetime!(2026-11-02 08:30:00 -5)),
+            updated_at: Some(datetime!(2026-11-03 09:00:00.5 -5)),
+        },
     )
-    .execute(&pool)
     .await
     .unwrap();
 
-    let response = get(pool, "/api/v1/problems/7").await;
+    let response = read(&pool, "/api/v1/problems/7", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
     assert_eq!(
         response.body,
         json!({
@@ -638,11 +613,12 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
         "99999999999999999999",
         "9223372036854775807",
     ] {
-        let response = get(pool.clone(), &format!("/api/v1/problems/{number}")).await;
+        let response = read(&pool, &format!("/api/v1/problems/{number}"), None).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(
-            response.content_type, "application/problem+json",
+            response.header(header::CONTENT_TYPE),
+            "application/problem+json",
             "{number}"
         );
         assert_eq!(response.body["type"], "about:blank", "{number}");
@@ -654,10 +630,10 @@ async fn anything_but_an_assigned_number_is_a_not_found_problem(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_sitemap_read_of_an_empty_table_lists_no_problem_and_no_category(pool: PgPool) {
-    let response = get(pool, "/api/v1/problems/sitemap").await;
+    let response = read(&pool, "/api/v1/problems/sitemap", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
-    assert_eq!(response.content_type, "application/json");
+    assert_eq!(response.header(header::CONTENT_TYPE), "application/json");
     assert_eq!(response.body, json!({ "problems": [], "categories": [] }));
 }
 
@@ -667,24 +643,33 @@ async fn the_sitemap_read_has_every_problems_number_slug_and_last_change_in_orde
 ) {
     // Inserted out of order, and more than a page of the list, so neither the order of
     // insertion nor paging can pass for the order of number.
-    sqlx::query(
-        "INSERT INTO problems (number, title, description, created_at, updated_at)
-         VALUES (3, 'Niños sin agua, otra vez', '', '2026-11-02 08:30:00-05',
-                 '2026-11-03 09:00:00.5-05'),
-                (1, '¿¿??', '', '2026-01-01Z', '2026-01-01Z')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO problems (number, title, description)
-         SELECT n, 'Problem ' || n, '' FROM generate_series(4, 103) AS n",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let new_year = Some(datetime!(2026-01-01 00:00 UTC));
+    for row in [
+        ProblemRow {
+            number: Some(3),
+            created_at: Some(datetime!(2026-11-02 08:30:00 -5)),
+            updated_at: Some(datetime!(2026-11-03 09:00:00.5 -5)),
+            ..titled("Niños sin agua, otra vez")
+        },
+        ProblemRow {
+            number: Some(1),
+            created_at: new_year,
+            updated_at: new_year,
+            ..titled("¿¿??")
+        },
+    ] {
+        insert_problem_row(&pool, &row).await.unwrap();
+    }
+    for n in 4..=103 {
+        let title = format!("Problem {n}");
+        let row = ProblemRow {
+            number: Some(n),
+            ..titled(&title)
+        };
+        insert_problem_row(&pool, &row).await.unwrap();
+    }
 
-    let response = get(pool, "/api/v1/problems/sitemap").await;
+    let response = read(&pool, "/api/v1/problems/sitemap", None).await;
 
     assert_eq!(response.status, StatusCode::OK);
     let entries = response.body["problems"].as_array().unwrap();

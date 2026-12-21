@@ -1,0 +1,6 @@
+# The test files of the api crate, relative to backend/crates/api/tests/, that may write SQL
+# outside the shared test module, tests/common/: the schema tests alone, since their subject is
+# the SQL. write-sql-check.sh fails on any other file that does, and on an entry here whose file
+# is gone or no longer writes SQL. ARCHITECTURE.md, "Where does my code go?", states the rule, so
+# no other file is added.
+schema.rs

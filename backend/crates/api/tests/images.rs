@@ -8,21 +8,27 @@
 
 mod common;
 
-use api::{EmailToOperator, MemberToBlock, StoreAdapter, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
-use domain::images::application::ObjectStore;
+use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
+use time::Duration;
+use time::macros::datetime;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    image_form, image_form_up_to_the_file, logged_in_member, multipart_type, picture, send,
-    stored_keys, until_a_statement_waits, upload_in_pieces,
+    LoggedIn, NewImage, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
+    consent_to_the_older_notice, end_first_day_of, found_problem, hide_the_first,
+    hourly_upload_cap_filled, image_form, image_form_up_to_the_file, images_and_uploads,
+    logged_in_member, picture, post_problem_as, press, read, reassign_problems_to, stored,
+    stored_keys, until_a_statement_waits, upload, upload_in_pieces, uploading,
+    with_image_the_store_lacks, with_images_the_store_lacks, with_problem, with_uploads,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
 const TITLE: &str = "Falta alumbrado en el parque";
+
+/// That **Problem**, as its **Images** name it.
+const THE_PROBLEM: PostNumber = PostNumber::problem(1);
 
 /// Its page, by the slug of [`TITLE`].
 const PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
@@ -39,160 +45,33 @@ const JPEG: &str = "sideways-with-gps.jpg";
 /// Ana, logged in, and the **Problem** numbered 1, titled [`TITLE`], posted by her an hour ago.
 async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
     let ana = logged_in_member(pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by, created_at, updated_at)
-         VALUES ($1, 'Desde marzo no hay luz.', $2, now() - interval '1 hour',
-                 now() - interval '1 hour')",
-    )
-    .bind(TITLE)
-    .bind(ana.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let problem = NewProblem::titled(TITLE)
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::hours(1));
+    with_problem(pool, &ana, problem).await;
     ana
 }
 
-/// A browser on the site sending the form that adds an **Image** to the **Problem** at
-/// `number`, with `body`, as `cookie`'s Member, or as nobody.
-fn uploading(number: &str, body: Body, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, &format!("/api/v1/problems/{number}/images"))
-        .header(header::CONTENT_TYPE, multipart_type());
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(body).unwrap()
-}
-
-/// `cookie`'s Member, or nobody, sends `body` to the **Problem** numbered 1 of `site`.
-async fn upload(site: &Site, cookie: Option<&str>, body: Vec<u8>) -> TestResponse {
-    let request = uploading("1", Body::from(body), cookie);
-    site.send_from(NODE_PEER, request).await
-}
+/// Where the form that adds an **Image** to the **Problem** numbered 1 posts.
+const IMAGES: &str = "/api/v1/problems/1/images";
 
 /// `member` adds `file`, described as `description`, to the **Problem** numbered 1 of `site`.
 async fn add(site: &Site, member: &LoggedIn, description: &str, file: &[u8]) -> TestResponse {
-    upload(
-        site,
-        Some(&member.cookie),
-        image_form(description, "foto.jpg", file),
-    )
-    .await
-}
-
-/// The **Problem** numbered 1 as `cookie`'s Member, or nobody, reads it.
-async fn read(pool: &PgPool, cookie: Option<&str>) -> Value {
-    let response = send(pool, Method::GET, "/api/v1/problems/1", cookie).await;
-    assert_eq!(response.status, StatusCode::OK);
-    response.body
-}
-
-/// The bytes `site`'s store holds under `key`.
-async fn stored(site: &Site, key: &str) -> Option<Vec<u8>> {
-    StoreAdapter::Memory(site.images.clone())
-        .get(key)
-        .await
-        .unwrap()
-}
-
-/// How many **Images** and how many logged uploads the database holds.
-async fn rows(pool: &PgPool) -> (i64, i64) {
-    sqlx::query_as(
-        "SELECT (SELECT count(*) FROM problem_images), (SELECT count(*) FROM picture_uploads)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    let body = image_form(description, "foto.jpg", file);
+    add_image_as(site, member, "/api/v1/problems/1", body).await
 }
 
 /// Asserts that nothing of an upload was kept: no object, no row and no logged upload.
 async fn assert_nothing_kept(site: &Site) {
     assert_eq!(stored_keys(site).await, Vec::<String>::new());
-    assert_eq!(rows(&site.pool).await, (0, 0));
-}
-
-/// Stores `count` **Images** on the **Problem** numbered 1, with keys of their own and no
-/// objects, as if added before.
-async fn images_already_there(pool: &PgPool, count: u8) {
-    for seed in 0..count {
-        sqlx::query(
-            "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-             SELECT $1, id, 1600, 1200, now() - interval '1 hour' FROM problems WHERE number = 1",
-        )
-        .bind(format!("{seed:032x}"))
-        .execute(pool)
-        .await
-        .unwrap();
-    }
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
-/// Moves every **Member's** consent to the **Privacy notice** before the one in force.
-async fn consent_to_the_older_notice(pool: &PgPool) {
-    sqlx::query("UPDATE members SET consent_version = $1")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Ends `member`'s first day, by moving when they consented two days into the past.
-async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
-    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Logs `count` uploads of `kind` (`image` or `avatar`) by `member`, or by **Members** who
-/// left, `ago` (Postgres syntax) before now, as the caps count them.
-async fn uploads_logged(
-    pool: &PgPool,
-    member: Option<&LoggedIn>,
-    kind: &str,
-    count: i32,
-    ago: &str,
-) {
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT $1, $2, now() - $4::interval FROM generate_series(1, $3)",
-    )
-    .bind(kind)
-    .bind(member.map(|member| member.member.id().as_uuid()))
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+    assert_eq!(images_and_uploads(&site.pool).await, (0, 0));
 }
 
 /// Fills the site's hourly upload cap but one, with uploads of **Images** and **Avatars** by
 /// **Members** who left, 30 minutes ago.
 async fn site_uploads_but_one(pool: &PgPool) {
-    uploads_logged(pool, None, "image", 60, "30 minutes").await;
-    uploads_logged(pool, None, "avatar", 39, "30 minutes").await;
-}
-
-/// The email that tells the Operator an upload filled the site's hourly cap.
-fn hourly_upload_cap_filled() -> EmailToOperator {
-    EmailToOperator {
-        from: "avisos@login.example.test".to_owned(),
-        to: "operador@example.test".to_owned(),
-        subject: "El sitio llegó a su límite de fotos".to_owned(),
-        body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
-               fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. \
-               Nadie puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
-               \n\
-               Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
-            .to_owned(),
-        reply_to: None,
-    }
+    with_uploads(pool, None, "image", 60, Duration::minutes(30)).await;
+    with_uploads(pool, None, "avatar", 39, Duration::minutes(30)).await;
 }
 
 // Adding.
@@ -215,7 +94,7 @@ async fn each_of_the_three_formats_is_added_and_kept_twice_under_the_key_the_rea
         assert_sent_to(&response, ADDED);
     }
 
-    let images = read(&pool, Some(&ana.cookie)).await["images"].clone();
+    let images = found_problem(&pool, 1, Some(&ana.cookie)).await["images"].clone();
     let images = images.as_array().unwrap();
     assert_eq!(images.len(), files.len());
     let mut expected_keys = Vec::new();
@@ -238,7 +117,7 @@ async fn each_of_the_three_formats_is_added_and_kept_twice_under_the_key_the_rea
     }
     expected_keys.sort();
     assert_eq!(stored_keys(&site).await, expected_keys);
-    assert_eq!(rows(&pool).await, (3, 3));
+    assert_eq!(images_and_uploads(&pool).await, (3, 3));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -250,7 +129,7 @@ async fn the_read_lists_the_images_in_upload_order_with_the_description_or_none(
     add(&site, &ana, "", &picture("small.webp")).await;
     add(&site, &ana, " \t ", &picture("transparent.png")).await;
 
-    let problem = read(&pool, None).await;
+    let problem = found_problem(&pool, 1, None).await;
     let descriptions: Vec<&Value> = problem["images"]
         .as_array()
         .unwrap()
@@ -278,17 +157,11 @@ async fn the_read_lists_the_images_in_upload_order_with_the_description_or_none(
 async fn images_of_the_same_moment_are_read_in_the_order_of_their_keys(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     for key in ["b".repeat(32), "a".repeat(32)] {
-        sqlx::query(
-            "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-             SELECT $1, id, 1600, 1200, '2026-12-13T12:00:00Z' FROM problems",
-        )
-        .bind(key)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let image = NewImage::keyed(&key).added_at(datetime!(2026-12-13 12:00 UTC));
+        with_image_the_store_lacks(&pool, THE_PROBLEM, image).await;
     }
 
-    let problem = read(&pool, None).await;
+    let problem = found_problem(&pool, 1, None).await;
 
     let keys: Vec<&str> = problem["images"]
         .as_array()
@@ -305,7 +178,7 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
     add(&Site::new(&pool), &ana, "La esquina", &picture(JPEG)).await;
 
     for uri in ["/api/v1/problems", "/api/v1/problems/search?q=alumbrado"] {
-        let response = send(&pool, Method::GET, uri, Some(&ana.cookie)).await;
+        let response = read(&pool, uri, Some(&ana.cookie)).await;
 
         let item = response.body["items"][0].as_object().unwrap();
         let mut fields: Vec<&str> = item.keys().map(String::as_str).collect();
@@ -334,12 +207,12 @@ async fn the_list_and_the_search_carry_nothing_of_the_images(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn adding_an_image_marks_the_problem_edited(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    let before = read(&pool, None).await;
+    let before = found_problem(&pool, 1, None).await;
     assert_eq!(before["editedAt"], Value::Null);
 
     add(&Site::new(&pool), &ana, "", &picture(JPEG)).await;
 
-    let after = read(&pool, None).await;
+    let after = found_problem(&pool, 1, None).await;
     assert!(after["editedAt"].is_string());
     assert_eq!(after["updatedAt"], after["editedAt"]);
     assert_ne!(after["updatedAt"], before["updatedAt"]);
@@ -351,7 +224,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
     let site = Site::new(&pool);
 
     for _ in 0..3 {
-        let problem = read(&pool, Some(&ana.cookie)).await;
+        let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
         assert_eq!(
             problem["imageAdding"],
             serde_json::json!({ "refusal": null, "wait": null })
@@ -359,7 +232,7 @@ async fn the_posters_read_says_one_more_may_be_added_until_there_are_three(pool:
         add(&site, &ana, "", &picture("small.webp")).await;
     }
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
     assert_eq!(
         problem["imageAdding"],
         serde_json::json!({ "refusal": "three", "wait": null })
@@ -371,7 +244,7 @@ async fn the_posters_read_of_a_hidden_problem_says_it_takes_no_image(pool: PgPoo
     let ana = ana_and_her_problem(&pool).await;
     hide_the_first(&pool).await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -385,7 +258,7 @@ async fn nobody_but_the_poster_is_told_whether_one_more_may_be_added(pool: PgPoo
     let beto = logged_in_member(&pool, "Beto").await;
 
     for cookie in [None, Some(beto.cookie.as_str())] {
-        let problem = read(&pool, cookie).await;
+        let problem = found_problem(&pool, 1, cookie).await;
         assert_eq!(problem["imageAdding"], Value::Null);
         assert_eq!(problem["images"], serde_json::json!([]));
     }
@@ -394,7 +267,7 @@ async fn nobody_but_the_poster_is_told_whether_one_more_may_be_added(pool: PgPoo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 2).await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 2, Duration::HOUR).await;
     let site = Site::new(&pool);
     let file = picture("small.webp");
 
@@ -406,7 +279,7 @@ async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPo
     ];
     locations.sort();
     assert_eq!(locations, [FORM_PAGE, ADDED]);
-    assert_eq!(rows(&pool).await, (3, 1));
+    assert_eq!(images_and_uploads(&pool).await, (3, 1));
     // Only the Image added keeps its objects; the two before had none in this test.
     assert_eq!(stored_keys(&site).await.len(), 2);
 }
@@ -414,21 +287,15 @@ async fn two_uploads_at_once_to_a_problem_with_two_images_leave_three(pool: PgPo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwhile(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 2).await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 2, Duration::HOUR).await;
     // Another upload holds the Problem's row and has added the third Image, not yet committed.
     let mut other_upload = pool.begin().await.unwrap();
     sqlx::query("SELECT 1 FROM problems WHERE number = 1 FOR UPDATE")
         .execute(&mut *other_upload)
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM problems WHERE number = 1",
-    )
-    .bind("f".repeat(32))
-    .execute(&mut *other_upload)
-    .await
-    .unwrap();
+    let third = NewImage::keyed(&"f".repeat(32));
+    with_image_the_store_lacks(&mut *other_upload, THE_PROBLEM, third).await;
     let site = Site::new(&pool);
     let file = picture("small.webp");
 
@@ -439,7 +306,7 @@ async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwh
     let (response, ()) = tokio::join!(add(&site, &ana, "", &file), commit_once_the_upload_waits);
 
     assert_sent_to(&response, FORM_PAGE);
-    assert_eq!(rows(&pool).await, (3, 0));
+    assert_eq!(images_and_uploads(&pool).await, (3, 0));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
@@ -449,7 +316,7 @@ async fn an_upload_waits_for_the_problems_lock_and_counts_the_image_added_meanwh
 async fn a_tenth_image_of_a_day_is_added_and_an_eleventh_is_sent_back_with_the_wait(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(2)).await;
     let site = Site::new(&pool);
 
     let tenth = add(&site, &ana, "", &picture("small.webp")).await;
@@ -466,7 +333,7 @@ async fn a_tenth_image_of_a_day_is_added_and_an_eleventh_is_sent_back_with_the_w
         &format!("{FORM_PAGE}?error=limite-diario&horas=22"),
     );
     assert_eq!(stored_keys(&site).await, kept);
-    assert_eq!(rows(&pool).await, (1, 10));
+    assert_eq!(images_and_uploads(&pool).await, (1, 10));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -475,7 +342,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
 ) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(2)).await;
     // Another upload of hers, to another Problem, holds her row and has logged her tenth, not
     // yet committed.
     let mut other_upload = pool.begin().await.unwrap();
@@ -484,13 +351,7 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
         .execute(&mut *other_upload)
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at) VALUES ('image', $1, now())",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&mut *other_upload)
-    .await
-    .unwrap();
+    with_uploads(&mut *other_upload, Some(&ana), "image", 1, Duration::ZERO).await;
     let site = Site::new(&pool);
     let file = picture("small.webp");
 
@@ -504,14 +365,14 @@ async fn an_upload_waits_for_the_members_lock_and_counts_their_upload_logged_mea
         &response,
         &format!("{FORM_PAGE}?error=limite-diario&horas=22"),
     );
-    assert_eq!(rows(&pool).await, (0, 10));
+    assert_eq!(images_and_uploads(&pool).await, (0, 10));
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn on_the_first_day_a_third_image_is_added_and_a_fourth_is_sent_back(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    uploads_logged(&pool, Some(&ana), "image", 2, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "image", 2, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     let third = add(&site, &ana, "", &picture("small.webp")).await;
@@ -524,14 +385,14 @@ async fn on_the_first_day_a_third_image_is_added_and_a_fourth_is_sent_back(pool:
         &format!("{FORM_PAGE}?error=limite-primer-dia&horas=23"),
     );
     assert_eq!(stored_keys(&site).await.len(), 2);
-    assert_eq!(rows(&pool).await, (1, 3));
+    assert_eq!(images_and_uploads(&pool).await, (1, 3));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn past_the_first_day_a_fourth_image_of_the_day_is_added(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     let fourth = add(&site, &ana, "", &picture("small.webp")).await;
@@ -543,7 +404,7 @@ async fn past_the_first_day_a_fourth_image_of_the_day_is_added(pool: PgPool) {
 async fn a_members_avatar_changes_do_not_count_toward_their_images(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "avatar", 10, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "avatar", 10, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture("small.webp")).await;
@@ -555,7 +416,7 @@ async fn a_members_avatar_changes_do_not_count_toward_their_images(pool: PgPool)
 async fn an_unreadable_or_too_heavy_file_does_not_count_toward_the_day(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 9, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 9, Duration::hours(2)).await;
     let site = Site::new(&pool);
     let mut heavy = picture(JPEG);
     heavy.resize(8_000_001, 0);
@@ -567,7 +428,7 @@ async fn an_unreadable_or_too_heavy_file_does_not_count_toward_the_day(pool: PgP
     assert_sent_to(&unreadable, &format!("{FORM_PAGE}?error=ilegible"));
     assert_sent_to(&too_heavy, &format!("{FORM_PAGE}?error=pesada"));
     assert_sent_to(&tenth, ADDED);
-    assert_eq!(rows(&pool).await, (1, 10));
+    assert_eq!(images_and_uploads(&pool).await, (1, 10));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -584,7 +445,7 @@ async fn the_upload_that_fills_the_sites_cap_is_added_and_tells_the_operator_and
     assert_sent_to(&hundredth, ADDED);
     assert_sent_to(&next, &format!("{FORM_PAGE}?error=limite-sitio"));
     assert_eq!(stored_keys(&site).await.len(), 2);
-    assert_eq!(rows(&pool).await, (1, 100));
+    assert_eq!(images_and_uploads(&pool).await, (1, 100));
     assert_eq!(site.emails.sent_to_operator(), [hourly_upload_cap_filled()]);
 }
 
@@ -598,25 +459,23 @@ async fn an_email_to_the_operator_that_fails_leaves_the_image_added(pool: PgPool
     let hundredth = add(&site, &ana, "", &picture("small.webp")).await;
 
     assert_sent_to(&hundredth, ADDED);
-    assert_eq!(rows(&pool).await, (1, 100));
+    assert_eq!(images_and_uploads(&pool).await, (1, 100));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
-    uploads_logged(&pool, None, "image", 300, "3 hours").await;
+    with_uploads(&pool, None, "image", 300, Duration::hours(3)).await;
     let site = Site::new(&pool);
 
     let refused = add(&site, &ana, "", &picture("small.webp")).await;
-    let posting = from_the_site(Method::POST, "/api/v1/problems")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &beto.cookie)
-        .body(Body::from(
-            "title=Un+bache&description=En+la+esquina.&category=salud",
-        ))
-        .unwrap();
-    let posted = site.send_from(NODE_PEER, posting).await;
+    let posted = post_problem_as(
+        &pool,
+        &beto,
+        "title=Un+bache&description=En+la+esquina.&category=salud",
+    )
+    .await;
 
     assert_sent_to(&refused, &format!("{FORM_PAGE}?error=limite-sitio"));
     assert_sent_to(&posted, "/problemas/2-un-bache?aviso=publicado");
@@ -626,9 +485,9 @@ async fn with_the_sites_upload_cap_filled_a_problem_is_still_posted(pool: PgPool
 async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     end_first_day_of(&pool, &ana).await;
-    uploads_logged(&pool, Some(&ana), "image", 10, "2 hours").await;
+    with_uploads(&pool, Some(&ana), "image", 10, Duration::hours(2)).await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -639,9 +498,9 @@ async fn the_posters_read_says_the_daily_cap_is_reached_with_the_wait(pool: PgPo
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    uploads_logged(&pool, Some(&ana), "image", 3, "1 hour").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(1)).await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -653,10 +512,10 @@ async fn the_posters_read_says_the_first_days_cap_is_reached_with_the_wait(pool:
 async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     // Her own three count across the site too.
-    uploads_logged(&pool, Some(&ana), "image", 3, "30 minutes").await;
-    uploads_logged(&pool, None, "avatar", 97, "30 minutes").await;
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::minutes(30)).await;
+    with_uploads(&pool, None, "avatar", 97, Duration::minutes(30)).await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -667,10 +526,10 @@ async fn the_posters_read_says_the_sites_cap_is_reached_over_their_own(pool: PgP
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_posters_read_says_three_before_any_cap(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 3).await;
-    uploads_logged(&pool, None, "image", 300, "3 hours").await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 3, Duration::HOUR).await;
+    with_uploads(&pool, None, "image", 300, Duration::hours(3)).await;
 
-    let problem = read(&pool, Some(&ana.cookie)).await;
+    let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
 
     assert_eq!(
         problem["imageAdding"],
@@ -685,7 +544,13 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem(pool: PgPool
     ana_and_her_problem(&pool).await;
     let site = Site::new(&pool);
 
-    let response = upload(&site, None, image_form("", "foto.jpg", &picture(JPEG))).await;
+    let response = upload(
+        &site,
+        IMAGES,
+        image_form("", "foto.jpg", &picture(JPEG)),
+        None,
+    )
+    .await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
     assert_nothing_kept(&site).await;
@@ -694,7 +559,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem(pool: PgPool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_on_an_older_privacy_notice_is_asked_to_accept_it_first(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    consent_to_the_older_notice(&pool).await;
+    consent_to_the_older_notice(&pool, &ana).await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture(JPEG)).await;
@@ -706,7 +571,7 @@ async fn a_member_on_an_older_privacy_notice_is_asked_to_accept_it_first(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_poster_is_sent_to_the_edit_page_as_an_edit_is(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture(JPEG)).await;
@@ -742,14 +607,14 @@ async fn a_hidden_problem_takes_no_image_and_its_poster_is_told_so_on_its_page(p
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_fourth_image_is_sent_back_to_the_form(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    images_already_there(&pool, 3).await;
+    with_images_the_store_lacks(&pool, THE_PROBLEM, 3, Duration::HOUR).await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture(JPEG)).await;
 
     assert_sent_to(&response, FORM_PAGE);
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
-    assert_eq!(rows(&pool).await, (3, 0));
+    assert_eq!(images_and_uploads(&pool).await, (3, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -773,7 +638,7 @@ async fn a_body_that_ends_in_the_middle_of_the_file_is_sent_back_as_too_heavy(po
     let mut cut = image_form_up_to_the_file("La esquina", "foto.jpg");
     cut.extend_from_slice(&file[..file.len() / 2]);
 
-    let response = upload(&site, Some(&ana.cookie), cut).await;
+    let response = add_image_as(&site, &ana, "/api/v1/problems/1", cut).await;
 
     assert_sent_to(&response, &format!("{FORM_PAGE}?error=pesada"));
     assert_nothing_kept(&site).await;
@@ -805,7 +670,7 @@ async fn a_description_of_201_characters_is_sent_back_and_one_of_200_is_kept(poo
     let kept = add(&site, &ana, &"ñ".repeat(200), &picture(JPEG)).await;
 
     assert_sent_to(&kept, ADDED);
-    let problem = read(&pool, None).await;
+    let problem = found_problem(&pool, 1, None).await;
     assert_eq!(problem["images"][0]["description"], "ñ".repeat(200));
 }
 
@@ -813,13 +678,8 @@ async fn a_description_of_201_characters_is_sent_back_and_one_of_200_is_kept(poo
 async fn a_body_that_is_not_a_multipart_form_is_a_bad_request(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let site = Site::new(&pool);
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from("description=La+esquina"))
-        .unwrap();
 
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(&site, IMAGES, "description=La+esquina", Some(&ana.cookie)).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_nothing_kept(&site).await;
@@ -834,7 +694,7 @@ async fn a_form_with_no_file_is_a_bad_request(pool: PgPool) {
         b = common::BOUNDARY
     );
 
-    let response = upload(&site, Some(&ana.cookie), body.into_bytes()).await;
+    let response = add_image_as(&site, &ana, "/api/v1/problems/1", body.into_bytes()).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
     assert_nothing_kept(&site).await;
@@ -848,12 +708,8 @@ async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_rea
     ana_and_her_problem(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     let carla = logged_in_member(&pool, "Carla").await;
-    block(&pool, "Carla").await;
-    sqlx::query("UPDATE problems SET posted_by = $1")
-        .bind(carla.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    block(&pool, &carla, "spam").await;
+    reassign_problems_to(&pool, &carla).await;
     let body = image_form("La esquina", "foto.jpg", &picture(JPEG));
     let site = Site::new(&pool);
 
@@ -867,7 +723,7 @@ async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_rea
     ];
     for (cookie, location) in cases {
         let (response, read) = upload_in_pieces(&site, body.clone(), |body| {
-            uploading("1", body, cookie.map(String::as_str))
+            uploading(IMAGES, body, cookie.map(String::as_str))
         })
         .await;
 
@@ -886,15 +742,15 @@ async fn the_refusals_of_consent_and_of_a_hidden_problem_come_with_the_whole_bod
 
     hide_the_first(&pool).await;
     let (hidden, read) = upload_in_pieces(&site, body.clone(), |body| {
-        uploading("1", body, Some(&ana.cookie))
+        uploading(IMAGES, body, Some(&ana.cookie))
     })
     .await;
     assert_sent_to(&hidden, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(read, body.len());
 
-    consent_to_the_older_notice(&pool).await;
+    consent_to_the_older_notice(&pool, &ana).await;
     let (consent, read) = upload_in_pieces(&site, body.clone(), |body| {
-        uploading("1", body, Some(&ana.cookie))
+        uploading(IMAGES, body, Some(&ana.cookie))
     })
     .await;
     assert_sent_to(&consent, "/privacidad/aceptar");
@@ -908,7 +764,7 @@ async fn a_body_cut_short_by_a_visitor_logged_out_is_answered_as_logged_out(pool
     let mut cut = image_form_up_to_the_file("", "foto.jpg");
     cut.extend_from_slice(&picture(JPEG)[..1000]);
 
-    let response = upload(&site, None, cut).await;
+    let response = upload(&site, IMAGES, cut, None).await;
 
     assert_sent_to(&response, "/entrar?destino=problema-1");
 }

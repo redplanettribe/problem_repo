@@ -10,15 +10,24 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use api::{SolutionToRemove, remove_solution_by_number};
+use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
+use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, hide_the_first,
-    logged_in_member, percent_encoded, post_problem_as, send, until_a_statement_waits,
+    LoggedIn, NewProblem, NewSolution, Site, SolutionRow, TestResponse, assert_sent_to, block,
+    check_repository_as, consent_to_the_notice_in_force, consent_to_the_older_notice,
+    delete_problem_row, delete_record_rows, delete_solution_rows, empty_store, end_first_day_of,
+    hide_solution, hide_the_first, insert_solution_row, leave_the_site_as,
+    let_repository_checks_age, let_solutions_age, let_statements_age,
+    let_statements_of_solution_age, logged_in_member, percent_encoded, post_problem_as,
+    post_solution_as, press, read_as, reassign_problems_to, said, seeded_member,
+    until_a_statement_waits, with_checks, with_problem, with_problems, with_record, with_solutions,
+    with_solutions_by_nobody, with_vote, write_hide,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -35,16 +44,15 @@ const RENAMED: &str = "https://github.com/minka-ec/lluvia-quito";
 /// Where the second step of proposing [`PUBLIC`] for the **Problem** numbered 1 is.
 const SECOND_STEP: &str = "/problemas/1-falta-alumbrado-en-el-parque/proponer?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura";
 
+/// How long ago the posts and statements that fill a day's cap were made: 20 and a half hours
+/// before they leave it.
+const EARLIER_TODAY: Duration = Duration::minutes(3 * 60 + 30);
+
 /// José, logged in, and two **Problems**, numbered 1 and 2, posted by Ana.
 async fn jose_and_anas_problems(pool: &PgPool) -> LoggedIn {
     let ana = logged_in_member(pool, "Ana").await;
     for title in ["Falta alumbrado en el parque", "No pasa el bus"] {
-        sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, 'Así.', $2)")
-            .bind(title)
-            .bind(ana.member.id().as_uuid())
-            .execute(pool)
-            .await
-            .unwrap();
+        with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
     logged_in_member(pool, "José").await
 }
@@ -58,30 +66,9 @@ fn form(fields: &[(&str, &str)]) -> String {
         .join("&")
 }
 
-fn posting(uri: &str, fields: &[(&str, &str)], cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, uri)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(form(fields))).unwrap()
-}
-
-async fn press(
-    pool: &PgPool,
-    member: &LoggedIn,
-    uri: &str,
-    fields: &[(&str, &str)],
-) -> TestResponse {
-    Site::new(pool)
-        .send_from(NODE_PEER, posting(uri, fields, Some(&member.cookie)))
-        .await
-}
-
 /// `member` takes the first step with `repository` on the **Problem** numbered 1.
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) {
-    let uri = format!("{POST}/check");
-    let checked = press(pool, member, &uri, &[("repository", repository)]).await;
+    let checked = check_repository_as(pool, member, 1, &form(&[("repository", repository)])).await;
     assert!(checked.header(header::LOCATION).contains("/proponer?"));
 }
 
@@ -97,11 +84,11 @@ fn filled(repository: &str) -> [(&str, &str); 4] {
 
 /// `member` posts the **Solution** `repository` for the **Problem** numbered 1.
 async fn post(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
-    press(pool, member, POST, &filled(repository)).await
+    post_solution_as(pool, member, 1, &form(&filled(repository))).await
 }
 
 /// How many **Solutions** are stored, and how many statements that one addresses a **Problem**.
-async fn stored(pool: &PgPool) -> (i64, i64) {
+async fn solutions_and_statements(pool: &PgPool) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM solutions),
                 (SELECT count(*) FROM solution_addresses_problem)",
@@ -111,18 +98,9 @@ async fn stored(pool: &PgPool) -> (i64, i64) {
     .unwrap()
 }
 
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
-}
-
-async fn read(pool: &PgPool, uri: &str, reader: Option<&LoggedIn>) -> TestResponse {
-    let cookie = reader.map(|reader| reader.cookie.as_str());
-    send(pool, Method::GET, uri, cookie).await
-}
-
 /// The numbers of the **Solutions** the page of the **Problem** numbered 1 lists, in order.
 async fn listed(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
-    let list = read(pool, POST, reader).await;
+    let list = read_as(pool, POST, reader).await;
     assert_eq!(list.status, StatusCode::OK);
     list.body["solutions"]
         .as_array()
@@ -149,9 +127,9 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
     let response = post(&pool, &jose, PUBLIC).await;
 
     assert_posted(&response);
-    assert_eq!(stored(&pool).await, (1, 1));
-    let one = read(&pool, "/api/v1/solutions/1", None).await;
-    let list = read(&pool, POST, None).await;
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
+    let one = read_as(&pool, "/api/v1/solutions/1", None).await;
+    let list = read_as(&pool, POST, None).await;
     assert_eq!(one.status, StatusCode::OK);
     // The times and the id are the post's own, so they are read back.
     let mut expected = json!({
@@ -206,15 +184,15 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
 ) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, UNLICENSED).await;
-    let to_the_second = press(
+    let to_the_second = post_solution_as(
         &pool,
         &jose,
-        "/api/v1/problems/2/solutions",
-        &[
+        2,
+        &form(&[
             ("repository", UNLICENSED),
             ("name", "Cortes"),
             ("description", "Avisa."),
-        ],
+        ]),
     )
     .await;
 
@@ -222,7 +200,7 @@ async fn a_solution_takes_a_number_of_its_own_and_may_have_no_licence_nor_place_
         &to_the_second,
         "/problemas/2-no-pasa-el-bus?aviso=solucion-publicada",
     );
-    let one = read(&pool, "/api/v1/solutions/1", None).await;
+    let one = read_as(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["number"], 1);
     assert_eq!(one.body["problems"][0]["number"], 2);
     assert_eq!(one.body["repository"]["licence"], Value::Null);
@@ -241,7 +219,7 @@ async fn what_is_stored_of_the_repository_is_the_checks_whatever_the_form_sent(p
         ("host_repository_id", "7"),
     ]);
 
-    let response = press(&pool, &jose, POST, &fields).await;
+    let response = post_solution_as(&pool, &jose, 1, &form(&fields)).await;
 
     assert_posted(&response);
     let repository: (String, i64, String, Option<String>) =
@@ -263,11 +241,7 @@ async fn what_is_stored_of_the_repository_is_the_checks_whatever_the_form_sent(p
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_may_post_a_solution_for_a_problem_they_posted(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    sqlx::query("UPDATE problems SET posted_by = $1")
-        .bind(jose.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_problems_to(&pool, &jose).await;
     check(&pool, &jose, PUBLIC).await;
 
     assert_posted(&post(&pool, &jose, PUBLIC).await);
@@ -282,17 +256,13 @@ async fn without_the_members_own_check_of_the_last_hour_it_is_back_to_step_one(p
     check(&pool, &vecina, PUBLIC).await;
     let checked_by_another = post(&pool, &jose, PUBLIC).await;
     let no_address = post(&pool, &jose, "no").await;
-    run(
-        &pool,
-        "UPDATE repository_checks SET checked_at = checked_at - interval '1 hour'",
-    )
-    .await;
+    let_repository_checks_age(&pool, Duration::HOUR).await;
     let lapsed = post(&pool, &vecina, PUBLIC).await;
 
     for response in [unchecked, checked_by_another, no_address, lapsed] {
         assert_back_at_the_block(&response, "repositorio-vencido");
     }
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -320,13 +290,13 @@ async fn each_text_rule_refused_returns_to_step_two_with_its_code_and_the_reposi
             (name, value)
         });
 
-        let response = press(&pool, &jose, POST, &fields).await;
+        let response = post_solution_as(&pool, &jose, 1, &form(&fields)).await;
 
         assert_sent_to(&response, &format!("{SECOND_STEP}&error={error}"));
     }
-    let nothing_typed = press(&pool, &jose, POST, &[("repository", PUBLIC)]).await;
+    let nothing_typed = post_solution_as(&pool, &jose, 1, &form(&[("repository", PUBLIC)])).await;
     assert_sent_to(&nothing_typed, &format!("{SECOND_STEP}&error=nombre"));
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -335,23 +305,15 @@ async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_leaves_one_solu
     check(&pool, &jose, PUBLIC).await;
 
     let first = post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '9 minutes'",
-    )
-    .await;
+    let_statements_age(&pool, Duration::minutes(9)).await;
     let repeat = post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 minute'",
-    )
-    .await;
+    let_statements_age(&pool, Duration::MINUTE).await;
     let later = post(&pool, &jose, PUBLIC).await;
 
     assert_posted(&first);
     assert_posted(&repeat);
     assert_back_at_the_block(&later, "ya-atiende&solucion=1");
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -363,7 +325,7 @@ async fn one_form_sent_twice_at_once_leaves_one_solution_and_two_successes(pool:
 
     assert_posted(&one);
     assert_posted(&other);
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -375,7 +337,7 @@ async fn two_members_posting_one_repository_at_once_leave_one_solution(pool: PgP
 
     let (one, other) = tokio::join!(post(&pool, &jose, PUBLIC), post(&pool, &vecina, PUBLIC));
 
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
     let number = listed(&pool, None).await[0];
     let mut sent_to = [one, other].map(|response| {
         assert_eq!(response.status, StatusCode::SEE_OTHER);
@@ -398,14 +360,12 @@ async fn a_post_waits_for_another_of_the_same_repository_under_way(pool: PgPool)
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let mut under_way = pool.begin().await.unwrap();
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, created_at,
-                                updated_at)
-         VALUES ('github.com', 900000001, 'minka-ec/mapa-basura', 'Otra', 'Así.', now(), now())",
-    )
-    .execute(&mut *under_way)
-    .await
-    .unwrap();
+    let otra = NewSolution::named("Otra").in_repository(
+        RepositoryHost::GitHub,
+        900_000_001,
+        "minka-ec/mapa-basura",
+    );
+    insert_solution_row(&mut *under_way, &SolutionRow::of(otra)).await;
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
         until_a_statement_waits(&pool).await;
@@ -414,7 +374,7 @@ async fn a_post_waits_for_another_of_the_same_repository_under_way(pool: PgPool)
 
     // That one addresses no Problem, so the second step is where this is left.
     assert_sent_to(&response, SECOND_STEP);
-    assert_eq!(stored(&pool).await, (1, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -422,10 +382,7 @@ async fn a_problem_hidden_while_the_solution_is_posted_is_not_found(pool: PgPool
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let mut hiding = pool.begin().await.unwrap();
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
-        .execute(&mut *hiding)
-        .await
-        .unwrap();
+    write_hide(&mut *hiding, PostNumber::problem(1)).await;
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
         until_a_statement_waits(&pool).await;
@@ -433,7 +390,7 @@ async fn a_problem_hidden_while_the_solution_is_posted_is_not_found(pool: PgPool
     });
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 /// A maintainer's removal locks the **Problem**, then its poster's row, through the record's
@@ -443,26 +400,22 @@ async fn a_problem_removed_while_its_own_poster_posts_a_solution_for_it_is_not_f
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let mut removal = pool.begin().await.unwrap();
-    sqlx::query("DELETE FROM problems WHERE number = 1")
-        .execute(&mut *removal)
-        .await
-        .unwrap();
+    delete_problem_row(&mut *removal, 1).await;
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
         until_a_statement_waits(&pool).await;
-        sqlx::query(
-            "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-             VALUES ('problem', 1, now(), now(), $1)",
+        with_record(
+            &mut *removal,
+            PostNumber::problem(1),
+            Some(&jose),
+            Duration::ZERO,
         )
-        .bind(jose.member.id().as_uuid())
-        .execute(&mut *removal)
-        .await
-        .unwrap();
+        .await;
         removal.commit().await.unwrap();
     });
 
     assert_sent_to(&response, "/problemas/1");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -480,18 +433,8 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
     let renamed = "https://github.com/minka-ec/alertas-de-lluvia";
 
     let on_the_same_problem = post(&pool, &vecina, renamed).await;
-    let on_another = press(
-        &pool,
-        &vecina,
-        "/api/v1/problems/2/solutions",
-        &filled(renamed),
-    )
-    .await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    let on_another = post_solution_as(&pool, &vecina, 2, &form(&filled(renamed))).await;
+    hide_solution(&pool, 1, "spam", None).await;
     let hidden = post(&pool, &vecina, renamed).await;
     let hidden_from_its_poster = post(&pool, &jose, RENAMED).await;
 
@@ -502,41 +445,33 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
     );
     assert_back_at_the_block(&hidden, "solucion-no-disponible");
     assert_back_at_the_block(&hidden_from_its_poster, "solucion-no-disponible");
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_checks_of_step_one_come_first(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
-    let site = Site::new(&pool);
 
-    let logged_out = site
-        .send_from(NODE_PEER, posting(POST, &filled(PUBLIC), None))
-        .await;
-    let no_number = press(&pool, &jose, "/api/v1/problems/uno/solutions", &[]).await;
-    run(
+    let logged_out = press(&pool, POST, form(&filled(PUBLIC)), None).await;
+    let no_number = press(
         &pool,
-        "UPDATE members SET consent_version = consent_version - 1",
+        "/api/v1/problems/uno/solutions",
+        "",
+        Some(&jose.cookie),
     )
     .await;
+    consent_to_the_older_notice(&pool, &jose).await;
     let on_an_older_notice = post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version + 1",
-    )
-    .await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    consent_to_the_notice_in_force(&pool, &jose).await;
+    block(&pool, &jose, "spam").await;
     let while_blocked = post(&pool, &jose, PUBLIC).await;
 
     assert_sent_to(&logged_out, "/entrar?destino=solucion-para-1");
     assert_eq!(no_number.status, StatusCode::NOT_FOUND);
     assert_sent_to(&on_an_older_notice, "/privacidad/aceptar");
     assert_back_at_the_block(&while_blocked, "bloqueado");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -546,12 +481,12 @@ async fn a_problem_hidden_or_removed_between_the_steps_is_not_found(pool: PgPool
     hide_the_first(&pool).await;
 
     let hidden = post(&pool, &jose, PUBLIC).await;
-    run(&pool, "DELETE FROM problems WHERE number = 1").await;
+    delete_problem_row(&pool, 1).await;
     let removed = post(&pool, &jose, PUBLIC).await;
 
     assert_sent_to(&hidden, "/problemas/1");
     assert_sent_to(&removed, "/problemas/1");
-    assert_eq!(stored(&pool).await, (0, 0));
+    assert_eq!(solutions_and_statements(&pool).await, (0, 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -561,25 +496,23 @@ async fn a_solution_lists_the_problems_it_addresses_in_the_order_said_with_their
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
-    run(
+    said(
         &pool,
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-         SELECT solutions.id, problems.id, now() - interval '1 day'
-         FROM solutions, problems WHERE problems.number = 2",
+        &jose,
+        1,
+        2,
+        OffsetDateTime::now_utc() - Duration::DAY,
     )
     .await;
-    run(
-        &pool,
-        "INSERT INTO votes (problem_id, member_id, cast_at)
-         SELECT problems.id, members.id, now() FROM problems, members WHERE problems.number = 1",
-    )
-    .await;
+    // Every Member votes for the first: Ana and José.
+    with_vote(&pool, &seeded_member(&pool, "Ana").await, 1).await;
+    with_vote(&pool, &jose, 1).await;
 
-    let both = read(&pool, "/api/v1/solutions/1", None).await;
+    let both = read_as(&pool, "/api/v1/solutions/1", None).await;
     hide_the_first(&pool).await;
-    let one_hidden = read(&pool, "/api/v1/solutions/1", None).await;
-    run(&pool, "DELETE FROM problems WHERE number = 2").await;
-    let none_visible = read(&pool, "/api/v1/solutions/1", None).await;
+    let one_hidden = read_as(&pool, "/api/v1/solutions/1", None).await;
+    delete_problem_row(&pool, 2).await;
+    let none_visible = read_as(&pool, "/api/v1/solutions/1", None).await;
 
     let numbers_and_votes = |read: &TestResponse| {
         read.body["problems"]
@@ -608,22 +541,13 @@ async fn a_problem_lists_its_solutions_oldest_statement_first(pool: PgPool) {
         check(&pool, &jose, repository).await;
         assert_posted(&post(&pool, &jose, repository).await);
         // Out of reach of the posting caps.
-        run(
-            &pool,
-            "UPDATE solutions SET created_at = created_at - interval '1 day'",
-        )
-        .await;
+        let_solutions_age(&pool, Duration::DAY).await;
     }
     // The second Solution was the first one said to address the Problem.
-    run(
-        &pool,
-        "UPDATE solution_addresses_problem SET said_at = said_at - interval '1 day'
-         WHERE solution_id = (SELECT id FROM solutions WHERE number = 2)",
-    )
-    .await;
+    let_statements_of_solution_age(&pool, 2, Duration::DAY).await;
 
     assert_eq!(listed(&pool, None).await, [2, 1, 3]);
-    let on_another = read(&pool, "/api/v1/problems/2/solutions", None).await;
+    let on_another = read_as(&pool, "/api/v1/problems/2/solutions", None).await;
     assert_eq!(
         on_another.body,
         json!({ "solutions": [], "proposing": null })
@@ -636,15 +560,11 @@ async fn a_hidden_solution_is_read_by_its_poster_alone_and_is_in_no_list(pool: P
     let vecina = logged_in_member(&pool, "Vecina").await;
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    hide_solution(&pool, 1, "spam", None).await;
 
-    let its_poster = read(&pool, "/api/v1/solutions/1", Some(&jose)).await;
-    let another = read(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
-    let nobody = read(&pool, "/api/v1/solutions/1", None).await;
+    let its_poster = read_as(&pool, "/api/v1/solutions/1", Some(&jose)).await;
+    let another = read_as(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
+    let nobody = read_as(&pool, "/api/v1/solutions/1", None).await;
 
     assert_eq!(its_poster.status, StatusCode::OK);
     assert_eq!(its_poster.body["hidden"], true);
@@ -657,17 +577,13 @@ async fn a_hidden_solution_is_read_by_its_poster_alone_and_is_in_no_list(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problems_solutions_are_listed_to_its_poster_alone(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    sqlx::query("UPDATE problems SET posted_by = $1")
-        .bind(jose.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_problems_to(&pool, &jose).await;
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
     hide_the_first(&pool).await;
 
     assert_eq!(listed(&pool, Some(&jose)).await, [1]);
-    let nobody = read(&pool, POST, None).await;
+    let nobody = read_as(&pool, POST, None).await;
     assert_eq!(nobody.status, StatusCode::NOT_FOUND);
 }
 
@@ -678,7 +594,7 @@ async fn a_number_no_solution_has_is_not_found(pool: PgPool) {
     post(&pool, &jose, PUBLIC).await;
 
     for number in ["2", "0", "01", "uno", "1-mapa-de-la-basura"] {
-        let read = read(&pool, &format!("/api/v1/solutions/{number}"), None).await;
+        let read = read_as(&pool, &format!("/api/v1/solutions/{number}"), None).await;
         assert_eq!(read.status, StatusCode::NOT_FOUND, "{number}");
         assert_eq!(read.body["detail"], "no Solution has this number");
     }
@@ -690,64 +606,33 @@ async fn a_solution_stays_posted_by_nobody_once_its_member_left(pool: PgPool) {
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
 
-    let leave = from_the_site(Method::POST, "/api/v1/me/leave")
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::empty())
-        .unwrap();
-    Site::new(&pool).send_from(NODE_PEER, leave).await;
+    leave_the_site_as(&pool, &jose).await;
 
-    let one = read(&pool, "/api/v1/solutions/1", None).await;
+    let one = read_as(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(one.body["postedBy"], Value::Null);
     assert_eq!(listed(&pool, None).await, [1]);
 }
 
 // The posting caps (ADR 0019), which both steps ask.
 
-/// Stores `count` **Solutions** posted `ago` (Postgres syntax) by `member`, or by nobody, as
-/// other Members' posts the site-wide caps count.
-async fn with_solutions(pool: &PgPool, member: Option<&LoggedIn>, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', (SELECT count(*) FROM solutions) + n, 'otra/' || n, 'Otra', 'Así.',
-                $1, now() - $3::interval, now() - $3::interval
-         FROM generate_series(1, $2) AS n",
-    )
-    .bind(member.map(|member| member.member.id().as_uuid()))
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+/// A **Solution** posted `ago` before now, as the ones a cap counts.
+fn otra(ago: Duration) -> NewSolution {
+    NewSolution::named("Otra").posted_ago(ago)
 }
 
-/// Makes every **Solution** a record of a **Removed** one, as its removal leaves it.
+/// What `backend solution remove --number <n> --reason other` runs on every **Solution**, which
+/// leaves the record of each, naming its poster.
 async fn remove_every_solution(pool: &PgPool) {
-    run(
-        pool,
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-         SELECT 'solution', number, created_at, now(), posted_by FROM solutions",
-    )
-    .await;
-    run(pool, "DELETE FROM solutions").await;
-}
-
-/// Ends every **Member's** first day, by moving when they consented two days into the past.
-async fn end_the_first_day(pool: &PgPool) {
-    run(
-        pool,
-        "UPDATE members SET consented_at = consented_at - interval '2 days'",
-    )
-    .await;
-}
-
-/// Lets `interval` (Postgres syntax) pass for every **Solution**, as the caps count them.
-async fn let_solutions_age(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE solutions SET created_at = created_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
+    let numbers: Vec<i64> = sqlx::query_scalar("SELECT number FROM solutions")
+        .fetch_all(pool)
         .await
         .unwrap();
+    for number in numbers {
+        let solution = SolutionToRemove::read(&number.to_string(), "other").unwrap();
+        remove_solution_by_number(pool, &empty_store(), &solution)
+            .await
+            .unwrap();
+    }
 }
 
 async fn checks_kept(pool: &PgPool) -> i64 {
@@ -760,15 +645,18 @@ async fn checks_kept(pool: &PgPool) -> i64 {
 /// `member` proposes [`UNLICENSED`], new to the site: each step refuses it with `error`, and
 /// nothing is stored but the check of the first.
 async fn assert_both_steps_refuse(pool: &PgPool, member: &LoggedIn, error: &str) {
-    let (solutions, checks) = (stored(pool).await, checks_kept(pool).await);
+    let (solutions, checks) = (
+        solutions_and_statements(pool).await,
+        checks_kept(pool).await,
+    );
 
-    let uri = format!("{POST}/check");
-    let first_step = press(pool, member, &uri, &[("repository", UNLICENSED)]).await;
+    let first_step =
+        check_repository_as(pool, member, 1, &form(&[("repository", UNLICENSED)])).await;
     let second_step = post(pool, member, UNLICENSED).await;
 
     assert_back_at_the_block(&first_step, error);
     assert_back_at_the_block(&second_step, error);
-    assert_eq!(stored(pool).await, solutions);
+    assert_eq!(solutions_and_statements(pool).await, solutions);
     assert_eq!(checks_kept(pool).await, checks + 1);
 }
 
@@ -781,11 +669,11 @@ async fn assert_both_steps_allow(pool: &PgPool, member: &LoggedIn) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_posts_a_solution_a_minute(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, Some(&jose), 1, "61 seconds").await;
+    with_solutions(&pool, &jose, 1, &otra(Duration::seconds(61)), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
-    let_solutions_age(&pool, "30 seconds").await;
-    end_the_first_day(&pool).await;
+    let_solutions_age(&pool, Duration::seconds(30)).await;
+    end_first_day_of(&pool, &jose).await;
 
     assert_both_steps_refuse(&pool, &jose, "limite-minuto&minutos=1").await;
 }
@@ -793,10 +681,10 @@ async fn a_member_posts_a_solution_a_minute(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, Some(&jose), 1, "3 hours 30 minutes").await;
+    with_solutions(&pool, &jose, 1, &otra(EARLIER_TODAY), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
-    let_solutions_age(&pool, "2 minutes").await;
+    let_solutions_age(&pool, Duration::minutes(2)).await;
 
     assert_both_steps_refuse(&pool, &jose, "limite-primer-dia&horas=21").await;
 }
@@ -804,11 +692,11 @@ async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_fifth_solution_of_a_day_is_posted_and_the_sixth_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    end_the_first_day(&pool).await;
-    with_solutions(&pool, Some(&jose), 4, "3 hours 30 minutes").await;
+    end_first_day_of(&pool, &jose).await;
+    with_solutions(&pool, &jose, 4, &otra(EARLIER_TODAY), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
-    let_solutions_age(&pool, "2 minutes").await;
+    let_solutions_age(&pool, Duration::minutes(2)).await;
 
     assert_both_steps_refuse(&pool, &jose, "limite-diario&horas=21").await;
 }
@@ -823,27 +711,22 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
     for (count, ago, limit, refusal) in [
         (
             59,
-            "20 minutes 30 seconds",
+            Duration::minutes(20) + Duration::seconds(30),
             "60 soluciones en una hora",
             "limite-sitio&minutos=40",
         ),
         (
             199,
-            "3 hours 30 minutes",
+            EARLIER_TODAY,
             "200 soluciones en 24 horas",
             "limite-sitio&horas=21",
         ),
     ] {
-        run(&pool, "DELETE FROM solutions").await;
-        with_solutions(&pool, None, count, ago).await;
+        delete_solution_rows(&pool).await;
+        with_solutions_by_nobody(&pool, count, &otra(ago)).await;
         check(&pool, &jose, PUBLIC).await;
 
-        let filling = site
-            .send_from(
-                NODE_PEER,
-                posting(POST, &filled(PUBLIC), Some(&jose.cookie)),
-            )
-            .await;
+        let filling = post_solution_as(&site, &jose, 1, &form(&filled(PUBLIC))).await;
 
         assert_posted(&filling);
         let told = site.emails.sent_to_operator();
@@ -858,13 +741,11 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_solution_and_the_record_of_a_removed_one_still_count(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, Some(&jose), 2, "3 hours 30 minutes").await;
+    let numbers = with_solutions(&pool, &jose, 2, &otra(EARLIER_TODAY), 1).await;
 
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    for number in numbers {
+        hide_solution(&pool, number, "spam", None).await;
+    }
     assert_both_steps_refuse(&pool, &jose, "limite-primer-dia&horas=21").await;
 
     remove_every_solution(&pool).await;
@@ -877,9 +758,9 @@ async fn problems_count_toward_no_cap_on_solutions_nor_solutions_toward_one_on_p
 ) {
     let jose = jose_and_anas_problems(&pool).await;
     // As many of each kind as close it, half of them Removed.
-    with_solutions(&pool, Some(&jose), 100, "30 seconds").await;
+    with_solutions(&pool, &jose, 100, &otra(Duration::seconds(30)), 1).await;
     remove_every_solution(&pool).await;
-    with_solutions(&pool, Some(&jose), 100, "30 seconds").await;
+    with_solutions(&pool, &jose, 100, &otra(Duration::seconds(30)), 1).await;
 
     let problem = post_problem_as(
         &pool,
@@ -887,22 +768,19 @@ async fn problems_count_toward_no_cap_on_solutions_nor_solutions_toward_one_on_p
         "title=Sin+agua&description=Desde+ayer.&category=salud",
     )
     .await;
-    run(&pool, "DELETE FROM solutions").await;
-    run(&pool, "DELETE FROM removed_posts").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         SELECT 'Otro ' || n, 'Así.', $1 FROM generate_series(1, 100) AS n",
-    )
-    .bind(jose.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
-    run(
+    delete_solution_rows(&pool).await;
+    delete_record_rows(&pool).await;
+    let problems = with_problems(
         &pool,
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-         SELECT 'problem', 1000 + number, now(), now(), posted_by FROM problems",
+        &jose,
+        100,
+        &NewProblem::titled("Otro").described("Así."),
     )
     .await;
+    for number in problems {
+        let removed = PostNumber::problem(1000 + number);
+        with_record(&pool, removed, Some(&jose), Duration::ZERO).await;
+    }
 
     assert_sent_to(&problem, "/problemas/3-sin-agua?aviso=publicado");
     assert_both_steps_allow(&pool, &jose).await;
@@ -936,14 +814,14 @@ async fn two_posts_at_once_do_not_both_take_a_members_last_place(pool: PgPool) {
         .filter(|response| response.header(header::LOCATION).contains("limite-minuto"))
         .count();
     assert_eq!(refused, 1);
-    assert_eq!(stored(&pool).await, (1, 1));
+    assert_eq!(solutions_and_statements(&pool).await, (1, 1));
 }
 
 // What the block that proposes a Solution is told, with the Problem's Solutions.
 
 /// What the block on the **Problem** numbered 1 is told of `reader`.
 async fn proposing(pool: &PgPool, reader: Option<&LoggedIn>) -> Value {
-    let list = read(pool, POST, reader).await;
+    let list = read_as(pool, POST, reader).await;
     assert_eq!(list.status, StatusCode::OK);
     list.body["proposing"].clone()
 }
@@ -955,30 +833,17 @@ async fn the_block_is_open_closed_with_the_wait_or_blocked_for_the_member_asking
     assert_eq!(proposing(&pool, Some(&jose)).await, open);
 
     // A posting cap closes nothing: the Repository may be a Solution already.
-    with_solutions(&pool, Some(&jose), 5, "30 seconds").await;
-    let checks = |count: i32| {
-        sqlx::query(
-            "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-             SELECT $1, now() - interval '3 hours 30 minutes', 'github.com', 'minka-ec/no-existe'
-             FROM generate_series(1, $2)",
-        )
-        .bind(jose.member.id().as_uuid())
-        .bind(count)
-        .execute(&pool)
-    };
-    checks(19).await.unwrap();
+    with_solutions(&pool, &jose, 5, &otra(Duration::seconds(30)), 1).await;
+    with_checks(&pool, &jose, 19, EARLIER_TODAY).await;
     assert_eq!(proposing(&pool, Some(&jose)).await, open);
 
-    checks(1).await.unwrap();
+    with_checks(&pool, &jose, 1, EARLIER_TODAY).await;
     assert_eq!(
         proposing(&pool, Some(&jose)).await,
         json!({ "refusal": "checksUsedUp", "wait": { "hours": 21 } })
     );
 
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     assert_eq!(
         proposing(&pool, Some(&jose)).await,
         json!({ "refusal": "blocked", "wait": null })
@@ -988,11 +853,7 @@ async fn the_block_is_open_closed_with_the_wait_or_blocked_for_the_member_asking
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn there_is_no_block_for_nobody_logged_in_nor_on_a_hidden_problem(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    sqlx::query("UPDATE problems SET posted_by = $1")
-        .bind(jose.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_problems_to(&pool, &jose).await;
 
     assert_eq!(proposing(&pool, None).await, Value::Null);
     hide_the_first(&pool).await;

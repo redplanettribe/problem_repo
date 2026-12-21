@@ -2,21 +2,20 @@
 //! the functions the `backend` binary calls and the same subscriber it installs, writing to a
 //! buffer: what each erased, and nothing the picture shows nor whose it was by name.
 //!
-//! A binary of its own with one test, as `remove_command_logging.rs` is: the subscriber is the
-//! test thread's default, and tracing caches per call site whether anything listens, so tests
-//! running beside it on other threads without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{
-    ImageToRemove, LogFormat, MemoryStore, StoreAdapter, remove_avatar_by_username,
-    remove_image_by_key, subscriber,
-};
+use api::{ImageToRemove, StoreAdapter, remove_avatar_by_username, remove_image_by_key};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
-use common::{Buffer, logged_in_member};
+use common::{
+    NewImage, NewProblem, NewSolution, Site, capture_logs, logged_in_member, with_avatar,
+    with_image, with_problem, with_solution,
+};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -32,55 +31,26 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query("INSERT INTO problems (title, description, posted_by) VALUES ($1, $2, $3)")
-        .bind(TITLE)
-        .bind(DESCRIPTION)
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "INSERT INTO problem_images (key, problem_id, description, width, height, added_at)
-         SELECT $1, id, $2, 1600, 1200, now() FROM problems",
+    with_problem(
+        &pool,
+        &ana,
+        NewProblem::titled(TITLE).described(DESCRIPTION),
     )
-    .bind(IMAGE_KEY)
-    .bind(IMAGE_DESCRIPTION)
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                    created_at, updated_at)
-             VALUES ('github.com', 1, $2, $3, 'Así.', $4, now(), now())
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, solution_id, description, width, height, added_at)
-         SELECT $1, id, $5, 1600, 1200, now() FROM solution",
-    )
-    .bind(SOLUTION_IMAGE_KEY)
-    .bind(PATH)
-    .bind(NAME)
-    .bind(ana.member.id().as_uuid())
-    .bind(IMAGE_DESCRIPTION)
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE members SET avatar_key = $1")
-        .bind(AVATAR_KEY)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let store = StoreAdapter::Memory(MemoryStore::default());
+    .await;
+    let site = Site::new(&pool);
+    let image = NewImage::keyed(IMAGE_KEY).described(IMAGE_DESCRIPTION);
+    with_image(&site, &ana, PostNumber::problem(1), image).await;
+    let solution = NewSolution::named(NAME).described("Así.").at_path(PATH);
+    with_solution(&pool, &ana, solution, 1).await;
+    let image = NewImage::keyed(SOLUTION_IMAGE_KEY).described(IMAGE_DESCRIPTION);
+    with_image(&site, &ana, PostNumber::solution(1), image).await;
+    with_avatar(&site, &ana, AVATAR_KEY).await;
+    let store = StoreAdapter::Memory(site.images.clone());
     let image = ImageToRemove::read(IMAGE_KEY).unwrap();
     let of_the_solution = ImageToRemove::read(SOLUTION_IMAGE_KEY).unwrap();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing either command logs at any level holds
     // what the picture shows.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let image_removed = remove_image_by_key(&pool, &store, &image).await;
     let solution_image_removed = remove_image_by_key(&pool, &store, &of_the_solution).await;
@@ -106,30 +76,19 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
     ] {
         assert!(!logs.contains(text), "{text:?} in {logs}");
     }
-    let lines = buffer.lines();
-    let line = |message: &str| {
-        lines
-            .iter()
-            .find(|line| line["message"] == message)
-            .unwrap_or_else(|| panic!("{message:?} is logged: {logs}"))
-            .clone()
-    };
     // Both posts are numbered 1, so only the kind says which the Image was on.
-    let erased: Vec<_> = lines
-        .iter()
-        .filter(|line| line["message"] == "a maintainer erased an Image")
-        .collect();
+    let erased = buffer.lines_saying("a maintainer erased an Image");
     assert_eq!(erased.len(), 2, "{logs}");
     for (line, kind, key) in [
-        (erased[0], "problem", IMAGE_KEY),
-        (erased[1], "solution", SOLUTION_IMAGE_KEY),
+        (&erased[0], "problem", IMAGE_KEY),
+        (&erased[1], "solution", SOLUTION_IMAGE_KEY),
     ] {
         assert_eq!(line["level"], "info");
         assert_eq!(line["kind"], kind);
         assert_eq!(line["number"], 1);
         assert_eq!(line["key"], key);
     }
-    let avatar = line("a maintainer removed a Member's Avatar");
+    let avatar = buffer.first_line_saying("a maintainer removed a Member's Avatar");
     assert_eq!(avatar["level"], "info");
     assert_eq!(avatar["member_id"], ana.member.id().to_string());
 }

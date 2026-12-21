@@ -14,8 +14,12 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
+use time::Duration;
 
-use common::{NODE_PEER, Site, TestResponse, from_the_site, logged_in_member};
+use common::{
+    NODE_PEER, Site, TestResponse, count, from_the_site, let_login_code_sends_age,
+    logged_in_member, press, press_from_another_site, pressing, read, with_login_code_sends,
+};
 
 const SEND: &str = "/api/v1/login/codes";
 const ATTEMPT: &str = "/api/v1/login/attempt";
@@ -67,17 +71,14 @@ impl<'a> Ask<'a> {
     }
 
     async fn send(self, site: &Site) -> TestResponse {
-        let mut request = from_the_site(Method::POST, SEND)
-            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
-        if let Some(cookie) = self.cookie {
-            request = request.header(header::COOKIE, cookie);
-        }
-        if let Some(connecting_ip) = self.connecting_ip {
-            request = request.header("cf-connecting-ip", connecting_ip);
-        }
         let body = format!("email={}", form_encoded(self.email));
-        site.send_from(self.peer, request.body(Body::from(body)).unwrap())
-            .await
+        let mut request = pressing(SEND, body, self.cookie);
+        if let Some(connecting_ip) = self.connecting_ip {
+            request
+                .headers_mut()
+                .insert("cf-connecting-ip", connecting_ip.parse().unwrap());
+        }
+        site.send_from(self.peer, request).await
     }
 }
 
@@ -118,15 +119,6 @@ fn assert_sent_back(response: &TestResponse, outcome: &str) {
     assert!(response.headers.get(header::SET_COOKIE).is_none());
 }
 
-async fn attempt(site: &Site, cookie: Option<&str>) -> TestResponse {
-    let mut request = from_the_site(Method::GET, ATTEMPT);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::empty()).unwrap())
-        .await
-}
-
 fn assert_no_login_attempt(response: &TestResponse) {
     assert_eq!(response.status, StatusCode::NOT_FOUND);
     assert_eq!(
@@ -142,38 +134,6 @@ fn assert_no_login_attempt(response: &TestResponse) {
             "detail": "this browser has no login attempt",
         })
     );
-}
-
-/// Puts `count` codes on record, the latest sent `latest_ago` ago (a Postgres interval) and
-/// each one a second before the next. `{n}` in `address` and in `client` is the code's number,
-/// so one call can record codes for as many addresses or clients.
-async fn record_sends(pool: &PgPool, count: i32, address: &str, client: &str, latest_ago: &str) {
-    sqlx::query(
-        "INSERT INTO sent_login_codes (address, client, sent_at)
-         SELECT replace($1, '{n}', n::text), replace($2, '{n}', n::text),
-                now() - $3::interval - n * interval '1 second'
-         FROM generate_series(1, $4) AS n",
-    )
-    .bind(address)
-    .bind(client)
-    .bind(latest_ago)
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// Lets `interval` (Postgres syntax) pass for every code on record. Nothing sleeps.
-async fn let_time_pass(pool: &PgPool, interval: &str) {
-    sqlx::query("UPDATE sent_login_codes SET sent_at = sent_at - $1::interval")
-        .bind(interval)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-async fn count(pool: &PgPool, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -260,21 +220,13 @@ async fn what_is_not_an_email_address_sends_the_browser_back_to_the_form(pool: P
         assert_sent_back(&response, "error=correo");
     }
     assert!(site.emails.sent().is_empty());
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        0
-    );
+    assert_eq!(count(&pool, "sent_login_codes").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_form_without_the_address_is_answered_like_one_that_is_not_valid(pool: PgPool) {
     let site = Site::new(&pool);
-    let request = from_the_site(Method::POST, SEND)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::empty())
-        .unwrap();
-
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press(&site, SEND, "", None).await;
 
     assert_sent_back(&response, "error=correo");
 }
@@ -300,11 +252,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn asking_for_a_code_refuses_get(pool: PgPool) {
     let site = Site::new(&pool);
-    let request = from_the_site(Method::GET, "/api/v1/login/codes?email=ana%40example.test")
-        .body(Body::empty())
-        .unwrap();
-
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = read(&site, "/api/v1/login/codes?email=ana%40example.test", None).await;
 
     assert_eq!(response.status, StatusCode::METHOD_NOT_ALLOWED);
     assert!(site.emails.sent().is_empty());
@@ -313,13 +261,8 @@ async fn asking_for_a_code_refuses_get(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_code_asked_for_from_another_site_is_not_sent(pool: PgPool) {
     let site = Site::new(&pool);
-    let request = axum::http::Request::post(SEND)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from("email=ana%40example.test"))
-        .unwrap();
 
-    let response = site.send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(&site, SEND, "email=ana%40example.test", None).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert!(site.emails.sent().is_empty());
@@ -355,7 +298,7 @@ async fn the_page_reads_the_address_the_code_went_to_through_the_browsers_cookie
     let site = Site::new(&pool);
     let sent = Ask::for_code("Ana@example.test").send(&site).await;
 
-    let response = attempt(&site, Some(&login_cookie(&sent))).await;
+    let response = read(&site, ATTEMPT, Some(&login_cookie(&sent))).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
@@ -370,7 +313,7 @@ async fn the_login_cookie_is_read_from_among_the_browsers_other_cookies(pool: Pg
     let sent = Ask::for_code("ana@example.test").send(&site).await;
     let cookies = format!("theme=dark; __Host-session=abc; {}", login_cookie(&sent));
 
-    let response = attempt(&site, Some(&cookies)).await;
+    let response = read(&site, ATTEMPT, Some(&cookies)).await;
 
     assert_eq!(response.status, StatusCode::OK);
 }
@@ -380,7 +323,7 @@ async fn a_browser_without_a_login_cookie_has_no_login_attempt(pool: PgPool) {
     let site = Site::new(&pool);
     Ask::for_code("ana@example.test").send(&site).await;
 
-    assert_no_login_attempt(&attempt(&site, None).await);
+    assert_no_login_attempt(&read(&site, ATTEMPT, None).await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -389,8 +332,8 @@ async fn a_login_cookie_that_names_no_attempt_reads_none(pool: PgPool) {
     Ask::for_code("ana@example.test").send(&site).await;
     let forged = format!("__Host-login={}", "ab".repeat(32));
 
-    assert_no_login_attempt(&attempt(&site, Some(&forged)).await);
-    assert_no_login_attempt(&attempt(&site, Some("__Host-login=not-a-token")).await);
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some(&forged)).await);
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some("__Host-login=not-a-token")).await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -398,7 +341,7 @@ async fn a_new_request_from_the_same_browser_voids_its_earlier_code(pool: PgPool
     let site = Site::new(&pool);
     let first = Ask::for_code("ana@example.test").send(&site).await;
     let earlier = login_cookie(&first);
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
 
     let second = Ask::for_code("ana@example.test")
         .with_cookie(&earlier)
@@ -410,10 +353,10 @@ async fn a_new_request_from_the_same_browser_voids_its_earlier_code(pool: PgPool
         second.header(header::LOCATION),
         "/entrar/codigo?aviso=reenviado"
     );
-    assert_no_login_attempt(&attempt(&site, Some(&earlier)).await);
-    let replaced = attempt(&site, Some(&login_cookie(&second))).await;
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some(&earlier)).await);
+    let replaced = read(&site, ATTEMPT, Some(&login_cookie(&second))).await;
     assert_eq!(replaced.status, StatusCode::OK);
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 1);
+    assert_eq!(count(&pool, "login_attempts").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -431,8 +374,8 @@ async fn a_new_request_from_the_same_browser_for_another_address_voids_its_earli
 
     // Not a resend: the person corrected the address.
     assert_code_was_sent(&second);
-    assert_no_login_attempt(&attempt(&site, Some(&earlier)).await);
-    let now = attempt(&site, Some(&login_cookie(&second))).await;
+    assert_no_login_attempt(&read(&site, ATTEMPT, Some(&earlier)).await);
+    let now = read(&site, ATTEMPT, Some(&login_cookie(&second))).await;
     assert_eq!(now.body["email"], "ana.perez@example.test");
 }
 
@@ -440,17 +383,17 @@ async fn a_new_request_from_the_same_browser_for_another_address_voids_its_earli
 async fn a_request_from_another_browser_leaves_the_first_browsers_code_alone(pool: PgPool) {
     let site = Site::new(&pool);
     let first = Ask::for_code("ana@example.test").send(&site).await;
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
 
     let other_browser = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_code_was_sent(&other_browser);
     for response in [&first, &other_browser] {
-        let read = attempt(&site, Some(&login_cookie(response))).await;
+        let read = read(&site, ATTEMPT, Some(&login_cookie(response))).await;
         assert_eq!(read.status, StatusCode::OK);
     }
     assert_ne!(login_cookie(&first), login_cookie(&other_browser));
-    assert_eq!(count(&pool, "SELECT count(*) FROM login_attempts").await, 2);
+    assert_eq!(count(&pool, "login_attempts").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -459,7 +402,7 @@ async fn an_address_is_sent_one_code_a_minute(pool: PgPool) {
     Ask::for_code("ana@example.test").send(&site).await;
 
     let too_soon = Ask::for_code("ANA@example.test").send(&site).await;
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
     let after_a_minute = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_sent_back(&too_soon, "error=limite&minutos=1");
@@ -480,20 +423,27 @@ async fn a_send_over_a_cap_sends_nothing_and_leaves_the_browsers_code_working(po
 
     assert_sent_back(&capped, "error=limite&minutos=1");
     assert_eq!(site.emails.sent().len(), 1);
-    assert_eq!(attempt(&site, Some(&cookie)).await.status, StatusCode::OK);
     assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        1
+        read(&site, ATTEMPT, Some(&cookie)).await.status,
+        StatusCode::OK
     );
+    assert_eq!(count(&pool, "sent_login_codes").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_address_is_sent_5_codes_an_hour(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 4, "ana@example.test", "198.51.100.{n}", "10 minutes").await;
+    with_login_code_sends(
+        &pool,
+        4,
+        "ana@example.test",
+        "198.51.100.{n}",
+        Duration::minutes(10),
+    )
+    .await;
 
     let fifth = Ask::for_code("ana@example.test").send(&site).await;
-    let_time_pass(&pool, "1 minute").await;
+    let_login_code_sends_age(&pool, Duration::MINUTE).await;
     let sixth = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_code_was_sent(&fifth);
@@ -505,10 +455,17 @@ async fn an_address_is_sent_5_codes_an_hour(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_address_is_sent_10_codes_a_day(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 9, "ana@example.test", "198.51.100.{n}", "2 hours").await;
+    with_login_code_sends(
+        &pool,
+        9,
+        "ana@example.test",
+        "198.51.100.{n}",
+        Duration::hours(2),
+    )
+    .await;
 
     let tenth = Ask::for_code("ana@example.test").send(&site).await;
-    let_time_pass(&pool, "1 hour").await;
+    let_login_code_sends_age(&pool, Duration::HOUR).await;
     let eleventh = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_code_was_sent(&tenth);
@@ -520,7 +477,14 @@ async fn an_address_is_sent_10_codes_a_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_client_is_sent_20_codes_an_hour(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 19, "otra{n}@example.test", VISITOR, "30 minutes").await;
+    with_login_code_sends(
+        &pool,
+        19,
+        "otra{n}@example.test",
+        VISITOR,
+        Duration::minutes(30),
+    )
+    .await;
 
     let twentieth = Ask::for_code("ana@example.test").send(&site).await;
     let twenty_first = Ask::for_code("bea@example.test").send(&site).await;
@@ -534,7 +498,14 @@ async fn a_client_is_sent_20_codes_an_hour(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_client_is_sent_50_codes_a_day(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 49, "otra{n}@example.test", VISITOR, "2 hours").await;
+    with_login_code_sends(
+        &pool,
+        49,
+        "otra{n}@example.test",
+        VISITOR,
+        Duration::hours(2),
+    )
+    .await;
 
     let fiftieth = Ask::for_code("ana@example.test").send(&site).await;
     let fifty_first = Ask::for_code("bea@example.test").send(&site).await;
@@ -548,7 +519,14 @@ async fn a_client_is_sent_50_codes_a_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_caps_on_one_client_do_not_count_the_codes_another_asked_for(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 20, "otra{n}@example.test", VISITOR, "30 minutes").await;
+    with_login_code_sends(
+        &pool,
+        20,
+        "otra{n}@example.test",
+        VISITOR,
+        Duration::minutes(30),
+    )
+    .await;
 
     let capped = Ask::for_code("ana@example.test").send(&site).await;
     let other_client = Ask::for_code("ana@example.test")
@@ -563,12 +541,12 @@ async fn the_caps_on_one_client_do_not_count_the_codes_another_asked_for(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_forged_client_header_from_a_peer_that_is_not_loopback_is_ignored(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         20,
         "otra{n}@example.test",
         "198.51.100.9",
-        "30 minutes",
+        Duration::minutes(30),
     )
     .await;
 
@@ -606,12 +584,12 @@ async fn a_forged_client_header_does_not_put_a_peers_codes_on_someone_else(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn every_address_in_an_ipv6_64_is_one_client(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         20,
         "otra{n}@example.test",
         "2001:db8:1:2::/64",
-        "30 minutes",
+        Duration::minutes(30),
     )
     .await;
 
@@ -631,12 +609,12 @@ async fn every_address_in_an_ipv6_64_is_one_client(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_site_sends_300_codes_an_hour(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         299,
         "otra{n}@example.test",
         "198.51.{n}.1",
-        "30 minutes",
+        Duration::minutes(30),
     )
     .await;
 
@@ -654,12 +632,12 @@ async fn the_site_sends_300_codes_an_hour(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_site_sends_1000_codes_a_day(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         999,
         "otra{n}@example.test",
         "198.51.{n}.1",
-        "2 hours",
+        Duration::hours(2),
     )
     .await;
 
@@ -677,17 +655,17 @@ async fn the_site_sends_1000_codes_a_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_site_sends_again_once_its_window_rolls_over(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         1_000,
         "otra{n}@example.test",
         "198.51.{n}.1",
-        "2 hours",
+        Duration::hours(2),
     )
     .await;
     let closed = Ask::for_code("ana@example.test").send(&site).await;
 
-    let_time_pass(&pool, "22 hours").await;
+    let_login_code_sends_age(&pool, Duration::hours(22)).await;
     let open = Ask::for_code("ana@example.test").send(&site).await;
 
     assert_sent_back(&closed, "error=cerrado");
@@ -699,20 +677,12 @@ async fn the_cleanup_deletes_exactly_the_records_of_codes_sent_more_than_24_hour
     pool: PgPool,
 ) {
     for (address, ago) in [
-        ("old@example.test", "25 hours"),
-        ("a-day@example.test", "24 hours"),
-        ("almost@example.test", "24 hours -1 minute"),
-        ("fresh@example.test", "0 hours"),
+        ("old@example.test", Duration::hours(25)),
+        ("a-day@example.test", Duration::DAY),
+        ("almost@example.test", Duration::DAY - Duration::MINUTE),
+        ("fresh@example.test", Duration::ZERO),
     ] {
-        sqlx::query(
-            "INSERT INTO sent_login_codes (address, client, sent_at)
-             VALUES ($1, '203.0.113.7', now() - $2::interval)",
-        )
-        .bind(address)
-        .bind(ago)
-        .execute(&pool)
-        .await
-        .unwrap();
+        with_login_code_sends(&pool, 1, address, "203.0.113.7", ago).await;
     }
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
@@ -736,10 +706,7 @@ async fn the_cleanup_leaves_the_login_attempt_whose_code_was_sent(pool: PgPool) 
         .await
         .unwrap();
 
-    let read = attempt(&site, Some(&login_cookie(&sent))).await;
+    let read = read(&site, ATTEMPT, Some(&login_cookie(&sent))).await;
     assert_eq!(read.status, StatusCode::OK);
-    assert_eq!(
-        count(&pool, "SELECT count(*) FROM sent_login_codes").await,
-        1
-    );
+    assert_eq!(count(&pool, "sent_login_codes").await, 1);
 }

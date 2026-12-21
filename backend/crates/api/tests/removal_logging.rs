@@ -1,20 +1,16 @@
 //! What removing a **Problem** leaves in the logs, through the router and the same subscriber
 //! the `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, NODE_PEER, Site, from_the_site, logged_in_member};
+use common::{NewProblem, capture_logs, logged_in_member, remove_problem_as, with_problem};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -23,29 +19,14 @@ const PLACE: &str = "Parque de Chillogallo";
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_removal_is_logged_with_the_member_and_the_number_and_never_the_text(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, place, posted_by) VALUES ($1, $2, $3, $4)",
-    )
-    .bind(TITLE)
-    .bind(DESCRIPTION)
-    .bind(PLACE)
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
+    let problem = NewProblem::titled(TITLE)
+        .described(DESCRIPTION)
+        .at_place(PLACE);
+    with_problem(&pool, &ana, problem).await;
     // At `debug`, below production's `info`, so nothing a removal logs at any level holds text.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/remove")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::empty())
-        .unwrap();
-    let status = Site::new(&pool).send_from(NODE_PEER, request).await.status;
+    let status = remove_problem_as(&pool, &ana, 1).await.status;
     drop(guard);
 
     assert_eq!(status, StatusCode::SEE_OTHER);
@@ -53,11 +34,7 @@ async fn a_removal_is_logged_with_the_member_and_the_number_and_never_the_text(p
     for text in [TITLE, DESCRIPTION, PLACE, "alumbrado", "Chillogallo"] {
         assert!(!logs.contains(text), "{text:?} in {logs}");
     }
-    let removal = buffer
-        .lines()
-        .into_iter()
-        .find(|line| line["message"] == "a Member removed a Problem")
-        .unwrap_or_else(|| panic!("the removal is logged: {logs}"));
+    let removal = buffer.first_line_saying("a Member removed a Problem");
     assert_eq!(removal["member_id"], ana.member.id().to_string().as_str());
     assert_eq!(removal["number"], 1);
     assert_eq!(removal["images"], 0);

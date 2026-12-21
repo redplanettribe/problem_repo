@@ -1,22 +1,19 @@
 //! What adding an **Image** leaves in the logs, through the router and the same subscriber the
 //! `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, NODE_PEER, Site, from_the_site, image_form, logged_in_member, multipart_type, picture,
+    NewProblem, Site, add_image_as, capture_logs, image_form, logged_in_member, picture,
+    with_problem,
 };
 
 /// A file name that names a person, as a phone's may.
@@ -30,34 +27,18 @@ async fn an_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_never_it
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     // At `debug`, below production's `info`, so nothing an upload logs at any level holds them.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let site = Site::new(&pool);
     let mut statuses = Vec::new();
     for file in ["small.webp", "not-a-picture.jpg"] {
-        let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-            .header(header::CONTENT_TYPE, multipart_type())
-            .header(header::COOKIE, &ana.cookie)
-            .body(Body::from(image_form(
-                DESCRIPTION,
-                FILE_NAME,
-                &picture(file),
-            )))
-            .unwrap();
-        statuses.push(site.send_from(NODE_PEER, request).await.status);
+        let body = image_form(DESCRIPTION, FILE_NAME, &picture(file));
+        let response = add_image_as(&site, &ana, "/api/v1/problems/1", body).await;
+        statuses.push(response.status);
     }
     drop(guard);
 
@@ -66,11 +47,7 @@ async fn an_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_never_it
     for text in [FILE_NAME, "ana-maria", DESCRIPTION, "vereda"] {
         assert!(!logs.contains(text), "the logs hold {text:?}:\n{logs}");
     }
-    let uploads: Vec<_> = buffer
-        .lines()
-        .into_iter()
-        .filter(|line| line["message"] == "an Image upload was answered")
-        .collect();
+    let uploads = buffer.lines_saying("an Image upload was answered");
     assert_eq!(uploads.len(), 2, "{logs}");
     let added = &uploads[0];
     assert_eq!(added["outcome"], "added");

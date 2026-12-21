@@ -1,63 +1,51 @@
 //! What casting and withdrawing a **Vote** leave in the logs, through the router and the same
 //! subscriber the `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member};
-
-/// `member` presses the pill of the **Problem** numbered 1 on its page, at `path` under it.
-async fn press(pool: &PgPool, member: &LoggedIn, path: &str) -> StatusCode {
-    let request = from_the_site(Method::POST, &format!("/api/v1/problems/1/{path}"))
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::empty())
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await.status
-}
+use common::{
+    NewProblem, block, capture_logs, logged_in_member, vote_as, with_problem, withdraw_vote_as,
+};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_their_id(
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing a Vote logs at any level names him.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
-    for path in ["vote", "vote", "vote/withdraw", "vote/withdraw"] {
-        assert_eq!(press(&pool, &jose, path).await, StatusCode::SEE_OTHER);
+    for _ in 0..2 {
+        assert_eq!(
+            vote_as(&pool, &jose, 1, "").await.status,
+            StatusCode::SEE_OTHER
+        );
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            withdraw_vote_as(&pool, &jose, 1, "").await.status,
+            StatusCode::SEE_OTHER
+        );
     }
     let voting = buffer.text();
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     let before_refusal = buffer.text().len();
-    assert_eq!(press(&pool, &jose, "vote").await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        vote_as(&pool, &jose, 1, "").await.status,
+        StatusCode::SEE_OTHER
+    );
     drop(guard);
 
     assert_eq!(

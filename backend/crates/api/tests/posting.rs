@@ -7,21 +7,22 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use api::EmailToOperator;
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, from_the_site, logged_in_member, send,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
+    consent_to_the_older_notice, count, end_first_day_of, from_the_site, hide_problem,
+    let_problems_age, logged_in_member, post_problem_as, press, press_from_another_site, pressing,
+    read, with_problems_by_nobody,
 };
 
 const POST: &str = "/api/v1/problems";
-const FORM: &str = "application/x-www-form-urlencoded";
 
 /// A Problem as a browser writes the form's body, with a Place.
 const STREETLIGHTS: &str = "title=Falta+alumbrado+en+el+parque\
@@ -32,21 +33,6 @@ const STREETLIGHTS: &str = "title=Falta+alumbrado+en+el+parque\
 /// The page of the first Problem posted, titled as [`STREETLIGHTS`] is.
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
 
-/// A browser on the site posting the form at `/publicar` with `body`, as `cookie`'s Member.
-fn posting(body: &str, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, POST).header(header::CONTENT_TYPE, FORM);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(Body::from(body.to_owned())).unwrap()
-}
-
-async fn post_as(pool: &PgPool, member: &LoggedIn, body: &str) -> TestResponse {
-    Site::new(pool)
-        .send_from(NODE_PEER, posting(body, Some(&member.cookie)))
-        .await
-}
-
 /// A stored Problem: its title, description, Place and who it was posted by.
 type StoredProblem = (String, String, Option<String>, Option<Uuid>);
 
@@ -55,26 +41,6 @@ async fn stored_problems(pool: &PgPool) -> Vec<StoredProblem> {
         .fetch_all(pool)
         .await
         .unwrap()
-}
-
-async fn problem_count(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM problems")
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-/// Lets `interval` (Postgres syntax, such as `10 minutes`) pass for every stored Problem, by
-/// moving when it was posted that far into the past.
-async fn let_problems_age(pool: &PgPool, interval: &str) {
-    sqlx::query(
-        "UPDATE problems
-         SET created_at = created_at - $1::interval, updated_at = updated_at - $1::interval",
-    )
-    .bind(interval)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 /// The browser is sent to the first Problem's page, which says it was posted.
@@ -89,7 +55,7 @@ async fn a_members_problem_is_stored_with_its_place_and_who_posted_it_and_answer
     let jose = logged_in_member(&pool, "José").await;
     let before = OffsetDateTime::now_utc();
 
-    let response = post_as(&pool, &jose, STREETLIGHTS).await;
+    let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to_the_first_problem(&response);
     assert_eq!(
@@ -116,10 +82,10 @@ async fn a_posted_problem_is_read_on_its_page_and_in_the_list_with_its_place_and
     pool: PgPool,
 ) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
-    let read = send(&pool, Method::GET, "/api/v1/problems/1", None).await;
-    let list = send(&pool, Method::GET, "/api/v1/problems", None).await;
+    let read = read(&pool, "/api/v1/problems/1", None).await;
+    let list = common::read(&pool, "/api/v1/problems", None).await;
 
     assert_eq!(read.status, StatusCode::OK);
     assert_eq!(read.body["title"], json!("Falta alumbrado en el parque"));
@@ -138,7 +104,7 @@ async fn a_problem_is_stored_cleaned(pool: PgPool) {
                 &place=+Chillogallo%2C+++Quito+\
                 &category=salud";
 
-    let response = post_as(&pool, &jose, body).await;
+    let response = post_problem_as(&pool, &jose, body).await;
 
     assert_sent_to_the_first_problem(&response);
     let (title, description, place, _) = stored_problems(&pool).await.remove(0);
@@ -151,14 +117,14 @@ async fn a_problem_is_stored_cleaned(pool: PgPool) {
 async fn a_problem_with_a_blank_or_absent_place_is_stored_with_no_place(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
 
-    post_as(
+    post_problem_as(
         &pool,
         &jose,
         "title=Uno&description=Uno.&place=+++&category=salud",
     )
     .await;
-    let_problems_age(&pool, "1 minute").await;
-    post_as(&pool, &jose, "title=Dos&description=Dos.&category=salud").await;
+    let_problems_age(&pool, Duration::MINUTE).await;
+    post_problem_as(&pool, &jose, "title=Dos&description=Dos.&category=salud").await;
 
     let places: Vec<Option<String>> = stored_problems(&pool)
         .await
@@ -196,36 +162,30 @@ async fn each_broken_rule_is_answered_with_the_form_and_its_outcome_code_and_sto
     ];
 
     for (body, outcome) in cases {
-        let response = post_as(&pool, &jose, &body).await;
+        let response = post_problem_as(&pool, &jose, &body).await;
 
         assert_sent_to(&response, &format!("/publicar?error={outcome}"));
     }
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_problem_is_refused_and_stores_nothing(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
 
-    let response = post_as(&pool, &jose, STREETLIGHTS).await;
+    let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/publicar?error=bloqueado");
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_is_refused_before_what_they_typed_is_checked(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "other", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "other").await;
 
-    let response = post_as(&pool, &jose, "title=&description=").await;
+    let response = post_problem_as(&pool, &jose, "title=&description=").await;
 
     assert_sent_to(&response, "/publicar?error=bloqueado");
 }
@@ -235,13 +195,13 @@ async fn the_same_problem_posted_again_within_ten_minutes_leads_to_the_first_and
     pool: PgPool,
 ) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
-    let_problems_age(&pool, "9 minutes 59 seconds").await;
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
+    let_problems_age(&pool, Duration::minutes(9) + Duration::seconds(59)).await;
 
-    let again = post_as(&pool, &jose, STREETLIGHTS).await;
+    let again = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to_the_first_problem(&again);
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -249,44 +209,41 @@ async fn the_same_problem_posted_again_later_is_refused_as_a_duplicate_with_its_
     pool: PgPool,
 ) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, "title=Otro&description=Otro.&category=salud").await;
-    let_problems_age(&pool, "1 minute").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
-    let_problems_age(&pool, "10 minutes").await;
+    post_problem_as(&pool, &jose, "title=Otro&description=Otro.&category=salud").await;
+    let_problems_age(&pool, Duration::MINUTE).await;
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
+    let_problems_age(&pool, Duration::minutes(10)).await;
     let another_place = "title=Falta+alumbrado+en+el+parque\
                          &description=Desde+marzo+no+hay+luz.\
                          &place=Quitumbe\
                          &category=salud";
 
-    let again = post_as(&pool, &jose, another_place).await;
+    let again = post_problem_as(&pool, &jose, another_place).await;
 
     assert_sent_to(&again, "/publicar?error=duplicado&numero=2");
-    assert_eq!(problem_count(&pool).await, 2);
+    assert_eq!(count(&pool, "problems").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_still_counts_as_a_duplicate(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
-    let_problems_age(&pool, "1 day").await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
+    let_problems_age(&pool, Duration::DAY).await;
+    hide_problem(&pool, 1, "spam", None).await;
 
-    let again = post_as(&pool, &jose, STREETLIGHTS).await;
+    let again = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&again, "/publicar?error=duplicado&numero=1");
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_same_problem_posted_by_another_member_is_stored(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     let ana = logged_in_member(&pool, "ana").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
-    let response = post_as(&pool, &ana, STREETLIGHTS).await;
+    let response = post_problem_as(&pool, &ana, STREETLIGHTS).await;
 
     assert_sent_to(
         &response,
@@ -314,7 +271,7 @@ async fn identical_posts_at_once_store_one_and_all_lead_to_it(pool: PgPool) {
     let clicks: Vec<_> = (0..10)
         .map(|_| {
             let pool = pool.clone();
-            let request = posting(STREETLIGHTS, Some(&jose.cookie));
+            let request = pressing(POST, STREETLIGHTS, Some(&jose.cookie));
             tokio::spawn(async move { Site::new(&pool).send_from(NODE_PEER, request).await })
         })
         .collect();
@@ -322,49 +279,36 @@ async fn identical_posts_at_once_store_one_and_all_lead_to_it(pool: PgPool) {
     for click in clicks {
         assert_sent_to_the_first_problem(&click.await.unwrap());
     }
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_post_from_nobody_logged_in_is_sent_to_the_login_page_and_stores_nothing(pool: PgPool) {
-    let response = Site::new(&pool)
-        .send_from(NODE_PEER, posting(STREETLIGHTS, None))
-        .await;
+    let response = press(&pool, POST, STREETLIGHTS, None).await;
 
     assert_sent_to(&response, "/entrar?destino=publicar");
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_nothing(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &jose).await;
 
-    let response = post_as(&pool, &jose, STREETLIGHTS).await;
+    let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/privacidad/aceptar");
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_post_from_another_origin_is_refused_and_stores_nothing(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let request = Request::builder()
-        .method(Method::POST)
-        .uri(POST)
-        .header("sec-fetch-site", "cross-site")
-        .header(header::CONTENT_TYPE, FORM)
-        .header(header::COOKIE, &jose.cookie)
-        .body(Body::from(STREETLIGHTS))
-        .unwrap();
 
-    let response = Site::new(&pool).send_from(NODE_PEER, request).await;
+    let response = press_from_another_site(&pool, POST, STREETLIGHTS, Some(&jose.cookie)).await;
 
     assert_eq!(response.status, StatusCode::FORBIDDEN);
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -379,7 +323,7 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
     let response = Site::new(&pool).send_from(NODE_PEER, request).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
-    assert_eq!(problem_count(&pool).await, 0);
+    assert_eq!(count(&pool, "problems").await, 0);
 }
 
 /// The body of a Problem of its own, titled `Problema <n>`.
@@ -387,20 +331,11 @@ fn problem_number_of(n: u32) -> String {
     format!("title=Problema+{n}&description=Lo+que+pasa+{n}.&category=salud")
 }
 
-/// Ends `member`'s first day, by moving when they consented two days into the past.
-async fn end_first_day_of(pool: &PgPool, member: &LoggedIn) {
-    sqlx::query("UPDATE members SET consented_at = consented_at - interval '2 days' WHERE id = $1")
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// `member` posts `count` Problems of their own, each an hour before the next, and the last
 /// an hour ago.
 async fn posted_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
     for n in 1..=count {
-        let response = post_as(pool, member, &problem_number_of(n)).await;
+        let response = post_problem_as(pool, member, &problem_number_of(n)).await;
         assert!(
             response
                 .header(header::LOCATION)
@@ -408,7 +343,7 @@ async fn posted_hourly(pool: &PgPool, member: &LoggedIn, count: u32) {
             "{}",
             response.header(header::LOCATION)
         );
-        let_problems_age(pool, "1 hour").await;
+        let_problems_age(pool, Duration::HOUR).await;
     }
 }
 
@@ -418,11 +353,11 @@ async fn the_sixth_problem_of_a_day_is_refused_with_the_wait_and_stores_nothing(
     end_first_day_of(&pool, &jose).await;
     posted_hourly(&pool, &jose, 5).await;
 
-    let sixth = post_as(&pool, &jose, &problem_number_of(6)).await;
+    let sixth = post_problem_as(&pool, &jose, &problem_number_of(6)).await;
 
     // The first was posted 5 hours ago, so it leaves the day in 19.
     assert_sent_to(&sixth, "/publicar?error=limite-diario&horas=19");
-    assert_eq!(problem_count(&pool).await, 5);
+    assert_eq!(count(&pool, "problems").await, 5);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -432,10 +367,10 @@ async fn the_third_problem_of_a_first_day_is_refused_with_the_wait_and_stores_no
     let jose = logged_in_member(&pool, "José").await;
     posted_hourly(&pool, &jose, 2).await;
 
-    let third = post_as(&pool, &jose, &problem_number_of(3)).await;
+    let third = post_problem_as(&pool, &jose, &problem_number_of(3)).await;
 
     assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
-    assert_eq!(problem_count(&pool).await, 2);
+    assert_eq!(count(&pool, "problems").await, 2);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -444,7 +379,7 @@ async fn a_member_past_their_first_day_posts_a_third_problem(pool: PgPool) {
     end_first_day_of(&pool, &jose).await;
     posted_hourly(&pool, &jose, 2).await;
 
-    let third = post_as(&pool, &jose, &problem_number_of(3)).await;
+    let third = post_problem_as(&pool, &jose, &problem_number_of(3)).await;
 
     assert_sent_to(&third, "/problemas/3-problema-3?aviso=publicado");
 }
@@ -454,43 +389,36 @@ async fn a_second_problem_within_a_minute_is_refused_with_the_wait_and_stores_no
     pool: PgPool,
 ) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, &problem_number_of(1)).await;
-    let_problems_age(&pool, "59 seconds").await;
+    post_problem_as(&pool, &jose, &problem_number_of(1)).await;
+    let_problems_age(&pool, Duration::seconds(59)).await;
 
-    let second = post_as(&pool, &jose, &problem_number_of(2)).await;
+    let second = post_problem_as(&pool, &jose, &problem_number_of(2)).await;
 
     assert_sent_to(&second, "/publicar?error=limite-minuto&minutos=1");
-    assert_eq!(problem_count(&pool).await, 1);
+    assert_eq!(count(&pool, "problems").await, 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_still_counts_toward_its_posters_caps(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     posted_hourly(&pool, &jose, 2).await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    for number in [1, 2] {
+        hide_problem(&pool, number, "spam", None).await;
+    }
 
-    let third = post_as(&pool, &jose, &problem_number_of(3)).await;
+    let third = post_problem_as(&pool, &jose, &problem_number_of(3)).await;
 
     assert_sent_to(&third, "/publicar?error=limite-primer-dia&horas=22");
-    assert_eq!(problem_count(&pool).await, 2);
+    assert_eq!(count(&pool, "problems").await, 2);
 }
 
-/// Stores `count` Problems posted by nobody `ago` (Postgres syntax), as other Members' posts
-/// the site-wide caps count.
-async fn posted_across_the_site(pool: &PgPool, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO problems (title, description, created_at, updated_at)
-         SELECT 'Otro ' || n, 'Otro.', now() - $2::interval, now() - $2::interval
-         FROM generate_series(1, $1) AS n",
-    )
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Stores `count` Problems posted by nobody `ago`, as other Members' posts the site-wide caps
+/// count.
+async fn posted_across_the_site(pool: &PgPool, count: usize, ago: Duration) {
+    let another = NewProblem::titled("Otro")
+        .described("Otro.")
+        .posted_ago(ago);
+    with_problems_by_nobody(pool, count, &another).await;
 }
 
 /// The email that tells the Operator the Problem numbered `number` filled the site's hourly
@@ -518,15 +446,11 @@ async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_postin
 ) {
     let jose = logged_in_member(&pool, "José").await;
     let ana = logged_in_member(&pool, "ana").await;
-    posted_across_the_site(&pool, 59, "30 minutes").await;
+    posted_across_the_site(&pool, 59, Duration::minutes(30)).await;
     let site = Site::new(&pool);
 
-    let sixtieth = site
-        .send_from(NODE_PEER, posting(STREETLIGHTS, Some(&jose.cookie)))
-        .await;
-    let sixty_first = site
-        .send_from(NODE_PEER, posting(&problem_number_of(1), Some(&ana.cookie)))
-        .await;
+    let sixtieth = post_problem_as(&site, &jose, STREETLIGHTS).await;
+    let sixty_first = post_problem_as(&site, &ana, &problem_number_of(1)).await;
 
     assert_sent_to(
         &sixtieth,
@@ -534,41 +458,37 @@ async fn the_problem_that_fills_the_sites_hourly_cap_is_posted_and_closes_postin
     );
     // The 59 others were posted 30 minutes ago, so the hour lets one more in 30 minutes.
     assert_sent_to(&sixty_first, "/publicar?error=limite-sitio&minutos=30");
-    assert_eq!(problem_count(&pool).await, 60);
+    assert_eq!(count(&pool, "problems").await, 60);
     assert_eq!(site.emails.sent_to_operator(), [hourly_cap_filled_by(60)]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_sites_daily_cap_closes_posting_until_the_oldest_problem_leaves_the_day(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 200, "3 hours").await;
+    posted_across_the_site(&pool, 200, Duration::hours(3)).await;
     let site = Site::new(&pool);
 
-    let response = site
-        .send_from(NODE_PEER, posting(STREETLIGHTS, Some(&jose.cookie)))
-        .await;
+    let response = post_problem_as(&site, &jose, STREETLIGHTS).await;
 
     assert_sent_to(&response, "/publicar?error=limite-sitio&horas=21");
-    assert_eq!(problem_count(&pool).await, 200);
+    assert_eq!(count(&pool, "problems").await, 200);
     assert_eq!(site.emails.sent_to_operator(), []);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 59, "30 minutes").await;
+    posted_across_the_site(&pool, 59, Duration::minutes(30)).await;
     let site = Site::new(&pool);
     site.emails.refuse_emails_to_operator();
 
-    let sixtieth = site
-        .send_from(NODE_PEER, posting(STREETLIGHTS, Some(&jose.cookie)))
-        .await;
+    let sixtieth = post_problem_as(&site, &jose, STREETLIGHTS).await;
 
     assert_sent_to(
         &sixtieth,
         "/problemas/60-falta-alumbrado-en-el-parque?aviso=publicado",
     );
-    assert_eq!(problem_count(&pool).await, 60);
+    assert_eq!(count(&pool, "problems").await, 60);
 }
 
 // The form's read: whether the Member asking may post now, which `/publicar` asks before the
@@ -577,7 +497,7 @@ async fn a_failed_email_to_the_operator_leaves_the_problem_posted(pool: PgPool) 
 const POSTING_STATE: &str = "/api/v1/problems/posting";
 
 async fn posting_state_of(pool: &PgPool, member: &LoggedIn) -> TestResponse {
-    send(pool, Method::GET, POSTING_STATE, Some(&member.cookie)).await
+    read(pool, POSTING_STATE, Some(&member.cookie)).await
 }
 
 fn assert_posting_state(
@@ -601,10 +521,7 @@ async fn the_forms_read_answers_that_a_member_with_nothing_posted_may_post(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_that_a_blocked_member_is_blocked(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -614,7 +531,7 @@ async fn the_forms_read_answers_that_a_blocked_member_is_blocked(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_minutes_cap_after_a_post(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -648,8 +565,8 @@ async fn the_forms_read_answers_the_daily_cap_with_its_wait(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_sites_cap_over_the_members_own(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 59, "30 minutes").await;
-    post_as(&pool, &jose, STREETLIGHTS).await;
+    posted_across_the_site(&pool, 59, Duration::minutes(30)).await;
+    post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -660,7 +577,7 @@ async fn the_forms_read_answers_the_sites_cap_over_the_members_own(pool: PgPool)
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 200, "3 hours").await;
+    posted_across_the_site(&pool, 200, Duration::hours(3)).await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -670,11 +587,8 @@ async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_the_block_over_the_sites_cap(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    posted_across_the_site(&pool, 200, "3 hours").await;
-    let block = MemberToBlock::read("jose", "other", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    posted_across_the_site(&pool, 200, Duration::hours(3)).await;
+    block(&pool, &jose, "other").await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -684,7 +598,7 @@ async fn the_forms_read_answers_the_block_over_the_sites_cap(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_is_unauthorized_to_nobody_logged_in(pool: PgPool) {
-    let response = send(&pool, Method::GET, POSTING_STATE, None).await;
+    let response = read(&pool, POSTING_STATE, None).await;
 
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
 }

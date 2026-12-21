@@ -2,34 +2,29 @@
 //! logs, through the router and the same subscriber the `backend` binary installs, writing to a
 //! buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use sqlx::PgPool;
+use time::Duration;
 
-use common::{Buffer, LoggedIn, NODE_PEER, Site, from_the_site, logged_in_member, send};
+use common::{
+    LoggedIn, NewProblem, block, capture_logs, check_repository_as, logged_in_member, read,
+    with_checks, with_problem_by_nobody,
+};
 
 /// `member` gives the sample **Repository** at `path` on GitHub on the page of the **Problem**
 /// numbered 1, then opens the second step with it.
 async fn propose(pool: &PgPool, member: &LoggedIn, path: &str) {
     let address = format!("https%3A%2F%2Fgithub.com%2F{path}");
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/solutions/check")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .header(header::COOKIE, &member.cookie)
-        .body(Body::from(format!("repository={address}")))
-        .unwrap();
-    let checked = Site::new(pool).send_from(NODE_PEER, request).await;
+    let checked = check_repository_as(pool, member, 1, &format!("repository={address}")).await;
     assert_eq!(checked.status, StatusCode::SEE_OTHER);
     let uri = format!("/api/v1/problems/1/solutions/proposal?repository={address}");
-    let read = send(pool, Method::GET, &uri, Some(&member.cookie)).await;
+    let read = read(pool, &uri, Some(&member.cookie)).await;
     assert_eq!(read.status, StatusCode::OK);
 }
 
@@ -37,22 +32,14 @@ async fn propose(pool: &PgPool, member: &LoggedIn, path: &str) {
 async fn no_line_holds_a_repositorys_path_and_a_cap_or_a_block_that_refuses_names_the_member(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO problems (title, description)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.')",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem_by_nobody(&pool, problem).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, with sqlx's lines, which name statements and never
     // what is bound to them.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     for path in [
         "minka-ec%2Fmapa-basura",
@@ -61,19 +48,9 @@ async fn no_line_holds_a_repositorys_path_and_a_cap_or_a_block_that_refuses_name
     ] {
         propose(&pool, &jose, path).await;
     }
-    sqlx::query(
-        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-         SELECT $1, now(), 'github.com', 'a/b' FROM generate_series(1, 17)",
-    )
-    .bind(jose.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_checks(&pool, &jose, 17, Duration::ZERO).await;
     propose(&pool, &jose, "minka-ec%2Fmapa-basura").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     propose(&pool, &jose, "minka-ec%2Fmapa-basura").await;
     drop(guard);
 

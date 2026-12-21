@@ -218,12 +218,18 @@ e2e: _env
 # Run every check CI runs
 check: check-backend check-frontend check-workflows check-infra check-docs
 
-# Backend: the database server has production's locale (ADR 0023), formatting, clippy with the
-# workspace lints, tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources
-# (`deny.toml`), squawk on the migrations the branch adds.
+# Backend: no api test file writes SQL outside its shared module but the schema tests, on the
+# check's allowlist (spec #387), with shellcheck on that check and its tests against fixtures; the
+# database server has production's locale (ADR 0023), formatting, clippy with the workspace
+# lints, tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources (`deny.toml`),
+# squawk on the migrations the branch adds.
 # Clippy and the tests build offline from the committed `.sqlx/`, locally and in CI alike.
 [working-directory('backend')]
 check-backend: _mountpoints && _lint-new-migrations
+    docker run --rm --volume "$PWD:/mnt:ro" --workdir /mnt {{ shellcheck_image }} \
+        scripts/*.sh scripts/tests/run.sh
+    scripts/write-sql-check.sh
+    scripts/tests/run.sh
     {{ backend }} env SQLX_OFFLINE=true cargo run --locked --quiet --bin check-database-locale
     {{ backend }} cargo fmt --all --check
     {{ backend }} env SQLX_OFFLINE=true cargo clippy --workspace --all-targets --locked -- -D warnings

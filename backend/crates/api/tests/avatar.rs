@@ -10,20 +10,20 @@
 
 mod common;
 
-use api::{
-    EmailToOperator, MemberCommandError, MemberToBlock, StoreAdapter, block_by_username,
-    leave_by_username, remove_avatar_by_username,
-};
+use api::{MemberCommandError, StoreAdapter, leave_by_username, remove_avatar_by_username};
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
 use domain::members::MemberId;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, NODE_PEER, Site, TestResponse, assert_sent_to, avatar_form, from_the_site,
-    logged_in_member, multipart_type, picture, stored_keys, upload_in_pieces,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
+    block, consent_to_the_older_notice, from_the_site, hourly_upload_cap_filled, leave_the_site_as,
+    logged_in_member, picture, read, send, set_avatar_as, stored_keys, upload, upload_in_pieces,
+    uploading, with_problem, with_uploads,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -32,27 +32,13 @@ const SAVED: &str = "/perfil?aviso=foto-guardada";
 /// A PNG, which the **Avatar** is cut from.
 const PNG: &str = "transparent.png";
 
-/// A browser on the site sending the form that sets the **Avatar**, with `body`, as `cookie`'s
-/// Member, or as nobody.
-fn setting(body: Body, cookie: Option<&str>) -> Request<Body> {
-    let mut request = from_the_site(Method::POST, "/api/v1/me/avatar")
-        .header(header::CONTENT_TYPE, multipart_type());
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    request.body(body).unwrap()
-}
-
-/// `cookie`'s Member, or nobody, sends `body` as the form that sets the **Avatar**.
-async fn upload(site: &Site, cookie: Option<&str>, body: Vec<u8>) -> TestResponse {
-    site.send_from(NODE_PEER, setting(Body::from(body), cookie))
-        .await
-}
+/// Where the form that sets the **Avatar** posts.
+const AVATAR: &str = "/api/v1/me/avatar";
 
 /// `member` sets the file `name` of `tests/pictures/` as their **Avatar**.
 async fn set(site: &Site, member: &LoggedIn, name: &str) -> TestResponse {
     let body = avatar_form("IMG_0001.jpg", &picture(name));
-    upload(site, Some(&member.cookie), body).await
+    set_avatar_as(site, member, body).await
 }
 
 /// `member` presses "Quitar la foto".
@@ -66,19 +52,9 @@ async fn remove(site: &Site, member: &LoggedIn) -> TestResponse {
     .await
 }
 
-/// Sends a request with no body to `site`, as `cookie`'s Member or as nobody.
-async fn send(site: &Site, method: Method, uri: &str, cookie: Option<&str>) -> TestResponse {
-    let mut request = from_the_site(method, uri);
-    if let Some(cookie) = cookie {
-        request = request.header(header::COOKIE, cookie);
-    }
-    site.send_from(NODE_PEER, request.body(Body::empty()).unwrap())
-        .await
-}
-
 /// The **Member's** own read, as they ask it.
 async fn me(site: &Site, member: &LoggedIn) -> Value {
-    let response = send(site, Method::GET, "/api/v1/me", Some(&member.cookie)).await;
+    let response = read(site, "/api/v1/me", Some(&member.cookie)).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
@@ -86,7 +62,7 @@ async fn me(site: &Site, member: &LoggedIn) -> Value {
 /// The **Public page** of `username`, as nobody logged in reads it.
 async fn public_page(site: &Site, username: &str) -> Value {
     let uri = format!("/api/v1/members/{username}/problems");
-    let response = send(site, Method::GET, &uri, None).await;
+    let response = read(site, &uri, None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body
 }
@@ -101,13 +77,7 @@ async fn avatar_key(site: &Site, member: &LoggedIn) -> String {
 
 /// The address of the **Avatar** keyed `key`, fetched by nobody logged in.
 async fn fetch(site: &Site, key: &str) -> TestResponse {
-    send(
-        site,
-        Method::GET,
-        &format!("/api/v1/avatars/{key}.jpg"),
-        None,
-    )
-    .await
+    read(site, &format!("/api/v1/avatars/{key}.jpg"), None).await
 }
 
 /// How many changes of **Avatar** the upload log holds.
@@ -120,35 +90,6 @@ async fn avatar_uploads(pool: &PgPool) -> i64 {
 
 fn object(key: &str) -> String {
     format!("avatars/{key}.jpg")
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
-/// Moves every **Member's** consent to the **Privacy notice** before the one in force.
-async fn consent_to_the_older_notice(pool: &PgPool) {
-    sqlx::query("UPDATE members SET consent_version = $1")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
-/// Logs `count` uploads of `kind` by **Members** who left, 30 minutes ago.
-async fn uploads_by_members_who_left(pool: &PgPool, kind: &str, count: i32) {
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT $1, NULL, now() - interval '30 minutes' FROM generate_series(1, $2)",
-    )
-    .bind(kind)
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 // Setting, and what the reads and the address then show.
@@ -229,7 +170,7 @@ async fn an_address_that_names_no_key_is_a_404(pool: PgPool) {
         "/api/v1/avatars/..%2Fimages.jpg",
         "/api/v1/avatars/.jpg",
     ] {
-        let response = send(&site, Method::GET, address, None).await;
+        let response = read(&site, address, None).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{address}");
     }
@@ -318,7 +259,7 @@ async fn a_maintainer_removes_a_blocked_members_avatar(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
     set(&site, &ana, PNG).await;
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
 
     let removed = maintainer_removes(&site, "Ana").await;
 
@@ -353,7 +294,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_nothing_changes(pool: PgPool) {
     logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
 
-    let setting = upload(&site, None, avatar_form("foto.jpg", &picture(PNG))).await;
+    let setting = upload(&site, AVATAR, avatar_form("foto.jpg", &picture(PNG)), None).await;
     let removing = send(&site, Method::POST, "/api/v1/me/avatar/remove", None).await;
 
     assert_sent_to(&setting, "/entrar");
@@ -371,7 +312,7 @@ async fn a_blocked_member_keeps_their_avatar_cannot_set_one_and_can_remove_it(po
     set(&site, &ana, PNG).await;
     let key = avatar_key(&site, &ana).await;
 
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
 
     assert_eq!(fetch(&site, &key).await.status, StatusCode::OK);
     assert_eq!(
@@ -396,7 +337,7 @@ async fn a_member_whose_consent_is_to_an_older_notice_is_asked_again_and_sets_no
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
-    consent_to_the_older_notice(&pool).await;
+    consent_to_the_older_notice(&pool, &ana).await;
 
     let response = set(&site, &ana, PNG).await;
 
@@ -427,7 +368,7 @@ async fn each_refused_file_lands_on_perfil_with_its_code_and_keeps_nothing(pool:
         (cut, "pesada"),
     ];
     for (body, code) in cases {
-        let response = upload(&site, Some(&ana.cookie), body).await;
+        let response = set_avatar_as(&site, &ana, body).await;
 
         assert_sent_to(&response, &format!("/perfil?error={code}"));
     }
@@ -442,7 +383,7 @@ async fn a_form_with_no_file_is_a_bad_request(pool: PgPool) {
     let site = Site::new(&pool);
     let body = format!("--{b}--\r\n", b = common::BOUNDARY);
 
-    let response = upload(&site, Some(&ana.cookie), body.into_bytes()).await;
+    let response = set_avatar_as(&site, &ana, body.into_bytes()).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
 }
@@ -493,33 +434,10 @@ async fn a_removed_avatar_still_counts_toward_the_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_members_images_do_not_count_toward_their_avatar_changes(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO picture_uploads (kind, member_id, uploaded_at)
-         SELECT 'image', $1, now() - interval '1 hour' FROM generate_series(1, 3)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(1)).await;
     let site = Site::new(&pool);
 
     assert_sent_to(&set(&site, &ana, "small.webp").await, SAVED);
-}
-
-/// The email that tells the Operator an upload filled the site's hourly cap.
-fn hourly_upload_cap_filled() -> EmailToOperator {
-    EmailToOperator {
-        from: "avisos@login.example.test".to_owned(),
-        to: "operador@example.test".to_owned(),
-        subject: "El sitio llegó a su límite de fotos".to_owned(),
-        body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
-               fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. \
-               Nadie puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
-               \n\
-               Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
-            .to_owned(),
-        reply_to: None,
-    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -528,7 +446,7 @@ async fn an_avatar_counts_toward_the_sites_caps_and_the_one_that_fills_one_tells
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
-    uploads_by_members_who_left(&pool, "image", 99).await;
+    with_uploads(&pool, None, "image", 99, Duration::minutes(30)).await;
     let site = Site::new(&pool);
 
     let filling = set(&site, &ana, "small.webp").await;
@@ -547,28 +465,20 @@ async fn an_avatar_counts_toward_the_sites_caps_and_the_one_that_fills_one_tells
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn avatar_changes_fill_the_sites_cap_for_images_too(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    uploads_by_members_who_left(&pool, "avatar", 99).await;
-    sqlx::query(
-        "INSERT INTO problems (title, description, posted_by)
-         VALUES ('Falta alumbrado en el parque', 'Desde marzo no hay luz.', $1)",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_uploads(&pool, None, "avatar", 99, Duration::minutes(30)).await;
+    let problem =
+        NewProblem::titled("Falta alumbrado en el parque").described("Desde marzo no hay luz.");
+    with_problem(&pool, &ana, problem).await;
     let site = Site::new(&pool);
     set(&site, &ana, "small.webp").await;
 
-    let request = from_the_site(Method::POST, "/api/v1/problems/1/images")
-        .header(header::CONTENT_TYPE, multipart_type())
-        .header(header::COOKIE, &ana.cookie)
-        .body(Body::from(common::image_form(
-            "",
-            "foto.webp",
-            &picture("small.webp"),
-        )))
-        .unwrap();
-    let image = site.send_from(NODE_PEER, request).await;
+    let image = add_image_as(
+        &site,
+        &ana,
+        "/api/v1/problems/1",
+        common::image_form("", "foto.webp", &picture("small.webp")),
+    )
+    .await;
 
     assert_sent_to(
         &image,
@@ -590,7 +500,7 @@ async fn after_a_member_leaves_their_avatars_address_is_a_404_and_the_store_hold
     let anas = avatar_key(&site, &ana).await;
     let betos = avatar_key(&site, &beto).await;
 
-    let left = send(&site, Method::POST, "/api/v1/me/leave", Some(&ana.cookie)).await;
+    let left = leave_the_site_as(&site, &ana).await;
 
     assert_sent_to(&left, "/?aviso=despedida");
     assert_eq!(fetch(&site, &anas).await.status, StatusCode::NOT_FOUND);
@@ -621,7 +531,7 @@ async fn the_changes_of_a_member_who_left_still_count_toward_the_sites_caps(pool
     let site = Site::new(&pool);
     set(&site, &ana, PNG).await;
 
-    send(&site, Method::POST, "/api/v1/me/leave", Some(&ana.cookie)).await;
+    leave_the_site_as(&site, &ana).await;
 
     let kept: (i64, i64) = sqlx::query_as(
         "SELECT count(*), count(member_id) FROM picture_uploads WHERE kind = 'avatar'",
@@ -640,13 +550,8 @@ async fn every_refusal_lands_on_its_page_with_the_whole_body_read(pool: PgPool) 
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
     let carla = logged_in_member(&pool, "Carla").await;
-    block(&pool, "Beto").await;
-    sqlx::query("UPDATE members SET consent_version = $1 WHERE id = $2")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .bind(carla.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    block(&pool, &beto, "spam").await;
+    consent_to_the_older_notice(&pool, &carla).await;
     let site = Site::new(&pool);
     let picture_body = avatar_form("foto.png", &picture(PNG));
     let unreadable = avatar_form("foto.jpg", &picture("not-a-picture.jpg"));
@@ -659,7 +564,7 @@ async fn every_refusal_lands_on_its_page_with_the_whole_body_read(pool: PgPool) 
     ];
     for (cookie, body, location) in cases {
         let (response, read) = upload_in_pieces(&site, body.clone(), |body| {
-            setting(body, cookie.map(String::as_str))
+            uploading(AVATAR, body, cookie.map(String::as_str))
         })
         .await;
 

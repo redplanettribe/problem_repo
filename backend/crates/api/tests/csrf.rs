@@ -6,47 +6,33 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-use std::time::Duration;
+mod common;
 
-use api::{AppState, router};
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use http_body_util::BodyExt;
-use serde_json::{Value, json};
-use sqlx::postgres::PgPoolOptions;
-use tower::ServiceExt;
+use serde_json::json;
+
+use common::{NODE_PEER, Site, TestResponse};
 
 const PUBLIC_ORIGIN: &str = "https://soluciones.example";
 const PROBLEMS: &str = "/api/v1/problems";
 
-/// The response to `method` on `uri` carrying `headers`. The check never touches the database,
-/// and neither does any request these tests let through.
-async fn send(method: Method, uri: &str, headers: &[(&str, &str)]) -> axum::response::Response {
-    let pool = PgPoolOptions::new()
-        .acquire_timeout(Duration::from_millis(500))
-        .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/problem_repo")
-        .unwrap();
+/// The response to `method` on `uri` carrying `headers`, and no other: not even the
+/// `sec-fetch-site` a browser on the site sends, which these tests set themselves. The check
+/// never touches the database, and neither does any request these tests let through.
+async fn send(method: Method, uri: &str, headers: &[(&str, &str)]) -> TestResponse {
     let mut request = Request::builder().method(method).uri(uri);
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    router(AppState {
-        pool,
-        version: "dev",
-        public_origin: PUBLIC_ORIGIN.parse().unwrap(),
-        email_sender: api::SenderAdapter::Recording(api::RecordingSender::default()),
-        block_list_key: api::BlockListKey::new("not-a-secret").unwrap(),
-        image_store: api::StoreAdapter::Memory(api::MemoryStore::default()),
-        image_cleaner: api::JpegCleaner::new(),
-        repository_hosts: api::HostsAdapter::Sample,
-    })
-    .oneshot(request.body(Body::empty()).unwrap())
-    .await
-    .unwrap()
+    Site::without_a_database()
+        .with_public_origin(PUBLIC_ORIGIN)
+        .send_from(NODE_PEER, request.body(Body::empty()).unwrap())
+        .await
 }
 
 async fn post(headers: &[(&str, &str)]) -> StatusCode {
-    send(Method::POST, PROBLEMS, headers).await.status()
+    send(Method::POST, PROBLEMS, headers).await.status
 }
 
 #[tokio::test]
@@ -60,14 +46,13 @@ async fn a_same_origin_write_reaches_the_router() {
 async fn a_cross_site_write_is_refused_with_problem_details() {
     let response = send(Method::POST, PROBLEMS, &[("sec-fetch-site", "cross-site")]).await;
 
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
     assert_eq!(
-        response.headers()[header::CONTENT_TYPE],
+        response.header(header::CONTENT_TYPE),
         "application/problem+json"
     );
-    let body = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(
-        serde_json::from_slice::<Value>(&body).unwrap(),
+        response.body,
         json!({
             "type": "about:blank",
             "title": "Forbidden",
@@ -148,7 +133,7 @@ async fn every_non_safe_method_is_checked() {
     for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
         let response = send(method.clone(), PROBLEMS, &[]).await;
 
-        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method}");
+        assert_eq!(response.status, StatusCode::FORBIDDEN, "{method}");
     }
 }
 
@@ -162,8 +147,8 @@ async fn a_write_to_an_unknown_path_is_checked_too() {
     )
     .await;
 
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    assert_eq!(allowed.status(), StatusCode::NOT_FOUND);
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(allowed.status, StatusCode::NOT_FOUND);
 }
 
 /// What a write is refused with: no headers, a cross-site browser, another origin.
@@ -178,7 +163,7 @@ async fn a_read_is_answered_whatever_its_headers_say() {
     for headers in REFUSED_ON_A_WRITE {
         let response = send(Method::GET, "/api/health/live", headers).await;
 
-        assert_eq!(response.status(), StatusCode::OK, "{headers:?}");
+        assert_eq!(response.status, StatusCode::OK, "{headers:?}");
     }
 }
 
@@ -192,6 +177,6 @@ async fn no_safe_method_is_refused() {
         )
         .await;
 
-        assert_ne!(response.status(), StatusCode::FORBIDDEN, "{method}");
+        assert_ne!(response.status, StatusCode::FORBIDDEN, "{method}");
     }
 }

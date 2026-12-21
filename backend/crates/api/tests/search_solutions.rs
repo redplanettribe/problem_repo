@@ -7,92 +7,85 @@
 mod common;
 
 use api::{
-    SolutionToHide, SolutionToRemove, hide_solution_by_number, remove_solution_by_number,
-    solution_number_given, unhide_solution_by_number,
+    SolutionToRemove, remove_solution_by_number, solution_number_given, unhide_solution_by_number,
 };
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use uuid::Uuid;
+use time::{Duration, OffsetDateTime};
 
-use common::{TestResponse, logged_in_member, percent_encoded, send};
+use common::{
+    LoggedIn, NewProblem, NewSolution, TestResponse, hide_solution, logged_in_member,
+    percent_encoded, read, said, with_problem_by_nobody, with_solution_addressing_no_problem,
+    with_solution_by_nobody,
+};
 
-/// A Solution as a test stores it; `days_ago` orders the Solutions by when they were posted.
+/// A Solution as a test stores it.
 struct Stored<'a> {
-    name: &'a str,
-    path: &'a str,
-    description: &'a str,
-    where_to_use: Option<&'a str>,
-    days_ago: i32,
-    posted_by: Option<Uuid>,
+    solution: NewSolution,
+    posted_by: Option<&'a LoggedIn>,
 }
 
 impl<'a> Stored<'a> {
-    /// In a **Repository** whose path holds no word a test searches.
-    fn named(name: &'a str) -> Self {
+    /// Neither its description nor the path of its **Repository** holds a word a test searches.
+    fn named(name: &str) -> Self {
         Self {
-            name,
-            path: "zzz/yyy",
-            description: "",
-            where_to_use: None,
-            days_ago: 0,
+            solution: NewSolution::named(name)
+                .at_path("zzz/yyy")
+                .described("Así."),
             posted_by: None,
         }
     }
 
-    fn at(self, path: &'a str) -> Self {
-        Self { path, ..self }
-    }
-
-    fn described(self, description: &'a str) -> Self {
+    fn at(self, path: &str) -> Self {
         Self {
-            description,
+            solution: self.solution.at_path(path),
             ..self
         }
     }
 
-    fn used_at(self, where_to_use: &'a str) -> Self {
+    fn described(self, description: &str) -> Self {
         Self {
-            where_to_use: Some(where_to_use),
+            solution: self.solution.described(description),
             ..self
         }
     }
 
-    fn posted_days_ago(self, days_ago: i32) -> Self {
-        Self { days_ago, ..self }
+    fn used_at(self, where_to_use: &str) -> Self {
+        Self {
+            solution: self.solution.used_at(where_to_use),
+            ..self
+        }
     }
 
-    fn posted_by(self, member: Uuid) -> Self {
+    fn posted_days_ago(self, days_ago: i64) -> Self {
+        Self {
+            solution: self.solution.posted_ago(Duration::days(days_ago)),
+            ..self
+        }
+    }
+
+    fn posted_by(self, member: &'a LoggedIn) -> Self {
         Self {
             posted_by: Some(member),
             ..self
         }
     }
 
-    /// Stores it, numbered after those stored before it, each in a **Repository** of its own.
+    /// Stores it, numbered after those stored before it, each in a **Repository** of its own and
+    /// addressing no Problem.
     async fn store(self, pool: &PgPool) {
-        sqlx::query(
-            "INSERT INTO solutions (host, host_repository_id, path, name, description,
-                                    where_to_use, posted_by, created_at, updated_at)
-             VALUES ('github.com', (SELECT count(*) + 1 FROM solutions), $1, $2, $3, $4, $5,
-                     now() - $6 * interval '1 day', now() - $6 * interval '1 day')",
-        )
-        .bind(self.path)
-        .bind(self.name)
-        .bind(self.description)
-        .bind(self.where_to_use)
-        .bind(self.posted_by)
-        .bind(self.days_ago)
-        .execute(pool)
-        .await
-        .unwrap();
+        match self.posted_by {
+            Some(poster) => with_solution_addressing_no_problem(pool, poster, self.solution).await,
+            None => with_solution_by_nobody(pool, self.solution).await,
+        };
     }
 }
 
 /// Searches `words` as `cookie`'s browser, or logged out.
 async fn search_as(pool: &PgPool, words: &str, cookie: Option<&str>) -> TestResponse {
     let uri = format!("/api/v1/solutions/search?q={}", percent_encoded(words));
-    send(pool, Method::GET, &uri, cookie).await
+    read(pool, &uri, cookie).await
 }
 
 /// Searches `words` logged out.
@@ -209,20 +202,11 @@ async fn where_to_use_it_the_posters_username_and_a_problems_title_find_nothing(
     let ana = logged_in_member(&pool, "Anastasia").await;
     Stored::named("Fila virtual")
         .used_at("https://turnos.example.org/quito")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
-    sqlx::query(
-        "WITH problem AS (
-             INSERT INTO problems (title, description) VALUES ('Madrugar por un cupo', '')
-             RETURNING id
-         )
-         INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-         SELECT solutions.id, problem.id, now() FROM solutions, problem",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_problem_by_nobody(&pool, NewProblem::titled("Madrugar por un cupo")).await;
+    said(&pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
 
     for words in ["turnos", "quito", "anastasia", "madrugar", "cupo"] {
         assert_eq!(search(&pool, words).await.body, nothing_found(words));
@@ -334,13 +318,7 @@ async fn twenty_are_found_to_a_page_with_the_count_of_exact_matches_across_pages
     assert_eq!(first.body["total"], 25);
     assert_eq!(first.body["similar"], false);
 
-    let second = send(
-        &pool,
-        Method::GET,
-        "/api/v1/solutions/search?q=mapa&page=2",
-        None,
-    )
-    .await;
+    let second = read(&pool, "/api/v1/solutions/search?q=mapa&page=2", None).await;
     assert_eq!(
         names(&second),
         ["Mapa 5", "Mapa 4", "Mapa 3", "Mapa 2", "Mapa 1"]
@@ -353,9 +331,8 @@ async fn twenty_are_found_to_a_page_with_the_count_of_exact_matches_across_pages
 async fn per_page_sets_the_size_of_a_page_and_a_page_past_the_last_keeps_the_count(pool: PgPool) {
     twenty_five_maps(&pool).await;
 
-    let small = send(
+    let small = read(
         &pool,
-        Method::GET,
         "/api/v1/solutions/search?q=mapa&perPage=2&page=2",
         None,
     )
@@ -363,13 +340,7 @@ async fn per_page_sets_the_size_of_a_page_and_a_page_past_the_last_keeps_the_cou
     assert_eq!(names(&small), ["Mapa 23", "Mapa 22"]);
     assert_eq!(small.body["perPage"], 2);
 
-    let past = send(
-        &pool,
-        Method::GET,
-        "/api/v1/solutions/search?q=mapa&page=9",
-        None,
-    )
-    .await;
+    let past = read(&pool, "/api/v1/solutions/search?q=mapa&page=9", None).await;
     assert_eq!(names(&past), Vec::<&str>::new());
     assert_eq!(past.body["total"], 25);
     assert_eq!(past.body["similar"], false);
@@ -377,13 +348,7 @@ async fn per_page_sets_the_size_of_a_page_and_a_page_past_the_last_keeps_the_cou
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn page_zero_is_a_bad_request(pool: PgPool) {
-    let response = send(
-        &pool,
-        Method::GET,
-        "/api/v1/solutions/search?q=mapa&page=0",
-        None,
-    )
-    .await;
+    let response = read(&pool, "/api/v1/solutions/search?q=mapa&page=0", None).await;
 
     assert_eq!(response.status, StatusCode::BAD_REQUEST);
 }
@@ -397,13 +362,12 @@ async fn a_hidden_solution_is_found_by_nobody_its_poster_included_and_found_agai
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     Stored::named("Mapa de la basura")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::named("Mapa de los buses").store(&pool).await;
 
-    let solution = SolutionToHide::read("1", "spam", None).unwrap();
-    hide_solution_by_number(&pool, &solution).await.unwrap();
+    hide_solution(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str()), Some(jose.cookie.as_str())] {
         let response = search_as(&pool, "mapa", cookie).await;
@@ -425,7 +389,7 @@ async fn a_hidden_solution_is_found_by_nobody_its_poster_included_and_found_agai
 async fn a_removed_solution_is_found_by_nobody(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     Stored::named("Mapa de la basura")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
 
@@ -451,12 +415,12 @@ async fn each_item_is_the_card_a_public_page_shows(pool: PgPool) {
         .at("minka-ec/mapa-basura")
         .described("Muestra\nel camino.")
         .used_at("https://basura.example.org")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
 
     let response = search(&pool, "mapa").await;
-    let on_her_page = send(&pool, Method::GET, "/api/v1/members/ana/solutions", None).await;
+    let on_her_page = read(&pool, "/api/v1/members/ana/solutions", None).await;
 
     let mut card = on_her_page.body["solutions"]["items"][0].clone();
     // A search never answers a Hidden one, so it does not say that it is not.
@@ -488,7 +452,7 @@ async fn the_answer_holds_the_cleaned_words_cut_to_a_hundred_characters(pool: Pg
 async fn missing_empty_and_filler_words_find_nothing(pool: PgPool) {
     Stored::named("Mapa de la basura").store(&pool).await;
 
-    let missing = send(&pool, Method::GET, "/api/v1/solutions/search", None).await;
+    let missing = read(&pool, "/api/v1/solutions/search", None).await;
     assert_eq!(missing.body, nothing_found(""));
     assert_eq!(search(&pool, "").await.body, nothing_found(""));
     assert_eq!(search(&pool, " \n ").await.body, nothing_found(""));
@@ -585,9 +549,8 @@ async fn at_most_twenty_similar_solutions_come_back_on_one_page_whatever_page_an
 ) {
     twenty_five_maps(&pool).await;
 
-    let response = send(
+    let response = read(
         &pool,
-        Method::GET,
         "/api/v1/solutions/search?q=mappa&page=3&perPage=5",
         None,
     )

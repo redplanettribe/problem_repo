@@ -1,23 +1,17 @@
 //! What setting an **Avatar** leaves in the logs, through the router and the same subscriber
 //! the `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
-use axum::body::Body;
-use axum::http::{Method, StatusCode, header};
+use axum::http::StatusCode;
 use serde_json::Value;
 use sqlx::PgPool;
 
-use common::{
-    Buffer, NODE_PEER, Site, avatar_form, from_the_site, logged_in_member, multipart_type, picture,
-};
+use common::{Site, avatar_form, capture_logs, logged_in_member, picture, set_avatar_as};
 
 /// A file name that names a person, as a phone's may.
 const FILE_NAME: &str = "IMG_ana-maria-perez-en-su-casa.jpg";
@@ -27,22 +21,15 @@ async fn an_avatar_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_n
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing an upload logs at any level holds it.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let site = Site::new(&pool);
     let mut statuses = Vec::new();
     for file in ["small.webp", "not-a-picture.jpg"] {
-        let request = from_the_site(Method::POST, "/api/v1/me/avatar")
-            .header(header::CONTENT_TYPE, multipart_type())
-            .header(header::COOKIE, &ana.cookie)
-            .body(Body::from(avatar_form(FILE_NAME, &picture(file))))
-            .unwrap();
-        statuses.push(site.send_from(NODE_PEER, request).await.status);
+        let body = avatar_form(FILE_NAME, &picture(file));
+        let response = set_avatar_as(&site, &ana, body).await;
+        statuses.push(response.status);
     }
     drop(guard);
 
@@ -51,11 +38,7 @@ async fn an_avatar_upload_is_logged_with_its_outcome_sizes_and_decode_time_and_n
     for text in [FILE_NAME, "ana-maria"] {
         assert!(!logs.contains(text), "the logs hold {text:?}:\n{logs}");
     }
-    let uploads: Vec<_> = buffer
-        .lines()
-        .into_iter()
-        .filter(|line| line["message"] == "an Avatar upload was answered")
-        .collect();
+    let uploads = buffer.lines_saying("an Avatar upload was answered");
     assert_eq!(uploads.len(), 2, "{logs}");
     let set = &uploads[0];
     assert_eq!(set["outcome"], "set");
