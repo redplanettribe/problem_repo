@@ -47,17 +47,17 @@ pub use forget_old_statements::forget_old_statements;
 pub use hide_solution::{HideSolutionError, hide_solution};
 pub use ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
-    NewRepositoryCheck, NewSolution, PairPosting, ProposalProblem, PublicCheck, PublicRepository,
-    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, SolutionVoteRepository,
-    Withdrawal,
+    NewRepositoryCheck, NewSolution, PostingWithNewProblem, ProposalProblem, PublicCheck,
+    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent,
+    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState,
+    SolutionVoteRepository, Withdrawal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
 };
 pub use post_solution_with_new_problem::{
-    NewProblemRefusal, PairPosted, PostPairError, PostPairRequest, TypedProblem,
-    post_solution_with_new_problem,
+    NewProblemRefusal, PostWithNewProblemError, PostWithNewProblemRequest, PostedWithNewProblem,
+    TypedProblem, post_solution_with_new_problem,
 };
 pub use proposing_state::{ProposingCap, ProposingState, proposing_state};
 pub use reapply_removals::reapply_removals;

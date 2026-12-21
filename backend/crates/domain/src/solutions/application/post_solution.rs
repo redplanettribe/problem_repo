@@ -28,7 +28,8 @@ pub struct PostSolutionRequest<'a> {
     /// The id the new **Solution** takes, issued by the caller.
     pub id: Uuid,
     /// The public number of the **Problem** it addresses (ADR 0018), or `None` when the **Member**
-    /// chose none, which is refused.
+    /// chose none, which [`post_solution`] refuses and
+    /// [`post_solution_with_new_problem`](super::post_solution_with_new_problem) requires.
     pub number: Option<i64>,
     /// The address of its **Repository**, which only finds the **Member's** check of it: every
     /// fact stored is the check's.
@@ -81,7 +82,8 @@ pub enum SolutionPosted {
     },
 }
 
-/// Why a **Solution** was not posted, when the **Member** and the **Problem** allow it.
+/// Why a **Solution** was not posted, when the **Member** may post and the **Problem** is one on the
+/// site or a new one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SolutionRefusal {
     /// The **Member** has no check of the **Repository** from the last hour that found it
@@ -230,8 +232,10 @@ where
     let number = Some(problem.number);
     let repository = match new_repository(solutions, check, number, member.id(), now).await? {
         Ok(repository) => repository,
-        Err(NotNew::Repeat(solution)) => return Ok(SolutionPosted::Repeat { problem, solution }),
-        Err(NotNew::Refused(refusal)) => return refused(problem, refusal),
+        Err(NothingToPost::Repeat(solution)) => {
+            return Ok(SolutionPosted::Repeat { problem, solution });
+        }
+        Err(NothingToPost::Refused(refusal)) => return refused(problem, refusal),
     };
     let content = match judged_form(solutions, tag_pool, request.typed_form()).await? {
         Ok(content) => content,
@@ -358,7 +362,7 @@ pub(super) fn still_usable(
 }
 
 /// Why the **Repository** a **Member** posts is not one to store a **Solution** for.
-pub(super) enum NotNew {
+pub(super) enum NothingToPost {
     /// They posted this **Solution** moments before, for the same **Problem**.
     Repeat(NamedSolution),
     /// It may not be posted.
@@ -376,19 +380,19 @@ pub(super) async fn new_repository<S: SolutionRepository>(
     problem: Option<i64>,
     member_id: MemberId,
     now: OffsetDateTime,
-) -> Result<Result<PublicRepository, NotNew>, RepositoryError> {
+) -> Result<Result<PublicRepository, NothingToPost>, RepositoryError> {
     let Some(check) = check else {
-        return Ok(Err(NotNew::Refused(SolutionRefusal::NoUsableCheck)));
+        return Ok(Err(NothingToPost::Refused(SolutionRefusal::NoUsableCheck)));
     };
     let lapsed = has_lapsed(&check, now);
     let repository = check.repository;
     let existing = solutions.with_repository(&repository, problem).await?;
     Ok(match existing {
         Some(existing) if is_repeat(&existing, member_id, now) => {
-            Err(NotNew::Repeat(existing.solution))
+            Err(NothingToPost::Repeat(existing.solution))
         }
-        _ if lapsed => Err(NotNew::Refused(SolutionRefusal::NoUsableCheck)),
-        Some(existing) => Err(NotNew::Refused(already(existing, repository))),
+        _ if lapsed => Err(NothingToPost::Refused(SolutionRefusal::NoUsableCheck)),
+        Some(existing) => Err(NothingToPost::Refused(already(existing, repository))),
         None => Ok(repository),
     })
 }

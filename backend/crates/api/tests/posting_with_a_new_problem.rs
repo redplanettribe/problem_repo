@@ -441,6 +441,21 @@ async fn a_problem_the_member_already_posted_is_named_and_may_be_addressed_in_it
     assert_eq!(count(&pool, "problems").await, 2);
 }
 
+/// As at `/publicar`, a **Hidden** one is a duplicate too, though no **Solution** may address it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_hidden_problem_the_member_already_posted_refuses_both_too(pool: PgPool) {
+    let jose = jose_who_checked(&pool).await;
+    let same = NewProblem::titled("No pasa el camión").described("Hace un mes.");
+    with_problem(&pool, &jose, same.posted_ago(Duration::minutes(2))).await;
+    hide_problem(&pool, 1, "spam", None).await;
+    let before = stored(&pool).await;
+
+    let refused = post(&pool, &jose).await;
+
+    assert_problem_refused(&refused, "problema-duplicado&numero=1");
+    assert_eq!(stored(&pool).await, before);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_repeat_within_10_minutes_answers_as_the_first_did_and_stores_nothing_more(pool: PgPool) {
     let jose = jose_who_checked(&pool).await;

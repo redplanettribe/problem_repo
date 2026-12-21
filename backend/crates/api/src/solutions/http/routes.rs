@@ -6,11 +6,11 @@ use domain::members::{Member, MemberId};
 use domain::problems::{CapReached, PostId, PostKind, PostNumber, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
-    EditSolutionRequest, NewProblemRefusal, PairPosted, PostPairError, PostPairRequest,
-    PostSolutionError, PostSolutionRequest, ProposalProblem, RemoveSolutionError,
-    SayItAddressesError, SayItAddressesRequest, SolutionEdited, SolutionPosted, SolutionRefusal,
-    SolutionRemoved, StatementMade, StatementRefusal, WithdrawStatementError,
-    WithdrawStatementRequest,
+    EditSolutionRequest, NewProblemRefusal, PostSolutionError, PostSolutionRequest,
+    PostWithNewProblemError, PostWithNewProblemRequest, PostedWithNewProblem, ProposalProblem,
+    RemoveSolutionError, SayItAddressesError, SayItAddressesRequest, SolutionEdited,
+    SolutionPosted, SolutionRefusal, SolutionRemoved, StatementMade, StatementRefusal,
+    WithdrawStatementError, WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use domain::text;
@@ -513,10 +513,10 @@ pub(super) async fn posted_and_logged(
 /// Posts what `request` holds, a **Solution** and the new **Problem** it addresses, and logs what
 /// became of it, where it helps, with the lines a post of each has alone. No line holds what a
 /// post of either leaves out, the **Problem's** title, description and **Place** included.
-pub(super) async fn pair_posted_and_logged(
+pub(super) async fn posted_with_new_problem_and_logged(
     state: &AppState,
-    request: PostPairRequest<'_>,
-) -> Result<PairPosted, PostPairError> {
+    request: PostWithNewProblemRequest<'_>,
+) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let checks = PgRepositoryCheckRepository::new(&state.pool);
     let solutions = PgSolutionRepository::new(&state.pool);
@@ -529,7 +529,7 @@ pub(super) async fn pair_posted_and_logged(
     )
     .await;
     match &posted {
-        Ok(PairPosted::Stored {
+        Ok(PostedWithNewProblem::Stored {
             solution,
             fills_solution_cap,
             problem,
@@ -543,9 +543,9 @@ pub(super) async fn pair_posted_and_logged(
                 *fills_solution_cap,
             );
         }
-        Err(PostPairError::Blocked) => log_blocked_post(member_id),
-        Err(PostPairError::Solution(refusal)) => log_post_refusal(member_id, refusal),
-        Err(PostPairError::Problem {
+        Err(PostWithNewProblemError::Blocked) => log_blocked_post(member_id),
+        Err(PostWithNewProblemError::Solution(refusal)) => log_post_refusal(member_id, refusal),
+        Err(PostWithNewProblemError::Problem {
             refusal: NewProblemRefusal::CapReached(reached),
             ..
         }) => problems::log_posting_cap(member_id, *reached),

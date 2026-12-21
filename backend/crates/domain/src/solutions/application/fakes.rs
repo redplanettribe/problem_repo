@@ -10,10 +10,10 @@ use uuid::Uuid;
 
 use super::ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
-    NewRepositoryCheck, NewSolution, PairPosting, ProposalProblem, PublicCheck, PublicRepository,
-    RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, SolutionVoteRepository,
-    Withdrawal,
+    NewRepositoryCheck, NewSolution, PostingWithNewProblem, ProposalProblem, PublicCheck,
+    PublicRepository, RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent,
+    SolutionEditing, SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState,
+    SolutionVoteRepository, Withdrawal,
 };
 use crate::images::ImageKey;
 use crate::members::MemberId;
@@ -334,7 +334,7 @@ pub struct InMemorySolutions {
     /// The **Members** who left the site.
     departed: Vec<MemberId>,
     meanwhile: RefCell<Option<SolutionPosting>>,
-    meanwhile_with_a_problem: RefCell<Option<PairPosting>>,
+    meanwhile_with_a_problem: RefCell<Option<PostingWithNewProblem>>,
     meanwhile_addressing: Cell<Option<Addressing>>,
     failing: Cell<bool>,
 }
@@ -460,7 +460,7 @@ impl InMemorySolutions {
     }
 
     /// Makes the next post with a new **Problem** store nothing and answer `outcome`.
-    pub fn meanwhile_with_a_problem(self, outcome: PairPosting) -> Self {
+    pub fn meanwhile_with_a_problem(self, outcome: PostingWithNewProblem) -> Self {
         *self.meanwhile_with_a_problem.borrow_mut() = Some(outcome);
         self
     }
@@ -748,7 +748,7 @@ impl SolutionRepository for InMemorySolutions {
         problem: &Problem,
         caps: &CapsInForce,
         new_tags: &NewTagCap,
-    ) -> Result<PairPosting, RepositoryError> {
+    ) -> Result<PostingWithNewProblem, RepositoryError> {
         self.check()?;
         if let Some(outcome) = self.meanwhile_with_a_problem.borrow_mut().take() {
             return Ok(outcome);
@@ -756,12 +756,12 @@ impl SolutionRepository for InMemorySolutions {
         let posted_by = solution.posted_by;
         let earlier = self.problem_already_posted(posted_by, problem).await?;
         if let Some(existing) = self.existing(&solution.repository, earlier) {
-            return Ok(PairPosting::AlreadyASolution(existing));
+            return Ok(PostingWithNewProblem::AlreadyASolution(existing));
         }
         let counted = self.counted_posts(posted_by, caps.counted_after()).await?;
         let fills_solution_cap = match caps.judge(counted.stored()) {
             Ok(fills_site_cap) => fills_site_cap,
-            Err(reached) => return Ok(PairPosting::SolutionCapReached(reached)),
+            Err(reached) => return Ok(PostingWithNewProblem::SolutionCapReached(reached)),
         };
         let SolutionContent {
             categories, tags, ..
@@ -774,16 +774,18 @@ impl SolutionRepository for InMemorySolutions {
             Posting::Posted {
                 number,
                 fills_site_cap,
-            } => PairPosting::Posted {
+            } => PostingWithNewProblem::Posted {
                 solution: self.store(solution.clone(), number),
                 fills_solution_cap,
                 problem: number,
                 fills_problem_cap: fills_site_cap,
             },
-            Posting::AlreadyPosted(earlier) => PairPosting::ProblemAlreadyPosted(earlier.number),
-            Posting::CapReached(reached) => PairPosting::ProblemCapReached(reached),
-            Posting::TagCapReached(reached) => PairPosting::TagCapReached(reached),
-            Posting::NoMember => PairPosting::NoMember,
+            Posting::AlreadyPosted(earlier) => {
+                PostingWithNewProblem::ProblemAlreadyPosted(earlier.number)
+            }
+            Posting::CapReached(reached) => PostingWithNewProblem::ProblemCapReached(reached),
+            Posting::TagCapReached(reached) => PostingWithNewProblem::TagCapReached(reached),
+            Posting::NoMember => PostingWithNewProblem::NoMember,
         })
     }
 

@@ -7,8 +7,9 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::solutions::application::{
-    self, PairPosted, PostPairError, PostPairRequest, PostSolutionError, PostSolutionRequest,
-    SolutionPosted, StandaloneCheck, StandaloneCheckError, StandaloneCheckRequest, TypedProblem,
+    self, PostSolutionError, PostSolutionRequest, PostWithNewProblemError,
+    PostWithNewProblemRequest, PostedWithNewProblem, SolutionPosted, StandaloneCheck,
+    StandaloneCheckError, StandaloneCheckRequest, TypedProblem,
 };
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -18,7 +19,8 @@ use uuid::Uuid;
 use super::requests::{ProposalParams, RepositoryCheckForm, StandaloneSolutionForm, TypedSolution};
 use super::responses::{ProposalResponse, SolutionPostingStateResponse};
 use super::routes::{
-    log_blocked_check, log_check_refusal, pair_posted_and_logged, posted_and_logged, proposal_of,
+    log_blocked_check, log_check_refusal, posted_and_logged, posted_with_new_problem_and_logged,
+    proposal_of,
 };
 use super::standalone_outcome;
 use crate::app::AppState;
@@ -395,16 +397,20 @@ async fn post_with_new_problem(
         description: &form.problem_description,
         place: Some(&form.problem_place),
     };
-    match pair_posted_and_logged(state, PostPairRequest { solution, problem }).await {
-        Ok(PairPosted::Stored { solution, .. } | PairPosted::Repeat(solution)) => {
-            Ok(standalone_outcome::posted_with_its_problem(&solution))
-        }
-        Err(PostPairError::ConsentNotCurrent) => {
+    match posted_with_new_problem_and_logged(state, PostWithNewProblemRequest { solution, problem })
+        .await
+    {
+        Ok(
+            PostedWithNewProblem::Stored { solution, .. } | PostedWithNewProblem::Repeat(solution),
+        ) => Ok(standalone_outcome::posted_with_its_problem(&solution)),
+        Err(PostWithNewProblemError::ConsentNotCurrent) => {
             Ok(standalone_outcome::accept_privacy_notice_first())
         }
-        Err(PostPairError::Blocked) => Ok(standalone_outcome::blocked()),
-        Err(PostPairError::Solution(refusal)) => Ok(standalone_outcome::not_posted(&refusal, form)),
-        Err(PostPairError::Problem {
+        Err(PostWithNewProblemError::Blocked) => Ok(standalone_outcome::blocked()),
+        Err(PostWithNewProblemError::Solution(refusal)) => {
+            Ok(standalone_outcome::not_posted(&refusal, form))
+        }
+        Err(PostWithNewProblemError::Problem {
             repository,
             refusal,
         }) => Ok(standalone_outcome::new_problem_refused(
@@ -412,7 +418,7 @@ async fn post_with_new_problem(
             refusal,
             form,
         )),
-        Err(PostPairError::NoMember) => Ok(standalone_outcome::log_in_first()),
-        Err(PostPairError::Repository(error)) => Err(error.into()),
+        Err(PostWithNewProblemError::NoMember) => Ok(standalone_outcome::log_in_first()),
+        Err(PostWithNewProblemError::Repository(error)) => Err(error.into()),
     }
 }

@@ -438,7 +438,7 @@ crates/domain/src/
                            SolutionPosting (Posted, with the site-wide cap it fills,
                            AlreadyASolution, CapReached, TagCapReached, NoProblem or NoMember);
                            post_with_new_problem, which stores a NewSolution and the new Problem
-                           it addresses, filed alike, both or neither, and answers PairPosting,
+                           it addresses, filed alike, both or neither, and answers PostingWithNewProblem,
                            a PostingCap of each kind filled or what refused both, and
                            problem_already_posted, the Problem a Member posted with that text;
                            edit, which writes a SolutionContent, the text, the Categories and
@@ -504,8 +504,8 @@ crates/domain/src/
                            asks what post_solution.rs asks of a Repository, judged_form and
                            Problem::new, so no rule is written twice; what refuses the Solution
                            is its SolutionRefusal and what refuses the Problem alone a
-                           NewProblemRefusal, a duplicate named (PostPairError); the same form
-                           within REPEAT_WINDOW is a Repeat (PairPosted); and its unit tests
+                           NewProblemRefusal, a duplicate named (PostWithNewProblemError); the same form
+                           within REPEAT_WINDOW is a Repeat (PostedWithNewProblem); and its unit tests
       edit_solution.rs     edit_solution: a Member edits the text, the Categories and the Tags of
                            a Solution they posted, refused unless their consent is current,
                            may_write lets them, it is theirs and not Hidden, the form keeps the

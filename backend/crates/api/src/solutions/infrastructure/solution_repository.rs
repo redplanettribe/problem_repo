@@ -7,9 +7,9 @@ use domain::problems::{
     StoredPosts,
 };
 use domain::solutions::application::{
-    Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution, PairPosting,
-    PublicRepository, RemovedSolution, SolutionContent, SolutionEditing, SolutionPosting,
-    SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    Addressing, ExistingSolution, NamedSolution, NewAddressStatement, NewSolution,
+    PostingWithNewProblem, PublicRepository, RemovedSolution, SolutionContent, SolutionEditing,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
 };
 use domain::solutions::{AddressStatement, WhereToUse};
 use sqlx::{PgConnection, PgPool};
@@ -140,40 +140,40 @@ impl SolutionRepository for PgSolutionRepository<'_> {
         problem: &Problem,
         caps: &CapsInForce,
         new_tags: &NewTagCap,
-    ) -> Result<PairPosting, RepositoryError> {
+    ) -> Result<PostingWithNewProblem, RepositoryError> {
         let post = async {
             let mut transaction = self.pool.begin().await?;
             // It serialises this with every post of theirs, of either kind: each takes this row.
             let posted_by = solution.posted_by;
             if !lock_member(&mut transaction, posted_by).await? {
-                return Ok(PairPosting::NoMember);
+                return Ok(PostingWithNewProblem::NoMember);
             }
             // The same form sent at once stored both while the lock was waited for: beside that
             // Problem, the Solution found is a repeat.
             let earlier = already_posted(&mut transaction, posted_by, problem).await?;
             let already = existing(&mut transaction, &solution.repository, earlier).await?;
             if let Some(existing) = already {
-                return Ok(PairPosting::AlreadyASolution(existing));
+                return Ok(PostingWithNewProblem::AlreadyASolution(existing));
             }
             let counted = counted_posts(&mut transaction, posted_by, caps.counted_after()).await?;
             let fills_solution_cap = match caps.judge(counted.stored()) {
                 Ok(fills_site_cap) => fills_site_cap,
-                Err(reached) => return Ok(PairPosting::SolutionCapReached(reached)),
+                Err(reached) => return Ok(PostingWithNewProblem::SolutionCapReached(reached)),
             };
             let judged =
                 problems::judge_new_problem(&mut transaction, problem, posted_by, caps).await?;
             let fills_problem_cap = match judged {
                 Ok(fills_site_cap) => fills_site_cap,
                 Err(NotPostable::AlreadyPosted(earlier)) => {
-                    return Ok(PairPosting::ProblemAlreadyPosted(earlier.number));
+                    return Ok(PostingWithNewProblem::ProblemAlreadyPosted(earlier.number));
                 }
                 Err(NotPostable::CapReached(reached)) => {
-                    return Ok(PairPosting::ProblemCapReached(reached));
+                    return Ok(PostingWithNewProblem::ProblemCapReached(reached));
                 }
             };
             let number = match insert_or_find(&mut transaction, solution, None).await? {
                 Ok(number) => number,
-                Err(existing) => return Ok(PairPosting::AlreadyASolution(existing)),
+                Err(existing) => return Ok(PostingWithNewProblem::AlreadyASolution(existing)),
             };
             // Claimed once for both posts, so that a new Tag is counted and logged once.
             let claimed = claim_tags(
@@ -187,7 +187,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
             .await?;
             let tag_ids = match claimed {
                 Ok(tag_ids) => tag_ids,
-                Err(reached) => return Ok(PairPosting::TagCapReached(reached)),
+                Err(reached) => return Ok(PostingWithNewProblem::TagCapReached(reached)),
             };
             let categories = &solution.content.categories;
             filing::file(&mut transaction, solution.id, categories, &tag_ids).await?;
@@ -195,7 +195,7 @@ impl SolutionRepository for PgSolutionRepository<'_> {
                 store_problem(&mut transaction, problem, categories, &tag_ids, posted_by).await?;
             insert_posters_statement(&mut transaction, solution, problem.id()).await?;
             transaction.commit().await?;
-            Ok(PairPosting::Posted {
+            Ok(PostingWithNewProblem::Posted {
                 solution: number,
                 fills_solution_cap,
                 problem: problem_number,

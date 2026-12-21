@@ -275,7 +275,7 @@ pub enum SolutionPosting {
 
 /// What became of posting a **Solution** with a new **Problem**.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PairPosting {
+pub enum PostingWithNewProblem {
     /// Both are stored, with the statement that the one addresses the other.
     Posted {
         /// The public number the **Solution** took.
@@ -430,7 +430,7 @@ pub trait SolutionRepository {
         problem: &Problem,
         caps: &CapsInForce,
         new_tags: &NewTagCap,
-    ) -> Result<PairPosting, RepositoryError>;
+    ) -> Result<PostingWithNewProblem, RepositoryError>;
 
     /// Writes `content` over the name, the description, **Where to use it**, the **Categories** and
     /// the **Tags** of the **Solution** numbered `number`, and marks it edited at `edited_at`, moving its last change too (ADR

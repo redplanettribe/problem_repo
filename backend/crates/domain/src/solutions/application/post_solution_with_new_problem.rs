@@ -2,12 +2,12 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::ports::{
-    NamedSolution, NewSolution, PairPosting, PublicRepository, RepositoryCheckRepository,
+    NamedSolution, NewSolution, PostingWithNewProblem, PublicRepository, RepositoryCheckRepository,
     SolutionRepository,
 };
 use super::post_solution::{
-    NotNew, PostSolutionRequest, SolutionRefusal, already, check_of, is_repeat, new_repository,
-    still_usable, tell_of_a_filled_cap,
+    NothingToPost, PostSolutionRequest, SolutionRefusal, already, check_of, is_repeat,
+    new_repository, still_usable, tell_of_a_filled_cap,
 };
 use super::solution_form::judged_form;
 use crate::members::MemberId;
@@ -35,7 +35,7 @@ pub struct TypedProblem<'a> {
 
 /// A **Member** posting a **Solution** with the new **Problem** it addresses.
 #[derive(Debug, Clone, Copy)]
-pub struct PostPairRequest<'a> {
+pub struct PostWithNewProblemRequest<'a> {
     /// The **Solution**, as posting one for a **Problem** on the site takes it. A `number` in it
     /// is a second **Problem**, which is refused: a **Solution** is posted for exactly one.
     pub solution: PostSolutionRequest<'a>,
@@ -45,7 +45,7 @@ pub struct PostPairRequest<'a> {
 
 /// What became of a post that was not refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PairPosted {
+pub enum PostedWithNewProblem {
     /// Both were stored, and that the **Solution** addresses the **Problem**.
     Stored {
         /// The **Solution**, by the number it took.
@@ -85,7 +85,7 @@ pub enum NewProblemRefusal {
 
 /// Why neither was posted. Nothing was stored.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum PostPairError {
+pub enum PostWithNewProblemError {
     /// The **Member's** consent is to an older **Privacy notice**, which they must accept
     /// again first (ADR 0014).
     #[error("the Member's consent is to an older Privacy notice")]
@@ -127,7 +127,7 @@ pub enum PostPairError {
 /// that do not exist yet fit the [`NewTagCap`], counted once for both.
 ///
 /// The same **Repository** posted again with the same **Problem** within the
-/// [`REPEAT_WINDOW`](crate::problems::REPEAT_WINDOW) is answered as [`PairPosted::Repeat`], unless
+/// [`REPEAT_WINDOW`](crate::problems::REPEAT_WINDOW) is answered as [`PostedWithNewProblem::Repeat`], unless
 /// a maintainer hid either since.
 ///
 /// A post that fills a site-wide cap, of either kind, is stored, and the **Operator** is emailed
@@ -135,7 +135,7 @@ pub enum PostPairError {
 ///
 /// # Errors
 ///
-/// [`PostPairError`], naming the first check that failed, or that the Member left the site
+/// [`PostWithNewProblemError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
 pub async fn post_solution_with_new_problem<M, C, S, T, O>(
     members: &M,
@@ -143,9 +143,9 @@ pub async fn post_solution_with_new_problem<M, C, S, T, O>(
     solutions: &S,
     tag_pool: &T,
     operator: &O,
-    request: PostPairRequest<'_>,
+    request: PostWithNewProblemRequest<'_>,
     now: OffsetDateTime,
-) -> Result<PairPosted, PostPairError>
+) -> Result<PostedWithNewProblem, PostWithNewProblemError>
 where
     M: MemberRepository,
     C: RepositoryCheckRepository,
@@ -153,22 +153,22 @@ where
     T: TagRepository,
     O: OperatorEmailSender,
 {
-    let PostPairRequest { solution, problem } = request;
+    let PostWithNewProblemRequest { solution, problem } = request;
     let member = solution.member;
     if !member.consent_is_current(solution.consent_version) {
-        return Err(PostPairError::ConsentNotCurrent);
+        return Err(PostWithNewProblemError::ConsentNotCurrent);
     }
     if !may_write(members, member.id(), now).await? {
-        return Err(PostPairError::Blocked);
+        return Err(PostWithNewProblemError::Blocked);
     }
     let check = check_of(checks, &solution, now).await?;
     if solution.number.is_some() {
         return Err(match still_usable(check, now) {
-            Some(repository) => PostPairError::Problem {
+            Some(repository) => PostWithNewProblemError::Problem {
                 repository,
                 refusal: NewProblemRefusal::AnotherChosen,
             },
-            None => PostPairError::Solution(SolutionRefusal::NoUsableCheck),
+            None => PostWithNewProblemError::Solution(SolutionRefusal::NoUsableCheck),
         });
     }
     let problem = Problem::new(
@@ -182,25 +182,28 @@ where
         Ok(problem) => visible_already_posted(checks, solutions, member.id(), problem).await?,
         Err(_) => None,
     };
-    let repository =
-        match new_repository(solutions, check, already_posted, member.id(), now).await? {
-            Ok(repository) => repository,
-            Err(NotNew::Repeat(solution)) => return Ok(PairPosted::Repeat(solution)),
-            Err(NotNew::Refused(refusal)) => return Err(PostPairError::Solution(refusal)),
-        };
+    let repository = match new_repository(solutions, check, already_posted, member.id(), now)
+        .await?
+    {
+        Ok(repository) => repository,
+        Err(NothingToPost::Repeat(solution)) => return Ok(PostedWithNewProblem::Repeat(solution)),
+        Err(NothingToPost::Refused(refusal)) => {
+            return Err(PostWithNewProblemError::Solution(refusal));
+        }
+    };
     let content = match judged_form(solutions, tag_pool, solution.typed_form()).await? {
         Ok(content) => content,
         Err(error) => {
             let error = Box::new(error);
             let refusal = SolutionRefusal::Form { repository, error };
-            return Err(PostPairError::Solution(refusal));
+            return Err(PostWithNewProblemError::Solution(refusal));
         }
     };
     let problem = match problem {
         Ok(problem) => problem,
         Err(error) => {
             let refusal = error.into();
-            return Err(PostPairError::Problem {
+            return Err(PostWithNewProblemError::Problem {
                 repository,
                 refusal,
             });
@@ -241,14 +244,14 @@ async fn store<S: SolutionRepository, O: OperatorEmailSender>(
     solution: NewSolution,
     problem: Problem,
     caps: &CapsInForce,
-) -> Result<PairPosted, PostPairError> {
+) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
     let (member_id, now) = (solution.posted_by, solution.posted_at);
     let posting = solutions
         .post_with_new_problem(&solution, &problem, caps, &NewTagCap::at(now))
         .await?;
     let repository = solution.repository;
     let refusal = match posting {
-        PairPosting::Posted {
+        PostingWithNewProblem::Posted {
             solution: number,
             fills_solution_cap,
             problem: problem_number,
@@ -262,7 +265,7 @@ async fn store<S: SolutionRepository, O: OperatorEmailSender>(
                 fills_problem_cap,
             )
             .await;
-            return Ok(PairPosted::Stored {
+            return Ok(PostedWithNewProblem::Stored {
                 solution: NamedSolution {
                     number,
                     name: solution.content.text.name().to_owned(),
@@ -276,27 +279,33 @@ async fn store<S: SolutionRepository, O: OperatorEmailSender>(
             });
         }
         // The same form sent twice at once: the other was stored since it was looked for.
-        PairPosting::AlreadyASolution(existing) if is_repeat(&existing, member_id, now) => {
-            return Ok(PairPosted::Repeat(existing.solution));
+        PostingWithNewProblem::AlreadyASolution(existing)
+            if is_repeat(&existing, member_id, now) =>
+        {
+            return Ok(PostedWithNewProblem::Repeat(existing.solution));
         }
-        PairPosting::AlreadyASolution(existing) => {
-            return Err(PostPairError::Solution(already(existing, repository)));
+        PostingWithNewProblem::AlreadyASolution(existing) => {
+            return Err(PostWithNewProblemError::Solution(already(
+                existing, repository,
+            )));
         }
-        PairPosting::SolutionCapReached(reached) => {
+        PostingWithNewProblem::SolutionCapReached(reached) => {
             let refusal = SolutionRefusal::CapReached(reached);
-            return Err(PostPairError::Solution(refusal));
+            return Err(PostWithNewProblemError::Solution(refusal));
         }
-        PairPosting::TagCapReached(reached) => {
-            return Err(PostPairError::Solution(SolutionRefusal::TagCapReached {
-                repository,
-                reached,
-            }));
+        PostingWithNewProblem::TagCapReached(reached) => {
+            return Err(PostWithNewProblemError::Solution(
+                SolutionRefusal::TagCapReached {
+                    repository,
+                    reached,
+                },
+            ));
         }
-        PairPosting::NoMember => return Err(PostPairError::NoMember),
-        PairPosting::ProblemAlreadyPosted(number) => NewProblemRefusal::Duplicate(number),
-        PairPosting::ProblemCapReached(reached) => NewProblemRefusal::CapReached(reached),
+        PostingWithNewProblem::NoMember => return Err(PostWithNewProblemError::NoMember),
+        PostingWithNewProblem::ProblemAlreadyPosted(number) => NewProblemRefusal::Duplicate(number),
+        PostingWithNewProblem::ProblemCapReached(reached) => NewProblemRefusal::CapReached(reached),
     };
-    Err(PostPairError::Problem {
+    Err(PostWithNewProblemError::Problem {
         repository,
         refusal,
     })
@@ -367,8 +376,8 @@ mod tests {
     }
 
     /// Ana posting the **Repository** she checked with a new **Problem**.
-    fn request(ana: &Member) -> PostPairRequest<'_> {
-        PostPairRequest {
+    fn request(ana: &Member) -> PostWithNewProblemRequest<'_> {
+        PostWithNewProblemRequest {
             solution: PostSolutionRequest {
                 member: ana,
                 consent_version: IN_FORCE,
@@ -395,9 +404,9 @@ mod tests {
         checks: &InMemoryChecks,
         solutions: &InMemorySolutions,
         operator: &InMemoryOperator,
-        request: PostPairRequest<'_>,
+        request: PostWithNewProblemRequest<'_>,
         now: OffsetDateTime,
-    ) -> Result<PairPosted, PostPairError> {
+    ) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
         let tag_pool = InMemoryProblems::default().with_refused_tag("groseria");
         block_on(post_solution_with_new_problem(
             members, checks, solutions, &tag_pool, operator, request, now,
@@ -406,9 +415,9 @@ mod tests {
 
     fn post_at(
         solutions: &InMemorySolutions,
-        request: PostPairRequest<'_>,
+        request: PostWithNewProblemRequest<'_>,
         now: OffsetDateTime,
-    ) -> Result<PairPosted, PostPairError> {
+    ) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
         let operator = InMemoryOperator::default();
         post_telling(
             &site(),
@@ -422,20 +431,24 @@ mod tests {
 
     fn post(
         solutions: &InMemorySolutions,
-        request: PostPairRequest<'_>,
-    ) -> Result<PairPosted, PostPairError> {
+        request: PostWithNewProblemRequest<'_>,
+    ) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
         post_at(solutions, request, NOW)
     }
 
-    fn problem_refused(refusal: NewProblemRefusal) -> Result<PairPosted, PostPairError> {
-        Err(PostPairError::Problem {
+    fn problem_refused(
+        refusal: NewProblemRefusal,
+    ) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
+        Err(PostWithNewProblemError::Problem {
             repository: repository(),
             refusal,
         })
     }
 
-    fn solution_refused(refusal: SolutionRefusal) -> Result<PairPosted, PostPairError> {
-        Err(PostPairError::Solution(refusal))
+    fn solution_refused(
+        refusal: SolutionRefusal,
+    ) -> Result<PostedWithNewProblem, PostWithNewProblemError> {
+        Err(PostWithNewProblemError::Solution(refusal))
     }
 
     /// What [`request`] leaves of the **Solution**, once it took the number 1.
@@ -469,7 +482,7 @@ mod tests {
     ) -> InMemoryProblems {
         let problems = InMemoryProblems::default();
         for (seed, posted_at) in (100_u128..).zip(at) {
-            let own = format!("Another need {seed}");
+            let own = format!("Another Problem {seed}");
             let (title, description) = text.unwrap_or((&own, "It is one."));
             let id = Uuid::from_u128(seed);
             let problem = Problem::new(id, title, description, None, *posted_at).unwrap();
@@ -499,7 +512,7 @@ mod tests {
 
         assert_eq!(
             posted,
-            Ok(PairPosted::Stored {
+            Ok(PostedWithNewProblem::Stored {
                 solution: posted_as_1(),
                 fills_solution_cap: None,
                 problem: PostedProblem {
@@ -549,10 +562,15 @@ mod tests {
             &blocked_ana(),
             &lapsed,
             typed,
-            Err(PostPairError::ConsentNotCurrent),
+            Err(PostWithNewProblemError::ConsentNotCurrent),
         );
         typed.solution.consent_version = IN_FORCE;
-        refuses(&blocked_ana(), &lapsed, typed, Err(PostPairError::Blocked));
+        refuses(
+            &blocked_ana(),
+            &lapsed,
+            typed,
+            Err(PostWithNewProblemError::Blocked),
+        );
         let no_check = solution_refused(SolutionRefusal::NoUsableCheck);
         refuses(&site(), &lapsed, typed, no_check.clone());
         refuses(
@@ -627,7 +645,7 @@ mod tests {
 
             let posted = post(
                 &solutions,
-                PostPairRequest {
+                PostWithNewProblemRequest {
                     problem,
                     ..request(&ana)
                 },
@@ -684,7 +702,7 @@ mod tests {
 
             let posted = post(
                 &solutions,
-                PostPairRequest {
+                PostWithNewProblemRequest {
                     solution,
                     ..request(&ana)
                 },
@@ -793,7 +811,9 @@ mod tests {
         let refused = post(&past_it, request(&ana));
         let allowed = post(&just_fits, request(&ana));
 
-        let Err(PostPairError::Solution(SolutionRefusal::TagCapReached { reached, .. })) = refused
+        let Err(PostWithNewProblemError::Solution(SolutionRefusal::TagCapReached {
+            reached, ..
+        })) = refused
         else {
             panic!("the cap on new Tags did not refuse it: {refused:?}");
         };
@@ -823,7 +843,7 @@ mod tests {
         // The second check lapsed between the two posts.
         for checked in [NOW, last_moment - Duration::minutes(69)] {
             let repeated = again(&checked_at(checked), request(&ana), last_moment);
-            assert_eq!(repeated, Ok(PairPosted::Repeat(posted_as_1())));
+            assert_eq!(repeated, Ok(PostedWithNewProblem::Repeat(posted_as_1())));
         }
         let later = again(
             &checked_at(NOW),
@@ -845,7 +865,7 @@ mod tests {
     fn what_changes_on_the_site_while_both_are_posted_answers_as_if_it_had_been_so_before() {
         let ana = ana();
         let stored_by = |poster: &Member| {
-            PairPosting::AlreadyASolution(ExistingSolution {
+            PostingWithNewProblem::AlreadyASolution(ExistingSolution {
                 solution: posted_as_1(),
                 hidden: false,
                 statement: Some(AddressStatement {
@@ -855,8 +875,14 @@ mod tests {
             })
         };
         for (meanwhile, expected) in [
-            (PairPosting::NoMember, Err(PostPairError::NoMember)),
-            (stored_by(&ana), Ok(PairPosted::Repeat(posted_as_1()))),
+            (
+                PostingWithNewProblem::NoMember,
+                Err(PostWithNewProblemError::NoMember),
+            ),
+            (
+                stored_by(&ana),
+                Ok(PostedWithNewProblem::Repeat(posted_as_1())),
+            ),
             (
                 stored_by(&beto()),
                 solution_refused(SolutionRefusal::AlreadyAddresses(posted_as_1())),
@@ -898,7 +924,7 @@ mod tests {
         let posted = post(&operator);
         let untold = post(&failing);
 
-        let Ok(PairPosted::Stored {
+        let Ok(PostedWithNewProblem::Stored {
             fills_solution_cap: Some(cap),
             fills_problem_cap,
             ..
@@ -927,6 +953,9 @@ mod tests {
 
         let posted = post(&solutions, request(&ana));
 
-        assert_eq!(posted, Err(PostPairError::Repository(RepositoryError)));
+        assert_eq!(
+            posted,
+            Err(PostWithNewProblemError::Repository(RepositoryError))
+        );
     }
 }
