@@ -3,21 +3,18 @@
 //! buffer: the deletion stands and is logged with the Member, the number and the key, and
 //! each object left for the hourly cleanup is logged with its key.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
 use axum::http::{Method, StatusCode};
 use domain::problems::PostNumber;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, NewImage, NewProblem, Site, logged_in_member, send, with_image, with_problem,
+    NewImage, NewProblem, Site, capture_logs, logged_in_member, send, with_image, with_problem,
 };
 
 /// The key of the **Image** the test deletes.
@@ -38,11 +35,7 @@ async fn a_deletion_is_logged_and_so_is_each_object_a_failing_store_left(pool: P
     )
     .await;
     site.images.fail();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "info", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("info");
 
     let response = send(
         &site,
@@ -77,11 +70,7 @@ async fn a_deletion_is_logged_and_so_is_each_object_a_failing_store_left(pool: P
     for line in &failed {
         assert_eq!(line["operation"], "delete", "{logs}");
     }
-    let deleted = buffer
-        .lines()
-        .into_iter()
-        .find(|line| line["message"] == "a Member deleted an Image")
-        .unwrap_or_else(|| panic!("the deletion is logged: {logs}"));
+    let deleted = buffer.first_line_saying("a Member deleted an Image");
     assert_eq!(deleted["member_id"], ana.member.id().to_string().as_str());
     assert_eq!(deleted["number"], 1);
     assert_eq!(deleted["key"], KEY);

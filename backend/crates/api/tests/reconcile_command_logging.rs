@@ -2,21 +2,20 @@
 //! calls and the same subscriber it installs, writing to a buffer: how many rows it dropped,
 //! and nothing of which they were nor whose.
 //!
-//! A binary of its own with one test, as `picture_command_logging.rs` is: the subscriber is
-//! the test thread's default, and tracing caches per call site whether anything listens, so
-//! tests running beside it on other threads without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, StoreAdapter, reconcile_images, subscriber};
+use api::{StoreAdapter, reconcile_images};
 use domain::problems::PostNumber;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, NewImage, NewProblem, NewSolution, Site, logged_in_member, with_avatar_the_store_lacks,
-    with_image_the_store_lacks, with_object, with_problem, with_solution,
+    NewImage, NewProblem, NewSolution, Site, capture_logs, logged_in_member,
+    with_avatar_the_store_lacks, with_image_the_store_lacks, with_object, with_problem,
+    with_solution,
 };
 
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -45,13 +44,9 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
     let site = Site::new(&pool);
     with_object(&site, "avatars/00000000000000000000000000000000.jpg").await;
     let store = StoreAdapter::Memory(site.images.clone());
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing the command logs at any level names
     // what it dropped.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let reconciled = reconcile_images(&pool, &store).await;
     drop(guard);
@@ -72,11 +67,7 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
     ] {
         assert!(!logs.contains(text), "{text:?} in {logs}");
     }
-    let lines = buffer.lines();
-    let line = lines
-        .iter()
-        .find(|line| line["message"] == "the rows whose picture is missing are dropped")
-        .unwrap_or_else(|| panic!("the line is logged: {logs}"));
+    let line = buffer.first_line_saying("the rows whose picture is missing are dropped");
     assert_eq!(line["level"], "info");
     assert_eq!(line["images_dropped"], 3);
     assert_eq!(line["images_of_problems"], 1);

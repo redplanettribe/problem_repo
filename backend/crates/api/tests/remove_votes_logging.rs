@@ -1,24 +1,21 @@
 //! What removing a **Blocked** **Member's** **Votes** leaves in the logs, through the function
 //! the `backend` binary calls and the same subscriber it installs, writing to a buffer.
 //!
-//! A binary of its own with one test, as `vote_logging.rs` is: the subscriber is the test
-//! thread's default, and tracing caches per call site whether anything listens, so tests
-//! running beside it on other threads without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, remove_votes_by_username, subscriber};
+use api::remove_votes_by_username;
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, block, logged_in_member, with_problems, with_vote};
+use common::{Buffer, NewProblem, block, capture_logs, logged_in_member, with_problems, with_vote};
 
 /// The one line `buffer` holds whose message is `message`.
 fn line_saying(buffer: &Buffer, message: &str) -> Map<String, Value> {
-    let mut lines = buffer.lines().into_iter();
-    let mut saying = lines.by_ref().filter(|line| line["message"] == message);
+    let mut saying = buffer.lines_saying(message).into_iter();
     let line = saying
         .next()
         .unwrap_or_else(|| panic!("no line says {message:?}"));
@@ -36,11 +33,7 @@ async fn removing_votes_logs_the_members_id_and_how_many_and_never_the_username(
         with_vote(&pool, &jose, number).await;
     }
     block(&pool, &jose, "spam").await;
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     let first = remove_votes_by_username(&pool, &common::block_list_key(), "jose").await;
     let again = remove_votes_by_username(&pool, &common::block_list_key(), "jose").await;

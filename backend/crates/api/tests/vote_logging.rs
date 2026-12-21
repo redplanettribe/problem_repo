@@ -1,20 +1,17 @@
 //! What casting and withdrawing a **Vote** leave in the logs, through the router and the same
 //! subscriber the `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, NewProblem, block, logged_in_member, vote_as, with_problem, withdraw_vote_as,
+    NewProblem, block, capture_logs, logged_in_member, vote_as, with_problem, withdraw_vote_as,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -27,12 +24,8 @@ async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_
     with_problem(&pool, &ana, problem).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing a Vote logs at any level names him.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     for _ in 0..2 {
         assert_eq!(

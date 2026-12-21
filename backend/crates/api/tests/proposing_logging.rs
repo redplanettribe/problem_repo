@@ -2,22 +2,19 @@
 //! logs, through the router and the same subscriber the `backend` binary installs, writing to a
 //! buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    Buffer, LoggedIn, NewProblem, block, check_repository_as, logged_in_member, read, with_checks,
-    with_problem_by_nobody,
+    LoggedIn, NewProblem, block, capture_logs, check_repository_as, logged_in_member, read,
+    with_checks, with_problem_by_nobody,
 };
 
 /// `member` gives the sample **Repository** at `path` on GitHub on the page of the **Problem**
@@ -40,13 +37,9 @@ async fn no_line_holds_a_repositorys_path_and_a_cap_or_a_block_that_refuses_name
     with_problem_by_nobody(&pool, problem).await;
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, with sqlx's lines, which name statements and never
     // what is bound to them.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
 
     for path in [
         "minka-ec%2Fmapa-basura",

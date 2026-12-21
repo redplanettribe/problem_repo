@@ -2,20 +2,18 @@
 //! **Problem**, undoing that and removing it leave in the logs, through the router and the same
 //! subscriber the `backend` binary installs, writing to a buffer.
 //!
-//! A binary of its own with one test: the subscriber is the test thread's default, and tracing
-//! caches per call site whether anything listens, so tests running beside it on other threads
-//! without one could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
 use common::{
-    Buffer, LoggedIn, NewProblem, block, logged_in_member, press, read, with_problem_by_nobody,
+    LoggedIn, NewProblem, block, capture_logs, logged_in_member, press, read,
+    with_problem_by_nobody,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -40,13 +38,9 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     }
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid().to_string();
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
     // At `debug`, below production's `info`, with sqlx's lines, which name statements and never
     // what is bound to them.
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("debug");
     let filled =
         format!("{REPOSITORY}&name=Mapita&description=Camiones&where_to_use=uso.example.org");
 
@@ -155,11 +149,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         assert_eq!(lines.len(), 1, "{message}: {logged}");
         assert!(!lines[0].contains(&jose_id), "{}", lines[0]);
     }
-    let removal = buffer
-        .lines()
-        .into_iter()
-        .find(|line| line["message"] == "a Member removed a Solution")
-        .unwrap();
+    let removal = buffer.first_line_saying("a Member removed a Solution");
     assert_eq!(removal["number"], 1);
     assert_eq!(removal["statements"], 1);
     assert_eq!(removal["reports"], 0);

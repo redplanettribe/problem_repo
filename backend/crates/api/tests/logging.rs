@@ -7,13 +7,13 @@ mod common;
 
 use std::net::SocketAddr;
 
-use api::{LogFormat, subscriber};
+use api::LogFormat;
 use axum::body::Body;
 use axum::http::header::HeaderName;
 use axum::http::{Request, StatusCode};
 use serde_json::{Map, Value};
 
-use common::{Buffer, NODE_PEER, Site, TestResponse};
+use common::{Buffer, NODE_PEER, Site, TestResponse, capture_logs_as};
 
 /// Sends `request` through the router, as if from Node on loopback, while `format` logs at
 /// `directives` into a buffer.
@@ -32,10 +32,7 @@ async fn send_from(
     directives: &str,
     request: Request<Body>,
 ) -> (TestResponse, Buffer) {
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
-    let _guard =
-        tracing::subscriber::set_default(subscriber(format, directives, move || writer.clone()));
+    let (_guard, buffer) = capture_logs_as(format, directives);
     // A closed port: the OpenAPI document never touches the database, and a read of it fails.
     let response = Site::without_a_database().send_from(peer, request).await;
     (response, buffer)

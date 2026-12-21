@@ -2,20 +2,17 @@
 //! the same subscriber the `backend` binary installs, writing to a buffer: how many objects it
 //! deleted, and nothing of whose they were; and a store that fails, at error.
 //!
-//! A binary of its own: the subscriber is the test thread's default, and tracing caches per
-//! call site whether anything listens, so tests running beside it on other threads without one
-//! could hide its lines.
+//! A binary of its own with one test, for the reason `common/logging.rs` gives.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod common;
 
-use api::{LogFormat, StoreAdapter, subscriber};
-use serde_json::{Map, Value};
+use api::StoreAdapter;
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{Buffer, NewProblem, Site, logged_in_member, with_object, with_problem};
+use common::{Buffer, NewProblem, Site, capture_logs, logged_in_member, with_object, with_problem};
 
 /// The title of the **Problem** whose **Image's** object is left with no row.
 const TITLE: &str = "Falta alumbrado en el parque";
@@ -29,11 +26,7 @@ const DELETED: &str = "the cleanup deleted the pictures no row points at";
 /// Runs the hourly cleanup on `site`, and answers whether it finished and the
 /// lines it logged.
 async fn clean_up_logged(site: &Site) -> (bool, Buffer) {
-    let buffer = Buffer::default();
-    let writer = buffer.clone();
-    let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "info", move || {
-        writer.clone()
-    }));
+    let (guard, buffer) = capture_logs("info");
     let outcome = api::clean_up(
         &site.pool,
         &StoreAdapter::Memory(site.images.clone()),
@@ -42,15 +35,6 @@ async fn clean_up_logged(site: &Site) -> (bool, Buffer) {
     .await;
     drop(guard);
     (outcome.is_ok(), buffer)
-}
-
-/// The lines of `buffer` whose message is `message`.
-fn lines_saying(buffer: &Buffer, message: &str) -> Vec<Map<String, Value>> {
-    buffer
-        .lines()
-        .into_iter()
-        .filter(|line| line["message"] == message)
-        .collect()
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -76,7 +60,7 @@ async fn the_cleanup_logs_how_many_objects_it_deleted_and_a_failing_store_at_err
     let (finished, buffer) = clean_up_logged(&site).await;
 
     assert!(finished);
-    let deleted = lines_saying(&buffer, DELETED);
+    let deleted = buffer.lines_saying(DELETED);
     assert_eq!(deleted.len(), 1, "{}", buffer.text());
     assert_eq!(deleted[0]["level"], "info");
     assert_eq!(deleted[0]["deleted"], 3);
@@ -90,10 +74,7 @@ async fn the_cleanup_logs_how_many_objects_it_deleted_and_a_failing_store_at_err
     let (finished, buffer) = clean_up_logged(&site).await;
 
     assert!(!finished);
-    let failed = lines_saying(
-        &buffer,
-        "the cleanup could not delete the pictures no row points at",
-    );
+    let failed = buffer.lines_saying("the cleanup could not delete the pictures no row points at");
     assert_eq!(failed.len(), 1, "{}", buffer.text());
     assert_eq!(failed[0]["level"], "error");
     assert_eq!(failed[0]["deleted"], 0);
