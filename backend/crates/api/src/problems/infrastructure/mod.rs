@@ -1,6 +1,6 @@
 //! The Postgres adapter: the read queries and the read models they fill, where the Operator's
-//! commands write, the records of **Removed** posts, and where a **Member's** **Vote** is cast and
-//! withdrawn.
+//! commands write, the records of **Removed** posts, the pool of **Tags**, and where a
+//! **Member's** **Vote** is cast and withdrawn.
 //!
 //! Nothing here imports from `http`, the feature's or the shared one, and nothing here derives
 //! `serde` or `utoipa` traits: how a Problem looks on the wire is `http`'s business.

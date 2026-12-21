@@ -35,15 +35,15 @@ pub enum MergeTagError {
 /// [`MergeTagError::TargetRefused`] when `into` is refused, or [`RepositoryError`] when storage
 /// failed; nothing changed.
 pub async fn merge_tag<T: TagRepository>(
-    tags: &T,
+    tag_pool: &T,
     from: &Tag,
     into: &Tag,
 ) -> Result<u64, MergeTagError> {
-    let rulings = tags.rulings(std::slice::from_ref(into)).await?;
+    let rulings = tag_pool.rulings(std::slice::from_ref(into)).await?;
     if rulings.refuses(into) {
         return Err(MergeTagError::TargetRefused);
     }
-    Ok(tags.merge(from, into).await?)
+    Ok(tag_pool.merge(from, into).await?)
 }
 
 #[cfg(test)]

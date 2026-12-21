@@ -513,7 +513,7 @@ The slug is lowercase words of `a` to `z` joined by single hyphens, which the ta
 The API reads the list from the table, in `position` order, so nothing else changes.
 
 To rename one, update its name, and in the same migration rewrite the searched words of every **Problem** filed under it, which hold the **Category's** name and which nothing else rewrites ([ADR 0023](adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-The expression is the one the repository's `classify` writes, in `backend/crates/api/src/problems/infrastructure/problem_repository.rs`: the names of the **Problem's** **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
+The expression is the one the repository's `classify` writes, in `backend/crates/api/src/problems/infrastructure/storage.rs`: the names of the **Problem's** **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
 
 ```sql
 UPDATE categories SET name = 'Movilidad, tránsito y transporte' WHERE slug = 'movilidad';

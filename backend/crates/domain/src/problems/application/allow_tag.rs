@@ -9,8 +9,8 @@ use crate::problems::Tag;
 /// # Errors
 ///
 /// [`RepositoryError`] when storage failed; nothing changed.
-pub async fn allow_tag<T: TagRepository>(tags: &T, tag: &Tag) -> Result<bool, RepositoryError> {
-    tags.allow(tag).await
+pub async fn allow_tag<T: TagRepository>(tag_pool: &T, tag: &Tag) -> Result<bool, RepositoryError> {
+    tag_pool.allow(tag).await
 }
 
 #[cfg(test)]

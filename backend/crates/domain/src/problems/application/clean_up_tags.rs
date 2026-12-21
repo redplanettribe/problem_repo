@@ -21,13 +21,13 @@ use crate::problems::TAG_CREATIONS_KEPT_FOR;
 /// [`RepositoryError`] when storage failed, after doing what it allowed; the next run does the
 /// rest.
 pub async fn clean_up_tags<T: TagRepository>(
-    tags: &T,
+    tag_pool: &T,
     now: OffsetDateTime,
 ) -> Result<u64, RepositoryError> {
-    let forgotten = tags
+    let forgotten = tag_pool
         .forget_creations_before(now - TAG_CREATIONS_KEPT_FOR)
         .await;
-    let deleted = tags.delete_unused().await?;
+    let deleted = tag_pool.delete_unused().await?;
     forgotten.map(|()| deleted)
 }
 
