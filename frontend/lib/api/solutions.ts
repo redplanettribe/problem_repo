@@ -1,6 +1,11 @@
 import type { components, paths } from "../api-types";
 import { api } from "./client";
-import { problemPath, publicPagePath } from "./problems";
+import {
+  type Category,
+  type ListNarrowing,
+  problemPath,
+  publicPagePath,
+} from "./problems";
 
 /** A Solution as every list shows it: its excerpt, not its whole description. */
 export type SolutionSummary = components["schemas"]["SolutionSummary"];
@@ -10,7 +15,7 @@ export type FirstProblem = components["schemas"]["FirstProblem"];
  * they are similar ones rather than matches. */
 export type SolutionSearchResults =
   components["schemas"]["SolutionSearchResults"];
-/** One page of the list of every Solution, and the Category that narrowed it, if any. */
+/** One page of the list of every Solution, and the Category and the Tag that narrowed it, if any. */
 export type SolutionListPage = components["schemas"]["SolutionList"];
 /** The second list of a Member's Public page: their Username, their Avatar, one page of the
  * Solutions they posted and how many Problems they did. */
@@ -413,20 +418,39 @@ export async function readSolutionSitemap(): Promise<SolutionSitemap> {
 }
 
 /**
+ * The Categories that hold a Solution anyone can see, in the list's order, which the row above
+ * the list of Solutions links to.
+ *
+ * Any failure throws, so the error page renders rather than a row that would claim no Category
+ * holds one.
+ */
+export async function listSolutionCategories(): Promise<Category[]> {
+  const { data, response } = await api.GET("/api/v1/solutions/categories", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Listing the Categories of Solutions answered ${response.status}`,
+    );
+  }
+  return data;
+}
+
+/**
  * Page `page` of the list of every Solution anyone can see, newest first, 20 to a page, narrowed
- * to those filed under the Category whose slug is `category`, if one is given. The
- * session, in the cookies the client forwards, fills `votedByMe` alone. Null when the API answers 404, for a Category it does
- * not hold.
+ * to those filed under the Category and carrying the Tag `narrowing` names; the answer names both
+ * as the API reads them. The session, in the cookies the client forwards, fills `votedByMe` alone.
+ * Null when the API answers 404: a Category it does not hold, or a Tag no visible Solution carries.
  *
  * Any other failure throws, so the error page renders rather than a page claiming there is no
  * Solution.
  */
 export async function listSolutions(
   page: number,
-  category?: string,
+  narrowing: ListNarrowing = {},
 ): Promise<SolutionListPage | null> {
   const { data, response } = await api.GET("/api/v1/solutions", {
-    params: { query: { page, category } },
+    params: { query: { page, ...narrowing } },
     cache: "no-store",
   });
   if (response.status === 404) return null;

@@ -64,6 +64,7 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(read))
         .routes(routes!(search))
         .routes(routes!(sitemap))
+        .routes(routes!(categories))
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
         .routes(routes!(say_it_addresses_another))
@@ -1486,8 +1487,39 @@ async fn sitemap(State(state): State<AppState>) -> Result<Json<SolutionSitemapRe
             .into_iter()
             .map(SolutionSitemapEntryResponse::from)
             .collect(),
-        categories,
+        categories: categories
+            .into_iter()
+            .map(|category| category.slug)
+            .collect(),
     }))
+}
+
+/// The Categories at least one Solution anyone can see is filed under, in the list of
+/// Categories' order, which the row above the list of Solutions links to: every other one narrows
+/// that list to nothing. A Hidden Solution counts for none, for the Member who posted it too.
+// The router matches this static path before `/{number}`, as it does `/sitemap`.
+#[utoipa::path(
+    get,
+    path = "/categories",
+    tag = "solutions",
+    operation_id = "listSolutionCategories",
+    responses(
+        (status = OK, description = "The Categories that hold a Solution, in the list's order", body = [CategoryResponse]),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn categories(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<CategoryResponse>>, AppError> {
+    let categories = infrastructure::categories_holding_a_solution(&state.pool).await?;
+    Ok(Json(
+        categories.into_iter().map(CategoryResponse::from).collect(),
+    ))
 }
 
 /// The logged-in Member who posted a Solution edits its name, its description, where to use it,

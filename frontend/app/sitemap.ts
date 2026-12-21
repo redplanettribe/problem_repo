@@ -28,9 +28,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       url: new URL(narrowedListPath({ category }), siteUrl()).href,
       changeFrequency: "daily" as const,
     })),
-    // Each Category's list of Solutions that holds one, likewise.
+    // Each Category's list of Solutions that holds one, by the same rule.
     ...solutionSitemap.categories.map((category) => ({
-      url: new URL(solutionListPath(category), siteUrl()).href,
+      url: new URL(solutionListPath({ category }), siteUrl()).href,
       changeFrequency: "daily" as const,
     })),
     ...problems.map((problem) => ({

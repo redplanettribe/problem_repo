@@ -1338,14 +1338,15 @@ for page in "/problemas?categoria=nada" "/problemas?etiqueta=mercados+populares"
 done
 pass
 
-# The row of Categories on a list of Solutions fetched last links "Todas" to /soluciones, then the
-# twelve Categories in the list's order, each to its list within /soluciones, and marks the one
-# whose slug is $1 ("" for "Todas") as current.
+# The row of Categories on a list of Solutions fetched last links "Todas" to $3 (/soluciones without
+# it), then the Categories that hold a Solution anyone sees in the list's order, each to its list
+# within /soluciones with $2 after its `categoria` (`&etiqueta=mapas`, say), and marks the one whose
+# slug is $1 ("" for "Todas") as current. In the seed "Otro", the last, is the one that holds none.
 expect_solution_category_row() {
     local slug expected
-    expected="$(current_if "" "$1")/soluciones"
-    for slug in ${CATEGORIES}; do
-        expected+=$'\n'"$(current_if "${slug}" "$1")/soluciones?categoria=${slug}"
+    expected="$(current_if "" "$1")${3:-/soluciones}"
+    for slug in ${CATEGORIES% otro}; do
+        expected+=$'\n'"$(current_if "${slug}" "$1")/soluciones?categoria=${slug}${2:-}"
     done
     [[ "$(category_row | cut -d ' ' -f 1)" == "${expected}" ]] ||
         fail "the row of Categories on ${E2E_PAGE} is \"$(category_row)\", expected the addresses \"${expected}\""
@@ -1371,7 +1372,7 @@ for page in / "/?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/proble
     expect_site_name
     expect_posting_links
 done
-for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?pagina=2"; do
+for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?etiqueta=buses" "/soluciones?pagina=2"; do
     open_page "${page}"
     expect_logged_out_header /soluciones
     expect_site_name
@@ -1427,7 +1428,15 @@ request GET /sitemap.xml
 expect_page "<loc>${site_origin}/soluciones</loc>" "address of the list of Solutions"
 pass
 
-# "Movilidad y transporte" holds six of the seed's Solutions, 2 among them.
+# The list of Solutions fetched last holds exactly those whose numbers $1 lists, lowest first.
+expect_solutions_listed() {
+    local listed
+    listed="$(solution_cards | sort -n | paste -sd ' ' -)"
+    [[ "${listed}" == "$1" ]] || fail "${E2E_PAGE} lists the Solutions \"${listed}\", not \"$1\""
+}
+
+# "Movilidad y transporte" holds six of the seed's Solutions anyone sees, 2 among them, and the
+# Hidden 6.
 check "following a Category from the row of /soluciones shows its Solutions under its name, the row's links kept within /soluciones"
 open_page /soluciones
 movilidad="$(category_row | sed -n 's#^\(/soluciones?categoria=movilidad\) .*#\1#p')"
@@ -1440,8 +1449,7 @@ expect_solution_category_row movilidad
 look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
 # look_within_solution_card narrowed the page to one card, so the list is read again whole.
 open_page "${movilidad}"
-[[ "$(solution_cards | wc -l)" -lt 20 ]] || fail "${E2E_PAGE} shows 20 Solutions or more, not those of one Category"
-! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, which is under another Category"
+expect_solutions_listed "2 3 4 11 14 22"
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links for one page"
 pass
 
@@ -1466,10 +1474,62 @@ request GET /sitemap.xml
 expect_page "<loc>${site_origin}/soluciones?categoria=economia</loc>" "address of the list of Solutions of Economía y empleo"
 pass
 
+# The address the link that reads $1 leads to, in what is left of the page fetched last.
+href_of() {
+    sed -n "s#.*<a href=\"\([^\"]*\)\">$1</a>.*#\1#p" <<<"${E2E_BODY}"
+}
+
+# The seed's 2, 4 and 14 carry "mapas"; 2 is under "Movilidad y transporte" alone.
+check "following a Category or a Tag on a Solution's card lands on the list of Solutions narrowed by it"
+open_page /soluciones
+look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
+category_link="$(href_of "Movilidad y transporte")" tag_link="$(href_of "mapas")"
+open_page "${category_link}"
+[[ "${E2E_PAGE}" == "/soluciones?categoria=movilidad" ]] || fail "the card's Category opened ${E2E_PAGE}"
+expect_solutions_listed "2 3 4 11 14 22"
+open_page "${tag_link}"
+[[ "${E2E_PAGE}" == "/soluciones?etiqueta=mapas" ]] || fail "the card's Tag opened ${E2E_PAGE}"
+expect_solutions_listed "2 4 14"
+pass
+
+check "a Tag narrows the list of Solutions in any spelling, says so with \"Quitar\", and is noindex and out of the sitemap"
+open_page "/soluciones?etiqueta=mapas"
+expect_page '<title>Etiqueta «mapas» · Soluciones | Problem Repository</title>' 'title "Etiqueta «mapas» · Soluciones"'
+expect_page '<h1>Soluciones</h1><p>Lo que la comunidad propone para sus Problemas.</p><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones">Quitar</a></p>' 'line "Con la etiqueta «mapas»." with "Quitar" leading to /soluciones'
+expect_page "${NOINDEX}" 'noindex, follow'
+expect_solution_category_row "" "&etiqueta=mapas" "/soluciones?etiqueta=mapas"
+open_page "/soluciones?etiqueta=SIN+conexion&pagina=1"
+expect_page '<p class="list-narrowed-by">Con la etiqueta «sin conexión». <a href="/soluciones">Quitar</a></p>' 'the Tag in its display form'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/soluciones?etiqueta=sin+conexi%C3%B3n" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_solutions_listed "1 8"
+request GET /sitemap.xml
+[[ "${E2E_STATUS}" == 200 ]] || fail "/sitemap.xml answered ${E2E_STATUS}"
+[[ "${E2E_BODY}" != *etiqueta* ]] || fail "/sitemap.xml lists a Tag's list"
+pass
+
+# Of the four sample Solutions under "Salud", 4 and 14 carry "mapas"; 2 carries it under another.
+check "a Category and a Tag combine on the list of Solutions, and \"Quitar\" keeps the Category"
+open_page "/soluciones?categoria=salud&etiqueta=Mapas"
+expect_page '<title>Salud · Soluciones | Problem Repository</title>' 'title "Salud · Soluciones"'
+expect_page '<h1>Salud</h1><p class="list-narrowed-by">Con la etiqueta «mapas». <a href="/soluciones?categoria=salud">Quitar</a></p>' 'heading "Salud" and the line of the Tag with "Quitar" keeping the Category'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/soluciones?categoria=salud&amp;etiqueta=mapas" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_solution_category_row salud "&etiqueta=mapas" "/soluciones?etiqueta=mapas"
+expect_solutions_listed "4 14"
+pass
+
 # No sample Solution is filed under "Otro", though a Problem is, the 12.
-check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
+check "a Category with no Solution, or none with the Tag, shows the empty sentence, noindex and out of the sitemap"
+open_page "/soluciones?categoria=basura&etiqueta=mapas"
+expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2></section>' 'sentence "Todavía no hay Soluciones en esta categoría."'
+expect_page "${NOINDEX}" 'noindex, follow'
+expect_solution_category_row basura "&etiqueta=mapas" "/soluciones?etiqueta=mapas"
 open_page "/soluciones?categoria=otro"
-expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Publica una, o proponla desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Publica una, o proponla desde la página de un Problema." with a link to the Problems'
+expect_page '<h1>Otro</h1>' 'heading "Otro"'
+expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2></section>' 'sentence "Todavía no hay Soluciones en esta categoría."'
 expect_page "${NOINDEX}" 'noindex, follow'
 [[ "$(canonical)" == "${site_origin}/soluciones?categoria=otro" ]] ||
     fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
@@ -1479,10 +1539,15 @@ request GET /sitemap.xml
     fail "/sitemap.xml lists an empty list of Solutions"
 pass
 
-check "an unknown Category, a categoria twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
+# The seed: "fotos" only on the Hidden 6, "huecos" merged away, "groseria" refused, and "seguridad vial" on
+# Problems alone.
+check "an unknown Category, a Tag no visible Solution carries, a parameter twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
 for page in "/soluciones?categoria=nada" "/soluciones?categoria=" "/soluciones?categoria=movilidad&categoria=salud" \
     "/soluciones?pagina=0" "/soluciones?pagina=abc" "/soluciones?pagina=3" "/soluciones?categoria=movilidad&pagina=2" \
-    "/soluciones?categoria=otro&pagina=2"; do
+    "/soluciones?categoria=otro&pagina=2" "/soluciones?etiqueta=fotos" "/soluciones?etiqueta=huecos" \
+    "/soluciones?etiqueta=groseria" "/soluciones?etiqueta=seguridad+vial" "/soluciones?etiqueta=nunca-${run}" \
+    "/soluciones?categoria=movilidad&etiqueta=nunca-${run}" "/soluciones?etiqueta=" \
+    "/soluciones?etiqueta=mapas&etiqueta=buses" "/soluciones?etiqueta=mapas&pagina=2"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
     [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||

@@ -89,6 +89,7 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/problems/{number}/vote/withdraw",
             "/api/v1/session/logout",
             "/api/v1/solutions",
+            "/api/v1/solutions/categories",
             "/api/v1/solutions/check",
             "/api/v1/solutions/posting",
             "/api/v1/solutions/proposal",
@@ -1560,6 +1561,19 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
         "#/components/schemas/Category"
     );
     assert_eq!(filing["tags"]["items"]["type"], "string");
+}
+
+#[test]
+fn the_categories_holding_a_solution_are_read_by_anyone_as_every_category_is() {
+    let document = document();
+    let read = &document["paths"]["/api/v1/solutions/categories"]["get"];
+
+    assert_eq!(read["operationId"], "listSolutionCategories");
+    assert!(read["security"].is_null(), "{read}");
+    assert_eq!(
+        read["responses"]["200"]["content"]["application/json"]["schema"],
+        json!({ "type": "array", "items": { "$ref": "#/components/schemas/Category" } })
+    );
 }
 
 #[test]

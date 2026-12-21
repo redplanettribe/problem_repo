@@ -351,12 +351,15 @@ pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sql
     .await
 }
 
-/// The slugs of the **Categories** at least one Solution anyone sees is filed under, in the list
-/// of Categories' order: those whose narrowed [`list`] is not empty.
-pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+/// The **Categories** at least one Solution anyone sees is filed under, in the list of
+/// Categories' order: those whose narrowed [`list`] is not empty.
+pub async fn categories_holding_a_solution(
+    pool: &PgPool,
+) -> Result<Vec<CategoryReadModel>, sqlx::Error> {
     // As in `visible_tag`, visible_solutions! closes the subquery the first literal opens.
-    visible_solutions!(query_scalar!(
-        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM solution_categories
+    visible_solutions!(query_as!(
+        CategoryReadModel,
+        "SELECT slug, name FROM categories WHERE EXISTS (SELECT 1 FROM solution_categories
             WHERE category_slug = slug AND solution_id IN (SELECT id",
         ")) ORDER BY position",
     ))

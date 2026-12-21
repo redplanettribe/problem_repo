@@ -20,8 +20,8 @@ export function listOrderOf(orden: string | string[] | undefined): ListOrder {
   return orden === "votos" ? "votes" : "newest";
 }
 
-/** Whether a Category or a Tag narrows `view`, so its address is at /problemas. */
-export function isNarrowed(view: ListView): boolean {
+/** Whether a Category or a Tag narrows a list, of Problems or of Solutions. */
+export function isNarrowed(view: ListNarrowing): boolean {
   return view.category !== undefined || view.tag !== undefined;
 }
 

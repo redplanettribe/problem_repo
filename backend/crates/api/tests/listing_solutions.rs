@@ -1,6 +1,7 @@
 //! The list of every **Solution** through `GET /api/v1/solutions`, whole and narrowed by the
-//! Solutions' own **Categories** and **Tags**, and the Categories the sitemap lists for it (spec
-//! #402, "Lists, cards and search"; ADR 0027), on a freshly migrated Postgres per test.
+//! Solutions' own **Categories** and **Tags**, and the Categories that hold one, which the row
+//! above the list and the sitemap name (spec #402, "Lists, cards and search"; ADR 0027), on a
+//! freshly migrated Postgres per test.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -88,6 +89,13 @@ async fn categories_in_the_sitemap(pool: &PgPool) -> Value {
     let response = read(pool, "/api/v1/solutions/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["categories"].clone()
+}
+
+/// The **Categories** that hold a Solution, read by whoever `cookie` logs in, or by nobody.
+async fn categories_holding_one(pool: &PgPool, cookie: Option<&str>) -> Value {
+    let response = read(pool, "/api/v1/solutions/categories", cookie).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    response.body
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -562,4 +570,38 @@ async fn a_category_whose_only_solutions_are_hidden_is_not_in_the_sitemap(pool: 
         categories_in_the_sitemap(&pool).await,
         json!(["movilidad", "salud"])
     );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_categories_holding_a_solution_are_read_with_their_names_in_the_lists_order(
+    pool: PgPool,
+) {
+    assert_eq!(categories_holding_one(&pool, None).await, json!([]));
+
+    store_a_catalogue(&pool).await;
+
+    // `educacion` holds only the Problems they address.
+    assert_eq!(
+        categories_holding_one(&pool, None).await,
+        json!([
+            { "slug": "movilidad", "name": "Movilidad y transporte" },
+            { "slug": "salud", "name": "Salud" },
+        ])
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_category_whose_only_solution_is_hidden_is_not_among_those_holding_one_for_its_poster_too(
+    pool: PgPool,
+) {
+    let vecina = logged_in_member(&pool, "Vecina").await;
+    store_problem(&pool, "Buses llenos", &["educacion"]).await;
+    let buses = solution_of_day("Buses en vivo", 1, &["movilidad"]);
+    with_solution(&pool, &vecina, buses, 1).await;
+
+    hide_solution(&pool, 1, "spam", None).await;
+
+    for cookie in [None, Some(vecina.cookie.as_str())] {
+        assert_eq!(categories_holding_one(&pool, cookie).await, json!([]));
+    }
 }

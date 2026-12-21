@@ -21,7 +21,6 @@
       "categoryTitle": "{name} · Problemas",
       "categoryDescription": "Los Problemas de la comunidad de Quito en la categoría «{name}».",
       "tagTitle": "Etiqueta «{tag}» · Problemas",
-      "byTag": "Con la etiqueta «{tag}». <remove>Quitar</remove>",
       "empty": "Todavía no hay Problemas en esta categoría."
     },
     "notices": {
@@ -37,14 +36,20 @@
     "description": "Las Soluciones de código abierto que la comunidad de Quito propone para sus Problemas.",
     "heading": "Soluciones",
     "intro": "Lo que la comunidad propone para sus Problemas.",
-    "categoryTitle": "{name} · Soluciones",
-    "categoryDescription": "Las Soluciones de código abierto para los Problemas de la comunidad de Quito en la categoría «{name}».",
     "empty": {
-      "site": "Todavía no hay Soluciones en el sitio.",
-      "category": "Todavía no hay Soluciones en esta categoría.",
+      "title": "Todavía no hay Soluciones en el sitio.",
       "body": "Publica una, o proponla desde la página de un Problema.",
       "toProblems": "Ver los Problemas"
+    },
+    "narrowed": {
+      "categoryTitle": "{name} · Soluciones",
+      "categoryDescription": "Las Soluciones de código abierto para los Problemas de la comunidad de Quito en la categoría «{name}».",
+      "tagTitle": "Etiqueta «{tag}» · Soluciones",
+      "empty": "Todavía no hay Soluciones en esta categoría."
     }
+  },
+  "ListFrame": {
+    "byTag": "Con la etiqueta «{tag}». <remove>Quitar</remove>"
   },
   "Problem": {
     "postedBy": "Publicado por <member>{username}</member> el <time>{date}</time>",

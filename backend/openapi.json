@@ -3034,6 +3034,40 @@
         ]
       }
     },
+    "/api/v1/solutions/categories": {
+      "get": {
+        "tags": [
+          "solutions"
+        ],
+        "summary": "The Categories at least one Solution anyone can see is filed under, in the list of\nCategories' order, which the row above the list of Solutions links to: every other one narrows\nthat list to nothing. A Hidden Solution counts for none, for the Member who posted it too.",
+        "operationId": "listSolutionCategories",
+        "responses": {
+          "200": {
+            "description": "The Categories that hold a Solution, in the list's order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server could not complete the request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/solutions/check": {
       "post": {
         "tags": [
