@@ -104,7 +104,7 @@ jobs:
     services:
       # The same Postgres as compose.yaml's `db`.
       postgres:
-        image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -136,16 +136,16 @@ jobs:
           # main, so the cache stays cold until a main workflow runs cargo with this action.
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # renovate: datasource=github-releases depName=casey/just
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       # The same versions as the Dockerfile's backend-dev stage.
       # renovate: datasource=crate depName=sqlx-cli
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: sqlx-cli@0.9.1
       # renovate: datasource=github-releases depName=EmbarkStudios/cargo-deny
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-deny@0.22.3
       - name: Install squawk
@@ -183,7 +183,7 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       # renovate: datasource=github-releases depName=casey/just
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       - run: just check-frontend
@@ -270,7 +270,7 @@ jobs:
           workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           aws-role: ${{ steps.plan-gate.outputs.plan == 'true' && vars.AWS_TF_PLAN_ROLE || '' }}
       # renovate: datasource=github-releases depName=casey/just
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       - run: just check-infra
@@ -323,7 +323,7 @@ jobs:
         with:
           persist-credentials: false
       # renovate: datasource=github-releases depName=casey/just
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       - run: just prod-local --seed
@@ -363,7 +363,7 @@ jobs:
         with:
           persist-credentials: false
       # renovate: datasource=github-releases depName=casey/just
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       - run: just check-workflows
@@ -384,7 +384,7 @@ jobs:
         with:
           persist-credentials: false
       # renovate: datasource=github-releases depName=casey/just
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: just@1.59.0
       - run: just check-docs
