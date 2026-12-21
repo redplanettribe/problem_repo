@@ -603,9 +603,10 @@ async fn lock_to_remove(
     }))
 }
 
-/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, every
-/// statement that it addresses a **Problem**, its **Reports**, the rows of its **Images** and its
-/// links to its **Categories** and **Tags** first, with every Tag no other post carries, by themselves rather than through the references, as a **Problem's** removal does.
+/// Stores `record`, then deletes the **Solution** `solution_id` with a real `DELETE`, its
+/// **Votes**, every statement that it addresses a **Problem**, its **Reports**, the rows of its
+/// **Images** and its links to its **Categories** and **Tags** first, with every Tag no other
+/// post carries, by themselves rather than through the references, as a **Problem's** removal does.
 /// Answers what went, the keys of the Images included, whose objects the caller deletes once
 /// this commits.
 async fn erase(
@@ -616,6 +617,14 @@ async fn erase(
     // Before the statements: storing it waits for a poster who is removing a Problem, and who may
     // themselves be waiting for a statement deleted here.
     problems::store_removal(transaction, record).await?;
+    // Before the statements, the order in which the erasure of a Member locks the two.
+    let votes = sqlx::query!(
+        "DELETE FROM solution_votes WHERE solution_id = $1",
+        solution_id
+    )
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
     // In the order of their key, as the erasure of a Member locks the ones they made.
     sqlx::query!(
         "SELECT FROM solution_addresses_problem WHERE solution_id = $1
@@ -655,6 +664,7 @@ async fn erase(
         .execute(transaction)
         .await?;
     Ok(RemovedSolution {
+        votes,
         statements,
         reports,
         images,

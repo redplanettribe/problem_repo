@@ -266,6 +266,7 @@ pub async fn remove_solution_by_number(
     tracing::info!(
         number,
         reason = solution.reason.name(),
+        votes = gone.votes,
         statements = gone.statements,
         reports = gone.reports,
         images = gone.images.len(),

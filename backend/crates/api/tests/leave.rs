@@ -21,8 +21,8 @@ use common::{
     LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, back_up, block, bring_back,
     count, erase_as_a_release_with_posting, erase_as_the_first_release, leave_the_site_as, log_in,
     logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, restore,
-    rows_in, rows_of, send, set_cookies, with_checks, with_departure, with_logged_statements,
-    with_problem, with_solution, with_vote,
+    rows_in, rows_of, send, set_cookies, vote_on_solution_as, with_checks, with_departure,
+    with_logged_statements, with_problem, with_solution, with_vote,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -638,10 +638,10 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 
 /// The tables these tests compare: those of Member login, in an order in which rows can be
 /// brought back to them, with the **Block list**, the **Problems**, which name who posted them, the
-/// **Votes**, the **Solutions**, what each is said to address and by whom, the checks of
+/// **Votes** on them, the **Solutions**, the **Votes** on those, what each is said to address and by whom, the checks of
 /// **Repositories**, the log of statements and the records of **Removed** posts, which name who
 /// posted them too; the departures come last.
-const TABLES: [&str; 15] = [
+const TABLES: [&str; 16] = [
     "members",
     "logins",
     "sessions",
@@ -652,6 +652,7 @@ const TABLES: [&str; 15] = [
     "problems",
     "votes",
     "solutions",
+    "solution_votes",
     "solution_addresses_problem",
     "repository_checks",
     "address_statements",
@@ -746,17 +747,28 @@ async fn reapplying_a_leave_to_a_restored_backup_deletes_the_members_votes_again
     let jose = logged_in_member(&pool, "José").await;
     let bea = logged_in_member(&pool, "bea").await;
     let problems = votes_by_both(&pool, &jose, &bea).await;
+    let solution = NewSolution::named("Mapa").described("Muestra.");
+    let solution = with_solution(&pool, &bea, solution, 1).await;
+    for member in [&jose, &bea] {
+        vote_on_solution_as(&pool, member, solution, "").await;
+    }
     let backup = back_up(&pool).await;
     leave_the_site_as(&pool, &jose).await;
     let saved = api::list_departures(&pool).await.unwrap();
     restore(&pool, &backup).await;
     assert_eq!(votes(&pool).await.len(), 4);
+    assert_eq!(count(&pool, "solution_votes").await, 2);
 
     api::reapply_leaves(&pool, &common::block_list_key(), &saved)
         .await
         .unwrap();
 
     assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
+    let on_solutions: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM solution_votes")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(on_solutions, [bea.member.id().as_uuid()]);
 }
 
 /// A **Solution** posted by the **Member** `member` for the **Problem** numbered `problem`, beside

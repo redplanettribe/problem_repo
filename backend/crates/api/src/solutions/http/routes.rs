@@ -1765,6 +1765,7 @@ async fn remove_solution(
             tracing::info!(
                 %member_id,
                 number,
+                votes = removed.votes,
                 statements = removed.statements,
                 reports = removed.reports,
                 images = removed.images.len(),

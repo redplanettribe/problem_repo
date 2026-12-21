@@ -6,11 +6,14 @@
 //! block` command a reason or a date it cannot read, the `login unblock` command an address it
 //! cannot read, `image remove` a key missing or one it cannot read, `member remove-avatar` no
 //! **Username**, `image reconcile` any argument at all, and the `tag` commands a word that
-//! cannot be a **Tag** or an argument missing.
+//! cannot be a **Tag** or an argument missing. One test gives the binary a database, a fresh one
+//! holding the dev seed: what `member remove-votes` removes and logs.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 use std::process::{Command, Output};
+
+use sqlx::{ConnectOptions as _, PgPool};
 
 /// Runs `backend serve` with only the variables in `env`. The configuration is read before the
 /// database is reached or the port bound, so a refused start needs neither.
@@ -813,6 +816,65 @@ fn a_member_command_it_does_not_know_is_refused_with_a_usage_that_names_remove_v
             "{log}"
         );
     }
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn member_remove_votes_removes_those_on_both_kinds_and_logs_how_many_on_each(pool: PgPool) {
+    let database_url = pool.connect_options().to_url_lossy().to_string();
+    let mut env = vec![
+        ("DATABASE_URL", database_url.as_str()),
+        PUBLIC_ORIGIN,
+        ("LOGIN_CODE_SENDER", "log"),
+        BLOCK_LIST_KEY,
+    ];
+    env.extend(DIRECTORY_STORE);
+    let run = |arguments: &[&str]| {
+        let output = backend(arguments, &env);
+        let log = log_of(&output);
+        assert!(output.status.success(), "{log}");
+        log
+    };
+    // The seed's `vecina` voted for the Problems 1 and 4 and the Solutions 4, 12 and 20.
+    run(&[
+        "member",
+        "block",
+        "--username",
+        "vecina",
+        "--reason",
+        "spam",
+    ]);
+
+    let removed = run(&["member", "remove-votes", "--username", "vecina"]);
+    let again = run(&["member", "remove-votes", "--username", "vecina"]);
+
+    assert!(
+        removed.contains("the Member's Votes are removed"),
+        "{removed}"
+    );
+    assert!(removed.contains(r#""votes_removed":2"#), "{removed}");
+    assert!(
+        removed.contains(r#""solution_votes_removed":3"#),
+        "{removed}"
+    );
+    assert!(
+        again.contains("the Member held no Votes; nothing changed"),
+        "{again}"
+    );
+    assert!(again.contains(r#""votes_removed":0"#), "{again}");
+    assert!(again.contains(r#""solution_votes_removed":0"#), "{again}");
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM votes JOIN members ON id = member_id
+                 WHERE username = 'vecina')
+              + (SELECT count(*) FROM solution_votes JOIN members ON id = member_id
+                 WHERE username = 'vecina')",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
 }
 
 #[test]

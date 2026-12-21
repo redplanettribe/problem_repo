@@ -14,8 +14,8 @@ use uuid::Uuid;
 use super::hide_problem::hide_problem;
 use super::ports::{
     CountedPosts, EarlierProblem, Editing, Posting, ProblemRepository, ProblemState,
-    RemovedProblem, Removing, Revision, TagRepository, TaggedPosts, VoteRepository, VotedProblem,
-    Voting,
+    RemovedProblem, RemovedVotes, Removing, Revision, TagRepository, TaggedPosts, VoteRepository,
+    VotedProblem, Voting,
 };
 use super::post_problem::{PostProblemError, PostingRequest, ProblemPosted, post_problem};
 use super::vote_request::VoteRequest;
@@ -109,6 +109,8 @@ pub struct InMemoryProblems {
     states: RefCell<BTreeMap<i64, ProblemState>>,
     posts: RefCell<Vec<Post>>,
     votes: RefCell<Vec<(i64, MemberId)>>,
+    /// Held only for the removal of a **Member's**, which takes those of both kinds.
+    votes_on_solutions: RefCell<Vec<(i64, MemberId)>>,
     reports: RefCell<Vec<i64>>,
     records: RefCell<Vec<RemovalRecord>>,
     /// The key of each **Image**, by the number of the **Problem** it is on.
@@ -141,6 +143,14 @@ impl InMemoryProblems {
     /// state.
     pub fn with_vote(self, number: i64, member_id: MemberId) -> Self {
         self.votes.borrow_mut().push((number, member_id));
+        self
+    }
+
+    /// Keeps a **Vote** by `member_id` on the **Solution** numbered `number`.
+    pub fn with_vote_on_solution(self, number: i64, member_id: MemberId) -> Self {
+        self.votes_on_solutions
+            .borrow_mut()
+            .push((number, member_id));
         self
     }
 
@@ -185,6 +195,11 @@ impl InMemoryProblems {
     /// order it was cast.
     pub fn votes(&self) -> Vec<(i64, MemberId)> {
         self.votes.borrow().clone()
+    }
+
+    /// Each **Vote** kept on a **Solution**, as its number and who holds it.
+    pub fn votes_on_solutions(&self) -> Vec<(i64, MemberId)> {
+        self.votes_on_solutions.borrow().clone()
     }
 
     /// Keeps a row for the **Tag** folded as `folded`, whether or not a **Problem** carries it.
@@ -831,12 +846,19 @@ impl VoteRepository for InMemoryProblems {
         Ok(Voting::Done(problem))
     }
 
-    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError> {
+    async fn remove_every_vote_of(
+        &self,
+        member_id: MemberId,
+    ) -> Result<RemovedVotes, RepositoryError> {
         self.check()?;
-        let mut votes = self.votes.borrow_mut();
-        let before = votes.len();
-        votes.retain(|(_, voter)| *voter != member_id);
-        Ok(u64::try_from(before - votes.len()).unwrap())
+        Ok(RemovedVotes {
+            on_problems: drop_where(&mut self.votes.borrow_mut(), |(_, voter)| {
+                *voter == member_id
+            }),
+            on_solutions: drop_where(&mut self.votes_on_solutions.borrow_mut(), |(_, voter)| {
+                *voter == member_id
+            }),
+        })
     }
 }
 

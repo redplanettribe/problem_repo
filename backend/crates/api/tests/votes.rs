@@ -1,7 +1,7 @@
 //! A **Member** casting and withdrawing a **Vote**, on a freshly migrated Postgres per test: the
 //! two form routes, where they send the browser, and what the `votes` table keeps; then what
 //! the reads say of **Votes**, and the list ordered by them; then the Operator's command that
-//! removes a **Blocked** **Member's** **Votes**.
+//! removes a **Blocked** **Member's** **Votes**, those on **Solutions** too.
 //!
 //! The casting tests read the table itself, for who holds each **Vote**, which no read shows.
 //! What a **Vote** leaves in the logs is in `vote_logging.rs`.
@@ -13,16 +13,18 @@ mod common;
 use api::{MemberCommandError, remove_votes_by_username};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::problems::application::RemovedVotes;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, count, from_the_site, hide_problem, leave_by_command,
-    leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
-    read_the_first, unhide_problem, vote_as, with_problem, withdraw_vote_as, without_vote,
+    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, assert_sent_to, block,
+    consent_to_the_older_notice, count, from_the_site, hide_problem, hide_solution,
+    leave_by_command, leave_the_site_as, let_blocks_lapse_in, logged_in_member, press,
+    press_from_another_site, read_the_first, unhide_problem, vote_as, vote_on_solution_as,
+    with_problem, with_solutions, withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -619,21 +621,47 @@ async fn every_vote(pool: &PgPool) -> Vec<(i64, Uuid)> {
     .unwrap()
 }
 
-async fn remove_votes_of(pool: &PgPool, username: &str) -> Result<u64, MemberCommandError> {
+/// Every **Vote** on a **Solution**, as [`every_vote`] answers those on **Problems**.
+async fn every_vote_on_solutions(pool: &PgPool) -> Vec<(i64, Uuid)> {
+    sqlx::query_as(
+        "SELECT number, member_id FROM solution_votes JOIN solutions ON solutions.id = solution_id
+         ORDER BY number, member_id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn remove_votes_of(
+    pool: &PgPool,
+    username: &str,
+) -> Result<RemovedVotes, MemberCommandError> {
     remove_votes_by_username(pool, &common::block_list_key(), username).await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_included(
+async fn removing_a_blocked_members_votes_removes_all_of_theirs_on_both_kinds_hidden_ones_included(
     pool: PgPool,
 ) {
     let [ana, jose, bea] = four_problems_with_votes(&pool).await;
+    // Three Solutions of Ana's: José voted for each and Bea for the second, which is Hidden.
+    let solution = NewSolution::named("Mapa").described("Muestra.");
+    for number in with_solutions(&pool, &ana, 3, &solution, 1).await {
+        vote_on_solution_as(&pool, &jose, number, "").await;
+    }
+    vote_on_solution_as(&pool, &bea, 2, "").await;
     hide_problem(&pool, 3, "spam", None).await;
+    hide_solution(&pool, 2, "spam", None).await;
     block(&pool, &jose, "spam").await;
 
     let removed = remove_votes_of(&pool, "JOSÉ").await;
 
-    assert_eq!(removed, Ok(2));
+    let both = RemovedVotes {
+        on_problems: 2,
+        on_solutions: 3,
+    };
+    assert_eq!(removed, Ok(both));
+    assert_eq!(every_vote_on_solutions(&pool).await, [(2, id_of(&bea))]);
     let mut expected = vec![(1, id_of(&bea)), (3, id_of(&ana)), (4, id_of(&bea))];
     expected.sort_unstable();
     assert_eq!(every_vote(&pool).await, expected);
@@ -653,7 +681,11 @@ async fn a_blocked_member_with_no_votes_has_none_removed_and_nothing_changes(poo
 
     let removed = remove_votes_of(&pool, "carla").await;
 
-    assert_eq!(removed, Ok(0));
+    let none = RemovedVotes {
+        on_problems: 0,
+        on_solutions: 0,
+    };
+    assert_eq!(removed, Ok(none));
     assert_eq!(every_vote(&pool).await, before);
 }
 

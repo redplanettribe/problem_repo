@@ -60,7 +60,7 @@ The site has no moderators: what a **Report** tells the **Operator** is acted on
 | `backend tag allow --tag <tag>` | [Forgets a **Tag's** refusal](#allowing-a-refused-tag) |
 | `backend tag merge --from <tag> --into <tag>` | [Merges one **Tag** into another](#merging-tags), and remembers it |
 | `backend member block --username <name> --reason <reason> [--until <date>] [--hide-posts]` | [Blocks a **Member**](#blocking-a-member), and hides what they posted |
-| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes) |
+| `backend member remove-votes --username <name>` | [Removes every **Vote** of a **Blocked** **Member**](#removing-a-blocked-members-votes), on **Problems** and on **Solutions** |
 | `backend member remove-avatar --username <name>` | [Removes a **Member's** **Avatar**](#a-bad-avatar) and deletes its object |
 | `backend member unblock --username <name>` | Lifts a **Member's** block |
 | `backend login unblock --email <address>` | Lifts the block of a **Login** [whose **Member** left the site](#when-a-blocked-member-leaves-the-site) |
@@ -111,12 +111,12 @@ A **Solution** is removed as [a **Problem**](#a-request-to-remove-a-problem) is,
 backend solution remove --number <n> --reason <reason>
 ```
 
-It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with every statement that it addresses a **Problem**, whoever made it, its **Reports**, its links to its **Categories** and **Tags**, the row of each **Tag** no other post carries, and its **Images**, whose objects are deleted from the store right after.
+It removes any **Solution**, **Hidden** or shown, **posted by** a **Member** or by nobody, with its **Votes**, every statement that it addresses a **Problem**, whoever made it, its **Reports**, its links to its **Categories** and **Tags**, the row of each **Tag** no other post carries, and its **Images**, whose objects are deleted from the store right after.
 The **Problems** stay.
 What stays of it is the record a **Problem** leaves, which does not hold its **Repository**: anyone can post that again at once, as a new **Solution** with a new number.
 To keep a **Repository** off the site, leave its **Solution** **Hidden** instead.
 
-The log line holds the number, the reason and how many statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
+The log line holds the number, the reason and how many **Votes**, statements, **Reports** and **Images** went with it, never the **Repository**, the name or the description.
 The command refuses what `backend problem remove` refuses.
 A database backup restored later brings back the **Solutions** removed after it was taken; [the restore](#restoring-a-database-backup) removes them again.
 
@@ -454,21 +454,21 @@ It also undoes the unblocks made after it, by **Username** or by address, since 
 #### Removing a Blocked Member's Votes
 
 A block stops a **Member** casting or withdrawing a **Vote**, but the **Votes** they already cast keep counting, so a block for something else does not rewrite the counts.
-When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** up "Más votados", block each of them first, then remove their **Votes**.
-Each **Vote** records when it was cast, `votes.cast_at`, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
+When the **Votes** themselves were the abuse, such as many **Members** pushing one **Problem** or one **Solution** up the list ordered by **Votes**, block each of them first, then remove their **Votes**.
+Each **Vote** records when it was cast, in `votes.cast_at` for one on a **Problem** and `solution_votes.cast_at` for one on a **Solution**, which nothing on the site shows: read it in the production database's SQL studio in Sevalla to see whether many arrived within a minute.
 Then, for each **Member**:
 
 ```sh
 backend member remove-votes --username <name>
 ```
 
-It deletes every **Vote** of that **Member**, on every **Problem**, **Hidden** ones included, in one transaction, and the counts drop at once.
+It deletes every **Vote** of that **Member**, on every **Problem** and every **Solution**, **Hidden** ones included, in one transaction, and the counts drop at once.
 It refuses a **Member** who is not **Blocked**, with a failure that says to block them first with `backend member block`, and changes nothing, so a mistyped **Username** cannot erase an honest **Member's** **Votes**.
 A block that has passed its date stops nobody, so the command refuses its **Member** too, even before the hourly cleanup lifts it.
 It is a command of its own rather than an option of `member block`, as `--hide-posts` is: that the **Votes** were the abuse is often seen only after the block, and blocking again would renew it.
 A **Blocked** **Member** who holds no **Votes** is answered that nothing changed, with success; no **Member** with that **Username** is a failure.
 The name is matched as the site matches one, so its capitals and accents do not matter.
-The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed`, never the **Username**.
+The command logs the id the **Member** has and how many **Votes** it removed, as `votes_removed` for those on **Problems** and `solution_votes_removed` for those on **Solutions**, never the **Username**.
 Unblocking gives none of the **Votes** back; a **Member** who left the site while **Blocked** has none left to remove, since leaving erased them.
 A database backup restored later brings back the **Votes** removed after it was taken: run the command again for each of those **Members**.
 

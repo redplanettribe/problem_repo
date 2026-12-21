@@ -162,6 +162,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
     }
     let removal = buffer.first_line_saying("a Member removed a Solution");
     assert_eq!(removal["number"], 1);
+    assert_eq!(removal["votes"], 0);
     assert_eq!(removal["statements"], 1);
     assert_eq!(removal["reports"], 0);
 }

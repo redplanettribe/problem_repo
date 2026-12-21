@@ -26,11 +26,11 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, date_solutions,
+    LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, count, date_solutions,
     hide_solution, hide_the_first, leave_by_the_form, logged_in_member, read, record_removed_at,
     remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unlocked,
-    until_a_statement_waits, with_problem, with_problem_by_nobody, with_record, with_report,
-    with_solution,
+    until_a_statement_waits, vote_on_solution_as, with_problem, with_problem_by_nobody,
+    with_record, with_report, with_solution,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -151,11 +151,12 @@ async fn record(pool: &PgPool, number: i64) -> Value {
 // Removing.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_maintainer_removes_a_solution_with_its_statements_and_reports_and_the_others_stay(
-    pool: PgPool,
-) {
-    three_of_each(&pool).await;
+async fn a_maintainer_removes_a_solution_with_all_it_holds_and_the_others_stay(pool: PgPool) {
+    let people = three_of_each(&pool).await;
     report_every_solution(&pool).await;
+    for (member, solution) in [(&people.ana, 1), (&people.jose, 1), (&people.ana, 2)] {
+        vote_on_solution_as(&pool, member, solution, "").await;
+    }
 
     assert_eq!(remove(&pool, 1, "spam").await, Ok(()));
 
@@ -167,6 +168,9 @@ async fn a_maintainer_removes_a_solution_with_its_statements_and_reports_and_the
         .await
         .unwrap();
     assert_eq!(reports, 2);
+    assert_eq!(count(&pool, "solution_votes").await, 1);
+    let second = read(&pool, "/api/v1/solutions/2", None).await;
+    assert_eq!(second.body["votes"], 1);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

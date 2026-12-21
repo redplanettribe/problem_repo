@@ -145,6 +145,7 @@ mod tests {
 
     fn removed(statements: u64, reports: u64) -> Result<SolutionRemoved, RemoveSolutionError> {
         Ok(SolutionRemoved::Removed(RemovedSolution {
+            votes: 0,
             statements,
             reports,
             images: vec![],

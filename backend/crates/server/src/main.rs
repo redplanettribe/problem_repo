@@ -11,9 +11,10 @@
 //! writing, hiding what they posted when asked, and let them write again, and
 //! `backend login unblock` lifts the block of someone who left the site while **Blocked**
 //! (spec #202), and `backend member remove-votes` removes every **Vote** of a **Blocked**
-//! **Member** (spec #237), and `backend problem remove` erases any **Problem** (spec #249), and
-//! `backend problem removals` and `backend problem reapply-removals` are the two the Operator
-//! runs around the restore of a database backup so that it brings no erased Problem back, and
+//! **Member**, on **Problems** and on **Solutions** (specs #237 and #402), and
+//! `backend problem remove` erases any **Problem** (spec #249), and `backend problem removals`
+//! and `backend problem reapply-removals` are the two the Operator runs around the restore of a
+//! database backup so that it brings no erased Problem back, and
 //! `backend image remove` and `backend member remove-avatar` erase one **Image** or one
 //! **Avatar** for a maintainer answering a **Report** (spec #281), and `backend image reconcile`
 //! is the last the Operator runs after the restore, so that no row points at a picture the
@@ -281,8 +282,8 @@ async fn member_unblock(username: &str) -> anyhow::Result<()> {
 
 /// Removes every **Vote** of the **Blocked** **Member** known by `username`, then exits: what
 /// a maintainer runs when the Votes themselves were the abuse, after blocking them. The log
-/// line, written by `api::remove_votes_by_username`, carries the id and how many Votes were
-/// removed, never the name.
+/// line, written by `api::remove_votes_by_username`, carries the id and how many Votes on
+/// Problems and how many on Solutions were removed, never the name.
 async fn member_remove_votes(username: &str) -> anyhow::Result<()> {
     let (pool, block_list_key) = operator_pool().await?;
     let removed = remove_votes_by_username(&pool, &block_list_key, username).await;

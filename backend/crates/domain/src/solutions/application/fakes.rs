@@ -556,7 +556,7 @@ impl InMemorySolutions {
             })
     }
 
-    /// Deletes the **Solution** at `index` with its statements, **Reports** and **Images**, and
+    /// Deletes the **Solution** at `index` with its **Votes**, statements, **Reports** and **Images**, and
     /// keeps the record `record` builds of it. Answers what went.
     fn erase(
         &self,
@@ -565,7 +565,11 @@ impl InMemorySolutions {
     ) -> RemovedSolution {
         let kept = self.solutions.borrow_mut().remove(index);
         self.records.borrow_mut().push(record(&kept));
+        let mut votes = self.votes.borrow_mut();
+        let held = votes.len();
+        votes.retain(|(on, _)| *on != kept.number);
         RemovedSolution {
+            votes: u64::try_from(held - votes.len()).unwrap_or(u64::MAX),
             statements: u64::try_from(kept.statements.len()).unwrap_or(u64::MAX),
             reports: self.reports.take(),
             images: self.images.take(),

@@ -1,16 +1,17 @@
 use domain::members::MemberId;
 use domain::members::application::RepositoryError;
-use domain::problems::application::{VoteRepository, VotedProblem, Voting};
+use domain::problems::application::{RemovedVotes, VoteRepository, VotedProblem, Voting};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use super::storage::failed;
 use super::vote_found::{VoteFound, cast_failed};
 
-/// The **Votes** on **Problems** in Postgres. Each write is one statement. A **Member's** cast and withdraw
-/// find the **Problem** among those anyone can see, as `visible_problems!` decides for the
-/// reads, so a **Hidden** one is no **Problem** here, even to the **Member** it is
-/// **posted by**; the maintainer's removal reaches every Problem.
+/// The **Votes** on **Problems** in Postgres. A **Member's** cast and withdraw are one statement
+/// each, which finds the **Problem** among those anyone can see, as `visible_problems!` decides
+/// for the reads, so a **Hidden** one is no **Problem** here, even to the **Member** it is
+/// **posted by**; the maintainer's removal is one transaction, which reaches every Problem and
+/// every **Solution**.
 pub struct PgVoteRepository<'a> {
     pool: &'a PgPool,
 }
@@ -81,15 +82,29 @@ impl VoteRepository for PgVoteRepository<'_> {
         Ok(found.voting(|title| VotedProblem { number, title }))
     }
 
-    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError> {
-        // One statement, so one transaction: every Vote goes, on a Hidden Problem too, or none.
-        let removed = sqlx::query!(
-            "DELETE FROM votes WHERE member_id = $1",
-            member_id.as_uuid()
-        )
-        .execute(self.pool)
-        .await
-        .map_err(failed("remove the Member's Votes"))?;
-        Ok(removed.rows_affected())
+    async fn remove_every_vote_of(
+        &self,
+        member_id: MemberId,
+    ) -> Result<RemovedVotes, RepositoryError> {
+        // One transaction: every Vote goes, on either kind and on a Hidden post too, or none. The
+        // Problems before the Solutions, as the erasure of a Member takes them.
+        let remove = async {
+            let mut transaction = self.pool.begin().await?;
+            let id = member_id.as_uuid();
+            let on_problems = sqlx::query!("DELETE FROM votes WHERE member_id = $1", id)
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+            let on_solutions = sqlx::query!("DELETE FROM solution_votes WHERE member_id = $1", id)
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+            transaction.commit().await?;
+            Ok(RemovedVotes {
+                on_problems,
+                on_solutions,
+            })
+        };
+        remove.await.map_err(failed("remove the Member's Votes"))
     }
 }

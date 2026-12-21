@@ -249,7 +249,8 @@ crates/domain/src/
                            cleanup's steps for Tags; and VoteRepository, where Votes
                            on Problems are kept: cast and withdraw act only on one anyone can see
                            and answer Voting (Done with the VotedProblem, NoPost or NoMember),
-                           and remove_every_vote_of deletes a Member's on every Problem
+                           and remove_every_vote_of deletes a Member's on every Problem and
+                           every Solution, and answers how many on each (RemovedVotes)
       post_problem.rs      post_problem: a Member posts a Problem, refused unless their consent
                            is current, may_write lets them, the entity's rules hold, and the
                            Categories ticked and the Tags typed keep theirs, and
@@ -301,8 +302,9 @@ crates/domain/src/
       withdraw_vote.rs     withdraw_vote: a Member withdraws their Vote, or holds none already;
                            and its unit tests
       remove_votes.rs      remove_votes: a maintainer removes every Vote of a Blocked Member,
-                           refused (RemoveVotesError::MayWrite) while may_write lets them, and
-                           answers how many; and its unit tests
+                           on Problems and on Solutions, refused (RemoveVotesError::MayWrite)
+                           while may_write lets them, and answers how many on each kind; and
+                           its unit tests
       fakes.rs             the handwritten in-memory fake of the three ports, and the Members and
                            the Problem the tests of a Vote share, compiled for tests only
   members/                 the Members feature
@@ -443,8 +445,8 @@ crates/domain/src/
                            category_slugs, the list a Solution is filed from;
                            state, whether one is Shown or Hidden (SolutionState), and hide and
                            unhide, which record a Hiding and clear it;
-                           remove, which erases a Solution with its statements, its Reports and
-                           the rows of its Images and
+                           remove, which erases a Solution with its Votes, its statements, its
+                           Reports and the rows of its Images and
                            stores its record in one step and answers SolutionRemoving (Removed
                            with the RemovedSolution's counts and its Images' keys,
                            AlreadyRemoved, NoSolution or
@@ -772,10 +774,11 @@ crates/api/src/
       member_erasure.rs    erase_member(), the writes that erase a Member who leaves the site,
                            answering the key of the Avatar that went with their row,
                            and erase_member_again(), the same after a backup restore; both
-                           list each Blocked Login first, delete the Member's Votes, checks
-                           of Repositories and log of statements, and leave the Problems and
-                           the Solutions the Member posted posted by nobody, and what they
-                           said a Solution addresses said by nobody
+                           list each Blocked Login first, delete the Member's Votes on
+                           Problems and on Solutions, checks of Repositories and log of
+                           statements, and leave the Problems and the Solutions the Member
+                           posted posted by nobody, and what they said a Solution addresses
+                           said by nobody
       block_list.rs        BlockListKey, BLOCK_LIST_KEY: the one place a Login is hashed for the
                            block list (ADR 0020), an HMAC-SHA-256 of its issuer and subject,
                            each after its length; and the writes that list a departing
@@ -800,7 +803,7 @@ crates/api/src/
                            tag_refusal, tag_cap_code); and PgProblemRepository and
                            PgVoteRepository, for the tests that arrange a Problem and a Vote;
                            PgVoteRepository is also for the Members feature's command that
-                           removes a Blocked Member's Votes
+                           removes a Blocked Member's Votes, on Problems and on Solutions
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
                            forget_old_posters and clean_up_tags
     operator.rs            what the `backend problem` commands run for the Operator:
@@ -950,6 +953,7 @@ crates/api/src/
       vote_repository.rs   PgVoteRepository, the sqlx implementation of VoteRepository: a cast
                            and a withdraw are one statement each, which finds the Problem
                            among those anyone can see; the removal reaches every Problem
+                           and every Solution, in one transaction
       read_models.rs       the structs the read queries fill (ProblemReadModel,
                            AddressedProblemReadModel, AddressedOnCardReadModel,
                            ProblemSitemapEntryReadModel, PostedByMemberCountReadModel,
@@ -1782,7 +1786,7 @@ ESLint's import rule sees static imports by path; a dynamic `import()` of the ra
 | The API contract | The committed `backend/openapi.json` equals what the code generates and serves | `crates/api/tests/openapi.rs` |
 | The schema and the process | Migrations, the dev seed's **Categories** and **Tags** and the searched words of its sample **Problems** and **Solutions** rebuilt from the tables, the statement `docs/maintainers.md` gives for renaming a **Category**, logging, health probes and the CSRF check; what a **Vote**, the removal of a **Blocked** **Member's** **Votes**, `backend member block`, an edit, an upload of an **Image** or of an **Avatar**, a deletion of one with a store that fails, the cleanup of pictures, a post with **Categories** and **Tags**, a **Member's** removal of a **Problem**, `backend problem remove`, the `backend solution` commands, `backend image remove`, `backend member remove-avatar`, `backend image reconcile`, the `backend tag` commands, a search, a check of a **Repository**, a post, an edit and a removal of a **Solution**, a check and a post that start from its **Repository**, and saying that one addresses a **Problem** and undoing it leave in the logs, each captured with `capture_logs()` in a binary of its own, for the reason `common/logging.rs` gives | `crates/api/tests/schema.rs`, `logging.rs`, `vote_logging.rs`, `solution_vote_logging.rs`, `remove_votes_logging.rs`, `blocking_logging.rs`, `edit_logging.rs`, `image_logging.rs`, `avatar_logging.rs`, `image_delete_logging.rs`, `image_cleanup_logging.rs`, `removal_logging.rs`, `remove_command_logging.rs`, `solution_command_logging.rs`, `remove_solution_command_logging.rs`, `tag_command_logging.rs`, `picture_command_logging.rs`, `reconcile_command_logging.rs`, `search_logging.rs`, `search_solutions_logging.rs`, `tag_logging.rs`, `proposing_logging.rs`, `solution_logging.rs`, `standalone_solution_logging.rs`, `health.rs`, `csrf.rs` |
 | The email to the **Operator** | What `backend operator email-test` runs, called with the `Recording` sender, with no router and no database; the SES sender's own unit tests send it to a stand-in for SES on loopback | `crates/api/tests/operator_email.rs` |
-| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store, each of the bucket's variables and an unknown `REPOSITORY_HOSTS` among it, which adapter for the hosts of **Repositories** it selects, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that the `solution` commands refuse a number, a reason or a date they cannot read and an unknown `solution` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, that an unknown `member` subcommand prints the usage line, which names `member remove-votes`, and that `image remove` refuses a key it cannot read, and it and `member remove-avatar` run without one or without a **Username** print the usage line, as `image reconcile` does given any argument, and that `tag refuse`, `tag allow` and `tag merge` refuse a word that cannot be a **Tag** and print the usage line missing an argument | `crates/server/tests/serve.rs` |
+| The `backend` binary | The binary run as a process, asserting on its exit status and its log: what `serve` refuses to start with, the image store, each of the bucket's variables and an unknown `REPOSITORY_HOSTS` among it, which adapter for the hosts of **Repositories** it selects, and what `operator email-test` does with the `log` sender or without an address, that `report list` refuses a date it cannot read, that `problem hide`, `problem unhide` and `problem remove` refuse a number or a reason they cannot read, that `problem remove` refuses to run without a reason and `problem removals` a date it cannot read, that an unknown `problem` subcommand prints the usage line, that the `solution` commands refuse a number, a reason or a date they cannot read and an unknown `solution` subcommand prints the usage line, that `member block` refuses a reason, a date or an option, and `login unblock` an address, it cannot read, that an unknown `member` subcommand prints the usage line, which names `member remove-votes`, that this one, on a database holding the dev seed, removes a **Member's** **Votes** on **Problems** and on **Solutions** and logs how many on each, and that `image remove` refuses a key it cannot read, and it and `member remove-avatar` run without one or without a **Username** print the usage line, as `image reconcile` does given any argument, and that `tag refuse`, `tag allow` and `tag merge` refuse a word that cannot be a **Tag** and print the usage line missing an argument | `crates/server/tests/serve.rs` |
 | The database locale check | Unit tests of what it accepts and what its refusal says, on rows written by hand | The binary's own file, `crates/server/src/bin/check-database-locale.rs` |
 | An adapter that calls another service | The SES sender against a stand-in for SES on loopback, and its signature against AWS's published examples; the bucket store against a stand-in for the bucket on loopback, its signature against an independent implementation's; the live adapter for the hosts of **Repositories** against a stand-in for them on loopback, which plays back the answers recorded in `crates/api/tests/hosts/` | The adapter's own file (`members/infrastructure/ses.rs`, `images/infrastructure/bucket_store.rs`, `solutions/infrastructure/live_hosts.rs`, the shared `sigv4.rs`) |
 | The cleaner | The real files in `crates/api/tests/pictures/` handed to `JpegCleaner` through the `Cleaner` port, asserting on the decoded JPEGs it answers: their sizes, their pixels, and that they hold no EXIF segment; the line files wait in has its own unit tests | `crates/api/tests/cleaning.rs`, `images/infrastructure/decode_queue.rs` |
@@ -1944,13 +1948,13 @@ A write that spans several tables is one method of one port, which the adapter r
 `MemberRepository::erase`, which leaving the site runs, is the same: one method, one transaction; so is `erase_again`, which applying a leave again runs.
 So is `MemberRepository::block_hiding_posts`, which `--hide-posts` runs: it blocks the **Member** and hides every **Problem** and every **Solution** they posted in one transaction.
 An erasure locks the statements the **Member** made in the order of their key, as removing a **Solution** or a **Problem** locks those it deletes, so a leave and a removal at once wait for each other and never deadlock over them.
-`VoteRepository::cast` and `withdraw` need no transaction: each is one statement that finds the **Problem** among those anyone can see and inserts or deletes, so a **Hidden** one answers `Voting::NoPost`, and those of `SolutionVoteRepository` do the same with a **Solution**; `remove_every_vote_of` is one `DELETE`.
+`VoteRepository::cast` and `withdraw` need no transaction: each is one statement that finds the **Problem** among those anyone can see and inserts or deletes, so a **Hidden** one answers `Voting::NoPost`, and those of `SolutionVoteRepository` do the same with a **Solution**; `remove_every_vote_of` is one transaction, which deletes the **Member's** on **Problems** and then those on **Solutions**, as their leaving does.
 So is `ProblemRepository::post`: it locks the **Member**'s row, so two posts of theirs at once run one after the other, looks for the same **Problem** posted before, reads when each **Problem** of the last day was posted, across the site and by the **Member**, has `CapsInForce::judge` of the `domain` crate weigh them against the posting caps (ADR 0019), and inserts the **Problem**, the **Categories** it is filed under and its **Tags**, creating each **Tag** nobody has used yet, unique on its folded form, and answers `Posting::AlreadyPosted`, `Posting::CapReached` or `Posting::NoMember` by name; the counts read the records of **Removed** **Problems** with the rows.
 So is `SolutionRepository::post`: it locks the **Member's** row, then the **Problem's** while anyone can see it, so a hide or a removal waits, looks for the **Solution** the **Repository** already is, has the posting caps judged as a **Problem's** post does, from the **Solutions** and the records of **Removed** ones, and inserts the **Solution**, its **Categories**, its **Tags**, each new one created and logged as a **Problem's** is unless the cap on them answers `SolutionPosting::TagCapReached`, and the statement that it addresses the **Problem**; the unique host and numeric id settle two posts of one **Repository** at once, and the other answers `SolutionPosting::AlreadyASolution`.
 So are `SolutionRepository::say_it_addresses` and `withdraw_statement`: the first locks the **Member's** row, the **Problem's** and the **Solution's**, in that order, has the cap judged from the log `address_statements`, and inserts the statement and its row of the log; the second locks the **Member's** and the **Solution's**, counts the **Solution's** statements, those about a **Hidden** **Problem** included, and deletes the one, so two withdrawn at once never leave it with none.
 `delete_statement`, for a maintainer, locks the **Solution's** too, **Hidden** or not, and deletes the one even when it is the last.
 So is `SolutionRepository::edit`: it locks the **Member's** row, then the **Solution's** when it is theirs, and answers `SolutionEditing::Hidden`, `Refused`, `Unchanged` or `TagCapReached` by name before it writes the text, the **Categories**, the **Tags**, `edited_at` and `updated_at`, and no column of the **Repository**.
-So is `SolutionRepository::remove`: it locks the row of the **Member** who posted it, for a maintainer too, so that a removal and their leaving never deadlock, then locks the **Solution's**, inserts the record of the removal, and deletes every statement about it, its **Reports**, its links to its **Categories** and **Tags**, each **Tag** no post carries any more, and the row, which frees its **Repository**; `remove_again` is the same transaction.
+So is `SolutionRepository::remove`: it locks the row of the **Member** who posted it, for a maintainer too, so that a removal and their leaving never deadlock, then locks the **Solution's**, inserts the record of the removal, and deletes its **Votes** and then every statement about it, in the order a **Member's** leaving takes them, its **Reports**, its links to its **Categories** and **Tags**, each **Tag** no post carries any more, and the row, which frees its **Repository**; `remove_again` is the same transaction.
 So is `ProblemRepository::remove`: for a poster it locks the **Member's** row, then locks the **Problem's**, deletes its **Votes**, its **Reports**, every statement that a **Solution** addresses it and the row, and inserts the record of the removal, all or nothing; `remove_again`, which applying a removal again runs, is the same transaction.
 So is `ProblemRepository::edit`: it locks the **Member's** row, so an edit and a post of theirs run one after the other for the duplicate check, then the **Problem's** row when it is theirs, and answers `Editing::Hidden`, `Refused`, `Unchanged` or `Duplicate` by name before it writes; a saved edit sets `edited_at` and `updated_at` to the same instant.
 

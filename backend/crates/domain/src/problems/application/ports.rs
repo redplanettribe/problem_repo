@@ -339,10 +339,22 @@ pub enum Voting<P> {
     NoMember,
 }
 
+/// How many **Votes** of a **Member** a maintainer's command removed, on posts of each kind,
+/// **Hidden** ones counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemovedVotes {
+    /// How many on **Problems**.
+    pub on_problems: u64,
+    /// How many on **Solutions**.
+    pub on_solutions: u64,
+}
+
 /// Where the **Votes** on **Problems** are kept. A **Problem** is named by its public number (ADR 0018).
 ///
-/// Each method is one step that acts only on a **Problem** anyone can see, so a **Hidden** one
-/// answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+/// Casting and withdrawing are one step each, which acts only on a **Problem** anyone can see, so
+/// a **Hidden** one answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+/// Removing every **Vote** of a **Member** reaches those on **Solutions** too, since the
+/// maintainer's command takes both kinds or none (spec #402).
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
@@ -365,7 +377,11 @@ pub trait VoteRepository {
         member_id: MemberId,
     ) -> Result<Voting<VotedProblem>, RepositoryError>;
 
-    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem**,
-    /// **Hidden** ones included, in one step, and answers how many it deleted.
-    async fn remove_every_vote_of(&self, member_id: MemberId) -> Result<u64, RepositoryError>;
+    /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem** and every
+    /// **Solution**, **Hidden** ones included, in one step, and answers how many it deleted on
+    /// each kind.
+    async fn remove_every_vote_of(
+        &self,
+        member_id: MemberId,
+    ) -> Result<RemovedVotes, RepositoryError>;
 }

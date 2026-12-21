@@ -305,6 +305,8 @@ pub enum SolutionState {
 /// What went with a **Solution** that was removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedSolution {
+    /// How many **Votes** it held, deleted with it.
+    pub votes: u64,
     /// How many statements said that it addresses a **Problem**, a **Hidden** one included,
     /// deleted with it whoever made them.
     pub statements: u64,

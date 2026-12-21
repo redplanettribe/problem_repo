@@ -17,10 +17,10 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back, count,
     leave_by_the_form, logged_in_member, post_solution_as, press, read, remove_problem_as,
     remove_solution_as, said_unlogged, say_addresses_as, unlocked, until_a_statement_waits,
-    with_problem, with_solution, with_solution_addressing_no_problem,
+    vote_on_solution_as, with_problem, with_solution, with_solution_addressing_no_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -207,6 +207,48 @@ async fn jose_said(pool: &PgPool, statements: [(i64, i64); 3]) -> People {
         said_unlogged(pool, &jose, solution, problem, OffsetDateTime::now_utc()).await;
     }
     People { ana, jose }
+}
+
+/// Runs `write` while another transaction holds the one **Vote** on a **Solution** stored, and
+/// asserts that it waits for the Vote before it holds any of the three statements.
+async fn assert_takes_the_vote_before_the_statements(
+    pool: &PgPool,
+    write: impl Future<Output = ()>,
+) {
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT FROM solution_votes FOR UPDATE")
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let ((), free) = tokio::join!(write, async {
+        until_a_statement_waits(pool).await;
+        let free = unlocked(pool, "solution_addresses_problem").await;
+        holder.rollback().await.unwrap();
+        free
+    });
+    assert_eq!(free, 3);
+    assert_eq!(count(pool, "solution_votes").await, 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_leave_takes_the_votes_on_solutions_before_the_statements(pool: PgPool) {
+    let people = jose_said(&pool, [(1, 1), (1, 2), (1, 3)]).await;
+    vote_on_solution_as(&pool, &people.jose, 1, "").await;
+
+    let leave = leave_by_the_form(&pool, &people.jose);
+    assert_takes_the_vote_before_the_statements(&pool, leave).await;
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn removing_a_solution_takes_its_votes_before_its_statements(pool: PgPool) {
+    let people = jose_said(&pool, [(1, 1), (1, 2), (1, 3)]).await;
+    vote_on_solution_as(&pool, &people.jose, 1, "").await;
+
+    assert_takes_the_vote_before_the_statements(&pool, async {
+        let removed = remove_solution_as(&pool, &people.ana, 1).await;
+        assert_sent_to(&removed, "/?aviso=solucion-eliminada");
+    })
+    .await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

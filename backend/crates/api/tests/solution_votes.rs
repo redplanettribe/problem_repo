@@ -17,9 +17,9 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NewProblem, NewSolution, assert_sent_to, block, consent_to_the_older_notice, count,
-    found_problem, hide_problem, hide_solution, leave_by_command, logged_in_member, press,
-    press_from_another_site, read_as, vote_as, vote_on_solution_as, with_problem, with_solution,
-    withdraw_vote_on_solution_as,
+    found_problem, hide_problem, hide_solution, leave_by_command, leave_the_site_as,
+    logged_in_member, press, press_from_another_site, read_as, vote_as, vote_on_solution_as,
+    with_problem, with_solution, withdraw_vote_on_solution_as,
 };
 
 /// The page of the **Solution** each test votes on, numbered 1.
@@ -170,6 +170,26 @@ async fn on_the_page_of_their_hidden_problem_its_poster_still_sees_their_vote(po
     let listed = read_as(&pool, "/api/v1/problems/1/solutions", Some(&ana)).await;
 
     assert_eq!(votes_of(&listed.body["solutions"][0]), (1, true));
+}
+
+// What erases a **Vote** besides withdrawing it.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn after_a_member_who_voted_leaves_the_site_none_of_theirs_is_left_and_the_count_drops(
+    pool: PgPool,
+) {
+    let (jose, ana) = jose_and_anas_solution(&pool).await;
+    for member in [&jose, &ana] {
+        vote_on_solution_as(&pool, member, 1, "").await;
+    }
+    assert_eq!(every_read(&pool, None).await, [(2, false); 6]);
+
+    leave_the_site_as(&pool, &jose).await;
+
+    assert_eq!(every_read(&pool, Some(&ana)).await, [(1, true); 6]);
+    let left = votes(&pool).await;
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].0, id_of(&ana));
 }
 
 // Refusals.
