@@ -1110,6 +1110,8 @@ crates/api/tests/          one file per feature or contract, driving the router
                            hide_solution(), which hide a Post as the maintainer's commands do,
                            with_record(), which stores the record a Removed Post leaves,
                            with_report(), which stores a Report on a Post,
+                           with_image() and with_avatar(), which store an Image or an Avatar
+                           with its objects,
                            the pictures' helpers: stored_keys() and upload_in_pieces(),
                            assert_sent_to(), which checks where a 303 sends the browser, and
                            said(), which stores that a Member said a Solution addresses a

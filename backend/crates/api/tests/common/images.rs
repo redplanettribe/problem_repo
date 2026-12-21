@@ -2,7 +2,8 @@
 //! uploads; the forms that send one, the pictures the tests send and what the site's store holds.
 //!
 //! A row is stored by the adapter that stores one a **Member** sends. SQL is left only for an
-//! **Image** whose objects the store lacks and for backdated uploads, which no adapter stores.
+//! **Image** whose objects the store lacks, which production never makes, and for uploads logged
+//! with no picture.
 
 use api::{PgImageRepository, PgMemberRepository, StoreAdapter};
 use axum::body::Body;
@@ -124,8 +125,9 @@ pub async fn with_image(site: &Site, poster: &LoggedIn, post: PostNumber, image:
 }
 
 /// Stores on `executor`, a pool or a transaction, the row of `image` on `post` and no object, as
-/// a database restored from before they were deleted holds it. An upload stores the objects
-/// first, so no adapter stores it; and no upload is logged, nor `post` marked edited.
+/// a database restored from before they were deleted holds it: a state production never makes, since
+/// an upload stores the objects first. The row is all it writes, unlike the adapter: no upload is
+/// logged and `post` is not marked edited, so it may be anyone's, **Hidden** or posted by nobody.
 pub async fn with_image_the_store_lacks(
     executor: impl PgExecutor<'_>,
     post: PostNumber,
@@ -176,8 +178,8 @@ pub async fn with_avatar(site: &Site, member: &LoggedIn, key: &str) {
     with_avatar_the_store_lacks(&site.pool, member, key).await;
 }
 
-/// Gives `member` the **Avatar** keyed `key` as [`with_avatar`] does, and puts no object in any
-/// store, as a database restored from before it was deleted holds it.
+/// Gives `member` the **Avatar** keyed `key` as [`with_avatar`] does, its upload logged too, and
+/// puts no object in any store, as a database restored from before it was deleted holds it.
 pub async fn with_avatar_the_store_lacks(pool: &PgPool, member: &LoggedIn, key: &str) {
     let now = OffsetDateTime::now_utc();
     PgMemberRepository::new(pool, &block_list_key())
@@ -202,8 +204,8 @@ pub async fn with_object(site: &Site, key: &str) {
 }
 
 /// Logs on `executor`, a pool or a transaction, `count` uploads of `kind` (`image` or `avatar`)
-/// by `member`, or by **Members** who left, `ago` before now, as the caps count them: a backdated
-/// log no adapter writes.
+/// by `member`, or by **Members** who left, `ago` before now, as the caps count them, and no
+/// picture: a log alone, which no adapter writes.
 pub async fn with_uploads(
     executor: impl PgExecutor<'_>,
     member: Option<&LoggedIn>,

@@ -18,9 +18,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewImage, NewProblem, NewSolution, Site, leave_solutions_never_edited,
-    logged_in_member, with_avatar, with_avatar_the_store_lacks, with_image,
-    with_image_the_store_lacks, with_object, with_problem, with_solution, with_uploads,
+    LoggedIn, NewImage, NewProblem, NewSolution, Site, leave_problems_never_edited,
+    leave_solutions_never_edited, logged_in_member, with_avatar, with_avatar_the_store_lacks,
+    with_image, with_image_the_store_lacks, with_object, with_problem, with_solution, with_uploads,
 };
 
 /// The **Problem** numbered 1, as its **Images** name it.
@@ -109,8 +109,10 @@ async fn an_image_whose_objects_are_missing_is_dropped_and_one_whose_objects_are
     let site = Site::new(&pool);
     problem_posted_by(&pool, &ana).await;
     with_image(&site, &ana, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
+    // Adding the Image marked the Problem edited, and the test asserts that dropping one does not.
+    leave_problems_never_edited(&pool).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
-    with_uploads(&pool, Some(&ana), "image", 2, Duration::ZERO).await;
+    with_uploads(&pool, Some(&ana), "image", 1, Duration::ZERO).await;
     let before = edit_mark_and_uploads(&pool).await;
 
     let dropped = reconcile(&site).await.unwrap();
