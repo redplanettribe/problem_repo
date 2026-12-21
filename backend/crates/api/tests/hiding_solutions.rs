@@ -20,7 +20,7 @@ use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, edit_solution_as,
     hide_of, hide_problem, hide_the_first, logged_in_member, numbers, percent_encoded,
     post_solution_as, problems_and_count_of, read_as, remove_solution_as, say_addresses_as,
-    solutions_and_count_of, with_problem,
+    solutions_and_count_of, unhide_problem, with_problem,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -358,7 +358,7 @@ async fn a_hidden_problem_leaves_every_solution_that_addresses_it_for_everybody_
         assert_eq!(second.body["problemCount"], 0);
     }
 
-    api::unhide_problem_by_number(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     for reader in people.every_reader() {
         assert_eq!(

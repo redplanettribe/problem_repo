@@ -8,7 +8,7 @@ mod common;
 
 use api::{
     ProblemCommandError, ProblemToHide, UnreadableProblemCommand, hide_problem_by_number,
-    problem_number_given, unhide_problem_by_number,
+    problem_number_given,
 };
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
@@ -18,8 +18,8 @@ use time::{Duration, OffsetDateTime};
 use common::{
     LoggedIn, NewProblem, Site, constraint_broken, hide_of, leave_the_site_as, logged_in_member,
     numbers, post_problem_as, press_from, read, read_the_first, set_hide_note_without_a_hide,
-    set_hide_reason, set_hide_reason_without_a_time, set_hide_time_without_a_reason, with_problem,
-    with_problem_by_nobody,
+    set_hide_reason, set_hide_reason_without_a_time, set_hide_time_without_a_reason,
+    unhide_problem, with_problem, with_problem_by_nobody,
 };
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
@@ -40,11 +40,6 @@ async fn hide(
 ) -> Result<(), ProblemCommandError> {
     let problem = ProblemToHide::read(number, reason, note).unwrap();
     hide_problem_by_number(pool, &problem).await.map(|_| ())
-}
-
-/// What `backend problem unhide --number <number>` runs.
-async fn unhide(pool: &PgPool, number: &str) -> Result<&'static str, ProblemCommandError> {
-    unhide_problem_by_number(pool, problem_number_given(number).unwrap()).await
 }
 
 /// The numbers the list shows, newest first, and the total it gives.
@@ -115,7 +110,7 @@ async fn hiding_takes_each_of_the_four_reasons(pool: PgPool) {
     ] {
         hide(&pool, number, reason, None).await.unwrap();
     }
-    unhide(&pool, "1").await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     hide(&pool, "1", "other", None).await.unwrap();
 
@@ -134,7 +129,7 @@ async fn unhiding_clears_when_why_and_the_note_and_says_what_it_had_been_hidden_
         .await
         .unwrap();
 
-    let shown = unhide(&pool, "2").await;
+    let shown = unhide_problem(&pool, 2).await;
 
     assert_eq!(shown, Ok("offensive-or-illegal"));
     assert_eq!(
@@ -177,7 +172,7 @@ async fn hiding_a_hidden_problem_says_so_and_keeps_what_was_recorded_first(pool:
 async fn unhiding_a_number_no_problem_has_says_so(pool: PgPool) {
     three_problems(&pool).await;
 
-    let shown = unhide(&pool, "7").await;
+    let shown = unhide_problem(&pool, 7).await;
 
     assert_eq!(shown, Err(ProblemCommandError::NoProblem(7)));
 }
@@ -186,7 +181,7 @@ async fn unhiding_a_number_no_problem_has_says_so(pool: PgPool) {
 async fn unhiding_a_problem_that_is_not_hidden_says_so(pool: PgPool) {
     three_problems(&pool).await;
 
-    let shown = unhide(&pool, "2").await;
+    let shown = unhide_problem(&pool, 2).await;
 
     assert_eq!(shown, Err(ProblemCommandError::NotHidden(2)));
     assert_eq!(
@@ -277,7 +272,7 @@ async fn unhiding_brings_the_problem_back_everywhere(pool: PgPool) {
     three_problems(&pool).await;
     hide(&pool, "2", "personal-data", None).await.unwrap();
 
-    unhide(&pool, "2").await.unwrap();
+    unhide_problem(&pool, 2).await.unwrap();
 
     assert_eq!(listed(&pool).await, (vec![3, 2, 1], 3));
     assert_eq!(in_the_sitemap(&pool).await, [1, 2, 3]);
@@ -299,7 +294,7 @@ async fn a_hidden_problem_keeps_its_tags_and_carries_them_again_once_unhidden(po
         .fetch_one(&pool)
         .await
         .unwrap();
-    unhide(&pool, "1").await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     assert_eq!(tag_rows, 1);
     let read = read(&pool, "/api/v1/problems/1", None).await;
@@ -451,7 +446,7 @@ async fn a_visible_problem_is_read_as_not_hidden_by_anyone(pool: PgPool) {
     let poster = logged_in_member(&pool, "vecina").await;
     let neighbour = logged_in_member(&pool, "vecino").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
-    unhide(&pool, "1").await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     for cookie in [Some(poster.cookie.as_str()), Some(&neighbour.cookie), None] {
         let response = read_the_first(&pool, cookie).await;

@@ -10,9 +10,7 @@
 
 mod common;
 
-use api::{
-    MemberCommandError, problem_number_given, remove_votes_by_username, unhide_problem_by_number,
-};
+use api::{MemberCommandError, remove_votes_by_username};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::Value;
@@ -24,7 +22,7 @@ use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
     consent_to_the_older_notice, count, from_the_site, hide_problem, leave_by_command,
     leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
-    read_the_first, vote_as, with_problem, withdraw_vote_as, without_vote,
+    read_the_first, unhide_problem, vote_as, with_problem, withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -580,9 +578,7 @@ async fn a_hidden_problem_is_in_neither_order_and_comes_back_with_its_votes(pool
 
     let hidden_by_votes = numbers_listed(&pool, "?order=votes").await;
     let hidden_newest = numbers_listed(&pool, "").await;
-    unhide_problem_by_number(&pool, problem_number_given("3").unwrap())
-        .await
-        .unwrap();
+    unhide_problem(&pool, 3).await.unwrap();
 
     assert_eq!(hidden_by_votes, [1, 4, 2]);
     assert_eq!(hidden_newest, [4, 2, 1]);
@@ -641,7 +637,7 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
     let mut expected = vec![(1, id_of(&bea)), (3, id_of(&ana)), (4, id_of(&bea))];
     expected.sort_unstable();
     assert_eq!(every_vote(&pool).await, expected);
-    unhide_problem_by_number(&pool, 3).await.unwrap();
+    unhide_problem(&pool, 3).await.unwrap();
     assert_eq!(
         listed(&list_as(&pool, "?order=votes", Some(&jose.cookie)).await),
         [(4, 1, false), (3, 1, false), (1, 1, false), (2, 0, false)]

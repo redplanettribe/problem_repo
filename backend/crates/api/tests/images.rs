@@ -8,7 +8,6 @@
 
 mod common;
 
-use api::EmailToOperator;
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::Value;
@@ -18,11 +17,11 @@ use time::macros::datetime;
 
 use common::{
     LoggedIn, NewImage, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
-    consent_to_the_older_notice, end_first_day_of, found_problem, hide_the_first, image_form,
-    image_form_up_to_the_file, images_and_uploads, logged_in_member, picture, post_problem_as,
-    press, read, reassign_problems_to, stored, stored_keys, until_a_statement_waits, upload,
-    upload_in_pieces, uploading, with_image_the_store_lacks, with_images_the_store_lacks,
-    with_problem, with_uploads,
+    consent_to_the_older_notice, end_first_day_of, found_problem, hide_the_first,
+    hourly_upload_cap_filled, image_form, image_form_up_to_the_file, images_and_uploads,
+    logged_in_member, picture, post_problem_as, press, read, reassign_problems_to, stored,
+    stored_keys, until_a_statement_waits, upload, upload_in_pieces, uploading,
+    with_image_the_store_lacks, with_images_the_store_lacks, with_problem, with_uploads,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -73,22 +72,6 @@ async fn assert_nothing_kept(site: &Site) {
 async fn site_uploads_but_one(pool: &PgPool) {
     with_uploads(pool, None, "image", 60, Duration::minutes(30)).await;
     with_uploads(pool, None, "avatar", 39, Duration::minutes(30)).await;
-}
-
-/// The email that tells the Operator an upload filled the site's hourly cap.
-fn hourly_upload_cap_filled() -> EmailToOperator {
-    EmailToOperator {
-        from: "avisos@login.example.test".to_owned(),
-        to: "operador@example.test".to_owned(),
-        subject: "El sitio llegó a su límite de fotos".to_owned(),
-        body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
-               fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. \
-               Nadie puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
-               \n\
-               Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
-            .to_owned(),
-        reply_to: None,
-    }
 }
 
 // Adding.

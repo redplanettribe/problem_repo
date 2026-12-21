@@ -13,12 +13,10 @@
 mod common;
 
 use api::{
-    AddressingToStop, MemoryStore, ProblemToRemove, ReapplyRemovalsError,
-    ReapplySolutionRemovalsError, RemovalsReapplied, SolutionCommandError, SolutionToRemove,
-    StoreAdapter, UnreadableSolutionCommand, list_removals, list_solution_removals,
-    problem_removals_since, reapply_removals, reapply_solution_removals, remove_problem_by_number,
-    remove_solution_by_number, solution_removals_since, stop_addressing, unhide_problem_by_number,
-    unhide_solution_by_number,
+    AddressingToStop, ReapplyRemovalsError, ReapplySolutionRemovalsError, RemovalsReapplied,
+    SolutionCommandError, SolutionToRemove, UnreadableSolutionCommand, list_removals,
+    list_solution_removals, problem_removals_since, reapply_removals, reapply_solution_removals,
+    remove_solution_by_number, solution_removals_since, stop_addressing, unhide_solution_by_number,
 };
 use axum::http::StatusCode;
 use domain::problems::PostNumber;
@@ -29,9 +27,10 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, date_solutions,
-    hide_solution, hide_the_first, logged_in_member, press, read, record_removed_at,
-    remove_solution_as, restore, rows_in, said, unlocked, until_a_statement_waits, with_problem,
-    with_problem_by_nobody, with_record, with_report, with_solution,
+    hide_solution, hide_the_first, leave_by_the_form, logged_in_member, read, record_removed_at,
+    remove_problem, remove_solution_as, restore, rows_in, said, unhide_problem, unlocked,
+    until_a_statement_waits, with_problem, with_problem_by_nobody, with_record, with_report,
+    with_solution,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -75,20 +74,10 @@ async fn report_every_solution(pool: &PgPool) {
     }
 }
 
-/// `member` presses the button that posts to `path` under the API, and is sent to `location`.
-async fn presses(pool: &PgPool, member: &LoggedIn, path: &str, location: &str) {
-    let response = press(pool, &format!("/api/v1/{path}"), "", Some(&member.cookie)).await;
-    assert_sent_to(&response, location);
-}
-
 /// The poster presses "Sí, eliminar" on the **Solution** numbered `number`.
 async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
     let response = remove_solution_as(pool, poster, number).await;
     assert_sent_to(&response, "/?aviso=solucion-eliminada");
-}
-
-async fn leave(pool: &PgPool, member: &LoggedIn) {
-    presses(pool, member, "me/leave", "/?aviso=despedida").await;
 }
 
 /// What `backend solution remove --number <number> --reason <reason>` runs.
@@ -118,15 +107,6 @@ async fn reapply(pool: &PgPool, list: &str) -> (usize, usize) {
         removed_again,
     } = reapply_solution_removals(pool, list).await.unwrap();
     (listed, removed_again)
-}
-
-/// What `backend problem remove --number <number> --reason other` runs.
-async fn remove_the_problem(pool: &PgPool, number: i64) {
-    let problem = ProblemToRemove::read(&number.to_string(), "other").unwrap();
-    let store = StoreAdapter::Memory(MemoryStore::default());
-    remove_problem_by_number(pool, &store, &problem)
-        .await
-        .unwrap();
 }
 
 /// The numbers of the `posts` that the read at `path` under the API answers a stranger.
@@ -218,7 +198,7 @@ async fn it_leaves_the_record_the_posters_removal_leaves_with_the_reason(pool: P
 async fn one_posted_by_nobody_and_a_hidden_one_are_removed_too(pool: PgPool) {
     let people = three_of_each(&pool).await;
     hide_solution(&pool, 2, "spam", Some("Vende algo")).await;
-    leave(&pool, &people.jose).await;
+    leave_by_the_form(&pool, &people.jose).await;
 
     for number in [1, 2] {
         assert_eq!(remove(&pool, number, "other").await, Ok(()));
@@ -333,7 +313,7 @@ async fn each_kinds_list_holds_its_own_removals_since_the_date(pool: PgPool) {
     poster_removes(&pool, &people.jose, 1).await;
     remove(&pool, 2, "spam").await.unwrap();
     remove(&pool, 3, "other").await.unwrap();
-    remove_the_problem(&pool, 1).await;
+    remove_problem(&pool, 1, "other").await.unwrap();
     record_removed_at(&pool, "solution", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
     record_removed_at(&pool, "solution", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
     record_removed_at(&pool, "solution", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
@@ -454,7 +434,7 @@ async fn a_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included(pool: PgPool) {
     let people = three_of_each(&pool).await;
-    leave(&pool, &people.ana).await;
+    leave_by_the_form(&pool, &people.ana).await;
     assert_eq!(addressed_by(&pool, 1).await, [1, 2]);
 
     assert_eq!(stop(&pool, 1, 2).await, Ok(()));
@@ -478,7 +458,7 @@ async fn it_reaches_a_hidden_solution_and_a_hidden_problem(pool: PgPool) {
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
 
     unhide_solution_by_number(&pool, 1).await.unwrap();
-    unhide_problem_by_number(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
     assert_eq!(addressed_by(&pool, 1).await, [2]);
 }
 

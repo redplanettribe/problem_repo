@@ -1,11 +1,15 @@
 //! **Images** and **Avatars**: arranging each, with its objects or without them, and the log of
-//! uploads; the forms that send one, the pictures the tests send and what the site's store holds.
+//! uploads; the forms that send one, the pictures the tests send and what the site's store holds;
+//! erasing an Image as a maintainer; and the email that tells the **Operator** a cap is filled.
 //!
 //! A row is stored by the adapter that stores one a **Member** sends. SQL is left only for an
 //! **Image** whose objects the store lacks, which production never makes, and for uploads logged
 //! with no picture.
 
-use api::{PgImageRepository, PgMemberRepository, StoreAdapter};
+use api::{
+    EmailToOperator, ImageCommandError, ImageToRemove, PgImageRepository, PgMemberRepository,
+    StoreAdapter, remove_image_by_key,
+};
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use domain::images::application::{ImageRepository, ObjectStore};
@@ -61,6 +65,14 @@ pub async fn add_image_as(
 /// `member` sets their **Avatar** on `/perfil`, with `body` as [`avatar_form`] writes it.
 pub async fn set_avatar_as(on: &impl OnTheSite, member: &LoggedIn, body: Vec<u8>) -> TestResponse {
     upload(on, "/api/v1/me/avatar", body, Some(&member.cookie)).await
+}
+
+/// What `backend image remove --key <key>` runs, with `site`'s store: the **Post** the **Image** was
+/// on, or the command's refusal.
+pub async fn erase_image(site: &Site, key: &str) -> Result<PostNumber, ImageCommandError> {
+    let image = ImageToRemove::read(key).unwrap();
+    let store = StoreAdapter::Memory(site.images.clone());
+    remove_image_by_key(&site.pool, &store, &image).await
 }
 
 /// An **Image** a test arranges: its key, what it shows and when it was added. With no
@@ -225,6 +237,22 @@ pub async fn with_uploads(
     .execute(executor)
     .await
     .unwrap();
+}
+
+/// The email that tells the **Operator** an upload filled the site's hourly cap.
+pub fn hourly_upload_cap_filled() -> EmailToOperator {
+    EmailToOperator {
+        from: "avisos@login.example.test".to_owned(),
+        to: "operador@example.test".to_owned(),
+        subject: "El sitio llegó a su límite de fotos".to_owned(),
+        body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
+               fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. \
+               Nadie puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
+               \n\
+               Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
+            .to_owned(),
+        reply_to: None,
+    }
 }
 
 /// The key of every object `site`'s store holds, in order.

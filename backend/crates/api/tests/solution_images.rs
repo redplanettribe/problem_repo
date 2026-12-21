@@ -12,9 +12,7 @@
 
 mod common;
 
-use api::{
-    ImageToRemove, SolutionToRemove, StoreAdapter, remove_image_by_key, remove_solution_by_number,
-};
+use api::{SolutionToRemove, StoreAdapter, remove_solution_by_number};
 use axum::http::{Method, StatusCode, header};
 use domain::problems::PostNumber;
 use serde_json::{Value, json};
@@ -23,7 +21,7 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
-    check_repository_as, consent_to_the_older_notice, hide_solution, image_form,
+    check_repository_as, consent_to_the_older_notice, erase_image, hide_solution, image_form,
     images_and_uploads, leave_solutions_never_edited, leave_solutions_posted_by_nobody,
     let_solutions_age, logged_in_member, percent_encoded, picture, post_solution_as, read, send,
     stored_keys, upload, with_images_the_store_lacks, with_object, with_problem, with_uploads,
@@ -518,15 +516,6 @@ async fn a_blocked_poster_still_deletes_an_image_of_their_solution(pool: PgPool)
     assert_eq!(stored_keys(&site).await, Vec::<String>::new());
 }
 
-/// What `backend image remove --key <key>` runs, with `site`'s store.
-async fn maintainer_removes(site: &Site, key: &str) -> PostNumber {
-    let image = ImageToRemove::read(key).unwrap();
-    let store = StoreAdapter::Memory(site.images.clone());
-    remove_image_by_key(&site.pool, &store, &image)
-        .await
-        .unwrap()
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_and_the_store(
     pool: PgPool,
@@ -537,7 +526,7 @@ async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_a
     let held = keys(&pool, &jose).await;
     leave_solutions_never_edited(&pool).await;
 
-    let removed = maintainer_removes(&site, &held[0]).await;
+    let removed = erase_image(&site, &held[0]).await.unwrap();
 
     assert_eq!(removed, PostNumber::solution(1));
     let solution = the_solution(&pool, None).await;
@@ -567,7 +556,7 @@ async fn a_maintainer_erases_the_images_of_a_hidden_solution_posted_by_nobody(po
     leave_solutions_posted_by_nobody(&pool).await;
 
     for key in &held {
-        let removed = maintainer_removes(&site, key).await;
+        let removed = erase_image(&site, key).await.unwrap();
 
         assert_eq!(removed, PostNumber::solution(1));
     }

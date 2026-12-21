@@ -19,7 +19,7 @@ use time::macros::datetime;
 use common::{
     LoggedIn, NewProblem, assert_sent_to, block, consent_to_the_older_notice, count,
     edit_problem_as, hide_the_first, let_problem_edits_age, logged_in_member, post_problem_as,
-    press, press_from_another_site, problem_edited_at, read, vote_as, with_problem,
+    press, press_from_another_site, problem_edited_at, read, unhide_problem, vote_as, with_problem,
     with_problem_by_nobody, with_problem_under_no_category,
 };
 
@@ -653,7 +653,7 @@ async fn a_vote_a_hide_and_an_unhide_leave_the_edit_date_and_the_last_change_alo
     let after_the_vote = problem_as_stored(&pool).await;
     hide_the_first(&pool).await;
     let after_the_hide = problem_as_stored(&pool).await;
-    api::unhide_problem_by_number(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     for after in [
         after_the_vote,

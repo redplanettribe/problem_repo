@@ -10,8 +10,8 @@
 mod common;
 
 use api::{
-    MemoryStore, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, StoreAdapter,
-    list_removals, problem_removals_since, reapply_removals, remove_problem_by_number,
+    ReapplyRemovalsError, RemovalsReapplied, list_removals, problem_removals_since,
+    reapply_removals,
 };
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
@@ -21,8 +21,8 @@ use time::macros::datetime;
 
 use common::{
     LoggedIn, NewProblem, NewReport, back_up, counts_a_removal_changes, hide_problem,
-    logged_in_member, record_removed_at, records, remove_problem_as, restore, rows_in,
-    with_problem, with_report, with_vote,
+    logged_in_member, record_removed_at, records, remove_problem, remove_problem_as, restore,
+    rows_in, with_problem, with_report, with_vote,
 };
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
@@ -49,18 +49,6 @@ async fn poster_removes(pool: &PgPool, poster: &LoggedIn, number: i64) {
         response.header(header::LOCATION),
         "/?aviso=problema-eliminado"
     );
-}
-
-/// What `backend problem remove --number <number> --reason <reason>` runs.
-async fn maintainer_removes(pool: &PgPool, number: i64, reason: &str) {
-    let problem = ProblemToRemove::read(&number.to_string(), reason).unwrap();
-    remove_problem_by_number(
-        pool,
-        &StoreAdapter::Memory(MemoryStore::default()),
-        &problem,
-    )
-    .await
-    .unwrap();
 }
 
 /// What `backend problem removals --since <since>` prints.
@@ -100,8 +88,8 @@ async fn the_list_holds_each_removal_since_the_date_with_a_maintainers_reason_an
         problem_posted_by(&pool, &ana).await;
     }
     poster_removes(&pool, &ana, 1).await;
-    maintainer_removes(&pool, 2, "spam").await;
-    maintainer_removes(&pool, 3, "other").await;
+    remove_problem(&pool, 2, "spam").await.unwrap();
+    remove_problem(&pool, 3, "other").await.unwrap();
     record_removed_at(&pool, "problem", 1, datetime!(2026-12-01 10:00:00 UTC)).await;
     record_removed_at(&pool, "problem", 2, datetime!(2026-12-02 11:30:00.25 UTC)).await;
     record_removed_at(&pool, "problem", 3, datetime!(2026-11-30 23:59:59 UTC)).await;
@@ -118,7 +106,7 @@ async fn the_list_holds_each_removal_since_the_date_with_a_maintainers_reason_an
 async fn the_list_reaches_as_far_back_as_the_date_asks(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
-    maintainer_removes(&pool, 1, "personal-data").await;
+    remove_problem(&pool, 1, "personal-data").await.unwrap();
     record_removed_at(&pool, "problem", 1, datetime!(2019-05-04 08:00:00 UTC)).await;
 
     assert_eq!(
@@ -149,7 +137,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
     hide_problem(&pool, beas, "spam", Some("Vende algo")).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &ana, anas).await;
-    maintainer_removes(&pool, beas, "personal-data").await;
+    remove_problem(&pool, beas, "personal-data").await.unwrap();
     let after_the_removals = state(&pool).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
@@ -173,7 +161,9 @@ async fn the_record_written_again_holds_the_listed_date_and_reason(pool: PgPool)
     let ana = logged_in_member(&pool, "Ana").await;
     problem_posted_by(&pool, &ana).await;
     let backup = back_up(&pool).await;
-    maintainer_removes(&pool, 1, "offensive-or-illegal").await;
+    remove_problem(&pool, 1, "offensive-or-illegal")
+        .await
+        .unwrap();
     record_removed_at(&pool, "problem", 1, datetime!(2026-12-02 11:30:00 UTC)).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
@@ -215,7 +205,7 @@ async fn a_listed_number_the_backup_already_records_is_skipped(pool: PgPool) {
     problem_posted_by(&pool, &ana).await;
     poster_removes(&pool, &ana, 1).await;
     let backup = back_up(&pool).await;
-    maintainer_removes(&pool, 2, "spam").await;
+    remove_problem(&pool, 2, "spam").await.unwrap();
     let after_the_removals = state(&pool).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;

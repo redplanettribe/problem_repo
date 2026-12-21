@@ -20,7 +20,7 @@ use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, block, check_repository_as,
     consent_to_the_notice_in_force, consent_to_the_older_notice, count, empty_store,
     hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press,
-    proposal_as, read, reassign_problem_to, send, with_checks, with_problem,
+    proposal_as, read, reassign_problem_to, send, unhide_problem, with_checks, with_problem,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -54,13 +54,6 @@ async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestRespon
 /// What step two shows when the **Member** must check the **Repository** again.
 fn lapsed() -> Value {
     json!({ "refusal": "repositorio-vencido", "repository": null, "solution": null })
-}
-
-/// What `backend problem unhide --number 1` runs.
-async fn show_the_first(pool: &PgPool) {
-    api::unhide_problem_by_number(pool, api::problem_number_given("1").unwrap())
-        .await
-        .unwrap();
 }
 
 /// The browser is back at the block of the **Problem's** page with `error`.
@@ -169,7 +162,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
 
     consent_to_the_notice_in_force(&pool, &jose).await;
     // Only the page of a Problem the Member can see has the block that says they are Blocked.
-    show_the_first(&pool).await;
+    unhide_problem(&pool, 1).await.unwrap();
     assert_refused(&check(&pool, &jose, "no").await, "bloqueado");
 
     api::unblock_by_username(&pool, &common::block_list_key(), "jose")
@@ -178,7 +171,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
     hide_the_first(&pool).await;
     assert_sent_to(&check(&pool, &jose, "no").await, "/problemas/1");
 
-    show_the_first(&pool).await;
+    unhide_problem(&pool, 1).await.unwrap();
     assert_refused(&check(&pool, &jose, "no").await, "repositorio-otro-sitio");
 
     assert_refused(

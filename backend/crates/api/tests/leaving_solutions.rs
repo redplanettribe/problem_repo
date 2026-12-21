@@ -18,9 +18,9 @@ use time::OffsetDateTime;
 
 use common::{
     LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back,
-    logged_in_member, post_solution_as, press, read, remove_problem_as, remove_solution_as,
-    said_unlogged, say_addresses_as, unlocked, until_a_statement_waits, with_problem,
-    with_solution, with_solution_addressing_no_problem,
+    leave_by_the_form, logged_in_member, post_solution_as, press, read, remove_problem_as,
+    remove_solution_as, said_unlogged, say_addresses_as, unlocked, until_a_statement_waits,
+    with_problem, with_solution, with_solution_addressing_no_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -56,12 +56,6 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         assert!(location.ends_with("?aviso=solucion-enlazada"), "{location}");
     }
     People { ana, jose }
-}
-
-/// `member` presses "Sí, dejar el sitio".
-async fn leave(pool: &PgPool, member: &LoggedIn) {
-    let left = press(pool, "/api/v1/me/leave", "", Some(&member.cookie)).await;
-    assert_sent_to(&left, "/?aviso=despedida");
 }
 
 /// What the read at `path` under the API answers the browser whose cookies are `cookie`.
@@ -104,7 +98,7 @@ async fn a_solution_stays_as_it_was_with_nobody_as_its_poster(pool: PgPool) {
     assert_eq!(page["problemCount"], 2);
     assert_eq!(listed["solutions"][1]["postedBy"]["username"], "José");
 
-    leave(&pool, &people.jose).await;
+    leave_by_the_form(&pool, &people.jose).await;
 
     page["postedBy"] = Value::Null;
     listed["solutions"][1]["postedBy"] = Value::Null;
@@ -121,7 +115,7 @@ async fn no_row_names_who_left_and_those_of_another_member_stay(pool: PgPool) {
     assert_eq!(rows_naming(&pool, &people.jose).await, (1, 2, 1, 1));
     assert_eq!(rows_naming(&pool, &people.ana).await, (1, 2, 1, 1));
 
-    leave(&pool, &people.jose).await;
+    leave_by_the_form(&pool, &people.jose).await;
 
     assert_eq!(rows_naming(&pool, &people.jose).await, (0, 0, 0, 0));
     assert_eq!(rows_naming(&pool, &people.ana).await, (1, 2, 1, 1));
@@ -132,7 +126,7 @@ async fn what_they_said_stands_and_no_member_may_undo_it(pool: PgPool) {
     let people = ana_and_jose_posted(&pool).await;
     assert_eq!(may_withdraw(&pool, Some(&people.jose.cookie)).await, true);
 
-    leave(&pool, &people.jose).await;
+    leave_by_the_form(&pool, &people.jose).await;
 
     // Ana posted both the Solution and the Problem; José is back through the same address.
     let pepe = come_back(&pool, &people.jose.email, "pepe").await;
@@ -156,7 +150,7 @@ async fn one_who_comes_back_is_not_the_poster_and_neither_edits_nor_removes_it(p
     let people = ana_and_jose_posted(&pool).await;
     let before = the_read_at(&pool, "solutions/2", Some(&people.jose.cookie)).await;
     assert_eq!(before["postedByMe"], true);
-    leave(&pool, &people.jose).await;
+    leave_by_the_form(&pool, &people.jose).await;
     let nobodys = the_read_at(&pool, "solutions/2", None).await;
 
     let pepe = come_back(&pool, &people.jose.email, "pepe").await;
@@ -218,7 +212,7 @@ async fn jose_said(pool: &PgPool, statements: [(i64, i64); 3]) -> People {
 async fn a_leave_takes_the_statements_in_the_order_of_their_key(pool: PgPool) {
     let people = jose_said(&pool, [(3, 1), (1, 2), (1, 1)]).await;
 
-    assert_takes_statements_in_order(&pool, leave(&pool, &people.jose)).await;
+    assert_takes_statements_in_order(&pool, leave_by_the_form(&pool, &people.jose)).await;
 
     assert_eq!(rows_naming(&pool, &people.jose).await, (0, 0, 0, 0));
 }

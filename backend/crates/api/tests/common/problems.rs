@@ -1,12 +1,15 @@
 //! **Problems**: arranging one, filed under its **Categories** and carrying its **Tags**, and a
-//! **Vote** on one; posting, editing, removing and voting on one as a **Member**; hiding one as a
+//! **Vote** on one; posting, editing, removing and voting on one as a **Member**; removing one as a
 //! maintainer; and reading the first, or the **Tags** stored.
 //!
 //! A Problem and a Vote are stored by the adapters production stores them with, so an arranged
 //! Problem is filed under a Category as posting files it. SQL that writes is left only for the
 //! rows no adapter stores, each behind a function named for what it is.
 
-use api::{PgProblemRepository, PgVoteRepository};
+use api::{
+    PgProblemRepository, PgVoteRepository, ProblemCommandError, ProblemToRemove, StoreAdapter,
+    remove_problem_by_number,
+};
 use axum::http::StatusCode;
 use domain::problems::application::{Posting, ProblemRepository, VoteRepository, Voting};
 use domain::problems::{
@@ -46,6 +49,21 @@ pub async fn remove_problem_as(
 ) -> TestResponse {
     let uri = format!("/api/v1/problems/{number}/remove");
     press(on, &uri, "", Some(&member.cookie)).await
+}
+
+/// What `backend problem remove --number <number> --reason <reason>` runs, with the store of the
+/// site `on` is: how many **Votes** and **Reports** went with the **Problem**, or the command's
+/// refusal.
+pub async fn remove_problem(
+    on: &impl OnTheSite,
+    number: i64,
+    reason: &str,
+) -> Result<(u64, u64), ProblemCommandError> {
+    let site = on.site();
+    let problem = ProblemToRemove::read(&number.to_string(), reason).unwrap();
+    remove_problem_by_number(&site.pool, &StoreAdapter::Memory(site.images), &problem)
+        .await
+        .map(|removed| (removed.votes, removed.reports))
 }
 
 /// The read of the **Problem** numbered 1, by whoever's `cookie` it is.
@@ -196,6 +214,15 @@ pub async fn with_problem(pool: &PgPool, poster: &LoggedIn, problem: NewProblem)
         Posting::Posted { number, .. } => number,
         refused => panic!("{:?} was not posted: {refused:?}", problem.title),
     }
+}
+
+/// Stores the next **Problem**, titled "Falta alumbrado en el parque" and posted by `poster` an
+/// hour ago, for a test whose subject is its pictures and not the Problem.
+pub async fn with_problem_an_hour_old(pool: &PgPool, poster: &LoggedIn) {
+    let problem = NewProblem::titled("Falta alumbrado en el parque")
+        .described("Desde marzo no hay luz.")
+        .posted_ago(Duration::hours(1));
+    with_problem(pool, poster, problem).await;
 }
 
 /// Posts `count` copies of `problem` as posted by `poster`, as [`with_problem`] does, the

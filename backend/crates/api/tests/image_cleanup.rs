@@ -19,7 +19,7 @@ use time::Duration;
 use common::{
     LoggedIn, NewImage, NewProblem, NewSolution, Site, count, let_sessions_age, logged_in_member,
     read, stored_keys, with_avatar, with_image, with_image_the_store_lacks, with_object,
-    with_problem, with_problem_by_nobody, with_solution, with_uploads,
+    with_problem_an_hour_old, with_problem_by_nobody, with_solution, with_uploads,
 };
 
 /// The key of the **Image** a row points at.
@@ -39,14 +39,6 @@ async fn clean_up(site: &Site) -> Result<(), api::CleanUpError> {
         &common::block_list_key(),
     )
     .await
-}
-
-/// Stores the **Problem** numbered 1, posted by `poster` an hour ago.
-async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
-    let problem = NewProblem::titled("Falta alumbrado en el parque")
-        .described("Desde marzo no hay luz.")
-        .posted_ago(Duration::hours(1));
-    with_problem(pool, poster, problem).await;
 }
 
 /// What the poster of the **Problem** numbered 1 reads of adding one more **Image** to it.
@@ -102,7 +94,7 @@ async fn the_objects_of_a_solutions_image_are_kept_at_any_age(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_objects_of_a_live_image_and_of_a_live_avatar_are_kept_at_any_age(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     let site = Site::new(&pool);
     let image = NewImage::keyed(IMAGE);
     with_image(&site, &ana, PostNumber::problem(1), image).await;
@@ -125,7 +117,7 @@ async fn the_objects_of_a_live_image_and_of_a_live_avatar_are_kept_at_any_age(po
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_uploads_older_than_a_day_are_forgotten_and_the_caps_count_the_same(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image_the_store_lacks(&pool, PostNumber::problem(1), NewImage::keyed(IMAGE)).await;
     // Ana's first day: three uploads in it reach her cap; the older ones count toward nothing.
     with_uploads(&pool, Some(&ana), "image", 3, Duration::hours(12)).await;

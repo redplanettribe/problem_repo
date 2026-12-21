@@ -1,14 +1,15 @@
 //! What a test arranges the same way for a **Post** of either kind: a **Hidden** one, a hide
-//! under way, and the record a **Removed** one leaves; the reads of what a hide and a removal
-//! leave stored; and the reads of the site that are the same for either kind, or list the Posts of
-//! one kind that a Post of the other has.
+//! under way, and the record a **Removed** one leaves; showing a **Problem** again; the reads of
+//! what a hide and a removal leave stored; and the reads of the site that are the same for either
+//! kind, or list the Posts of one kind that a Post of the other has.
 //!
 //! A Post is hidden by the maintainer's commands, and a record is stored by the adapter a removal
 //! stores it with. SQL that writes is left only for what neither does, each behind a function
 //! named for what it is, and for the writes of the tests whose subject is a rule the schema holds.
 
 use api::{
-    ProblemToHide, SolutionToHide, hide_problem_by_number, hide_solution_by_number, store_removal,
+    ProblemCommandError, ProblemToHide, SolutionToHide, hide_problem_by_number,
+    hide_solution_by_number, problem_number_given, store_removal, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode};
@@ -45,6 +46,16 @@ pub async fn hide_solution(pool: &PgPool, number: i64, reason: &str, note: Optio
 /// What `backend problem hide --number 1 --reason personal-data` runs.
 pub async fn hide_the_first(pool: &PgPool) {
     hide_problem(pool, 1, "personal-data", None).await;
+}
+
+/// What `backend problem unhide --number <number>` runs: the reason the **Problem** had been hidden
+/// for, or the command's refusal.
+pub async fn unhide_problem(
+    pool: &PgPool,
+    number: i64,
+) -> Result<&'static str, ProblemCommandError> {
+    let number = problem_number_given(&number.to_string()).unwrap();
+    unhide_problem_by_number(pool, number).await
 }
 
 /// Writes on `executor` that `post` is **Hidden** as spam, for a test that holds a hide under way

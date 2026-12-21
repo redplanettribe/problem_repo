@@ -18,9 +18,10 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewImage, NewProblem, NewSolution, Site, leave_problems_never_edited,
+    LoggedIn, NewImage, NewSolution, Site, leave_problems_never_edited,
     leave_solutions_never_edited, logged_in_member, with_avatar, with_avatar_the_store_lacks,
-    with_image, with_image_the_store_lacks, with_object, with_problem, with_solution, with_uploads,
+    with_image, with_image_the_store_lacks, with_object, with_problem_an_hour_old, with_solution,
+    with_uploads,
 };
 
 /// The **Problem** numbered 1, as its **Images** name it.
@@ -47,14 +48,6 @@ fn image_objects(key: &str) -> [String; 2] {
         format!("images/{key}/1600.jpg"),
         format!("images/{key}/400.jpg"),
     ]
-}
-
-/// Stores the **Problem** numbered 1, posted by `poster` an hour ago.
-async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
-    let problem = NewProblem::titled("Falta alumbrado en el parque")
-        .described("Desde marzo no hay luz.")
-        .posted_ago(Duration::hours(1));
-    with_problem(pool, poster, problem).await;
 }
 
 /// Stores the **Solution** numbered 1, posted by `poster` an hour ago for the
@@ -107,7 +100,7 @@ async fn an_image_whose_objects_are_missing_is_dropped_and_one_whose_objects_are
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image(&site, &ana, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
     // Adding the Image marked the Problem edited, and the test asserts that dropping one does not.
     leave_problems_never_edited(&pool).await;
@@ -133,7 +126,7 @@ async fn an_image_whose_objects_are_missing_is_dropped_and_one_whose_objects_are
 async fn an_image_missing_either_of_its_two_objects_is_dropped(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
     let [large, _] = image_objects(KEPT_IMAGE);
@@ -155,7 +148,7 @@ async fn a_solutions_image_is_dropped_or_kept_as_a_problems_and_each_kind_is_cou
     let half_gone = "33333333333333333333333333333333";
     let on_the_problem = "44444444444444444444444444444444";
     let site = Site::new(&pool);
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(on_the_problem)).await;
     solution_posted_by(&pool, &ana).await;
     with_image(&site, &ana, THE_SOLUTION, NewImage::keyed(KEPT_IMAGE)).await;
@@ -212,7 +205,7 @@ async fn an_avatar_whose_object_is_missing_is_cleared_and_one_whose_object_is_th
 async fn a_second_run_drops_nothing_more(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image(&site, &ana, THE_PROBLEM, NewImage::keyed(KEPT_IMAGE)).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
     with_avatar_the_store_lacks(&pool, &ana, GONE_AVATAR).await;
@@ -226,7 +219,7 @@ async fn a_second_run_drops_nothing_more(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_store_that_fails_drops_nothing_and_fails_the_command(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
     with_avatar_the_store_lacks(&pool, &ana, GONE_AVATAR).await;
     let site = Site::new(&pool);
@@ -242,7 +235,7 @@ async fn a_store_that_fails_drops_nothing_and_fails_the_command(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_store_that_holds_nothing_while_rows_point_at_pictures_drops_nothing(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
-    problem_posted_by(&pool, &ana).await;
+    with_problem_an_hour_old(&pool, &ana).await;
     with_image_the_store_lacks(&pool, THE_PROBLEM, NewImage::keyed(GONE_IMAGE)).await;
     with_avatar_the_store_lacks(&pool, &ana, GONE_AVATAR).await;
 

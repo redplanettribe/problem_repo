@@ -13,10 +13,7 @@
 
 mod common;
 
-use api::{
-    MemoryStore, ProblemCommandError, ProblemToRemove, StoreAdapter, UnreadableProblemCommand,
-    remove_problem_by_number,
-};
+use api::{ProblemCommandError, ProblemToRemove, UnreadableProblemCommand};
 use axum::http::StatusCode;
 use domain::problems::PostNumber;
 use serde_json::{Value, json};
@@ -27,7 +24,7 @@ use common::{
     LoggedIn, NewProblem, NewReport, assert_sent_to, block, consent_to_the_older_notice, count,
     counts_a_removal_changes, date_record_of, end_first_day_of, hide_problem, hide_the_first,
     let_problems_age, let_records_age, logged_in_member, post_problem_as, press,
-    press_from_another_site, read, records, remove_problem_as, with_problem,
+    press_from_another_site, read, records, remove_problem, remove_problem_as, with_problem,
     with_problem_by_nobody, with_problems, with_problems_by_nobody, with_report, with_vote,
 };
 
@@ -243,14 +240,7 @@ async fn a_maintainers_removal_of_a_hidden_problem_deletes_the_tag_only_it_carri
     .await;
     hide_the_first(&pool).await;
 
-    let problem = ProblemToRemove::read("1", "personal-data").unwrap();
-    remove_problem_by_number(
-        &pool,
-        &StoreAdapter::Memory(MemoryStore::default()),
-        &problem,
-    )
-    .await
-    .unwrap();
+    remove_problem(&pool, 1, "personal-data").await.unwrap();
 
     assert_eq!(count(&pool, "tags").await, 0);
     assert_eq!(count(&pool, "problem_tags").await, 0);
@@ -591,23 +581,6 @@ async fn the_cleanup_forgets_the_poster_once_the_problem_was_posted_more_than_a_
 
 // A maintainer removes any Problem with `backend problem remove` (spec #249).
 
-/// What `backend problem remove --number <number> --reason <reason>` runs, answering how many
-/// **Votes** and **Reports** went.
-async fn maintainer_removes(
-    pool: &PgPool,
-    number: &str,
-    reason: &str,
-) -> Result<(u64, u64), ProblemCommandError> {
-    let problem = ProblemToRemove::read(number, reason).unwrap();
-    remove_problem_by_number(
-        pool,
-        &StoreAdapter::Memory(MemoryStore::default()),
-        &problem,
-    )
-    .await
-    .map(|removed| (removed.votes, removed.reports))
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
@@ -616,7 +589,7 @@ async fn a_maintainer_removes_a_shown_problem_and_the_record_holds_the_reason(po
     with_vote(&pool, &ana, 1).await;
     report(&pool, 1).await;
 
-    let removed = maintainer_removes(&pool, "1", "offensive-or-illegal").await;
+    let removed = remove_problem(&pool, 1, "offensive-or-illegal").await;
 
     assert_eq!(removed, Ok((2, 1)));
     assert_eq!(counts_a_removal_changes(&pool).await, [0, 0, 0, 1]);
@@ -641,7 +614,7 @@ async fn a_maintainer_removes_a_hidden_problem_and_the_record_keeps_the_hide_and
     let note = "Nombra a una vecina";
     hide_problem(&pool, 1, "personal-data", Some(note)).await;
 
-    let removed = maintainer_removes(&pool, "1", "spam").await;
+    let removed = remove_problem(&pool, 1, "spam").await;
 
     assert_eq!(removed, Ok((0, 0)));
     assert_eq!(counts_a_removal_changes(&pool).await, [0, 0, 0, 1]);
@@ -658,7 +631,7 @@ async fn a_maintainer_removes_a_hidden_problem_and_the_record_keeps_the_hide_and
 async fn a_maintainer_removes_a_problem_posted_by_nobody(pool: PgPool) {
     problem_posted_by(&pool, None, Duration::days(3)).await;
 
-    let removed = maintainer_removes(&pool, "1", "personal-data").await;
+    let removed = remove_problem(&pool, 1, "personal-data").await;
 
     assert_eq!(removed, Ok((0, 0)));
     assert_eq!(counts_a_removal_changes(&pool).await, [0, 0, 0, 1]);
@@ -673,7 +646,7 @@ async fn a_problem_a_maintainer_removed_still_counts_toward_its_posters_caps(poo
     let jose = logged_in_member(&pool, "José").await;
     let posted = post_problem_as(&pool, &jose, &problem_form(1)).await;
     assert_sent_to(&posted, "/problemas/1-problema-1?aviso=publicado");
-    maintainer_removes(&pool, "1", "spam").await.unwrap();
+    remove_problem(&pool, 1, "spam").await.unwrap();
     let_problems_age(&pool, Duration::seconds(59)).await;
     let_records_age(&pool, Duration::seconds(59)).await;
 
@@ -693,7 +666,7 @@ async fn a_maintainer_removing_a_number_no_problem_has_changes_nothing_and_says_
     let ana = ana_and_her_problem(&pool).await;
     with_vote(&pool, &ana, 1).await;
 
-    let removed = maintainer_removes(&pool, "2", "spam").await;
+    let removed = remove_problem(&pool, 2, "spam").await;
 
     assert_eq!(removed, Err(ProblemCommandError::NoProblem(2)));
     assert_eq!(counts_a_removal_changes(&pool).await, [1, 1, 0, 0]);
@@ -709,12 +682,12 @@ async fn a_maintainer_removing_a_removed_problem_changes_nothing_and_says_so(poo
     // Two copies, since Ana cannot post the same Problem twice.
     with_problems(&pool, &ana, 2, &the_problem(Duration::hours(1))).await;
     remove_problem_as(&pool, &ana, 1).await;
-    maintainer_removes(&pool, "2", "spam").await.unwrap();
+    remove_problem(&pool, 2, "spam").await.unwrap();
     let before = records(&pool).await;
 
     // The first removed by Ana, the second by a maintainer.
-    for (given, number) in [("1", 1), ("2", 2)] {
-        let again = maintainer_removes(&pool, given, "other").await;
+    for number in [1, 2] {
+        let again = remove_problem(&pool, number, "other").await;
 
         assert_eq!(again, Err(ProblemCommandError::AlreadyRemoved(number)));
     }

@@ -10,9 +10,7 @@
 
 mod common;
 
-use api::{
-    EmailToOperator, MemberCommandError, StoreAdapter, leave_by_username, remove_avatar_by_username,
-};
+use api::{MemberCommandError, StoreAdapter, leave_by_username, remove_avatar_by_username};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
@@ -23,9 +21,9 @@ use time::Duration;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
-    block, consent_to_the_older_notice, from_the_site, leave_the_site_as, logged_in_member,
-    picture, read, send, set_avatar_as, stored_keys, upload, upload_in_pieces, uploading,
-    with_problem, with_uploads,
+    block, consent_to_the_older_notice, from_the_site, hourly_upload_cap_filled, leave_the_site_as,
+    logged_in_member, picture, read, send, set_avatar_as, stored_keys, upload, upload_in_pieces,
+    uploading, with_problem, with_uploads,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -440,22 +438,6 @@ async fn a_members_images_do_not_count_toward_their_avatar_changes(pool: PgPool)
     let site = Site::new(&pool);
 
     assert_sent_to(&set(&site, &ana, "small.webp").await, SAVED);
-}
-
-/// The email that tells the Operator an upload filled the site's hourly cap.
-fn hourly_upload_cap_filled() -> EmailToOperator {
-    EmailToOperator {
-        from: "avisos@login.example.test".to_owned(),
-        to: "operador@example.test".to_owned(),
-        subject: "El sitio llegó a su límite de fotos".to_owned(),
-        body: "AVISO: el sitio llegó a su límite de 100 fotos subidas en una hora, contando las \
-               fotos de los problemas, las imágenes de las soluciones y las fotos de perfil. \
-               Nadie puede subir otra hasta que pase ese plazo; publicar, leer y reportar siguen abiertos.\n\
-               \n\
-               Si es un abuso, puedes bloquear a un Miembro con `backend member block`.\n"
-            .to_owned(),
-        reply_to: None,
-    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

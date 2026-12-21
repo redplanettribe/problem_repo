@@ -350,9 +350,17 @@ fn cookie_header(set_cookie: &str, name: &str) -> String {
     pair.to_owned()
 }
 
-/// `member` leaves the site.
+/// `member` leaves the site, in a request with no body and so no content type, which the API takes
+/// too. [`leave_by_the_form`] sends what the browser sends.
 pub async fn leave_the_site_as(on: &impl OnTheSite, member: &LoggedIn) -> TestResponse {
     send(on, Method::POST, "/api/v1/me/leave", Some(&member.cookie)).await
+}
+
+/// `member` presses "Sí, dejar el sitio", an empty form with a form's content type, unlike
+/// [`leave_the_site_as`], and lands on the farewell.
+pub async fn leave_by_the_form(on: &impl OnTheSite, member: &LoggedIn) {
+    let left = press(on, "/api/v1/me/leave", "", Some(&member.cookie)).await;
+    assert_sent_to(&left, "/?aviso=despedida");
 }
 
 /// `reader`'s browser reading `uri`, or nobody's when there is no reader.

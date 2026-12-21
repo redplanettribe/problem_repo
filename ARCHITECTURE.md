@@ -1110,24 +1110,30 @@ crates/api/tests/          one file per feature or contract, driving the router
                            seeded_member(), which logs in a Member of the dev seed, and
                            seeded_vecina(), its vecina; pending_login(), which hands it the
                            cookie of a person who has yet to pick a Username; block(), which
-                           blocks a Member as the maintainer's command does; and
-                           consent_to_the_older_notice(), which makes a Member's consent stale
+                           blocks a Member as the maintainer's command does;
+                           consent_to_the_older_notice(), which makes a Member's consent stale;
+                           and leave_by_the_form(), which leaves the site as the browser does
+                           and lands on the farewell
     member_rows.rs         single writes for the tests of a rule the schema holds on Members and
                            Logins, each answering what the database said
     problems.rs            with_problem(), which stores a NewProblem posted by a Member, and
-                           with_vote(); and the acts, such as post_problem_as()
+                           with_vote(); the acts, such as post_problem_as(); and
+                           remove_problem(), which removes one as the maintainer's command does
     solutions.rs           with_solution(), which stores a NewSolution; said(), which stores that
                            a Member said a Solution addresses a Problem; with_checks(); the acts,
                            such as post_solution_as(); and proposal_as(), the read of the second
                            step of proposing one
     posts.rs               what is the same for a Post of either kind: hide_problem() and
                            hide_solution(), which hide one as the maintainer's commands do,
+                           and unhide_problem(), which shows a Problem again as they do;
                            with_record(), which stores the record a Removed one leaves, and the
                            reads, such as records(), hides(), solutions_and_count_of() and
                            problems_and_count_of()
     reports.rs             with_report(), which stores a Report on a Post
     images.rs              with_image() and with_avatar(), which store an Image or an Avatar with
-                           its objects; stored() and stored_keys(), what the store holds
+                           its objects; erase_image(), which erases an Image as the maintainer's
+                           command does; stored() and stored_keys(), what the store holds; and
+                           hourly_upload_cap_filled(), the email to the Operator
     time.rs                time passing, one function per thing that ages and its scope, such as
                            let_sessions_age() and end_first_day_of()
     backup.rs              back_up() and restore(), the one simulation of a database backup

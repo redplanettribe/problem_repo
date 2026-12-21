@@ -6,7 +6,6 @@
 
 mod common;
 
-use api::{problem_number_given, unhide_problem_by_number};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -15,7 +14,7 @@ use time::macros::datetime;
 
 use common::{
     LoggedIn, NewProblem, TestResponse, hide_problem, logged_in_member, post_problem_as, read,
-    with_problem, with_problem_under_no_category, with_vote,
+    unhide_problem, with_problem, with_problem_under_no_category, with_vote,
 };
 
 /// Posts a Problem titled `title` as `poster`, `day` days into 2026, filed under `categories`,
@@ -38,13 +37,6 @@ async fn store_problem(
     } else {
         with_problem(pool, poster, problem).await;
     }
-}
-
-/// What `backend problem unhide --number <number>` runs.
-async fn unhide(pool: &PgPool, number: &str) {
-    unhide_problem_by_number(pool, problem_number_given(number).unwrap())
-        .await
-        .unwrap();
 }
 
 /// A **Vote** from a new Member on the Problem numbered `number`, `count` times over.
@@ -340,7 +332,7 @@ async fn a_tag_only_a_hidden_problem_carries_is_a_404_to_its_poster_too_until_it
     assert_eq!(category.status, StatusCode::OK);
     assert_eq!(category.body["total"], 0);
 
-    unhide(&pool, "1").await;
+    unhide_problem(&pool, 1).await.unwrap();
 
     let response = list_as(&pool, "tag=perros+bravos", as_ana).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -437,8 +429,8 @@ async fn hiding_a_problem_lowers_its_tags_counts_and_unhiding_restores_them(pool
     hide_problem(&pool, 1, "spam", None).await;
     assert_eq!(popular(&pool).await, ["agua", "luz"]);
 
-    unhide(&pool, "1").await;
-    unhide(&pool, "3").await;
+    unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 3).await.unwrap();
     assert_eq!(popular(&pool).await, ["luz", "agua", "propia"]);
 }
 
@@ -469,7 +461,7 @@ async fn the_sitemap_lists_the_slugs_of_the_categories_holding_a_visible_problem
         json!(["movilidad", "salud"])
     );
 
-    unhide(&pool, "6").await;
+    unhide_problem(&pool, 6).await.unwrap();
     assert_eq!(
         sitemap_categories(&pool).await,
         json!(["movilidad", "salud", "educacion"])

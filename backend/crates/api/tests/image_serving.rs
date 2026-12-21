@@ -7,7 +7,7 @@
 
 mod common;
 
-use api::{StoreAdapter, problem_number_given, unhide_problem_by_number};
+use api::StoreAdapter;
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
@@ -16,7 +16,7 @@ use sqlx::PgPool;
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, from_the_site,
     hide_the_first, image_form, leave_the_site_as, logged_in_member, picture, read, stored,
-    with_problem,
+    unhide_problem, with_problem,
 };
 
 /// The two sizes an **Image** is kept at, as their addresses end.
@@ -78,13 +78,6 @@ async fn lose_the_objects(site: &Site, key: &str) {
     for size in SIZES {
         store.delete(&object(key, size)).await.unwrap();
     }
-}
-
-/// What `backend problem unhide --number 1` runs.
-async fn unhide_the_first(pool: &PgPool) {
-    unhide_problem_by_number(pool, problem_number_given("1").unwrap())
-        .await
-        .unwrap();
 }
 
 /// Asserts that `response` carries the headers every answer with a picture carries, with
@@ -244,7 +237,7 @@ async fn an_image_of_a_problem_shown_again_answers_200_to_all(pool: PgPool) {
     let (ana, key) = ana_and_her_image(&site).await;
     let bea = logged_in_member(&pool, "Bea").await;
     hide_the_first(&pool).await;
-    unhide_the_first(&pool).await;
+    unhide_problem(&pool, 1).await.unwrap();
 
     for size in SIZES {
         for cookie in [None, Some(bea.cookie.as_str()), Some(ana.cookie.as_str())] {

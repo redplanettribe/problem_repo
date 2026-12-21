@@ -7,11 +7,7 @@
 
 mod common;
 
-use api::{
-    MemoryStore, ProblemToRemove, StoreAdapter, TagToMerge, merge_tag_by_name,
-    problem_number_given, refuse_tag_by_name, remove_problem_by_number, tag_given,
-    unhide_problem_by_number,
-};
+use api::{TagToMerge, merge_tag_by_name, refuse_tag_by_name, tag_given};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -19,8 +15,8 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, TestResponse, date_problem_titled, edit_problem_as, hide_problem,
-    logged_in_member, percent_encoded, post_problem_as, read, seeded_vecina, with_problem,
-    with_problem_by_nobody, with_vote,
+    logged_in_member, percent_encoded, post_problem_as, read, remove_problem, seeded_vecina,
+    unhide_problem, with_problem, with_problem_by_nobody, with_vote,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
@@ -474,9 +470,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
         assert_eq!(response.body["total"], 1, "{cookie:?}");
     }
 
-    unhide_problem_by_number(&pool, problem_number_given("1").unwrap())
-        .await
-        .unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
 
     assert_eq!(found(&pool, "plaza").await, ["Vidrio roto en la plaza"]);
 }
@@ -485,14 +479,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
 async fn a_removed_problem_is_not_found(pool: PgPool) {
     Stored::titled("Vidrio roto en la plaza").store(&pool).await;
 
-    let problem = ProblemToRemove::read("1", "spam").unwrap();
-    remove_problem_by_number(
-        &pool,
-        &StoreAdapter::Memory(MemoryStore::default()),
-        &problem,
-    )
-    .await
-    .unwrap();
+    remove_problem(&pool, 1, "spam").await.unwrap();
 
     assert_eq!(search(&pool, "vidrio").await.body, nothing_found("vidrio"));
 }
@@ -1122,7 +1109,7 @@ async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_includ
         nothing_found("groseria")
     );
     assert_eq!(found(&pool, "norte").await, ["Falta una rampa"]);
-    unhide_problem_by_number(&pool, 2).await.unwrap();
+    unhide_problem(&pool, 2).await.unwrap();
     assert_eq!(
         search(&pool, "groseria").await.body,
         nothing_found("groseria")
