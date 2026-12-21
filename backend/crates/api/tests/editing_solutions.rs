@@ -8,17 +8,17 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, edit_solution_as,
-    leave_solutions_posted_by_nobody, logged_in_member, post_solution_as, press,
-    press_from_another_site, read, until_a_statement_waits, with_problem_by_nobody,
-    with_solution_addressing_no_problem, write_solution_edit,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, block, check_repository_as,
+    consent_to_the_older_notice, edit_solution_as, leave_solutions_posted_by_nobody,
+    logged_in_member, post_solution_as, press, press_from_another_site, read,
+    until_a_statement_waits, with_problem_by_nobody, with_solution_addressing_no_problem,
+    write_solution_edit,
 };
 
 /// The page of the **Solution** each test edits, numbered 1, and its edit page.
@@ -56,13 +56,6 @@ async fn hide_it(pool: &PgPool) {
         "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
     )
     .await;
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
 }
 
 /// The whole row of the **Solution**, so a test sees any column that moved.
@@ -243,11 +236,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
     pool: PgPool,
 ) {
     let jose = jose_and_his_solution(&pool).await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version - 1",
-    )
-    .await;
+    consent_to_the_older_notice(&pool, &jose).await;
     let before = stored(&pool).await;
 
     let response = edit_solution_as(&pool, &jose, 1, REWRITTEN).await;
@@ -262,8 +251,8 @@ async fn a_blocked_member_is_sent_to_the_edit_page_whoever_posted_it_and_nothing
 ) {
     let jose = jose_and_his_solution(&pool).await;
     let ana = logged_in_member(&pool, "Ana").await;
-    block(&pool, "José").await;
-    block(&pool, "Ana").await;
+    block(&pool, &jose, "spam").await;
+    block(&pool, &ana, "spam").await;
     let before = stored(&pool).await;
 
     for member in [&jose, &ana] {

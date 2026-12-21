@@ -14,8 +14,8 @@
 mod common;
 
 use api::{
-    MemberToBlock, MemoryStore, ProblemCommandError, ProblemToHide, ProblemToRemove, StoreAdapter,
-    UnreadableProblemCommand, block_by_username, hide_problem_by_number, remove_problem_by_number,
+    MemoryStore, ProblemCommandError, ProblemToHide, ProblemToRemove, StoreAdapter,
+    UnreadableProblemCommand, hide_problem_by_number, remove_problem_by_number,
 };
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -23,10 +23,10 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, date_record_of, end_first_day_of, let_problems_age,
-    let_records_age, logged_in_member, post_problem_as, press, press_from_another_site, read,
-    remove_problem_as, with_problem, with_problem_by_nobody, with_problems,
-    with_problems_by_nobody, with_vote,
+    LoggedIn, NewProblem, assert_sent_to, block, consent_to_the_older_notice, date_record_of,
+    end_first_day_of, let_problems_age, let_records_age, logged_in_member, post_problem_as, press,
+    press_from_another_site, read, remove_problem_as, with_problem, with_problem_by_nobody,
+    with_problems, with_problems_by_nobody, with_vote,
 };
 
 /// The title of the **Problem** each test removes, numbered 1.
@@ -82,13 +82,6 @@ async fn report(pool: &PgPool, number: i64) {
 async fn hide_the_first(pool: &PgPool, note: &str) {
     let problem = ProblemToHide::read("1", "personal-data", Some(note)).unwrap();
     hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
 }
 
 fn remove_path(number: &str) -> String {
@@ -339,7 +332,7 @@ async fn a_second_press_once_the_record_forgot_the_poster_is_sent_to_the_bare_ad
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_removes_what_they_posted(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    block(&pool, "ana").await;
+    block(&pool, &ana, "spam").await;
 
     let response = remove_problem_as(&pool, &ana, 1).await;
 
@@ -350,10 +343,7 @@ async fn a_blocked_member_removes_what_they_posted(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_on_an_older_privacy_notice_removes_without_accepting_it(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &ana).await;
 
     let response = remove_problem_as(&pool, &ana, 1).await;
 

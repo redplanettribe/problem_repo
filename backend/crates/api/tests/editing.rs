@@ -10,7 +10,6 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -18,9 +17,10 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, edit_problem_as, hide_the_first, let_problem_edits_age,
-    logged_in_member, post_problem_as, press, press_from_another_site, problem_edited_at, read,
-    vote_as, with_problem, with_problem_by_nobody, with_problem_under_no_category,
+    LoggedIn, NewProblem, assert_sent_to, block, consent_to_the_older_notice, edit_problem_as,
+    hide_the_first, let_problem_edits_age, logged_in_member, post_problem_as, press,
+    press_from_another_site, problem_edited_at, read, vote_as, with_problem,
+    with_problem_by_nobody, with_problem_under_no_category,
 };
 
 /// The title of the **Problem** each test edits, numbered 1.
@@ -450,10 +450,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &ana).await;
     let before = stored(&pool).await;
 
     let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
@@ -462,19 +459,12 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_nothing_ch
     assert_eq!(stored(&pool).await, before);
 }
 
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_is_sent_to_the_edit_page_named_as_stored_and_nothing_changes(
     pool: PgPool,
 ) {
     let ana = ana_and_her_problem(&pool).await;
-    block(&pool, "ana").await;
+    block(&pool, &ana, "spam").await;
     let before = stored(&pool).await;
 
     let response = edit_problem_as(&pool, &ana, 1, RETITLED).await;
@@ -487,7 +477,7 @@ async fn a_blocked_member_is_sent_to_the_edit_page_named_as_stored_and_nothing_c
 async fn a_blocked_member_editing_a_problem_that_is_not_theirs_hears_about_the_block(pool: PgPool) {
     ana_and_her_problem(&pool).await;
     let jose = logged_in_member(&pool, "José").await;
-    block(&pool, "José").await;
+    block(&pool, &jose, "spam").await;
     let before = stored(&pool).await;
 
     let response = edit_problem_as(&pool, &jose, 1, RETITLED).await;

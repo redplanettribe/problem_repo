@@ -11,7 +11,6 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::http::{Method, StatusCode, header};
 use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
@@ -19,12 +18,13 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, TestResponse, assert_sent_to, check_repository_as,
-    date_logged_statements, delete_solution_row, empty_store, end_first_day_of, hide_the_first,
-    leave_the_site_as, let_logged_statements_age, let_statements_age, logged_in_member,
-    percent_encoded, post_solution_as, press, read, said_unlogged, say_addresses_as, send,
-    set_solution_path, until_a_statement_waits, with_logged_statements, with_problem,
-    with_problem_by_nobody, with_solution, with_solutions, withdraw_addresses_as,
+    LoggedIn, NewProblem, NewSolution, TestResponse, assert_sent_to, block, check_repository_as,
+    consent_to_the_notice_in_force, consent_to_the_older_notice, date_logged_statements,
+    delete_solution_row, empty_store, end_first_day_of, hide_the_first, leave_the_site_as,
+    let_logged_statements_age, let_statements_age, logged_in_member, percent_encoded,
+    post_solution_as, press, read, said_unlogged, say_addresses_as, send, set_solution_path,
+    until_a_statement_waits, with_logged_statements, with_problem, with_problem_by_nobody,
+    with_solution, with_solutions, withdraw_addresses_as,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -116,13 +116,6 @@ async fn stored(pool: &PgPool) -> (i64, i64) {
     .fetch_one(pool)
     .await
     .unwrap()
-}
-
-async fn block_jose(pool: &PgPool) {
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
 }
 
 fn assert_said(response: &TestResponse) {
@@ -344,20 +337,12 @@ async fn saying_it_needs_a_member_who_may_write_and_a_problem_and_a_solution_any
         None,
     )
     .await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version - 1",
-    )
-    .await;
+    consent_to_the_older_notice(&pool, &jose).await;
     let on_an_older_notice = say_addresses_as(&pool, &jose, 1, 1).await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version + 1",
-    )
-    .await;
+    consent_to_the_notice_in_force(&pool, &jose).await;
     let no_solution = say_addresses_as(&pool, &jose, 1, 7).await;
     let no_problem = say_addresses_as(&pool, &jose, 7, 1).await;
-    block_jose(&pool).await;
+    block(&pool, &jose, "spam").await;
     let while_blocked = say_addresses_as(&pool, &jose, 1, 1).await;
     hide_the_first(&pool).await;
     let hidden_from_its_poster = say_addresses_as(&pool, &ana, 1, 1).await;
@@ -603,21 +588,13 @@ async fn two_statements_withdrawn_at_once_leave_the_solution_one(pool: PgPool) {
 async fn a_blocked_member_and_one_on_an_older_notice_undo_their_own(pool: PgPool) {
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
     said_a_day_ago(&pool, &jose).await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version - 1",
-    )
-    .await;
+    consent_to_the_older_notice(&pool, &jose).await;
     assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
     assert_eq!(stored(&pool).await, (1, 0));
 
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version + 1",
-    )
-    .await;
+    consent_to_the_notice_in_force(&pool, &jose).await;
     said_a_day_ago(&pool, &jose).await;
-    block_jose(&pool).await;
+    block(&pool, &jose, "spam").await;
     assert_eq!(may_withdraw(&pool, 1, Some(&jose)).await, true);
     assert_withdrawn(&withdraw_addresses_as(&pool, &jose, 1, 1).await);
     assert_eq!(stored(&pool).await, (1, 0));
@@ -637,7 +614,7 @@ async fn undoing_what_a_hidden_or_removed_solution_addresses_is_not_available_to
     )
     .await;
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
-    block_jose(&pool).await;
+    block(&pool, &jose, "spam").await;
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
     assert_eq!(stored(&pool).await, (2, 0));
 

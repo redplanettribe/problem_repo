@@ -10,11 +10,13 @@
 
 mod common;
 
-use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
+use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, LoggedIn, NewProblem, logged_in_member, press, read, with_problem_by_nobody};
+use common::{
+    Buffer, LoggedIn, NewProblem, block, logged_in_member, press, read, with_problem_by_nobody,
+};
 
 const POST: &str = "/api/v1/problems/1/solutions";
 const REPOSITORY: &str = "repository=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura";
@@ -89,10 +91,7 @@ async fn what_is_posted_or_said_is_logged_by_its_numbers_and_no_line_holds_what_
         let uri = format!("/api/v1/problems/{action}");
         presses(&pool, &jose, &uri, String::new()).await;
     }
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     presses(&pool, &jose, POST, filled).await;
     let say = "/api/v1/problems/3/solutions/1/address";
     presses(&pool, &jose, say, String::new()).await;

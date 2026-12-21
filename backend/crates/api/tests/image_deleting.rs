@@ -11,8 +11,8 @@
 mod common;
 
 use api::{
-    ImageCommandError, ImageToRemove, MemberToBlock, ProblemToRemove, StoreAdapter,
-    block_by_username, remove_image_by_key, remove_problem_by_number,
+    ImageCommandError, ImageToRemove, ProblemToRemove, StoreAdapter, remove_image_by_key,
+    remove_problem_by_number,
 };
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
@@ -22,8 +22,8 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of,
-    found_problem, hide_the_first, image_form, leave_problems_never_edited,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
+    end_first_day_of, found_problem, hide_the_first, image_form, leave_problems_never_edited,
     leave_problems_posted_by_nobody, logged_in_member, picture, press, problem_edited_at, read,
     remove_problem_as, stored_keys, with_problem, with_problem_by_nobody,
 };
@@ -133,13 +133,6 @@ async fn edited_at(pool: &PgPool) -> Option<String> {
         .unwrap()
 }
 
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
 // Deleting.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -186,7 +179,7 @@ async fn a_blocked_poster_deletes_an_image(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
     let site = Site::new(&pool);
     let key = add(&site, &ana).await;
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
 
     let response = delete(&site, &key, Some(&ana.cookie)).await;
 

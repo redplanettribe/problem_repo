@@ -11,16 +11,16 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, empty_store,
-    hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press, read,
-    reassign_problem_to, send, with_checks, with_problem,
+    LoggedIn, NewProblem, TestResponse, assert_sent_to, block, check_repository_as,
+    consent_to_the_notice_in_force, consent_to_the_older_notice, empty_store, hide_the_first,
+    let_repository_checks_age, logged_in_member, percent_encoded, press, read, reassign_problem_to,
+    send, with_checks, with_problem,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -166,15 +166,8 @@ async fn a_form_with_no_address_is_text_that_is_no_address(pool: PgPool) {
 async fn the_first_check_that_fails_answers(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     with_checks(&pool, &jose, 20, Duration::HOUR).await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1 WHERE id = $1")
-        .bind(jose.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &jose).await;
+    block(&pool, &jose, "spam").await;
     hide_the_first(&pool).await;
 
     let logged_out = press(&pool, CHECK, "repository=no", None).await;
@@ -183,11 +176,7 @@ async fn the_first_check_that_fails_answers(pool: PgPool) {
     let on_an_older_notice = check(&pool, &jose, "no").await;
     assert_sent_to(&on_an_older_notice, "/privacidad/aceptar");
 
-    sqlx::query("UPDATE members SET consent_version = consent_version + 1 WHERE id = $1")
-        .bind(jose.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_notice_in_force(&pool, &jose).await;
     // Only the page of a Problem the Member can see has the block that says they are Blocked.
     show_the_first(&pool).await;
     assert_refused(&check(&pool, &jose, "no").await, "bloqueado");

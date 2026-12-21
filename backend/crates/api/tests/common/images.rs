@@ -5,6 +5,7 @@ use api::StoreAdapter;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use domain::images::application::ObjectStore;
+use sqlx::PgPool;
 
 use super::{
     BOUNDARY, LoggedIn, NODE_PEER, OnTheSite, Site, TestResponse, from_the_site, multipart_type,
@@ -48,6 +49,17 @@ pub async fn add_image_as(
 /// `member` sets their **Avatar** on `/perfil`, with `body` as [`avatar_form`] writes it.
 pub async fn set_avatar_as(on: &impl OnTheSite, member: &LoggedIn, body: Vec<u8>) -> TestResponse {
     upload(on, "/api/v1/me/avatar", body, Some(&member.cookie)).await
+}
+
+/// Gives `member` the **Avatar** keyed `key`, with no object in the store and no upload logged:
+/// setting one stores both.
+pub async fn with_avatar(pool: &PgPool, member: &LoggedIn, key: &str) {
+    sqlx::query("UPDATE members SET avatar_key = $1 WHERE id = $2")
+        .bind(key)
+        .bind(member.member.id().as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 /// The key of every object `site`'s store holds, in order.

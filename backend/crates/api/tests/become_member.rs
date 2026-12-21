@@ -18,8 +18,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    NODE_PEER, Site, TestResponse, from_the_site, let_login_attempts_age, logged_in_member,
-    pending_login, press, press_from_another_site, read, send,
+    NODE_PEER, Site, TestResponse, departed_member, from_the_site, let_login_attempts_age,
+    logged_in_member, pending_login, press, press_from_another_site, read, send,
+    unverified_login_attempt, with_login_attempt,
 };
 
 const BECOME_MEMBER: &str = "/api/v1/members";
@@ -277,10 +278,7 @@ async fn a_username_that_differs_from_a_members_only_in_capitals_and_accents_is_
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_username_of_a_member_who_left_the_site_is_not_available(pool: PgPool) {
-    sqlx::query("INSERT INTO retired_usernames (username_folded) VALUES ('pena')")
-        .execute(&pool)
-        .await
-        .unwrap();
+    departed_member(&pool, "Peña").await;
     let cookie = pending_login(&pool, "ana@example.test").await;
 
     let response = pick(&pool, &cookie, "Pe%C3%B1a").await;
@@ -325,11 +323,7 @@ async fn a_browser_with_no_login_cookie_cannot_become_a_member(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_login_attempt_whose_code_was_not_verified_cannot_become_a_member(pool: PgPool) {
-    let cookie = pending_login(&pool, "ana@example.test").await;
-    sqlx::query("UPDATE login_attempts SET verified_at = NULL, hold_expires_at = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let cookie = unverified_login_attempt(&pool, "ana@example.test").await;
 
     let response = pick(&pool, &cookie, "ana").await;
 
@@ -465,48 +459,30 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
     assert_nobody_became_a_member(&pool).await;
 }
 
-/// Stores a login attempt for `address` whose code expires `code_expires_in` from now and,
-/// when `hold_expires_in` is given, was verified so that its hold as a **Pending login** ends
-/// that long from now (both in Postgres syntax, negative for the past).
-async fn insert_attempt(
-    pool: &PgPool,
-    address: &str,
-    code_expires_in: &str,
-    hold_expires_in: Option<&str>,
-) {
-    sqlx::query(
-        "INSERT INTO login_attempts
-             (token_hash, address, code_hash, tries_left, code_expires_at,
-              verified_at, hold_expires_at)
-         VALUES (sha256($1::bytea), $1, sha256('code'), 4, now() + $2::interval,
-                 now() + $3::interval - interval '1 hour', now() + $3::interval)",
-    )
-    .bind(address)
-    .bind(code_expires_in)
-    .bind(hold_expires_in)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_deletes_exactly_the_login_attempts_and_pending_logins_that_expired(
     pool: PgPool,
 ) {
-    insert_attempt(&pool, "code-ran-out@example.test", "-1 second", None).await;
-    insert_attempt(&pool, "code-still-works@example.test", "1 minute", None).await;
-    insert_attempt(
+    with_login_attempt(&pool, "code-ran-out@example.test", -Duration::SECOND, None).await;
+    with_login_attempt(
         &pool,
-        "held-too-long@example.test",
-        "-1 hour",
-        Some("-1 second"),
+        "code-still-works@example.test",
+        Duration::MINUTE,
+        None,
     )
     .await;
-    insert_attempt(
+    with_login_attempt(
+        &pool,
+        "held-too-long@example.test",
+        -Duration::HOUR,
+        Some(-Duration::SECOND),
+    )
+    .await;
+    with_login_attempt(
         &pool,
         "still-held@example.test",
-        "-50 minutes",
-        Some("1 minute"),
+        -Duration::minutes(50),
+        Some(Duration::MINUTE),
     )
     .await;
 

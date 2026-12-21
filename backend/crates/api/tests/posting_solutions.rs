@@ -10,7 +10,6 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::http::{StatusCode, header};
 use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
@@ -18,13 +17,14 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, Site, SolutionRow, TestResponse, assert_sent_to,
-    check_repository_as, delete_problem_row, delete_solution_rows, end_first_day_of,
-    hide_the_first, insert_solution_row, leave_the_site_as, let_repository_checks_age,
-    let_solutions_age, let_statements_age, let_statements_of_solution_age, logged_in_member,
-    percent_encoded, post_problem_as, post_solution_as, press, read_as, reassign_problems_to, said,
-    seeded_member, until_a_statement_waits, with_checks, with_problem, with_problems,
-    with_solutions, with_solutions_by_nobody, with_vote,
+    LoggedIn, NewProblem, NewSolution, Site, SolutionRow, TestResponse, assert_sent_to, block,
+    check_repository_as, consent_to_the_notice_in_force, consent_to_the_older_notice,
+    delete_problem_row, delete_solution_rows, end_first_day_of, hide_the_first,
+    insert_solution_row, leave_the_site_as, let_repository_checks_age, let_solutions_age,
+    let_statements_age, let_statements_of_solution_age, logged_in_member, percent_encoded,
+    post_problem_as, post_solution_as, press, read_as, reassign_problems_to, said, seeded_member,
+    until_a_statement_waits, with_checks, with_problem, with_problems, with_solutions,
+    with_solutions_by_nobody, with_vote,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -470,21 +470,10 @@ async fn the_checks_of_step_one_come_first(pool: PgPool) {
         Some(&jose.cookie),
     )
     .await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version - 1",
-    )
-    .await;
+    consent_to_the_older_notice(&pool, &jose).await;
     let on_an_older_notice = post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version + 1",
-    )
-    .await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    consent_to_the_notice_in_force(&pool, &jose).await;
+    block(&pool, &jose, "spam").await;
     let while_blocked = post(&pool, &jose, PUBLIC).await;
 
     assert_sent_to(&logged_out, "/entrar?destino=solucion-para-1");
@@ -864,10 +853,7 @@ async fn the_block_is_open_closed_with_the_wait_or_blocked_for_the_member_asking
         json!({ "refusal": "checksUsedUp", "wait": { "hours": 21 } })
     );
 
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     assert_eq!(
         proposing(&pool, Some(&jose)).await,
         json!({ "refusal": "blocked", "wait": null })

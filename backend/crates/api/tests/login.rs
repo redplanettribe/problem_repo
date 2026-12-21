@@ -18,7 +18,7 @@ use time::Duration;
 
 use common::{
     NODE_PEER, Site, TestResponse, from_the_site, let_login_code_sends_age, logged_in_member,
-    press, press_from_another_site, pressing, read,
+    press, press_from_another_site, pressing, read, with_login_code_sends,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -134,25 +134,6 @@ fn assert_no_login_attempt(response: &TestResponse) {
             "detail": "this browser has no login attempt",
         })
     );
-}
-
-/// Puts `count` codes on record, the latest sent `latest_ago` ago (a Postgres interval) and
-/// each one a second before the next. `{n}` in `address` and in `client` is the code's number,
-/// so one call can record codes for as many addresses or clients.
-async fn record_sends(pool: &PgPool, count: i32, address: &str, client: &str, latest_ago: &str) {
-    sqlx::query(
-        "INSERT INTO sent_login_codes (address, client, sent_at)
-         SELECT replace($1, '{n}', n::text), replace($2, '{n}', n::text),
-                now() - $3::interval - n * interval '1 second'
-         FROM generate_series(1, $4) AS n",
-    )
-    .bind(address)
-    .bind(client)
-    .bind(latest_ago)
-    .bind(count)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 async fn count(pool: &PgPool, sql: &'static str) -> i64 {
@@ -462,7 +443,14 @@ async fn a_send_over_a_cap_sends_nothing_and_leaves_the_browsers_code_working(po
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_address_is_sent_5_codes_an_hour(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 4, "ana@example.test", "198.51.100.{n}", "10 minutes").await;
+    with_login_code_sends(
+        &pool,
+        4,
+        "ana@example.test",
+        "198.51.100.{n}",
+        Duration::minutes(10),
+    )
+    .await;
 
     let fifth = Ask::for_code("ana@example.test").send(&site).await;
     let_login_code_sends_age(&pool, Duration::MINUTE).await;
@@ -477,7 +465,14 @@ async fn an_address_is_sent_5_codes_an_hour(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_address_is_sent_10_codes_a_day(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 9, "ana@example.test", "198.51.100.{n}", "2 hours").await;
+    with_login_code_sends(
+        &pool,
+        9,
+        "ana@example.test",
+        "198.51.100.{n}",
+        Duration::hours(2),
+    )
+    .await;
 
     let tenth = Ask::for_code("ana@example.test").send(&site).await;
     let_login_code_sends_age(&pool, Duration::HOUR).await;
@@ -492,7 +487,14 @@ async fn an_address_is_sent_10_codes_a_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_client_is_sent_20_codes_an_hour(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 19, "otra{n}@example.test", VISITOR, "30 minutes").await;
+    with_login_code_sends(
+        &pool,
+        19,
+        "otra{n}@example.test",
+        VISITOR,
+        Duration::minutes(30),
+    )
+    .await;
 
     let twentieth = Ask::for_code("ana@example.test").send(&site).await;
     let twenty_first = Ask::for_code("bea@example.test").send(&site).await;
@@ -506,7 +508,14 @@ async fn a_client_is_sent_20_codes_an_hour(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_client_is_sent_50_codes_a_day(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 49, "otra{n}@example.test", VISITOR, "2 hours").await;
+    with_login_code_sends(
+        &pool,
+        49,
+        "otra{n}@example.test",
+        VISITOR,
+        Duration::hours(2),
+    )
+    .await;
 
     let fiftieth = Ask::for_code("ana@example.test").send(&site).await;
     let fifty_first = Ask::for_code("bea@example.test").send(&site).await;
@@ -520,7 +529,14 @@ async fn a_client_is_sent_50_codes_a_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_caps_on_one_client_do_not_count_the_codes_another_asked_for(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(&pool, 20, "otra{n}@example.test", VISITOR, "30 minutes").await;
+    with_login_code_sends(
+        &pool,
+        20,
+        "otra{n}@example.test",
+        VISITOR,
+        Duration::minutes(30),
+    )
+    .await;
 
     let capped = Ask::for_code("ana@example.test").send(&site).await;
     let other_client = Ask::for_code("ana@example.test")
@@ -535,12 +551,12 @@ async fn the_caps_on_one_client_do_not_count_the_codes_another_asked_for(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_forged_client_header_from_a_peer_that_is_not_loopback_is_ignored(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         20,
         "otra{n}@example.test",
         "198.51.100.9",
-        "30 minutes",
+        Duration::minutes(30),
     )
     .await;
 
@@ -578,12 +594,12 @@ async fn a_forged_client_header_does_not_put_a_peers_codes_on_someone_else(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn every_address_in_an_ipv6_64_is_one_client(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         20,
         "otra{n}@example.test",
         "2001:db8:1:2::/64",
-        "30 minutes",
+        Duration::minutes(30),
     )
     .await;
 
@@ -603,12 +619,12 @@ async fn every_address_in_an_ipv6_64_is_one_client(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_site_sends_300_codes_an_hour(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         299,
         "otra{n}@example.test",
         "198.51.{n}.1",
-        "30 minutes",
+        Duration::minutes(30),
     )
     .await;
 
@@ -626,12 +642,12 @@ async fn the_site_sends_300_codes_an_hour(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_site_sends_1000_codes_a_day(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         999,
         "otra{n}@example.test",
         "198.51.{n}.1",
-        "2 hours",
+        Duration::hours(2),
     )
     .await;
 
@@ -649,12 +665,12 @@ async fn the_site_sends_1000_codes_a_day(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_site_sends_again_once_its_window_rolls_over(pool: PgPool) {
     let site = Site::new(&pool);
-    record_sends(
+    with_login_code_sends(
         &pool,
         1_000,
         "otra{n}@example.test",
         "198.51.{n}.1",
-        "2 hours",
+        Duration::hours(2),
     )
     .await;
     let closed = Ask::for_code("ana@example.test").send(&site).await;
@@ -671,20 +687,12 @@ async fn the_cleanup_deletes_exactly_the_records_of_codes_sent_more_than_24_hour
     pool: PgPool,
 ) {
     for (address, ago) in [
-        ("old@example.test", "25 hours"),
-        ("a-day@example.test", "24 hours"),
-        ("almost@example.test", "24 hours -1 minute"),
-        ("fresh@example.test", "0 hours"),
+        ("old@example.test", Duration::hours(25)),
+        ("a-day@example.test", Duration::DAY),
+        ("almost@example.test", Duration::DAY - Duration::MINUTE),
+        ("fresh@example.test", Duration::ZERO),
     ] {
-        sqlx::query(
-            "INSERT INTO sent_login_codes (address, client, sent_at)
-             VALUES ($1, '203.0.113.7', now() - $2::interval)",
-        )
-        .bind(address)
-        .bind(ago)
-        .execute(&pool)
-        .await
-        .unwrap();
+        with_login_code_sends(&pool, 1, address, "203.0.113.7", ago).await;
     }
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())

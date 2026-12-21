@@ -12,17 +12,17 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, date_record_of,
-    delete_solution_row, hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age,
-    logged_in_member, percent_encoded, post_solution_as, press, press_from_another_site, read_as,
-    remove_problem_as, remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem,
+    LoggedIn, NewProblem, TestResponse, assert_sent_to, block, check_repository_as,
+    consent_to_the_older_notice, date_record_of, delete_solution_row, hide_the_first,
+    leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member, percent_encoded,
+    post_solution_as, press, press_from_another_site, read_as, remove_problem_as,
+    remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -244,15 +244,8 @@ async fn a_hidden_solution_is_removed_and_its_record_keeps_the_hide_without_its_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_poster_and_one_on_an_older_consent_remove_theirs(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-    run(
-        &pool,
-        "UPDATE members SET consent_version = consent_version - 1",
-    )
-    .await;
+    block(&pool, &people.jose, "spam").await;
+    consent_to_the_older_notice(&pool, &people.jose).await;
 
     let response = remove_solution_as(&pool, &people.jose, 1).await;
 

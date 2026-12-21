@@ -9,11 +9,13 @@
 
 mod common;
 
-use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
+use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, logged_in_member, vote_as, with_problem, withdraw_vote_as};
+use common::{
+    Buffer, NewProblem, block, logged_in_member, vote_as, with_problem, withdraw_vote_as,
+};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_their_id(
@@ -45,10 +47,7 @@ async fn a_vote_is_logged_without_the_member_and_a_blocked_members_refusal_with_
         );
     }
     let voting = buffer.text();
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     let before_refusal = buffer.text().len();
     assert_eq!(
         vote_as(&pool, &jose, 1, "").await.status,

@@ -8,7 +8,7 @@
 
 mod common;
 
-use api::{EmailToOperator, MemberToBlock, StoreAdapter, block_by_username};
+use api::{EmailToOperator, StoreAdapter};
 use axum::http::{StatusCode, header};
 use domain::images::application::ObjectStore;
 use serde_json::Value;
@@ -16,10 +16,11 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, end_first_day_of,
-    found_problem, hide_the_first, image_form, image_form_up_to_the_file, logged_in_member,
-    picture, post_problem_as, press, read, reassign_problems_to, stored_keys,
-    until_a_statement_waits, upload, upload_in_pieces, uploading, with_problem,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
+    consent_to_the_older_notice, end_first_day_of, found_problem, hide_the_first, image_form,
+    image_form_up_to_the_file, logged_in_member, picture, post_problem_as, press, read,
+    reassign_problems_to, stored_keys, until_a_statement_waits, upload, upload_in_pieces,
+    uploading, with_problem,
 };
 
 /// The title of the **Problem** each test adds to, numbered 1.
@@ -93,22 +94,6 @@ async fn images_already_there(pool: &PgPool, count: u8) {
         .await
         .unwrap();
     }
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
-/// Moves every **Member's** consent to the **Privacy notice** before the one in force.
-async fn consent_to_the_older_notice(pool: &PgPool) {
-    sqlx::query("UPDATE members SET consent_version = $1")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// Logs `count` uploads of `kind` (`image` or `avatar`) by `member`, or by **Members** who
@@ -659,7 +644,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem(pool: PgPool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_on_an_older_privacy_notice_is_asked_to_accept_it_first(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    consent_to_the_older_notice(&pool).await;
+    consent_to_the_older_notice(&pool, &ana).await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture(JPEG)).await;
@@ -671,7 +656,7 @@ async fn a_member_on_an_older_privacy_notice_is_asked_to_accept_it_first(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_poster_is_sent_to_the_edit_page_as_an_edit_is(pool: PgPool) {
     let ana = ana_and_her_problem(&pool).await;
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
     let site = Site::new(&pool);
 
     let response = add(&site, &ana, "", &picture(JPEG)).await;
@@ -808,7 +793,7 @@ async fn every_refusal_that_depends_on_the_session_comes_with_the_whole_body_rea
     ana_and_her_problem(&pool).await;
     let beto = logged_in_member(&pool, "Beto").await;
     let carla = logged_in_member(&pool, "Carla").await;
-    block(&pool, "Carla").await;
+    block(&pool, &carla, "spam").await;
     reassign_problems_to(&pool, &carla).await;
     let body = image_form("La esquina", "foto.jpg", &picture(JPEG));
     let site = Site::new(&pool);
@@ -848,7 +833,7 @@ async fn the_refusals_of_consent_and_of_a_hidden_problem_come_with_the_whole_bod
     assert_sent_to(&hidden, &format!("{PAGE}?error=edicion-oculto"));
     assert_eq!(read, body.len());
 
-    consent_to_the_older_notice(&pool).await;
+    consent_to_the_older_notice(&pool, &ana).await;
     let (consent, read) = upload_in_pieces(&site, body.clone(), |body| {
         uploading(IMAGES, body, Some(&ana.cookie))
     })

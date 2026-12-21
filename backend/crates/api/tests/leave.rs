@@ -3,9 +3,9 @@
 //! lets the records of departures age, and how the leaves are applied again after a database
 //! backup is restored.
 //!
-//! The erasure is itself the rule here, so these tests read the tables directly. Time moves
-//! by rewriting `departed_at`; nothing sleeps. A backup is every row of the tables of Member
-//! login, and restoring it replaces them all, as restoring a dump does.
+//! The erasure is itself the rule here, so these tests read the tables directly. A departure
+//! is recorded with its age; nothing sleeps. A backup is taken and restored whole, by
+//! `common/backup.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -18,9 +18,11 @@ use time::Duration;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, leave_the_site_as, log_in,
-    logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, send,
-    with_checks, with_logged_statements, with_problem, with_solution, with_vote,
+    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, back_up, block, bring_back,
+    erase_as_a_release_with_posting, erase_as_the_first_release, leave_the_site_as, log_in,
+    logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, restore,
+    rows_in, rows_of, send, with_checks, with_departure, with_logged_statements, with_problem,
+    with_solution, with_vote,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -135,21 +137,8 @@ async fn a_release_that_predates_posting_can_still_erase_a_member_who_posted(poo
     // (ADR 0007): these are its writes on the rows a Member who posted has.
     let jose = logged_in_member(&pool, "José").await;
     let problem = a_problem_posted_by(&pool, &jose).await;
-    let id = jose.member.id().as_uuid();
 
-    let mut transaction = pool.begin().await.unwrap();
-    for older_write in [
-        "DELETE FROM sessions WHERE member_id = $1",
-        "DELETE FROM logins WHERE member_id = $1",
-        "DELETE FROM members WHERE id = $1",
-    ] {
-        sqlx::query(older_write)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-    }
-    transaction.commit().await.unwrap();
+    erase_as_the_first_release(&pool, &jose).await;
 
     assert_eq!(posters(&pool).await, [(problem, None)]);
 }
@@ -201,22 +190,8 @@ async fn a_release_that_predates_votes_can_still_erase_a_member_who_voted(pool: 
     let jose = logged_in_member(&pool, "José").await;
     let bea = logged_in_member(&pool, "bea").await;
     let problems = votes_by_both(&pool, &jose, &bea).await;
-    let id = jose.member.id().as_uuid();
 
-    let mut transaction = pool.begin().await.unwrap();
-    for older_write in [
-        "DELETE FROM sessions WHERE member_id = $1",
-        "DELETE FROM logins WHERE member_id = $1",
-        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
-        "DELETE FROM members WHERE id = $1",
-    ] {
-        sqlx::query(older_write)
-            .bind(id)
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-    }
-    transaction.commit().await.unwrap();
+    erase_as_a_release_with_posting(&pool, &jose).await;
 
     assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
 }
@@ -265,19 +240,7 @@ async fn a_release_that_predates_removing_can_still_erase_a_member_who_removed(p
     // `removed_posts` (ADR 0007); the reference clears the record's poster by itself.
     let (jose, _) = removals_by_both(&pool).await;
 
-    let mut transaction = pool.begin().await.unwrap();
-    for older_write in [
-        "DELETE FROM sessions WHERE member_id = $1",
-        "DELETE FROM logins WHERE member_id = $1",
-        "DELETE FROM members WHERE id = $1",
-    ] {
-        sqlx::query(older_write)
-            .bind(jose.member.id().as_uuid())
-            .execute(&mut *transaction)
-            .await
-            .unwrap();
-    }
-    transaction.commit().await.unwrap();
+    erase_as_the_first_release(&pool, &jose).await;
 
     assert_eq!(removal_posters(&pool).await[0], (1, None));
 }
@@ -624,21 +587,6 @@ async fn the_operators_command_run_twice_records_one_departure(pool: PgPool) {
     assert_eq!(count(&pool, "SELECT count(*) FROM departures").await, 1);
 }
 
-/// Records that a **Member** left `ago` (Postgres syntax, such as `8 days`) before now, and
-/// answers the id they had.
-async fn departed(pool: &PgPool, ago: &str) -> Uuid {
-    let member_id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO departures (member_id, departed_at) VALUES ($1, now() - $2::interval)",
-    )
-    .bind(member_id)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
-    member_id
-}
-
 /// The **Member** id each departure still holds, from the latest departure to the earliest.
 async fn departed_member_ids(pool: &PgPool) -> Vec<Option<Uuid>> {
     sqlx::query_scalar("SELECT member_id FROM departures ORDER BY departed_at DESC")
@@ -649,10 +597,10 @@ async fn departed_member_ids(pool: &PgPool) -> Vec<Option<Uuid>> {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_clears_the_member_id_of_a_departure_after_8_days_and_not_sooner(pool: PgPool) {
-    let today = departed(&pool, "0 days").await;
-    let almost_due = departed(&pool, "8 days -1 minute").await;
-    departed(&pool, "8 days 1 minute").await;
-    departed(&pool, "400 days").await;
+    let today = with_departure(&pool, Duration::ZERO).await;
+    let almost_due = with_departure(&pool, Duration::days(8) - Duration::MINUTE).await;
+    with_departure(&pool, Duration::days(8) + Duration::MINUTE).await;
+    with_departure(&pool, Duration::days(400)).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
@@ -664,12 +612,15 @@ async fn the_cleanup_clears_the_member_id_of_a_departure_after_8_days_and_not_so
     );
 }
 
+/// Five years with one leap day.
+const FIVE_YEARS: Duration = Duration::days(5 * 365 + 1);
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_deletes_a_departure_after_5_years_and_not_sooner(pool: PgPool) {
-    departed(&pool, "8 days 1 minute").await;
-    departed(&pool, "5 years -1 day").await;
-    departed(&pool, "5 years 3 days").await;
-    departed(&pool, "9 years").await;
+    with_departure(&pool, Duration::days(8) + Duration::MINUTE).await;
+    with_departure(&pool, FIVE_YEARS - Duration::DAY).await;
+    with_departure(&pool, FIVE_YEARS + Duration::days(3)).await;
+    with_departure(&pool, Duration::days(9 * 365)).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
@@ -697,10 +648,11 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
     );
 }
 
-/// The tables of Member login, in an order in which a restore can fill them, with the block
-/// list, the **Problems**, which name who posted them, the **Votes**, the **Solutions**, what each
-/// is said to address and by whom, the checks of **Repositories**, the log of statements and the
-/// records of **Removed** posts, which name who posted them too; the departures come last.
+/// The tables these tests compare: those of Member login, in an order in which rows can be
+/// brought back to them, with the block list, the **Problems**, which name who posted them, the
+/// **Votes**, the **Solutions**, what each is said to address and by whom, the checks of
+/// **Repositories**, the log of statements and the records of **Removed** posts, which name who
+/// posted them too; the departures come last.
 const TABLES: [&str; 15] = [
     "members",
     "logins",
@@ -719,50 +671,10 @@ const TABLES: [&str; 15] = [
     "departures",
 ];
 
-/// Every row of `table` as one JSON array in a fixed order, each row read as `row`, an
-/// expression over the row `t`.
-async fn rows_of(pool: &PgPool, table: &str, row: &str) -> String {
-    let sql =
-        format!("SELECT coalesce(jsonb_agg({row} ORDER BY {row}), '[]')::text FROM {table} t");
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-/// A backup of the database: every row of each of [`TABLES`].
-async fn back_up(pool: &PgPool) -> Vec<String> {
-    let mut backup = Vec::new();
-    for table in TABLES {
-        backup.push(rows_of(pool, table, "to_jsonb(t)").await);
-    }
-    backup
-}
-
-/// Puts the rows of `table` in `backup` back, beside whatever the table holds.
-async fn insert_rows(pool: &PgPool, table: &str, backup: &[String]) {
-    let index = TABLES.iter().position(|name| *name == table).unwrap();
-    common::restore_rows(pool, table, &backup[index]).await;
-}
-
-/// Restores `backup`: what the database holds is replaced by what it held then.
-async fn restore(pool: &PgPool, backup: &[String]) {
-    for table in TABLES.iter().rev() {
-        let sql = format!("DELETE FROM {table}");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-    for table in TABLES {
-        insert_rows(pool, table, backup).await;
-    }
-}
-
 /// What the database holds: every row of each of [`TABLES`]. A departure is read without
 /// its own key, which is drawn anew when it is recorded again.
 async fn state(pool: &PgPool) -> Vec<String> {
-    let mut state = back_up(pool).await;
+    let mut state = rows_in(pool, &TABLES).await;
     state.pop();
     state.push(rows_of(pool, "departures", "to_jsonb(t) - 'id'").await);
     state
@@ -892,7 +804,7 @@ async fn reapplying_a_leave_to_a_restored_backup_clears_the_member_from_solution
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        naming_jose(&back_up(&pool).await),
+        naming_jose(&rows_in(&pool, &TABLES).await),
         [
             "members",
             "logins",
@@ -919,27 +831,22 @@ async fn a_member_whose_rows_come_back_beside_their_departure_is_erased_with_no_
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
     let backup = back_up(&pool).await;
     leave_the_site_as(&pool, &jose).await;
-    let after_the_leave = back_up(&pool).await;
+    let after_the_leave = rows_in(&pool, &TABLES).await;
     let saved = api::list_departures(&pool).await.unwrap();
-    for table in &TABLES[..5] {
-        insert_rows(&pool, table, &backup).await;
-    }
+    bring_back(&pool, &backup, &TABLES[..5]).await;
     assert_eq!(kept_of(&pool, &jose).await, (4, 5, true, 1));
 
     api::reapply_leaves(&pool, &common::block_list_key(), &saved)
         .await
         .unwrap();
 
-    assert_eq!(back_up(&pool).await, after_the_leave);
+    assert_eq!(rows_in(&pool, &TABLES).await, after_the_leave);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn reapplying_the_leave_of_a_blocked_member_lists_their_login_as_the_leave_did(pool: PgPool) {
     let jose = member_with_a_row_in_every_table(&pool, "José").await;
-    let blocked = api::MemberToBlock::read("José", "personal-data", None).unwrap();
-    api::block_by_username(&pool, &common::block_list_key(), &blocked)
-        .await
-        .unwrap();
+    block(&pool, &jose, "personal-data").await;
     let backup = back_up(&pool).await;
     leave_the_site_as(&pool, &jose).await;
     let after_the_leave = state(&pool).await;
@@ -966,7 +873,7 @@ async fn reapplying_the_leaves_twice_changes_nothing_more(pool: PgPool) {
     api::reapply_leaves(&pool, &common::block_list_key(), &saved)
         .await
         .unwrap();
-    let after_the_first_run = back_up(&pool).await;
+    let after_the_first_run = rows_in(&pool, &TABLES).await;
 
     let again = api::reapply_leaves(&pool, &common::block_list_key(), &saved)
         .await
@@ -974,7 +881,7 @@ async fn reapplying_the_leaves_twice_changes_nothing_more(pool: PgPool) {
 
     assert_eq!(again.listed, 1);
     assert_eq!(again.erased_again, 0);
-    assert_eq!(back_up(&pool).await, after_the_first_run);
+    assert_eq!(rows_in(&pool, &TABLES).await, after_the_first_run);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -990,7 +897,7 @@ async fn reapplying_the_leaves_touches_no_leave_the_backup_already_holds(pool: P
         .unwrap();
 
     assert_eq!(reapplied.erased_again, 0);
-    assert_eq!(back_up(&pool).await, backup);
+    assert_eq!(rows_in(&pool, &TABLES).await, backup.rows_in(&TABLES));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -1031,27 +938,27 @@ async fn a_departures_list_with_a_line_that_cannot_be_read_changes_nothing(pool:
         refused,
         Err(api::ReapplyLeavesError::UnreadableLine(3))
     ));
-    assert_eq!(back_up(&pool).await, backup);
+    assert_eq!(rows_in(&pool, &TABLES).await, backup.rows_in(&TABLES));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_empty_departures_list_changes_nothing(pool: PgPool) {
     member_with_a_row_in_every_table(&pool, "José").await;
-    let before = back_up(&pool).await;
+    let before = rows_in(&pool, &TABLES).await;
 
     let reapplied = api::reapply_leaves(&pool, &common::block_list_key(), "\n")
         .await
         .unwrap();
 
     assert_eq!(reapplied.listed, 0);
-    assert_eq!(back_up(&pool).await, before);
+    assert_eq!(rows_in(&pool, &TABLES).await, before);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_departures_list_holds_each_departure_that_still_has_its_member_id(pool: PgPool) {
-    departed(&pool, "9 days").await;
-    let earlier = departed(&pool, "2 days").await;
-    let later = departed(&pool, "1 day").await;
+    with_departure(&pool, Duration::days(9)).await;
+    let earlier = with_departure(&pool, Duration::days(2)).await;
+    let later = with_departure(&pool, Duration::DAY).await;
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
         .unwrap();

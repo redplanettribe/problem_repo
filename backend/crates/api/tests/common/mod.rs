@@ -1,14 +1,16 @@
 //! What the router tests share: the site, a request as a browser on the site makes it and what
 //! the API answered, so no test builds the app or its requests by hand. What a test arranges
-//! is in the module of its feature, as the crates split their code, with time passing and the
-//! logs a test reads in modules of their own; each is re-exported here, so a test file names
+//! is in the module of its feature, as the crates split their code, with time passing, the
+//! restore of a backup and the logs a test reads in modules of their own; each is re-exported here, so a test file names
 //! any of it as `common::<name>`.
 
 // Each test file compiles this module for itself and uses a part of it.
 #![allow(dead_code)]
 
+mod backup;
 mod images;
 mod logging;
+mod member_rows;
 mod members;
 mod problems;
 mod reports;
@@ -17,9 +19,13 @@ mod time;
 
 // A test file that uses nothing of a module leaves its re-export unused.
 #[allow(unused_imports)]
+pub use backup::*;
+#[allow(unused_imports)]
 pub use images::*;
 #[allow(unused_imports)]
 pub use logging::*;
+#[allow(unused_imports)]
+pub use member_rows::*;
 #[allow(unused_imports)]
 pub use members::*;
 #[allow(unused_imports)]
@@ -349,30 +355,6 @@ pub async fn upload_in_pieces(
     });
     let response = site.send_from(NODE_PEER, request(Body::new(body))).await;
     (response, read.load(Ordering::SeqCst))
-}
-
-/// Puts back into `table` the rows of `rows`, a JSON array of `to_jsonb` rows, as a restore of a
-/// backup does. Generated columns, such as a Problem's `search`, are left for the database to
-/// compute, as `pg_restore` leaves them.
-pub async fn restore_rows(pool: &PgPool, table: &str, rows: &str) {
-    let columns: String = sqlx::query_scalar(
-        "SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) FROM pg_attribute
-         WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped
-           AND attgenerated = ''",
-    )
-    .bind(table)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    let sql = format!(
-        "INSERT INTO {table} ({columns})
-         SELECT {columns} FROM jsonb_populate_recordset(null::{table}, $1::jsonb)"
-    );
-    sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(rows)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// The boundary between the parts of the multipart bodies the tests send.

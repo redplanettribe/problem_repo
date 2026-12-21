@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, let_sessions_age, logged_in_member, read, with_problem,
-    with_problem_by_nobody, with_solution,
+    LoggedIn, NewProblem, NewSolution, let_sessions_age, logged_in_member, read, with_avatar,
+    with_problem, with_problem_by_nobody, with_solution,
 };
 
 /// The key of the **Image** a row points at.
@@ -160,12 +160,7 @@ async fn the_objects_of_a_solutions_image_are_kept_at_any_age(pool: PgPool) {
 async fn the_objects_of_a_live_image_and_of_a_live_avatar_are_kept_at_any_age(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     problem_with_an_image(&pool, &ana).await;
-    sqlx::query("UPDATE members SET avatar_key = $1 WHERE id = $2")
-        .bind(AVATAR)
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_avatar(&pool, &ana, AVATAR).await;
     let held = [
         format!("avatars/{AVATAR}.jpg"),
         format!("images/{IMAGE}/1600.jpg"),

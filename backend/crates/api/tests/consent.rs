@@ -2,8 +2,8 @@
 //! a **Member** whose consent is to an older version is reported as such, and "Aceptar y
 //! seguir" records the version in force.
 //!
-//! A test makes a consent an older one by rewriting the row, as the other files move time,
-//! so the tests hold for whichever version is in force.
+//! A test makes a consent an older one with `consent_to_the_older_notice`, which counts back from
+//! the version in force, so the tests hold for whichever version is in force.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -14,8 +14,8 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, leave_the_site_as, let_consent_of_age, logged_in_member, press,
-    press_from_another_site, read,
+    LoggedIn, consent_to_the_older_notice, leave_the_site_as, let_consent_of_age, logged_in_member,
+    press, press_from_another_site, read,
 };
 
 const ACCEPT: &str = "/api/v1/me/consent";
@@ -30,12 +30,7 @@ const UNTICKED: &str = "";
 /// before the one in force: the **Privacy notice** changed since.
 async fn member_with_an_older_consent(pool: &PgPool, username: &str) -> LoggedIn {
     let member = logged_in_member(pool, username).await;
-    sqlx::query("UPDATE members SET consent_version = $2 WHERE id = $1")
-        .bind(member.member.id().as_uuid())
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(pool, &member).await;
     let_consent_of_age(pool, &member, Duration::days(40)).await;
     member
 }

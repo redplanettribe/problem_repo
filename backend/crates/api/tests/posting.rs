@@ -7,7 +7,6 @@
 
 mod common;
 
-use api::{MemberToBlock, block_by_username};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
@@ -17,9 +16,10 @@ use uuid::Uuid;
 
 use api::EmailToOperator;
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, end_first_day_of,
-    from_the_site, let_problems_age, logged_in_member, post_problem_as, press,
-    press_from_another_site, pressing, read, with_problems_by_nobody,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
+    consent_to_the_older_notice, end_first_day_of, from_the_site, let_problems_age,
+    logged_in_member, post_problem_as, press, press_from_another_site, pressing, read,
+    with_problems_by_nobody,
 };
 
 const POST: &str = "/api/v1/problems";
@@ -179,10 +179,7 @@ async fn each_broken_rule_is_answered_with_the_form_and_its_outcome_code_and_sto
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_problem_is_refused_and_stores_nothing(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
 
     let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
@@ -193,10 +190,7 @@ async fn a_blocked_members_problem_is_refused_and_stores_nothing(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_is_refused_before_what_they_typed_is_checked(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "other", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "other").await;
 
     let response = post_problem_as(&pool, &jose, "title=&description=").await;
 
@@ -309,10 +303,7 @@ async fn a_post_from_nobody_logged_in_is_sent_to_the_login_page_and_stores_nothi
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_nothing(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &jose).await;
 
     let response = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
@@ -541,10 +532,7 @@ async fn the_forms_read_answers_that_a_member_with_nothing_posted_may_post(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_forms_read_answers_that_a_blocked_member_is_blocked(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
 
     let response = posting_state_of(&pool, &jose).await;
 
@@ -611,10 +599,7 @@ async fn the_forms_read_answers_the_sites_daily_cap_in_hours(pool: PgPool) {
 async fn the_forms_read_answers_the_block_over_the_sites_cap(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     posted_across_the_site(&pool, 200, Duration::hours(3)).await;
-    let block = MemberToBlock::read("jose", "other", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "other").await;
 
     let response = posting_state_of(&pool, &jose).await;
 

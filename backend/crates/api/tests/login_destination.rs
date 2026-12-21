@@ -19,7 +19,7 @@ use time::Duration;
 
 use common::{
     NewProblem, Site, TestResponse, let_login_code_sends_age, logged_in_member, press,
-    with_problem_by_nobody,
+    set_login_destination, with_login_destination_of_a_newer_version, with_problem_by_nobody,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -229,14 +229,7 @@ async fn a_stored_destination_this_version_does_not_know_lands_home(pool: PgPool
     let site = Site::new(&pool);
     let vecina = logged_in_member(&pool, "Vecina").await;
     let cookie = ask_for_code(&site, &vecina.email, "&destination=publicar").await;
-    // As a newer version, rolled back from, may have left it.
-    sqlx::raw_sql(
-        "ALTER TABLE login_attempts DROP CONSTRAINT login_attempts_destination_is_known;
-         UPDATE login_attempts SET destination = 'perfil';",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_login_destination_of_a_newer_version(&pool, "perfil").await;
 
     let response = type_the_code(&site, &cookie, &vecina.email).await;
 
@@ -393,10 +386,7 @@ async fn a_login_attempts_destination_cannot_take_a_value_off_the_list(pool: PgP
         "problema-99999999999999999999",
         "/problemas/12",
     ] {
-        let updated = sqlx::query("UPDATE login_attempts SET destination = $1")
-            .bind(destination)
-            .execute(&pool)
-            .await;
+        let updated = set_login_destination(&pool, destination).await;
 
         assert_eq!(
             constraint_broken(updated).as_deref(),
@@ -418,10 +408,7 @@ async fn a_login_attempts_destination_takes_every_shape_on_the_list(pool: PgPool
         "problema-12",
         "problema-9223372036854775807",
     ] {
-        let updated = sqlx::query("UPDATE login_attempts SET destination = $1")
-            .bind(destination)
-            .execute(&pool)
-            .await;
+        let updated = set_login_destination(&pool, destination).await;
 
         assert!(updated.is_ok(), "{destination:?}: {updated:?}");
     }

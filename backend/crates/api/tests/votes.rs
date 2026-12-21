@@ -11,8 +11,8 @@
 mod common;
 
 use api::{
-    MemberCommandError, MemberToBlock, ProblemToHide, block_by_username, hide_problem_by_number,
-    problem_number_given, remove_votes_by_username, unhide_problem_by_number,
+    MemberCommandError, ProblemToHide, hide_problem_by_number, problem_number_given,
+    remove_votes_by_username, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -22,9 +22,10 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, from_the_site,
-    leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
-    vote_as, with_problem, withdraw_vote_as, without_vote,
+    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
+    consent_to_the_older_notice, from_the_site, leave_the_site_as, let_blocks_lapse_in,
+    logged_in_member, press, press_from_another_site, vote_as, with_problem, withdraw_vote_as,
+    without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -45,13 +46,6 @@ async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
 async fn hide_the_problem(pool: &PgPool) {
     sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
         .execute(pool)
-        .await
-        .unwrap();
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
         .await
         .unwrap();
 }
@@ -281,10 +275,7 @@ async fn a_member_who_left_the_site_is_sent_to_log_in(pool: PgPool) {
 async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_nothing(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     vote_as(&pool, &jose, 1, "").await;
-    sqlx::query("UPDATE members SET consent_version = consent_version - 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &jose).await;
 
     let withdrawn = withdraw_vote_as(&pool, &jose, 1, "").await;
     without_vote(&pool, &jose, 1).await;
@@ -298,7 +289,7 @@ async fn a_member_on_an_older_privacy_notice_is_sent_to_accept_it_and_stores_not
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_members_cast_is_refused_back_where_the_form_was(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    block(&pool, "jose").await;
+    block(&pool, &jose, "spam").await;
 
     let on_its_page = vote_as(&pool, &jose, 1, "").await;
     let newest_first = vote_as(&pool, &jose, 1, "desde=lista").await;
@@ -314,7 +305,7 @@ async fn a_blocked_members_cast_is_refused_back_where_the_form_was(pool: PgPool)
 async fn a_blocked_members_withdraw_is_refused_and_their_earlier_vote_stays(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     vote_as(&pool, &jose, 1, "").await;
-    block(&pool, "jose").await;
+    block(&pool, &jose, "spam").await;
 
     let response = withdraw_vote_as(&pool, &jose, 1, "").await;
 
@@ -325,7 +316,7 @@ async fn a_blocked_members_withdraw_is_refused_and_their_earlier_vote_stays(pool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_voting_on_a_problem_nobody_sees_is_sent_to_its_bare_number(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    block(&pool, "jose").await;
+    block(&pool, &jose, "spam").await;
 
     let response = vote_as(&pool, &jose, 7, "").await;
 
@@ -528,7 +519,7 @@ async fn a_blocked_members_vote_still_counts(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
     vote_as(&pool, &jose, 1, "").await;
 
-    block(&pool, "José").await;
+    block(&pool, &jose, "spam").await;
 
     assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
     assert_eq!(listed(&list_as(&pool, "", None).await), [(1, 1, false)]);
@@ -666,7 +657,7 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
     let [ana, jose, bea] = four_problems_with_votes(&pool).await;
     let problem = ProblemToHide::read("3", "spam", None).unwrap();
     hide_problem_by_number(&pool, &problem).await.unwrap();
-    block(&pool, "jose").await;
+    block(&pool, &jose, "spam").await;
 
     let removed = remove_votes_of(&pool, "JOSÉ").await;
 
@@ -684,8 +675,8 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_with_no_votes_has_none_removed_and_nothing_changes(pool: PgPool) {
     four_problems_with_votes(&pool).await;
-    logged_in_member(&pool, "Carla").await;
-    block(&pool, "carla").await;
+    let carla = logged_in_member(&pool, "Carla").await;
+    block(&pool, &carla, "spam").await;
     let before = every_vote(&pool).await;
 
     let removed = remove_votes_of(&pool, "carla").await;
@@ -716,8 +707,8 @@ async fn removing_the_votes_of_a_member_who_is_not_blocked_says_so_and_changes_n
 async fn removing_the_votes_of_a_member_whose_block_has_lapsed_but_is_not_lifted_changes_nothing(
     pool: PgPool,
 ) {
-    four_problems_with_votes(&pool).await;
-    block(&pool, "jose").await;
+    let [_, jose, _] = four_problems_with_votes(&pool).await;
+    block(&pool, &jose, "spam").await;
     let_blocks_lapse_in(&pool, -Duration::MINUTE).await;
     let before = every_vote(&pool).await;
 

@@ -5,8 +5,8 @@
 //! addresses a **Problem**. Hiding one is in `hiding_solutions.rs`.
 //!
 //! The tables are read only for what shows nowhere else: the record of a removal, and the order
-//! in which a removal and a leave lock their rows. The restore copies the rows of the tables a
-//! removal touches, and the number sequence, as `removals_after_a_restore.rs` does.
+//! in which a removal and a leave lock their rows. A backup is taken and restored whole, by
+//! `common/backup.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -27,9 +27,9 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, date_solutions, logged_in_member, press,
-    read, record_removed_at, remove_solution_as, said, until_a_statement_waits, with_problem,
-    with_problem_by_nobody, with_solution,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, back_up, date_solutions, logged_in_member,
+    press, read, record_removed_at, remove_solution_as, restore, rows_in, said,
+    until_a_statement_waits, with_problem, with_problem_by_nobody, with_solution,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -326,7 +326,7 @@ async fn a_removal_applied_again_takes_the_posters_row_first_too(pool: PgPool) {
 
 // The list of removals, and applying it again to a restored backup.
 
-/// The tables a removal touches, in an order in which a restore can fill them.
+/// The tables a removal touches, which these tests compare.
 const TABLES: [&str; 5] = [
     "problems",
     "solutions",
@@ -337,49 +337,7 @@ const TABLES: [&str; 5] = [
 
 /// Every row of each of [`TABLES`], each table as one JSON array in a fixed order.
 async fn rows(pool: &PgPool) -> Vec<String> {
-    let mut rows = Vec::new();
-    for table in TABLES {
-        let sql = format!(
-            "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)), '[]')::text
-             FROM {table} t"
-        );
-        let held = sqlx::query_scalar(sqlx::AssertSqlSafe(sql));
-        rows.push(held.fetch_one(pool).await.unwrap());
-    }
-    rows
-}
-
-/// A backup of the database: its [`rows`] and where the **Solutions'** number sequence stood.
-struct Backup {
-    rows: Vec<String>,
-    sequence: (i64, bool),
-}
-
-async fn back_up(pool: &PgPool) -> Backup {
-    let sequence = sqlx::query_as("SELECT last_value, is_called FROM solutions_number_seq");
-    Backup {
-        rows: rows(pool).await,
-        sequence: sequence.fetch_one(pool).await.unwrap(),
-    }
-}
-
-async fn restore(pool: &PgPool, backup: &Backup) {
-    for table in TABLES.iter().rev() {
-        let sql = format!("DELETE FROM {table}");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-    for (table, rows) in TABLES.iter().zip(&backup.rows) {
-        common::restore_rows(pool, table, rows).await;
-    }
-    sqlx::query("SELECT setval('solutions_number_seq', $1, $2)")
-        .bind(backup.sequence.0)
-        .bind(backup.sequence.1)
-        .execute(pool)
-        .await
-        .unwrap();
+    rows_in(pool, &TABLES).await
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

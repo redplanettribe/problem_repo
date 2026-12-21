@@ -23,8 +23,10 @@ use sqlx::postgres::PgQueryResult;
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, leave_the_site_as, let_block_of_lapse_in,
-    logged_in_member, press, press_from, read, with_problem, with_problem_by_nobody,
+    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, leave_the_site_as,
+    let_block_of_lapse_in, logged_in_member, press, press_from, read,
+    set_block_end_without_a_reason, set_block_reason, set_block_reason_without_an_end, with_login,
+    with_problem, with_problem_by_nobody,
 };
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
@@ -60,17 +62,6 @@ async fn unblock(pool: &PgPool, username: &str) -> Result<MemberId, MemberComman
     unblock_by_username(pool, &common::block_list_key(), username).await
 }
 
-/// Gives the **Member** one more email **Login**, `address`, which v1 never does but the
-/// schema allows (ADR 0012).
-async fn add_login(pool: &PgPool, member: &LoggedIn, address: &str) {
-    sqlx::query("INSERT INTO logins (issuer, subject, member_id) VALUES ('email', $1, $2)")
-        .bind(address)
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// What each **Login** records of a block, by its address: until when, and why.
 async fn blocks(pool: &PgPool) -> Vec<(String, Option<OffsetDateTime>, Option<String>)> {
     sqlx::query_as("SELECT subject, blocked_until, blocked_reason FROM logins ORDER BY subject")
@@ -90,7 +81,7 @@ fn start_of(year: i32, month: Month, day: u8) -> OffsetDateTime {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn blocking_records_the_reason_and_a_year_on_every_login_of_that_member_alone(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    add_login(&pool, &jose, "jose.otra@example.test").await;
+    with_login(&pool, &jose, "jose.otra@example.test").await;
     logged_in_member(&pool, "Ana").await;
     let before = OffsetDateTime::now_utc();
 
@@ -212,7 +203,7 @@ async fn each_command_says_so_when_no_member_has_the_username(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn unblocking_clears_every_login_of_that_member_alone(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    add_login(&pool, &jose, "jose.otra@example.test").await;
+    with_login(&pool, &jose, "jose.otra@example.test").await;
     logged_in_member(&pool, "Ana").await;
     block(&pool, "jose", "spam", None).await.unwrap();
     block(&pool, "ana", "other", None).await.unwrap();
@@ -353,11 +344,7 @@ async fn blocking_ends_no_session_and_the_member_reads_as_before(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_blocked_member_accepts_a_changed_privacy_notice(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    sqlx::query("UPDATE members SET consent_version = $1")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &jose).await;
     block(&pool, "jose", "spam", None).await.unwrap();
 
     let accepted = press_from(
@@ -451,12 +438,7 @@ async fn a_blocks_reason_cannot_take_another_value(pool: PgPool) {
     logged_in_member(&pool, "José").await;
 
     for reason in ["abuse", "Spam", ""] {
-        let updated = sqlx::query(
-            "UPDATE logins SET blocked_until = now() + interval '1 day', blocked_reason = $1",
-        )
-        .bind(reason)
-        .execute(&pool)
-        .await;
+        let updated = set_block_reason(&pool, reason).await;
 
         assert_eq!(
             constraint_broken(updated).as_deref(),
@@ -470,12 +452,16 @@ async fn a_blocks_reason_cannot_take_another_value(pool: PgPool) {
 async fn a_login_is_blocked_until_a_date_exactly_when_it_is_blocked_for_a_reason(pool: PgPool) {
     logged_in_member(&pool, "José").await;
 
-    for statement in [
-        "UPDATE logins SET blocked_until = now()",
-        "UPDATE logins SET blocked_reason = 'spam'",
+    for (statement, updated) in [
+        (
+            "an end without a reason",
+            set_block_end_without_a_reason(&pool).await,
+        ),
+        (
+            "a reason without an end",
+            set_block_reason_without_an_end(&pool).await,
+        ),
     ] {
-        let updated = sqlx::query(statement).execute(&pool).await;
-
         assert_eq!(
             constraint_broken(updated).as_deref(),
             Some("logins_blocked_with_a_reason"),

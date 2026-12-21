@@ -16,7 +16,9 @@ use api::{
 };
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, NewSolution, logged_in_member, with_problem, with_solution};
+use common::{
+    Buffer, NewProblem, NewSolution, logged_in_member, with_avatar, with_problem, with_solution,
+};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -58,11 +60,7 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("UPDATE members SET avatar_key = $1")
-        .bind(AVATAR_KEY)
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_avatar(&pool, &ana, AVATAR_KEY).await;
     let store = StoreAdapter::Memory(MemoryStore::default());
     let image = ImageToRemove::read(IMAGE_KEY).unwrap();
     let of_the_solution = ImageToRemove::read(SOLUTION_IMAGE_KEY).unwrap();

@@ -9,11 +9,11 @@
 
 mod common;
 
-use api::{LogFormat, MemberToBlock, block_by_username, remove_votes_by_username, subscriber};
+use api::{LogFormat, remove_votes_by_username, subscriber};
 use serde_json::{Map, Value};
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problems, with_vote};
+use common::{Buffer, NewProblem, block, logged_in_member, with_problems, with_vote};
 
 /// The one line `buffer` holds whose message is `message`.
 fn line_saying(buffer: &Buffer, message: &str) -> Map<String, Value> {
@@ -35,10 +35,7 @@ async fn removing_votes_logs_the_members_id_and_how_many_and_never_the_username(
     for number in numbers {
         with_vote(&pool, &jose, number).await;
     }
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     let buffer = Buffer::default();
     let writer = buffer.clone();
     let guard = tracing::subscriber::set_default(subscriber(LogFormat::Json, "debug", move || {

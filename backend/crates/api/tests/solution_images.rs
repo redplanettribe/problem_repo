@@ -13,8 +13,8 @@
 mod common;
 
 use api::{
-    ImageToRemove, MemberToBlock, SolutionToHide, SolutionToRemove, StoreAdapter,
-    block_by_username, hide_solution_by_number, remove_image_by_key, remove_solution_by_number,
+    ImageToRemove, SolutionToHide, SolutionToRemove, StoreAdapter, hide_solution_by_number,
+    remove_image_by_key, remove_solution_by_number,
 };
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
@@ -24,10 +24,10 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, check_repository_as,
-    image_form, leave_solutions_never_edited, leave_solutions_posted_by_nobody, let_solutions_age,
-    logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
-    with_problem,
+    LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
+    check_repository_as, consent_to_the_older_notice, image_form, leave_solutions_never_edited,
+    leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member, percent_encoded,
+    picture, post_solution_as, read, send, stored_keys, upload, with_problem,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -341,16 +341,9 @@ async fn a_refused_file_a_blocked_poster_and_an_older_consent_are_answered_as_fo
         image_form(&"a".repeat(201), "captura.jpg", &picture(JPEG)),
     )
     .await;
-    let block = MemberToBlock::read("José", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     let blocked = add(&site, &jose).await;
-    sqlx::query("UPDATE members SET consent_version = $1")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(&pool)
-        .await
-        .unwrap();
+    consent_to_the_older_notice(&pool, &jose).await;
     let on_an_older_notice = add(&site, &jose).await;
 
     assert_sent_to(&unreadable, &format!("{FORM_PAGE}?error=ilegible"));
@@ -551,10 +544,7 @@ async fn a_blocked_poster_still_deletes_an_image_of_their_solution(pool: PgPool)
     let site = Site::new(&pool);
     add(&site, &jose).await;
     let key = keys(&pool, &jose).await.remove(0);
-    let block = MemberToBlock::read("José", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
 
     let deleted = delete(&site, Some(&jose.cookie), &key).await;
 

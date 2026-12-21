@@ -1100,9 +1100,11 @@ crates/api/tests/          one file per feature or contract, driving the router
                            seeded_vecina(), its vecina,
                            pending_login(), which hands it the cookie of a person who has yet to
                            pick a Username, Site, which keeps the Login codes a test's app
-                           was asked to send and the MemoryStore its pictures are kept in, and
-                           restore_rows(), which puts a backup's rows
-                           back as pg_restore does, leaving generated columns to the database,
+                           was asked to send and the MemoryStore its pictures are kept in,
+                           back_up() and restore(), the one simulation of a database backup
+                           restored, every table and sequence, block(), which blocks a Member
+                           as the maintainer's command does, consent_to_the_older_notice(),
+                           which makes a Member's consent stale,
                            the pictures' helpers: stored_keys(), upload_in_pieces() and
                            hide_the_first(), assert_sent_to(), which checks where a 303 sends
                            the browser, and said(), which stores that a Member said a Solution

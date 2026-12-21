@@ -16,7 +16,9 @@ use domain::images::application::{DroppedPictures, ObjectStore};
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, NewProblem, NewSolution, logged_in_member, with_problem, with_solution};
+use common::{
+    LoggedIn, NewProblem, NewSolution, logged_in_member, with_avatar, with_problem, with_solution,
+};
 
 /// The **Image** whose objects the store holds.
 const KEPT_IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -87,16 +89,6 @@ async fn solution_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
     .execute(pool)
     .await
     .unwrap();
-}
-
-/// Gives `member` the **Avatar** keyed `key`.
-async fn with_avatar(pool: &PgPool, member: &LoggedIn, key: &str) {
-    sqlx::query("UPDATE members SET avatar_key = $1 WHERE id = $2")
-        .bind(key)
-        .bind(member.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// The key of every **Image** row, in order.

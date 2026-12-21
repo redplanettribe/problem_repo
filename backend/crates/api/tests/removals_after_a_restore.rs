@@ -3,8 +3,7 @@
 //! lists the removals of the database about to be replaced, and
 //! `backend problem reapply-removals` applies that list again to the restored one. Both are
 //! called through the functions the `api` crate re-exports, on a freshly migrated Postgres per
-//! test; the restore copies the rows of the tables a removal touches, and the number sequence,
-//! as `leave.rs` restores the tables a leave touches.
+//! test; a backup is taken and restored whole, by `common/backup.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -21,8 +20,8 @@ use sqlx::PgPool;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, logged_in_member, record_removed_at, remove_problem_as, with_problem,
-    with_vote,
+    LoggedIn, NewProblem, back_up, logged_in_member, record_removed_at, remove_problem_as, restore,
+    rows_in, with_problem, with_vote,
 };
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
@@ -87,64 +86,12 @@ async fn reapply(pool: &PgPool, list: &str) -> RemovalsReapplied {
     reapply_removals(pool, list).await.unwrap()
 }
 
-/// The tables a removal touches, in an order in which a restore can fill them.
+/// The tables a removal touches, which these tests compare.
 const TABLES: [&str; 4] = ["problems", "votes", "reports", "removed_posts"];
-
-/// A backup of the database: every row of each of [`TABLES`], and where the number sequence
-/// stood.
-struct Backup {
-    rows: Vec<String>,
-    sequence: (i64, bool),
-}
-
-/// Every row of `table` as one JSON array in a fixed order.
-async fn rows_of(pool: &PgPool, table: &str) -> String {
-    let sql = format!(
-        "SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)), '[]')::text FROM {table} t"
-    );
-    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
-async fn back_up(pool: &PgPool) -> Backup {
-    let mut rows = Vec::new();
-    for table in TABLES {
-        rows.push(rows_of(pool, table).await);
-    }
-    let sequence = sqlx::query_as("SELECT last_value, is_called FROM problems_number_seq")
-        .fetch_one(pool)
-        .await
-        .unwrap();
-    Backup { rows, sequence }
-}
-
-/// Restores `backup`: what [`TABLES`] hold and the number sequence are replaced by what they
-/// held then.
-async fn restore(pool: &PgPool, backup: &Backup) {
-    for table in TABLES.iter().rev() {
-        let sql = format!("DELETE FROM {table}");
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .execute(pool)
-            .await
-            .unwrap();
-    }
-    for (table, rows) in TABLES.iter().zip(&backup.rows) {
-        common::restore_rows(pool, table, rows).await;
-    }
-    let (last_value, is_called) = backup.sequence;
-    sqlx::query("SELECT setval('problems_number_seq', $1, $2)")
-        .bind(last_value)
-        .bind(is_called)
-        .execute(pool)
-        .await
-        .unwrap();
-}
 
 /// What the database holds: every row of each of [`TABLES`].
 async fn state(pool: &PgPool) -> Vec<String> {
-    back_up(pool).await.rows
+    rows_in(pool, &TABLES).await
 }
 
 /// Every record of a removal, each as one JSON object of its columns, in order of number.
@@ -167,6 +114,9 @@ async fn stored(pool: &PgPool) -> [i64; 4] {
     }
     stored
 }
+
+/// The sequence that numbers the **Problems**.
+const NUMBERS: &str = "problems_number_seq";
 
 /// The day the list is asked from in the tests that apply it again: before any removal.
 const LONG_AGO: &str = "2000-01-01";
@@ -334,8 +284,11 @@ async fn reapplying_the_list_twice_changes_nothing_the_second_time(pool: PgPool)
             removed_again: 0,
         }
     );
-    assert_eq!(state(&pool).await, after_the_first.rows);
-    assert_eq!(back_up(&pool).await.sequence, after_the_first.sequence);
+    assert_eq!(state(&pool).await, after_the_first.rows_in(&TABLES));
+    assert_eq!(
+        back_up(&pool).await.sequence(NUMBERS),
+        after_the_first.sequence(NUMBERS)
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -395,7 +348,7 @@ async fn a_list_with_a_line_that_cannot_be_read_changes_nothing(pool: PgPool) {
             "{unreadable:?}: {refused:?}"
         );
     }
-    assert_eq!(state(&pool).await, backup.rows);
+    assert_eq!(state(&pool).await, backup.rows_in(&TABLES));
     assert_eq!(problem_posted_by(&pool, &ana).await, 2);
 }
 
@@ -414,6 +367,9 @@ async fn an_empty_list_changes_nothing(pool: PgPool) {
             removed_again: 0,
         }
     );
-    assert_eq!(state(&pool).await, before.rows);
-    assert_eq!(back_up(&pool).await.sequence, before.sequence);
+    assert_eq!(state(&pool).await, before.rows_in(&TABLES));
+    assert_eq!(
+        back_up(&pool).await.sequence(NUMBERS),
+        before.sequence(NUMBERS)
+    );
 }

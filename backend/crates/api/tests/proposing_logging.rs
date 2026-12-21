@@ -10,13 +10,13 @@
 
 mod common;
 
-use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
+use api::{LogFormat, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    Buffer, LoggedIn, NewProblem, check_repository_as, logged_in_member, read, with_checks,
+    Buffer, LoggedIn, NewProblem, block, check_repository_as, logged_in_member, read, with_checks,
     with_problem_by_nobody,
 };
 
@@ -57,10 +57,7 @@ async fn no_line_holds_a_repositorys_path_and_a_cap_or_a_block_that_refuses_name
     }
     with_checks(&pool, &jose, 17, Duration::ZERO).await;
     propose(&pool, &jose, "minka-ec%2Fmapa-basura").await;
-    let block = MemberToBlock::read("jose", "spam", None).unwrap();
-    block_by_username(&pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
+    block(&pool, &jose, "spam").await;
     propose(&pool, &jose, "minka-ec%2Fmapa-basura").await;
     drop(guard);
 

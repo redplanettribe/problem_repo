@@ -12,10 +12,7 @@
 
 mod common;
 
-use api::{
-    LoginToUnblock, MemberCommandError, MemberToBlock, UnreadableMemberCommand, block_by_username,
-    unblock_login_by_email,
-};
+use api::{LoginToUnblock, MemberCommandError, UnreadableMemberCommand, unblock_login_by_email};
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
@@ -23,17 +20,10 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, block_list_key, leave_the_site_as, let_blocks_lapse_in, let_listed_block_of_lapse_in,
-    let_listed_blocks_lapse_in, logged_in_member, pending_login, press, session_cookie_from,
+    LoggedIn, block, block_list_key, insert_block_list_row, leave_the_site_as, let_blocks_lapse_in,
+    let_listed_block_of_lapse_in, let_listed_blocks_lapse_in, logged_in_member, pending_login,
+    press, session_cookie_from,
 };
-
-/// What `backend member block --username <username> --reason <reason>` runs.
-async fn block(pool: &PgPool, username: &str, reason: &str) {
-    let member = MemberToBlock::read(username, reason, None).unwrap();
-    block_by_username(pool, &block_list_key(), &member)
-        .await
-        .unwrap();
-}
 
 /// What `backend login unblock --email <email>` runs.
 async fn unblock_login(pool: &PgPool, email: &str) -> Result<(), MemberCommandError> {
@@ -126,7 +116,7 @@ fn hash_of(email: &str) -> Vec<u8> {
 /// with.
 async fn jose_leaves_blocked(pool: &PgPool) -> (String, (OffsetDateTime, String)) {
     let jose = logged_in_member(pool, "José").await;
-    block(pool, "José", "spam").await;
+    block(pool, &jose, "spam").await;
     let blocked = block_on(pool, &jose.email).await.unwrap();
     leave(pool, &jose).await;
     (jose.email, blocked)
@@ -153,7 +143,7 @@ async fn a_blocked_member_who_leaves_is_listed_under_the_hash_of_their_login_and
 async fn a_member_who_leaves_without_a_block_in_force_adds_nothing_to_the_list(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
-    block(&pool, "Beto", "spam").await;
+    block(&pool, &beto, "spam").await;
     // Lapsed, though the cleanup has yet to lift it.
     let_blocks_lapse_in(&pool, -Duration::MINUTE).await;
 
@@ -238,7 +228,7 @@ async fn someone_who_comes_back_once_the_date_has_passed_is_not_blocked(pool: Pg
 async fn login_unblock_takes_that_address_alone_off_the_list(pool: PgPool) {
     let (email, _) = jose_leaves_blocked(&pool).await;
     let ana = logged_in_member(&pool, "Ana").await;
-    block(&pool, "Ana", "other").await;
+    block(&pool, &ana, "other").await;
     leave(&pool, &ana).await;
 
     // As the maintainer may type it: the address as the person wrote it to them.
@@ -255,7 +245,7 @@ async fn login_unblock_takes_that_address_alone_off_the_list(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn login_unblock_says_so_when_the_list_holds_no_entry_for_the_address(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
-    block(&pool, "José", "spam").await;
+    block(&pool, &jose, "spam").await;
 
     // A Member who has not left is on no list, Blocked or not.
     let unblocked = unblock_login(&pool, &jose.email).await;
@@ -296,7 +286,7 @@ fn login_unblock_refuses_what_is_not_an_email_address() {
 async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_before(pool: PgPool) {
     for username in ["Ana", "Beto"] {
         let member = logged_in_member(&pool, username).await;
-        block(&pool, username, "spam").await;
+        block(&pool, &member, "spam").await;
         leave(&pool, &member).await;
     }
     for (email, from_now) in [
@@ -334,14 +324,7 @@ async fn a_listed_block_holds_a_sha256_and_one_of_the_four_reasons(pool: PgPool)
         ),
         (vec![0_u8; 20], "spam", "block_list_login_hash_is_sha256"),
     ] {
-        let inserted = sqlx::query(
-            "INSERT INTO block_list (login_hash, blocked_reason, blocked_until)
-             VALUES ($1, $2, now() + interval '1 day')",
-        )
-        .bind(hash)
-        .bind(reason)
-        .execute(&pool)
-        .await;
+        let inserted = insert_block_list_row(&pool, &hash, reason).await;
 
         assert_eq!(constraint_broken(inserted).as_deref(), Some(constraint));
     }

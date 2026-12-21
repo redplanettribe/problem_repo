@@ -5,12 +5,8 @@
 # entry, until only schema.rs, whose subject is the SQL, remains.
 addressing.rs
 avatar.rs
-become_member.rs
-block_list.rs
 blocking.rs
 blocking_solutions.rs
-consent.rs
-editing.rs
 editing_solutions.rs
 hiding.rs
 hiding_solutions.rs
@@ -20,16 +16,11 @@ image_deleting.rs
 image_reconcile.rs
 image_serving_logging.rs
 images.rs
-leave.rs
 leaving_solutions.rs
-login.rs
-login_destination.rs
-members.rs
 picture_command_logging.rs
 posted_by.rs
 posting.rs
 posting_solutions.rs
-proposing.rs
 public_page.rs
 reconcile_command_logging.rs
 removals_after_a_restore.rs

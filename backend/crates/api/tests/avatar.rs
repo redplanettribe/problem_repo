@@ -11,8 +11,7 @@
 mod common;
 
 use api::{
-    EmailToOperator, MemberCommandError, MemberToBlock, StoreAdapter, block_by_username,
-    leave_by_username, remove_avatar_by_username,
+    EmailToOperator, MemberCommandError, StoreAdapter, leave_by_username, remove_avatar_by_username,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -23,8 +22,9 @@ use sqlx::PgPool;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, avatar_form,
-    from_the_site, leave_the_site_as, logged_in_member, picture, read, send, set_avatar_as,
-    stored_keys, upload, upload_in_pieces, uploading, with_problem,
+    block, consent_to_the_older_notice, from_the_site, leave_the_site_as, logged_in_member,
+    picture, read, send, set_avatar_as, stored_keys, upload, upload_in_pieces, uploading,
+    with_problem,
 };
 
 /// Where the browser is sent once an **Avatar** is set.
@@ -91,22 +91,6 @@ async fn avatar_uploads(pool: &PgPool) -> i64 {
 
 fn object(key: &str) -> String {
     format!("avatars/{key}.jpg")
-}
-
-async fn block(pool: &PgPool, username: &str) {
-    let block = MemberToBlock::read(username, "spam", None).unwrap();
-    block_by_username(pool, &common::block_list_key(), &block)
-        .await
-        .unwrap();
-}
-
-/// Moves every **Member's** consent to the **Privacy notice** before the one in force.
-async fn consent_to_the_older_notice(pool: &PgPool) {
-    sqlx::query("UPDATE members SET consent_version = $1")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// Logs `count` uploads of `kind` by **Members** who left, 30 minutes ago.
@@ -289,7 +273,7 @@ async fn a_maintainer_removes_a_blocked_members_avatar(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
     set(&site, &ana, PNG).await;
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
 
     let removed = maintainer_removes(&site, "Ana").await;
 
@@ -342,7 +326,7 @@ async fn a_blocked_member_keeps_their_avatar_cannot_set_one_and_can_remove_it(po
     set(&site, &ana, PNG).await;
     let key = avatar_key(&site, &ana).await;
 
-    block(&pool, "Ana").await;
+    block(&pool, &ana, "spam").await;
 
     assert_eq!(fetch(&site, &key).await.status, StatusCode::OK);
     assert_eq!(
@@ -367,7 +351,7 @@ async fn a_member_whose_consent_is_to_an_older_notice_is_asked_again_and_sets_no
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     let site = Site::new(&pool);
-    consent_to_the_older_notice(&pool).await;
+    consent_to_the_older_notice(&pool, &ana).await;
 
     let response = set(&site, &ana, PNG).await;
 
@@ -603,13 +587,8 @@ async fn every_refusal_lands_on_its_page_with_the_whole_body_read(pool: PgPool) 
     let ana = logged_in_member(&pool, "Ana").await;
     let beto = logged_in_member(&pool, "Beto").await;
     let carla = logged_in_member(&pool, "Carla").await;
-    block(&pool, "Beto").await;
-    sqlx::query("UPDATE members SET consent_version = $1 WHERE id = $2")
-        .bind(i64::from(api::CONSENT_VERSION) - 1)
-        .bind(carla.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    block(&pool, &beto, "spam").await;
+    consent_to_the_older_notice(&pool, &carla).await;
     let site = Site::new(&pool);
     let picture_body = avatar_form("foto.png", &picture(PNG));
     let unreadable = avatar_form("foto.jpg", &picture("not-a-picture.jpg"));

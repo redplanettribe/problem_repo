@@ -5,17 +5,20 @@
 //! functions the API uses, so each token is hashed in one place.
 
 use api::{
-    CONSENT_VERSION, LOGIN_COOKIE, LoginToken, PgLoginAttemptRepository, PgSessionRepository,
-    SESSION_COOKIE, SessionToken, insert_member, login_cookie, session_cookie,
+    CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemberToBlock, PgLoginAttemptRepository,
+    PgMemberRepository, PgSessionRepository, SESSION_COOKIE, SessionToken, block_by_username,
+    insert_member, leave_by_username, login_cookie, session_cookie,
 };
 use axum::http::{Method, header};
-use domain::members::application::{LoginAttemptRepository, start_session};
+use domain::members::application::{LoginAttemptRepository, MemberRepository, start_session};
 use domain::members::{EmailAddress, LoginAttempt, LoginCode, Member, MemberId, Username};
 use sqlx::PgPool;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-use super::{OnTheSite, TestResponse, read, send};
+use super::{
+    OnTheSite, TestResponse, block_list_key, empty_store, read, send, set_login_destination,
+};
 
 /// A **Member** logged in on one device.
 pub struct LoggedIn {
@@ -93,23 +96,213 @@ pub async fn seeded_member(pool: &PgPool, username: &str) -> LoggedIn {
     }
 }
 
+/// Gives `member` one more email **Login**, `address`, which v1 never does but the schema allows
+/// (ADR 0012).
+pub async fn with_login(pool: &PgPool, member: &LoggedIn, address: &str) {
+    sqlx::query("INSERT INTO logins (issuer, subject, member_id) VALUES ('email', $1, $2)")
+        .bind(address)
+        .bind(member.member.id().as_uuid())
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Makes `member`'s consent stale: it is to the **Privacy notice** before the one in force,
+/// given when they gave it. No adapter stores one, since the version only moves with a release.
+pub async fn consent_to_the_older_notice(pool: &PgPool, member: &LoggedIn) {
+    sqlx::query("UPDATE members SET consent_version = $2 WHERE id = $1")
+        .bind(member.member.id().as_uuid())
+        .bind(i64::from(CONSENT_VERSION) - 1)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Undoes [`consent_to_the_older_notice`]: `member`'s consent is to the **Privacy notice** in
+/// force again, given when they became a **Member**, through the adapter that records one.
+pub async fn consent_to_the_notice_in_force(pool: &PgPool, member: &LoggedIn) {
+    let member = &member.member;
+    PgMemberRepository::new(pool, &block_list_key())
+        .record_consent(member.id(), CONSENT_VERSION, member.consented_at())
+        .await
+        .unwrap();
+}
+
+/// What `backend member block --username <the member's> --reason <reason>` runs, on every
+/// **Login** of `member`, for a year.
+pub async fn block(pool: &PgPool, member: &LoggedIn, reason: &str) {
+    let username = member.member.username().as_typed();
+    let block = MemberToBlock::read(username, reason, None).unwrap();
+    block_by_username(pool, &block_list_key(), &block)
+        .await
+        .unwrap();
+}
+
+/// A **Member** called `username` who joined and left the site just now, through what
+/// `backend member leave --username <username>` runs.
+pub async fn departed_member(pool: &PgPool, username: &str) {
+    logged_in_member(pool, username).await;
+    let left = leave_by_username(pool, &empty_store(), &block_list_key(), username)
+        .await
+        .unwrap();
+    assert!(left.is_some(), "{username} did not leave");
+}
+
+/// Records that a **Member** left `ago` before now, and answers the id they had. Stored through
+/// the adapter that applies a leave again, which records the departure of a Member the database
+/// does not hold, so nobody else is touched and no **Username** is retired.
+pub async fn with_departure(pool: &PgPool, ago: Duration) -> Uuid {
+    let member_id = Uuid::now_v7();
+    PgMemberRepository::new(pool, &block_list_key())
+        .erase_again(MemberId::new(member_id), OffsetDateTime::now_utc() - ago)
+        .await
+        .unwrap();
+    member_id
+}
+
+/// Erases `member` with the writes of a release that knew only the tables of **Members** and of
+/// **Logins** (ADR 0007): what else names them is left to the schema's references.
+pub async fn erase_as_the_first_release(pool: &PgPool, member: &LoggedIn) {
+    erase_with(
+        pool,
+        member,
+        &[
+            "DELETE FROM sessions WHERE member_id = $1",
+            "DELETE FROM logins WHERE member_id = $1",
+            "DELETE FROM members WHERE id = $1",
+        ],
+    )
+    .await;
+}
+
+/// [`erase_as_the_first_release`], by a release that also knew who posted a **Problem**, and so
+/// left theirs posted by nobody itself.
+pub async fn erase_as_a_release_with_posting(pool: &PgPool, member: &LoggedIn) {
+    erase_with(
+        pool,
+        member,
+        &[
+            "DELETE FROM sessions WHERE member_id = $1",
+            "DELETE FROM logins WHERE member_id = $1",
+            "UPDATE problems SET posted_by = NULL WHERE posted_by = $1",
+            "DELETE FROM members WHERE id = $1",
+        ],
+    )
+    .await;
+}
+
+/// Runs `writes`, whose one parameter is the id of `member`, in one transaction.
+async fn erase_with(pool: &PgPool, member: &LoggedIn, writes: &[&'static str]) {
+    let mut transaction = pool.begin().await.unwrap();
+    for write in writes {
+        sqlx::query(*write)
+            .bind(member.member.id().as_uuid())
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+    }
+    transaction.commit().await.unwrap();
+}
+
+/// Puts `count` **Login codes** on record, as the caps on asking for one count them, the latest
+/// sent a second before `latest_ago` ago and each one a second before the next, and no login
+/// attempt: a log no adapter writes by itself. `{n}` in `address` and in `client` is the code's number, so one call
+/// can record codes for as many addresses or clients.
+pub async fn with_login_code_sends(
+    pool: &PgPool,
+    count: i32,
+    address: &str,
+    client: &str,
+    latest_ago: Duration,
+) {
+    sqlx::query(
+        "INSERT INTO sent_login_codes (address, client, sent_at)
+         SELECT replace($1, '{n}', n::text), replace($2, '{n}', n::text),
+                now() - $3 - n * interval '1 second'
+         FROM generate_series(1, $4) AS n",
+    )
+    .bind(address)
+    .bind(client)
+    .bind(latest_ago)
+    .bind(count)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// Lets every login attempt lead to `destination`, which this version does not know, as a newer
+/// one, rolled back from, may have left it.
+pub async fn with_login_destination_of_a_newer_version(pool: &PgPool, destination: &str) {
+    sqlx::query("ALTER TABLE login_attempts DROP CONSTRAINT login_attempts_destination_is_known")
+        .execute(pool)
+        .await
+        .unwrap();
+    set_login_destination(pool, destination).await.unwrap();
+}
+
 /// Stands up a **Pending login**: a browser proved just now that it controls `email`
 /// (lowercase, as it is stored), which is no **Member**'s **Login**, and has yet to pick a
 /// **Username**. Answers the `Cookie` header that browser sends.
 pub async fn pending_login(pool: &PgPool, email: &str) -> String {
+    let now = OffsetDateTime::now_utc();
+    let token = start_login_attempt(pool, email, now).await;
+    hold(pool, &token, now).await;
+    cookie_header(&login_cookie(&token), LOGIN_COOKIE)
+}
+
+/// Stands up a login attempt whose **Login code** was sent to `email` just now and has not been
+/// typed. Answers the `Cookie` header of the browser that asked for it.
+pub async fn unverified_login_attempt(pool: &PgPool, email: &str) -> String {
+    let token = start_login_attempt(pool, email, OffsetDateTime::now_utc()).await;
+    cookie_header(&login_cookie(&token), LOGIN_COOKIE)
+}
+
+/// Stores a login attempt for `email` whose code expires `code_expires_in` from now and, when
+/// `hold_expires_in` is given, was verified so that its hold as a **Pending login** ends that
+/// long from now; each is negative for the past.
+pub async fn with_login_attempt(
+    pool: &PgPool,
+    email: &str,
+    code_expires_in: Duration,
+    hold_expires_in: Option<Duration>,
+) {
+    let now = OffsetDateTime::now_utc();
+    let started_at = now + code_expires_in - LoginAttempt::CODE_LIFETIME;
+    let token = start_login_attempt(pool, email, started_at).await;
+    if let Some(hold_expires_in) = hold_expires_in {
+        hold(
+            pool,
+            &token,
+            now + hold_expires_in - LoginAttempt::PENDING_LOGIN_LIFETIME,
+        )
+        .await;
+    }
+}
+
+/// Starts a login attempt for `email` at `now`, through the adapter that sends its code.
+async fn start_login_attempt(pool: &PgPool, email: &str, now: OffsetDateTime) -> LoginToken {
     let token = LoginToken::generate().unwrap();
     let code_hash = token.code_hash(LoginCode::new(123_456).unwrap());
-    let now = OffsetDateTime::now_utc();
     let address = EmailAddress::new(email).unwrap();
     let attempt = LoginAttempt::start(token.hash(), address, code_hash, now);
-    let attempts = PgLoginAttemptRepository::new(pool);
-    attempts.start(&attempt, "203.0.113.7", now).await.unwrap();
-    let held = attempts
-        .hold_as_pending_login(token.hash(), now, LoginAttempt::hold_ends(now))
+    PgLoginAttemptRepository::new(pool)
+        .start(&attempt, "203.0.113.7", now)
+        .await
+        .unwrap();
+    token
+}
+
+/// Holds the login attempt of `token` as a **Pending login** verified at `verified_at`.
+async fn hold(pool: &PgPool, token: &LoginToken, verified_at: OffsetDateTime) {
+    let held = PgLoginAttemptRepository::new(pool)
+        .hold_as_pending_login(
+            token.hash(),
+            verified_at,
+            LoginAttempt::hold_ends(verified_at),
+        )
         .await
         .unwrap();
     assert!(held, "the attempt was not held as a Pending login");
-    cookie_header(&login_cookie(&token), LOGIN_COOKIE)
 }
 
 /// The `Cookie` header of the session `response` started, as the browser sends it from then

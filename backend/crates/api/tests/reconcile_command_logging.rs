@@ -14,7 +14,9 @@ use api::{LogFormat, MemoryStore, StoreAdapter, reconcile_images, subscriber};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, NewSolution, logged_in_member, with_problem, with_solution};
+use common::{
+    Buffer, NewProblem, NewSolution, logged_in_member, with_avatar, with_problem, with_solution,
+};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -49,11 +51,7 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("UPDATE members SET avatar_key = $1")
-        .bind(AVATAR_KEY)
-        .execute(&pool)
-        .await
-        .unwrap();
+    with_avatar(&pool, &ana, AVATAR_KEY).await;
     // One object of no row's, so the store is not empty and every row is dropped.
     let store = StoreAdapter::Memory(MemoryStore::default());
     store
