@@ -1104,9 +1104,12 @@ crates/api/tests/          one file per feature or contract, driving the router
                            back_up() and restore(), the one simulation of a database backup
                            restored, every table and sequence, block(), which blocks a Member
                            as the maintainer's command does, consent_to_the_older_notice(),
-                           which makes a Member's consent stale,
-                           the pictures' helpers: stored_keys(), upload_in_pieces() and
-                           hide_the_first(), assert_sent_to(), which checks where a 303 sends
+                           which makes a Member's consent stale, hide_problem() and
+                           hide_solution(), which hide a Post as the maintainer's commands do,
+                           with_record(), which stores the record a Removed Post leaves,
+                           with_report(), which stores a Report on a Post,
+                           the pictures' helpers: stored_keys() and upload_in_pieces(),
+                           assert_sent_to(), which checks where a 303 sends
                            the browser, and said(), which stores that a Member said a Solution
                            addresses a Problem
 ```

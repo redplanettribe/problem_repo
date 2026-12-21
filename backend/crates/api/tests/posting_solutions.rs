@@ -10,7 +10,9 @@
 
 mod common;
 
+use api::{SolutionToRemove, remove_solution_by_number};
 use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -19,12 +21,13 @@ use time::{Duration, OffsetDateTime};
 use common::{
     LoggedIn, NewProblem, NewSolution, Site, SolutionRow, TestResponse, assert_sent_to, block,
     check_repository_as, consent_to_the_notice_in_force, consent_to_the_older_notice,
-    delete_problem_row, delete_solution_rows, end_first_day_of, hide_the_first,
-    insert_solution_row, leave_the_site_as, let_repository_checks_age, let_solutions_age,
-    let_statements_age, let_statements_of_solution_age, logged_in_member, percent_encoded,
-    post_problem_as, post_solution_as, press, read_as, reassign_problems_to, said, seeded_member,
-    until_a_statement_waits, with_checks, with_problem, with_problems, with_solutions,
-    with_solutions_by_nobody, with_vote,
+    delete_problem_row, delete_record_rows, delete_solution_rows, empty_store, end_first_day_of,
+    hide_solution, hide_the_first, insert_solution_row, leave_the_site_as,
+    let_repository_checks_age, let_solutions_age, let_statements_age,
+    let_statements_of_solution_age, logged_in_member, percent_encoded, post_problem_as,
+    post_solution_as, press, read_as, reassign_problems_to, said, seeded_member,
+    until_a_statement_waits, with_checks, with_problem, with_problems, with_record, with_solutions,
+    with_solutions_by_nobody, with_vote, write_hide,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -93,10 +96,6 @@ async fn stored(pool: &PgPool) -> (i64, i64) {
     .fetch_one(pool)
     .await
     .unwrap()
-}
-
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
 }
 
 /// The numbers of the **Solutions** the page of the **Problem** numbered 1 lists, in order.
@@ -383,10 +382,7 @@ async fn a_problem_hidden_while_the_solution_is_posted_is_not_found(pool: PgPool
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let mut hiding = pool.begin().await.unwrap();
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
-        .execute(&mut *hiding)
-        .await
-        .unwrap();
+    write_hide(&mut *hiding, PostNumber::problem(1)).await;
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
         until_a_statement_waits(&pool).await;
@@ -408,14 +404,13 @@ async fn a_problem_removed_while_its_own_poster_posts_a_solution_for_it_is_not_f
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
         until_a_statement_waits(&pool).await;
-        sqlx::query(
-            "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-             VALUES ('problem', 1, now(), now(), $1)",
+        with_record(
+            &mut *removal,
+            PostNumber::problem(1),
+            Some(&jose),
+            Duration::ZERO,
         )
-        .bind(jose.member.id().as_uuid())
-        .execute(&mut *removal)
-        .await
-        .unwrap();
+        .await;
         removal.commit().await.unwrap();
     });
 
@@ -439,11 +434,7 @@ async fn a_repository_that_is_a_solution_already_is_not_posted_again(pool: PgPoo
 
     let on_the_same_problem = post(&pool, &vecina, renamed).await;
     let on_another = post_solution_as(&pool, &vecina, 2, &form(&filled(renamed))).await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    hide_solution(&pool, 1, "spam", None).await;
     let hidden = post(&pool, &vecina, renamed).await;
     let hidden_from_its_poster = post(&pool, &jose, RENAMED).await;
 
@@ -569,11 +560,7 @@ async fn a_hidden_solution_is_read_by_its_poster_alone_and_is_in_no_list(pool: P
     let vecina = logged_in_member(&pool, "Vecina").await;
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    hide_solution(&pool, 1, "spam", None).await;
 
     let its_poster = read_as(&pool, "/api/v1/solutions/1", Some(&jose)).await;
     let another = read_as(&pool, "/api/v1/solutions/1", Some(&vecina)).await;
@@ -633,15 +620,19 @@ fn otra(ago: Duration) -> NewSolution {
     NewSolution::named("Otra").posted_ago(ago)
 }
 
-/// Makes every **Solution** a record of a **Removed** one, as its removal leaves it.
+/// What `backend solution remove --number <n> --reason other` runs on every **Solution**, which
+/// leaves the record of each, naming its poster.
 async fn remove_every_solution(pool: &PgPool) {
-    run(
-        pool,
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-         SELECT 'solution', number, created_at, now(), posted_by FROM solutions",
-    )
-    .await;
-    delete_solution_rows(pool).await;
+    let numbers: Vec<i64> = sqlx::query_scalar("SELECT number FROM solutions")
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    for number in numbers {
+        let solution = SolutionToRemove::read(&number.to_string(), "other").unwrap();
+        remove_solution_by_number(pool, &empty_store(), &solution)
+            .await
+            .unwrap();
+    }
 }
 
 async fn checks_kept(pool: &PgPool) -> i64 {
@@ -747,13 +738,11 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_solution_and_the_record_of_a_removed_one_still_count(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, &jose, 2, &otra(EARLIER_TODAY), 1).await;
+    let numbers = with_solutions(&pool, &jose, 2, &otra(EARLIER_TODAY), 1).await;
 
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    for number in numbers {
+        hide_solution(&pool, number, "spam", None).await;
+    }
     assert_both_steps_refuse(&pool, &jose, "limite-primer-dia&horas=21").await;
 
     remove_every_solution(&pool).await;
@@ -777,20 +766,18 @@ async fn problems_count_toward_no_cap_on_solutions_nor_solutions_toward_one_on_p
     )
     .await;
     delete_solution_rows(&pool).await;
-    run(&pool, "DELETE FROM removed_posts").await;
-    with_problems(
+    delete_record_rows(&pool).await;
+    let problems = with_problems(
         &pool,
         &jose,
         100,
         &NewProblem::titled("Otro").described("Así."),
     )
     .await;
-    run(
-        &pool,
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at, posted_by)
-         SELECT 'problem', 1000 + number, now(), now(), posted_by FROM problems",
-    )
-    .await;
+    for number in problems {
+        let removed = PostNumber::problem(1000 + number);
+        with_record(&pool, removed, Some(&jose), Duration::ZERO).await;
+    }
 
     assert_sent_to(&problem, "/problemas/3-sin-agua?aviso=publicado");
     assert_both_steps_allow(&pool, &jose).await;

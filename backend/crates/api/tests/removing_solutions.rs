@@ -13,16 +13,17 @@
 mod common;
 
 use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, assert_sent_to, block, check_repository_as,
-    consent_to_the_older_notice, date_record_of, delete_solution_row, hide_the_first,
-    leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member, percent_encoded,
-    post_solution_as, press, press_from_another_site, read_as, remove_problem_as,
-    remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem,
+    LoggedIn, NewProblem, NewReport, TestResponse, assert_sent_to, block, check_repository_as,
+    consent_to_the_older_notice, date_record_of, delete_solution_row, hide_solution,
+    hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member,
+    percent_encoded, post_solution_as, press, press_from_another_site, read_as, remove_problem_as,
+    remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem, with_report,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -59,10 +60,6 @@ async fn joses_solution_of_anas_problem(pool: &PgPool) -> People {
     );
     let_solutions_age(pool, Duration::HOUR).await;
     People { ana, jose }
-}
-
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
 }
 
 /// `member` takes both steps of proposing `repository` for the **Problem** numbered `problem`,
@@ -129,14 +126,6 @@ async fn records(pool: &PgPool) -> Vec<Value> {
         .unwrap()
 }
 
-async fn hide_the_solution(pool: &PgPool) {
-    run(
-        pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam', hidden_note = 'Vende'",
-    )
-    .await;
-}
-
 // The poster removes.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -167,12 +156,8 @@ async fn the_poster_removes_it_and_it_is_gone_from_its_page_and_every_problem_it
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_removal_leaves_a_record_with_no_content_and_takes_its_reports(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'other', 'Dice «Mapa de la basura»', now() FROM solutions",
-    )
-    .await;
+    let report = NewReport::for_reason("other").saying("Dice «Mapa de la basura»");
+    with_report(&pool, PostNumber::solution(1), report).await;
 
     remove_solution_as(&pool, &people.jose, 1).await;
 
@@ -230,7 +215,7 @@ async fn another_solution_and_its_statements_stay(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_solution_is_removed_and_its_record_keeps_the_hide_without_its_note(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
-    hide_the_solution(&pool).await;
+    hide_solution(&pool, 1, "spam", Some("Vende")).await;
 
     let response = remove_solution_as(&pool, &people.jose, 1).await;
 
@@ -443,7 +428,7 @@ async fn each_kind_leaves_the_others_count_while_hidden_for_its_poster_too(pool:
         (vec![1], 1)
     );
 
-    hide_the_solution(&pool).await;
+    hide_solution(&pool, 1, "spam", Some("Vende")).await;
 
     for reader in [None, Some(&people.ana), Some(&people.jose)] {
         assert_eq!(solutions_of(&pool, 2, reader).await, (vec![], 0));

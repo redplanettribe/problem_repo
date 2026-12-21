@@ -6,7 +6,7 @@
 
 mod common;
 
-use api::{ProblemToHide, hide_problem_by_number, problem_number_given, unhide_problem_by_number};
+use api::{problem_number_given, unhide_problem_by_number};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -14,8 +14,8 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, logged_in_member, post_problem_as, read, with_problem,
-    with_problem_under_no_category, with_vote,
+    LoggedIn, NewProblem, TestResponse, hide_problem, logged_in_member, post_problem_as, read,
+    with_problem, with_problem_under_no_category, with_vote,
 };
 
 /// Posts a Problem titled `title` as `poster`, `day` days into 2026, filed under `categories`,
@@ -38,12 +38,6 @@ async fn store_problem(
     } else {
         with_problem(pool, poster, problem).await;
     }
-}
-
-/// What `backend problem hide --number <number> --reason spam` runs.
-async fn hide(pool: &PgPool, number: &str) {
-    let problem = ProblemToHide::read(number, "spam", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 /// What `backend problem unhide --number <number>` runs.
@@ -328,7 +322,7 @@ async fn a_tag_only_a_hidden_problem_carries_is_a_404_to_its_poster_too_until_it
     assert_eq!(posted.status, StatusCode::SEE_OTHER);
     let as_ana = Some(ana.cookie.as_str());
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     assert_eq!(
         list(&pool, "tag=perros-bravos").await.status,
@@ -360,7 +354,7 @@ async fn a_hidden_problem_is_in_no_narrowed_list_though_its_tag_is_carried_by_an
 ) {
     store_a_catalogue(&pool).await;
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     let by_tag = list(&pool, "tag=buses").await;
     let by_category = list(&pool, "category=movilidad").await;
@@ -439,8 +433,8 @@ async fn hiding_a_problem_lowers_its_tags_counts_and_unhiding_restores_them(pool
 
     assert_eq!(popular(&pool).await, ["luz", "agua", "propia"]);
 
-    hide(&pool, "3").await;
-    hide(&pool, "1").await;
+    hide_problem(&pool, 3, "spam", None).await;
+    hide_problem(&pool, 1, "spam", None).await;
     assert_eq!(popular(&pool).await, ["agua", "luz"]);
 
     unhide(&pool, "1").await;
@@ -468,7 +462,7 @@ async fn the_sitemap_lists_the_slugs_of_the_categories_holding_a_visible_problem
 ) {
     let vecina = store_a_catalogue(&pool).await;
     store_problem(&pool, &vecina, "Solo oculto", 6, &["educacion"], &[]).await;
-    hide(&pool, "6").await;
+    hide_problem(&pool, 6, "spam", None).await;
 
     assert_eq!(
         sitemap_categories(&pool).await,

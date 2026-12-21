@@ -12,9 +12,12 @@ mod common;
 use api::{
     LogFormat, MemoryStore, ProblemToRemove, StoreAdapter, remove_problem_by_number, subscriber,
 };
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problem, with_vote};
+use common::{
+    Buffer, NewProblem, NewReport, logged_in_member, with_problem, with_report, with_vote,
+};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -30,14 +33,9 @@ async fn a_maintainers_removal_is_logged_with_the_number_the_reason_and_the_coun
         .at_place(PLACE);
     let number = with_problem(&pool, &ana, problem).await;
     with_vote(&pool, &ana, number).await;
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, received_at)
-         SELECT id, 'personal-data', $1, now() FROM problems",
-    )
-    .bind(format!("Dice «{TITLE}» y da mi nombre"))
-    .execute(&pool)
-    .await
-    .unwrap();
+    let quoting = format!("Dice «{TITLE}» y da mi nombre");
+    let report = NewReport::for_reason("personal-data").saying(&quoting);
+    with_report(&pool, PostNumber::problem(number), report).await;
     let problem = ProblemToRemove::read("1", "personal-data").unwrap();
     let buffer = Buffer::default();
     let writer = buffer.clone();

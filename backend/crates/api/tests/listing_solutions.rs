@@ -8,8 +8,7 @@
 mod common;
 
 use api::{
-    ProblemToHide, ProblemToRemove, SolutionToHide, SolutionToRemove, hide_problem_by_number,
-    hide_solution_by_number, problem_number_given, remove_problem_by_number,
+    ProblemToRemove, SolutionToRemove, problem_number_given, remove_problem_by_number,
     remove_solution_by_number, solution_number_given, unhide_problem_by_number,
     unhide_solution_by_number,
 };
@@ -22,9 +21,10 @@ use time::{Duration, OffsetDateTime};
 use uuid::uuid;
 
 use common::{
-    NewProblem, NewSolution, SolutionRow, TestResponse, empty_store, insert_solution_row,
-    logged_in_member, read, reassign_problem_to, reassign_solution_to, said_by_nobody,
-    with_problem_by_nobody, with_problem_under_no_category, with_solution_by_nobody,
+    NewProblem, NewSolution, SolutionRow, TestResponse, empty_store, hide_problem, hide_solution,
+    insert_solution_row, logged_in_member, read, reassign_problem_to, reassign_solution_to,
+    said_by_nobody, with_problem_by_nobody, with_problem_under_no_category,
+    with_solution_by_nobody,
 };
 
 /// Stores a Problem titled `title`, posted by nobody and filed under `categories`, or under
@@ -90,18 +90,6 @@ async fn categories_in_the_sitemap(pool: &PgPool) -> Value {
     let response = read(pool, "/api/v1/solutions/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     response.body["categories"].clone()
-}
-
-/// What `backend problem hide --number <number> --reason spam` runs.
-async fn hide_problem(pool: &PgPool, number: &str) {
-    let problem = ProblemToHide::read(number, "spam", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
-/// What `backend solution hide --number <number> --reason spam` runs.
-async fn hide_solution(pool: &PgPool, number: &str) {
-    let solution = SolutionToHide::read(number, "spam", None).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -341,7 +329,7 @@ async fn a_hidden_solution_is_in_no_list_for_its_poster_either_until_it_is_shown
     store_a_catalogue(&pool).await;
     reassign_solution_to(&pool, 3, &ana).await;
 
-    hide_solution(&pool, "3").await;
+    hide_solution(&pool, 3, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         let whole = list_as(&pool, "", cookie).await;
@@ -392,7 +380,7 @@ async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_li
     reassign_problem_to(&pool, 1, &ana).await;
     reassign_solution_to(&pool, 1, &ana).await;
 
-    hide_problem(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         let narrowed = list_as(&pool, "category=movilidad", cookie).await;
@@ -479,10 +467,10 @@ async fn a_category_whose_only_solutions_or_problems_are_hidden_is_not_in_the_si
     store_solution(&pool, "Buses en vivo", 1, &[1]).await;
     store_solution(&pool, "Turnos", 2, &[2]).await;
 
-    hide_solution(&pool, "1").await;
+    hide_solution(&pool, 1, "spam", None).await;
     assert_eq!(categories_in_the_sitemap(&pool).await, json!(["salud"]));
 
-    hide_problem(&pool, "2").await;
+    hide_problem(&pool, 2, "spam", None).await;
     assert_eq!(categories_in_the_sitemap(&pool).await, json!([]));
     // What the sitemap leaves out is the list that is empty.
     for category in ["movilidad", "salud"] {

@@ -17,7 +17,7 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, edit_solution_as,
-    hide_the_first, logged_in_member, percent_encoded, post_solution_as, read_as,
+    hide_problem, hide_the_first, logged_in_member, percent_encoded, post_solution_as, read_as,
     remove_solution_as, say_addresses_as, with_problem,
 };
 
@@ -427,10 +427,7 @@ async fn a_hidden_solutions_repository_is_not_available_and_nobody_says_it_addre
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn nobody_proposes_on_a_hidden_problem_not_even_its_poster(pool: PgPool) {
     let people = two_solutions(&pool).await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 3")
-        .execute(&pool)
-        .await
-        .unwrap();
+    hide_problem(&pool, 3, "spam", None).await;
 
     for member in [&people.ana, &people.jose] {
         assert_sent_to(&check(&pool, member, 3).await, "/problemas/3");

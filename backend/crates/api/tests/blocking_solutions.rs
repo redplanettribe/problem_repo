@@ -13,13 +13,16 @@ mod common;
 use api::{MemberCommandError, MemberToBlock, block_by_username, unblock_by_username};
 use axum::http::{StatusCode, header};
 use domain::members::application::PostsHidden;
+use domain::problems::{PostKind, PostNumber};
 use serde_json::Value;
 use sqlx::PgPool;
+use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, logged_in_member,
-    press, read, remove_solution_as, said, with_problem, with_solution, withdraw_addresses_as,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, hidden_at,
+    hide_solution, logged_in_member, press, read, refuse_hides, remove_solution_as, said,
+    with_problem, with_solution, withdraw_addresses_as,
 };
 
 /// The page of the **Problem** numbered 1.
@@ -133,10 +136,6 @@ fn hidden(hides: &[Hide]) -> Vec<i64> {
     hidden.map(|hide| hide.0).collect()
 }
 
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
-}
-
 // What a Blocked Member may do.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -241,12 +240,9 @@ async fn what_the_member_said_of_other_peoples_solutions_is_still_there(pool: Pg
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_solution_already_hidden_keeps_its_own_hide_and_is_not_counted(pool: PgPool) {
     ana_and_jose_posted(&pool).await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = '2026-01-05T10:00:00Z', hidden_reason = 'personal-data',
-                              hidden_note = 'Names a neighbour' WHERE number = 2",
-    )
-    .await;
+    hide_solution(&pool, 2, "personal-data", Some("Names a neighbour")).await;
+    let then = datetime!(2026-01-05 10:00:00 UTC);
+    hidden_at(&pool, PostNumber::solution(2), then).await;
     let [_, before] = hides(&pool).await;
 
     let blocked = block_jose(&pool, true).await;
@@ -280,18 +276,7 @@ async fn a_failure_while_hiding_the_solutions_hides_no_post_and_blocks_nobody(po
     ana_and_jose_posted(&pool).await;
     // The Solutions are the last write of the transaction, so their failing proves the block and
     // the Problems' hide are rolled back with it.
-    run(
-        &pool,
-        "CREATE FUNCTION refuse_a_hide() RETURNS trigger LANGUAGE plpgsql AS
-         $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
-    )
-    .await;
-    run(
-        &pool,
-        "CREATE TRIGGER refuse_a_hide BEFORE UPDATE OF hidden_at ON solutions
-         FOR EACH ROW EXECUTE FUNCTION refuse_a_hide()",
-    )
-    .await;
+    refuse_hides(&pool, PostKind::Solution).await;
 
     let blocked = block_jose(&pool, true).await;
 

@@ -18,15 +18,17 @@ use api::{
 use axum::http::{StatusCode, header};
 use domain::members::application::PostsHidden;
 use domain::members::{Block, MemberId};
+use domain::problems::{PostKind, PostNumber};
 use sqlx::PgPool;
 use sqlx::postgres::PgQueryResult;
+use time::macros::datetime;
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, leave_the_site_as,
-    let_block_of_lapse_in, logged_in_member, press, press_from, read,
-    set_block_end_without_a_reason, set_block_reason, set_block_reason_without_an_end, with_login,
-    with_problem, with_problem_by_nobody,
+    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, hidden_at, hide_problem,
+    leave_the_site_as, let_block_of_lapse_in, logged_in_member, press, press_from, read,
+    refuse_hides, set_block_end_without_a_reason, set_block_reason,
+    set_block_reason_without_an_end, with_login, with_problem, with_problem_by_nobody,
 };
 
 /// What `backend member block --username <username> --reason <reason> [--until <until>]`
@@ -539,13 +541,9 @@ async fn hiding_the_posts_hides_every_problem_the_member_posted_for_the_blocks_r
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_problem_already_hidden_keeps_its_own_reason_note_and_time(pool: PgPool) {
     jose_and_ana_posted(&pool).await;
-    sqlx::query(
-        "UPDATE problems SET hidden_at = '2026-01-05T10:00:00Z',
-         hidden_reason = 'personal-data', hidden_note = 'Names a neighbour' WHERE number = 1",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    hide_problem(&pool, 1, "personal-data", Some("Names a neighbour")).await;
+    let then = datetime!(2026-01-05 10:00:00 UTC);
+    hidden_at(&pool, PostNumber::problem(1), then).await;
     let earlier = hides(&pool).await[0].clone();
 
     let hidden = block_hiding_posts(&pool, "jose", "spam", None).await;
@@ -599,20 +597,7 @@ async fn a_failure_while_hiding_the_posts_hides_nothing_and_blocks_nobody(pool: 
     jose_and_ana_posted(&pool).await;
     // The hide is the second write of the transaction, so its failing proves the block, the
     // first, is rolled back with it.
-    sqlx::query(
-        "CREATE FUNCTION refuse_a_hide() RETURNS trigger LANGUAGE plpgsql AS
-         $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "CREATE TRIGGER refuse_a_hide BEFORE UPDATE OF hidden_at ON problems
-         FOR EACH ROW EXECUTE FUNCTION refuse_a_hide()",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    refuse_hides(&pool, PostKind::Problem).await;
 
     let hidden = block_hiding_posts(&pool, "jose", "spam", None).await;
 

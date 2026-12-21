@@ -55,19 +55,21 @@ pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
 // The threshold of similar Problems is for the test that holds it within the spec's bounds, and
-// the repositories for the tests that arrange a Problem and a Vote as posting and voting store
-// them.
+// the repositories and `store_removal` for the tests that arrange a Problem, a Vote and the record
+// of a Removed Post as posting, voting and removing store them.
 pub use problems::{
     ListRemovalsError, PgProblemRepository, PgVoteRepository, ProblemCommandError, ProblemToHide,
     ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD,
     UnreadableProblemCommand, hide_problem_by_number, list_removals, problem_number_given,
-    problem_removals_since, reapply_removals, remove_problem_by_number, unhide_problem_by_number,
+    problem_removals_since, reapply_removals, remove_problem_by_number, store_removal,
+    unhide_problem_by_number,
 };
 pub use problems::{
     NotATag, TagCommandError, TagToMerge, allow_tag_by_name, merge_tag_by_name, refuse_tag_by_name,
     tag_given,
 };
-pub use reports::{ListReportsError, list_reports, report_list_since};
+// The repository is for the tests that arrange a Report as sending one stores it.
+pub use reports::{ListReportsError, PgReportRepository, list_reports, report_list_since};
 // The repositories are for the tests that arrange a Solution, what it addresses and a check of a
 // Repository as posting, saying and checking store them.
 pub use solutions::{

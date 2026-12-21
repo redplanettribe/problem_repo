@@ -9,16 +9,17 @@
 mod common;
 
 use axum::http::StatusCode;
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, NewSolution, assert_sent_to, block, check_repository_as,
-    consent_to_the_older_notice, edit_solution_as, leave_solutions_posted_by_nobody,
+    consent_to_the_older_notice, edit_solution_as, hide_solution, leave_solutions_posted_by_nobody,
     logged_in_member, post_solution_as, press, press_from_another_site, read,
     until_a_statement_waits, with_problem_by_nobody, with_solution_addressing_no_problem,
-    write_solution_edit,
+    write_hide, write_solution_edit,
 };
 
 /// The page of the **Solution** each test edits, numbered 1, and its edit page.
@@ -44,18 +45,6 @@ async fn jose_and_his_solution(pool: &PgPool) -> LoggedIn {
         .posted_ago(Duration::HOUR);
     with_solution_addressing_no_problem(pool, &jose, mapa).await;
     jose
-}
-
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
-}
-
-async fn hide_it(pool: &PgPool) {
-    run(
-        pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
 }
 
 /// The whole row of the **Solution**, so a test sees any column that moved.
@@ -296,7 +285,7 @@ async fn a_solution_posted_by_nobody_and_a_number_none_has_are_no_solution(pool:
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_poster_of_a_hidden_solution_is_sent_to_its_page_and_nothing_changes(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
-    hide_it(&pool).await;
+    hide_solution(&pool, 1, "spam", None).await;
     let before = stored(&pool).await;
 
     // A blank name too: that it is Hidden answers first.
@@ -312,10 +301,7 @@ async fn the_poster_of_a_hidden_solution_is_sent_to_its_page_and_nothing_changes
 async fn a_solution_hidden_while_it_is_edited_stays_as_it_was(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
     let mut hide = pool.begin().await.unwrap();
-    sqlx::query("UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'")
-        .execute(&mut *hide)
-        .await
-        .unwrap();
+    write_hide(&mut *hide, PostNumber::solution(1)).await;
 
     let (response, ()) = tokio::join!(edit_solution_as(&pool, &jose, 1, REWRITTEN), async {
         until_a_statement_waits(&pool).await;

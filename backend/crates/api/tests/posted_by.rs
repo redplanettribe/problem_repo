@@ -11,7 +11,8 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, NewProblem, logged_in_member, read, read_as, with_problem, with_problem_by_nobody,
+    LoggedIn, NewProblem, hide_problem, logged_in_member, read, read_as, with_problem,
+    with_problem_by_nobody,
 };
 
 /// Stores the next **Problem**, posted by `poster`, or by nobody when `None`.
@@ -100,10 +101,7 @@ async fn a_problem_posted_by_nobody_is_posted_by_none_of_its_readers(pool: PgPoo
 async fn the_poster_of_a_hidden_problem_reads_it_as_theirs(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     posted_by(&pool, Some(&ana)).await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
-        .execute(&pool)
-        .await
-        .unwrap();
+    hide_problem(&pool, 1, "spam", None).await;
 
     let problem = the_problem(&pool, 1, Some(&ana)).await;
 

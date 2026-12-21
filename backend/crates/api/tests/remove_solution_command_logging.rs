@@ -15,12 +15,14 @@ use api::{
     reapply_solution_removals, remove_solution_by_number, solution_removals_since, stop_addressing,
     subscriber,
 };
+use domain::problems::PostNumber;
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    Buffer, NewProblem, NewSolution, logged_in_member, said, with_problems, with_solutions,
+    Buffer, NewProblem, NewReport, NewSolution, logged_in_member, said, with_problems, with_report,
+    with_solutions,
 };
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -37,14 +39,9 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
         .used_at("https://uso.example.org");
     for solution in with_solutions(&pool, &ana, 2, &mapita, 1).await {
         said(&pool, &ana, solution, 2, OffsetDateTime::now_utc()).await;
+        let report = NewReport::for_reason("spam").saying("Mapita vende rifas");
+        with_report(&pool, PostNumber::solution(solution), report).await;
     }
-    sqlx::query(
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'spam', 'Mapita vende rifas', now() FROM solutions",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
     let buffer = Buffer::default();
     let writer = buffer.clone();
     // At `debug`, below production's `info`, so nothing the commands log at any level holds text.

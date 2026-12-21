@@ -10,18 +10,18 @@
 mod common;
 
 use api::{
-    MemoryStore, ProblemToHide, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied,
-    StoreAdapter, hide_problem_by_number, list_removals, problem_removals_since, reapply_removals,
-    remove_problem_by_number,
+    MemoryStore, ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, StoreAdapter,
+    list_removals, problem_removals_since, reapply_removals, remove_problem_by_number,
 };
 use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::Value;
 use sqlx::PgPool;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, back_up, logged_in_member, record_removed_at, remove_problem_as, restore,
-    rows_in, with_problem, with_vote,
+    LoggedIn, NewProblem, NewReport, back_up, hide_problem, logged_in_member, record_removed_at,
+    remove_problem_as, restore, rows_in, with_problem, with_report, with_vote,
 };
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
@@ -36,14 +36,8 @@ async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) -> i64 {
 /// A **Vote** by `voter` and a **Report** on the **Problem** numbered `number`.
 async fn vote_and_report(pool: &PgPool, voter: &LoggedIn, number: i64) {
     with_vote(pool, voter, number).await;
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, received_at)
-         SELECT id, 'personal-data', 'Da mi nombre', now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .execute(pool)
-    .await
-    .unwrap();
+    let report = NewReport::for_reason("personal-data").saying("Da mi nombre");
+    with_report(pool, PostNumber::problem(number), report).await;
 }
 
 /// `poster` presses "Sí, eliminar" on the **Problem** numbered `number`.
@@ -66,12 +60,6 @@ async fn maintainer_removes(pool: &PgPool, number: i64, reason: &str) {
     )
     .await
     .unwrap();
-}
-
-/// What `backend problem hide --number <number> --reason spam --note <a note>` runs.
-async fn hide(pool: &PgPool, number: i64) {
-    let problem = ProblemToHide::read(&number.to_string(), "spam", Some("Vende algo")).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
 }
 
 /// What `backend problem removals --since <since>` prints.
@@ -178,7 +166,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
     problem_posted_by(&pool, &bea).await;
     vote_and_report(&pool, &bea, anas).await;
     vote_and_report(&pool, &ana, beas).await;
-    hide(&pool, beas).await;
+    hide_problem(&pool, beas, "spam", Some("Vende algo")).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &ana, anas).await;
     maintainer_removes(&pool, beas, "personal-data").await;

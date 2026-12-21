@@ -17,7 +17,7 @@ use uuid::Uuid;
 use api::EmailToOperator;
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, end_first_day_of, from_the_site, let_problems_age,
+    consent_to_the_older_notice, end_first_day_of, from_the_site, hide_problem, let_problems_age,
     logged_in_member, post_problem_as, press, press_from_another_site, pressing, read,
     with_problems_by_nobody,
 };
@@ -236,10 +236,7 @@ async fn a_hidden_problem_still_counts_as_a_duplicate(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     post_problem_as(&pool, &jose, STREETLIGHTS).await;
     let_problems_age(&pool, Duration::DAY).await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    hide_problem(&pool, 1, "spam", None).await;
 
     let again = post_problem_as(&pool, &jose, STREETLIGHTS).await;
 
@@ -412,10 +409,9 @@ async fn a_second_problem_within_a_minute_is_refused_with_the_wait_and_stores_no
 async fn a_hidden_problem_still_counts_toward_its_posters_caps(pool: PgPool) {
     let jose = logged_in_member(&pool, "José").await;
     posted_hourly(&pool, &jose, 2).await;
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam'")
-        .execute(&pool)
-        .await
-        .unwrap();
+    for number in [1, 2] {
+        hide_problem(&pool, number, "spam", None).await;
+    }
 
     let third = post_problem_as(&pool, &jose, &problem_number_of(3)).await;
 

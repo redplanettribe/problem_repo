@@ -20,11 +20,11 @@ use time::{Duration, OffsetDateTime};
 use common::{
     LoggedIn, NewProblem, NewSolution, TestResponse, assert_sent_to, block, check_repository_as,
     consent_to_the_notice_in_force, consent_to_the_older_notice, date_logged_statements,
-    delete_solution_row, empty_store, end_first_day_of, hide_the_first, leave_the_site_as,
-    let_logged_statements_age, let_statements_age, logged_in_member, percent_encoded,
-    post_solution_as, press, read, said_unlogged, say_addresses_as, send, set_solution_path,
-    until_a_statement_waits, with_logged_statements, with_problem, with_problem_by_nobody,
-    with_solution, with_solutions, withdraw_addresses_as,
+    delete_solution_row, empty_store, end_first_day_of, hide_solution, hide_the_first,
+    leave_the_site_as, let_logged_statements_age, let_statements_age, logged_in_member,
+    percent_encoded, post_solution_as, press, read, said_unlogged, say_addresses_as, send,
+    set_solution_path, until_a_statement_waits, with_logged_statements, with_problem,
+    with_problem_by_nobody, with_solution, with_solutions, withdraw_addresses_as,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -70,10 +70,6 @@ async fn a_solution_of_the_second_problem(pool: &PgPool) -> People {
 async fn said_a_day_ago(pool: &PgPool, member: &LoggedIn) {
     let a_day_ago = OffsetDateTime::now_utc() - Duration::DAY;
     said_unlogged(pool, member, 1, 1, a_day_ago).await;
-}
-
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
 }
 
 /// `member` takes the first step with `repository` on the **Problem** numbered `problem`.
@@ -193,11 +189,7 @@ async fn a_solution_of_another_problem_leads_to_step_two_which_shows_it_by_eithe
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_solution_is_not_available_at_any_step_even_to_its_poster(pool: PgPool) {
     let People { ana, jose } = a_solution_of_the_second_problem(&pool).await;
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    hide_solution(&pool, 1, "spam", None).await;
 
     for member in [&ana, &jose] {
         let checked = check(&pool, member, 1, NEW_NAME).await;
@@ -608,11 +600,7 @@ async fn undoing_what_a_hidden_or_removed_solution_addresses_is_not_available_to
     said_a_day_ago(&pool, &jose).await;
     let gone = format!("{FIRST_PAGE}?error=desenlazar-no-disponible");
 
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = now(), hidden_reason = 'spam'",
-    )
-    .await;
+    hide_solution(&pool, 1, "spam", None).await;
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);
     block(&pool, &jose, "spam").await;
     assert_sent_to(&withdraw_addresses_as(&pool, &jose, 1, 1).await, &gone);

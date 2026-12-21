@@ -19,8 +19,8 @@ use time::OffsetDateTime;
 use common::{
     LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back,
     logged_in_member, post_solution_as, press, read, remove_problem_as, remove_solution_as,
-    said_unlogged, say_addresses_as, until_a_statement_waits, with_problem, with_solution,
-    with_solution_addressing_no_problem,
+    said_unlogged, say_addresses_as, unlocked, until_a_statement_waits, with_problem,
+    with_solution, with_solution_addressing_no_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -190,12 +190,9 @@ async fn assert_takes_statements_in_order(pool: &PgPool, write: impl Future<Outp
     .unwrap();
     let ((), free) = tokio::join!(write, async {
         until_a_statement_waits(pool).await;
-        let free = sqlx::query("SELECT FROM solution_addresses_problem FOR UPDATE SKIP LOCKED")
-            .fetch_all(pool)
-            .await
-            .unwrap();
+        let free = unlocked(pool, "solution_addresses_problem").await;
         holder.rollback().await.unwrap();
-        free.len()
+        free
     });
     assert_eq!(free, 2);
 }

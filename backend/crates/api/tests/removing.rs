@@ -14,19 +14,21 @@
 mod common;
 
 use api::{
-    MemoryStore, ProblemCommandError, ProblemToHide, ProblemToRemove, StoreAdapter,
-    UnreadableProblemCommand, hide_problem_by_number, remove_problem_by_number,
+    MemoryStore, ProblemCommandError, ProblemToRemove, StoreAdapter, UnreadableProblemCommand,
+    remove_problem_by_number,
 };
 use axum::http::StatusCode;
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, block, consent_to_the_older_notice, date_record_of,
-    end_first_day_of, let_problems_age, let_records_age, logged_in_member, post_problem_as, press,
-    press_from_another_site, read, remove_problem_as, with_problem, with_problem_by_nobody,
-    with_problems, with_problems_by_nobody, with_vote,
+    LoggedIn, NewProblem, NewReport, assert_sent_to, block, consent_to_the_older_notice,
+    date_record_of, end_first_day_of, hide_problem, hide_the_first, let_problems_age,
+    let_records_age, logged_in_member, post_problem_as, press, press_from_another_site, read,
+    remove_problem_as, with_problem, with_problem_by_nobody, with_problems,
+    with_problems_by_nobody, with_report, with_vote,
 };
 
 /// The title of the **Problem** each test removes, numbered 1.
@@ -67,21 +69,9 @@ async fn ana_and_her_problem(pool: &PgPool) -> LoggedIn {
 
 /// A **Report** about the **Problem** numbered `number`, quoting it.
 async fn report(pool: &PgPool, number: i64) {
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, received_at)
-         SELECT id, 'personal-data', $2, now() FROM problems WHERE number = $1",
-    )
-    .bind(number)
-    .bind(format!("Dice «{TITLE}» y da mi nombre"))
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
-/// What `backend problem hide --number 1 --reason personal-data --note <note>` runs.
-async fn hide_the_first(pool: &PgPool, note: &str) {
-    let problem = ProblemToHide::read("1", "personal-data", Some(note)).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
+    let quoting = format!("Dice «{TITLE}» y da mi nombre");
+    let report = NewReport::for_reason("personal-data").saying(&quoting);
+    with_report(pool, PostNumber::problem(number), report).await;
 }
 
 fn remove_path(number: &str) -> String {
@@ -271,7 +261,7 @@ async fn a_maintainers_removal_of_a_hidden_problem_deletes_the_tag_only_it_carri
         "title=Sin+luz&description=Nada.&category=seguridad&tags=Chillogallo",
     )
     .await;
-    hide_the_first(&pool, "").await;
+    hide_the_first(&pool).await;
 
     let problem = ProblemToRemove::read("1", "personal-data").unwrap();
     remove_problem_by_number(
@@ -357,7 +347,7 @@ async fn the_poster_removes_a_hidden_problem_and_the_record_keeps_the_hide_but_n
 ) {
     let ana = ana_and_her_problem(&pool).await;
     let note = "Nombra a una vecina";
-    hide_the_first(&pool, note).await;
+    hide_problem(&pool, 1, "personal-data", Some(note)).await;
 
     let response = remove_problem_as(&pool, &ana, 1).await;
 
@@ -672,7 +662,7 @@ async fn a_maintainer_removes_a_hidden_problem_and_the_record_keeps_the_hide_and
 ) {
     ana_and_her_problem(&pool).await;
     let note = "Nombra a una vecina";
-    hide_the_first(&pool, note).await;
+    hide_problem(&pool, 1, "personal-data", Some(note)).await;
 
     let removed = maintainer_removes(&pool, "1", "spam").await;
 

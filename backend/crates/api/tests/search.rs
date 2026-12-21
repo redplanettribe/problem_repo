@@ -8,9 +8,9 @@
 mod common;
 
 use api::{
-    MemoryStore, ProblemToHide, ProblemToRemove, StoreAdapter, TagToMerge, hide_problem_by_number,
-    merge_tag_by_name, problem_number_given, refuse_tag_by_name, remove_problem_by_number,
-    tag_given, unhide_problem_by_number,
+    MemoryStore, ProblemToRemove, StoreAdapter, TagToMerge, merge_tag_by_name,
+    problem_number_given, refuse_tag_by_name, remove_problem_by_number, tag_given,
+    unhide_problem_by_number,
 };
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
@@ -18,9 +18,9 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, date_problem_titled, edit_problem_as, logged_in_member,
-    percent_encoded, post_problem_as, read, seeded_vecina, with_problem, with_problem_by_nobody,
-    with_vote,
+    LoggedIn, NewProblem, TestResponse, date_problem_titled, edit_problem_as, hide_problem,
+    logged_in_member, percent_encoded, post_problem_as, read, seeded_vecina, with_problem,
+    with_problem_by_nobody, with_vote,
 };
 
 /// A Problem as a test stores it; `days_ago` orders the Problems by when they were posted.
@@ -448,12 +448,6 @@ async fn per_page_sets_the_size_of_a_page(pool: PgPool) {
 
 // Who finds what.
 
-/// What `backend problem hide --number <number> --reason spam` runs.
-async fn hide(pool: &PgPool, number: &str) {
-    let problem = ProblemToHide::read(number, "spam", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again_once_unhidden(
     pool: PgPool,
@@ -468,7 +462,7 @@ async fn a_hidden_problem_is_found_by_nobody_its_poster_included_and_found_again
         .store(&pool)
         .await;
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str()), Some(jose.cookie.as_str())] {
         let response = search_as(&pool, "vidrio", cookie).await;
@@ -799,7 +793,7 @@ async fn a_hidden_problem_is_similar_to_nothing_for_its_poster_either(pool: PgPo
         .await;
     Stored::titled("Semáforo apagado").store(&pool).await;
 
-    hide(&pool, "1").await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str())] {
         let response = search_as(&pool, "semafaro", cookie).await;
@@ -1116,7 +1110,7 @@ async fn a_refused_tag_no_longer_finds_the_problems_it_was_on_hidden_ones_includ
         "title=Basura+en+la+plaza&description=Nada.&category=salud&tags=Groser%C3%ADa",
     )
     .await;
-    hide(&pool, "2").await;
+    hide_problem(&pool, 2, "spam", None).await;
     assert_eq!(found(&pool, "groseria").await, ["Falta una rampa"]);
 
     refuse_tag_by_name(&pool, &tag_given("groseria").unwrap())

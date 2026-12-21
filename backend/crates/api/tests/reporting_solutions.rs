@@ -9,17 +9,18 @@
 
 mod common;
 
-use api::{SolutionToHide, hide_solution_by_number};
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
 use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, assert_sent_to,
-    from_the_site, let_reports_age, logged_in_member, press_from, press_from_another_site,
-    reports_for_reason_received_at, with_problems, with_solutions,
+    LoggedIn, NODE_PEER, NewProblem, NewReport, NewSolution, Site, TestResponse, assert_sent_to,
+    from_the_site, hide_solution, let_reports_age, logged_in_member, press_from,
+    press_from_another_site, reports_for_reason_received_at, with_problems, with_reports,
+    with_solutions,
 };
 
 /// The visitor's address, as Cloudflare names it to Node, and somebody else's.
@@ -161,8 +162,7 @@ async fn a_hidden_or_unknown_solution_is_answered_with_its_numbers_address_even_
     pool: PgPool,
 ) {
     let jose = joses_posts(&pool).await;
-    let hide = SolutionToHide::read("1", "spam", None).unwrap();
-    hide_solution_by_number(&pool, &hide).await.unwrap();
+    hide_solution(&pool, 1, "spam", None).await;
     let site = Site::new(&pool);
 
     for (number, reporter) in [("1", None), ("1", Some(&jose)), ("99", None)] {
@@ -254,15 +254,10 @@ async fn a_clients_reports_about_both_kinds_count_toward_one_cap(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn reports_about_both_kinds_fill_the_sites_one_cap(pool: PgPool) {
     joses_posts(&pool).await;
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, client, received_at)
-         SELECT (SELECT id FROM problems WHERE number = 1), 'spam', '', '192.0.2.' || i,
-                now() - interval '1 minute'
-         FROM generate_series(1, 29) AS i",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let from_others = NewReport::for_reason("spam")
+        .sent_from("192.0.2.{n}")
+        .received_ago(Duration::MINUTE);
+    with_reports(&pool, PostNumber::problem(1), 29, &from_others).await;
     let site = Site::new(&pool);
 
     let thirtieth = report_solution(&site, "1", SPAM).await;
@@ -291,8 +286,7 @@ async fn report_list_says_which_kind_each_is_about_and_its_address_a_hidden_solu
     let site = Site::new(&pool);
     report_problem(&site, "1", "reason=other").await;
     report_solution(&site, "1", SPAM).await;
-    let hide = SolutionToHide::read("1", "spam", None).unwrap();
-    hide_solution_by_number(&pool, &hide).await.unwrap();
+    hide_solution(&pool, 1, "spam", None).await;
     for (reason, at) in [
         ("other", datetime!(2026-12-01 10:00:00 UTC)),
         ("spam", datetime!(2026-12-02 11:30:05 UTC)),

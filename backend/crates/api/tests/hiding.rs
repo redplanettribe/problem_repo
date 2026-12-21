@@ -18,7 +18,8 @@ use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, Site, leave_the_site_as, logged_in_member, post_problem_as, press_from,
-    read, with_problem, with_problem_by_nobody,
+    read, set_hide_note_without_a_hide, set_hide_reason, set_hide_reason_without_a_time,
+    set_hide_time_without_a_reason, with_problem, with_problem_by_nobody,
 };
 
 /// Stores three **Problems**, numbered 1 to 3, the newest last.
@@ -327,22 +328,12 @@ fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<Strin
         .map(str::to_owned)
 }
 
-/// The constraint the database named when it refused `statement`.
-async fn refused_by(pool: &PgPool, statement: &'static str) -> Option<String> {
-    constraint_broken(sqlx::query(statement).execute(pool).await)
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hides_reason_cannot_take_another_value(pool: PgPool) {
     three_problems(&pool).await;
 
     for reason in ["abuse", "Spam", ""] {
-        let updated = sqlx::query(
-            "UPDATE problems SET hidden_at = now(), hidden_reason = $1 WHERE number = 1",
-        )
-        .bind(reason)
-        .execute(&pool)
-        .await;
+        let updated = set_hide_reason(&pool, reason).await;
 
         assert_eq!(
             constraint_broken(updated).as_deref(),
@@ -356,23 +347,24 @@ async fn a_hides_reason_cannot_take_another_value(pool: PgPool) {
 async fn a_problem_is_hidden_with_a_reason_and_noted_only_when_hidden(pool: PgPool) {
     three_problems(&pool).await;
 
-    for statement in [
-        "UPDATE problems SET hidden_at = now() WHERE number = 1",
-        "UPDATE problems SET hidden_reason = 'spam' WHERE number = 1",
+    for (statement, updated) in [
+        (
+            "a time without a reason",
+            set_hide_time_without_a_reason(&pool).await,
+        ),
+        (
+            "a reason without a time",
+            set_hide_reason_without_a_time(&pool).await,
+        ),
     ] {
         assert_eq!(
-            refused_by(&pool, statement).await.as_deref(),
+            constraint_broken(updated).as_deref(),
             Some("problems_hidden_with_a_reason"),
             "{statement}"
         );
     }
     assert_eq!(
-        refused_by(
-            &pool,
-            "UPDATE problems SET hidden_note = 'A note' WHERE number = 1"
-        )
-        .await
-        .as_deref(),
+        constraint_broken(set_hide_note_without_a_hide(&pool).await).as_deref(),
         Some("problems_hidden_note_only_when_hidden")
     );
 }

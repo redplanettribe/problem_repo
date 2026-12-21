@@ -12,6 +12,7 @@
 //! - `let_<blocks>_lapse_in(from_now)` sets when a block ends to `from_now` from now, in the
 //!   past when `from_now` is negative.
 
+use domain::problems::{PostKind, PostNumber};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
@@ -271,7 +272,26 @@ pub async fn date_logged_statements(pool: &PgPool, ago: Duration) {
     .await;
 }
 
-// Removed Posts.
+// Hidden and Removed Posts.
+
+/// Sets when `post`, which must be **Hidden**, was hidden to `at`.
+pub async fn hidden_at(pool: &PgPool, post: PostNumber, at: OffsetDateTime) {
+    let sql = match post.kind {
+        PostKind::Problem => {
+            "UPDATE problems SET hidden_at = $2 WHERE number = $1 AND hidden_at IS NOT NULL"
+        }
+        PostKind::Solution => {
+            "UPDATE solutions SET hidden_at = $2 WHERE number = $1 AND hidden_at IS NOT NULL"
+        }
+    };
+    let moved = sqlx::query(sql)
+        .bind(post.number)
+        .bind(at)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(moved.rows_affected(), 1, "{post:?} is not Hidden");
+}
 
 /// Lets `by` pass for every record a **Removed** **Post** left, by moving when the Post was
 /// posted and removed.

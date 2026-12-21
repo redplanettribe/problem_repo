@@ -11,14 +11,17 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
+use domain::problems::PostNumber;
 use sqlx::PgPool;
+use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use api::EmailToOperator;
 use common::{
-    NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, from_the_site, let_reports_age,
-    logged_in_member, press_from, press_from_another_site, with_problem_by_nobody,
-    with_problems_by_nobody,
+    NODE_PEER, NewProblem, NewReport, Site, TestResponse, assert_sent_to, from_the_site,
+    hide_problem, insert_report_row, let_reports_age, logged_in_member, press_from,
+    press_from_another_site, with_problem_by_nobody, with_problems_by_nobody, with_report,
+    with_reports,
 };
 
 /// The visitor's address, as Cloudflare names it to Node.
@@ -398,9 +401,8 @@ async fn a_report_of_a_hidden_problem_is_answered_with_its_numbers_address_and_s
     pool: PgPool,
 ) {
     a_problem(&pool).await;
-    // What `backend problem hide` runs, as a maintainer would while the form is open.
-    let hide = api::ProblemToHide::read("1", "spam", None).unwrap();
-    api::hide_problem_by_number(&pool, &hide).await.unwrap();
+    // As a maintainer would while the form is open.
+    hide_problem(&pool, 1, "spam", None).await;
     let site = Site::new(&pool);
 
     let response = Post::form(SPAM).send_to(&site).await;
@@ -449,19 +451,11 @@ async fn a_body_that_is_not_a_form_is_a_bad_request(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_reports_reason_cannot_take_another_value_in_the_schema(pool: PgPool) {
     a_problem(&pool).await;
-    let insert = |reason: &'static str| {
-        sqlx::query(
-            "INSERT INTO reports (problem_id, reason, text, received_at)
-             SELECT id, $1, '', now() FROM problems",
-        )
-        .bind(reason)
-        .execute(&pool)
-    };
 
     for reason in ["personal-data", "spam", "offensive-or-illegal", "other"] {
-        insert(reason).await.unwrap();
+        insert_report_row(&pool, reason).await.unwrap();
     }
-    let error = insert("abuse").await.unwrap_err();
+    let error = insert_report_row(&pool, "abuse").await.unwrap_err();
 
     let constraint = error.as_database_error().unwrap().constraint();
     assert_eq!(constraint, Some("reports_reason_is_known"));
@@ -480,18 +474,11 @@ fn form_of(number: i64) -> String {
 
 /// Stores `count` **Reports** of the **Problem** 1, each from another client and none from
 /// [`VISITOR`], received `ago`.
-async fn reports_from_other_clients(pool: &PgPool, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, client, received_at)
-         SELECT (SELECT id FROM problems WHERE number = 1), 'spam', '',
-                '198.51.100.' || i, now() - $2::interval
-         FROM generate_series(1, $1) AS i",
-    )
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+async fn reports_from_other_clients(pool: &PgPool, count: usize, ago: Duration) {
+    let report = NewReport::for_reason("spam")
+        .sent_from("198.51.100.{n}")
+        .received_ago(ago);
+    with_reports(pool, PostNumber::problem(1), count, &report).await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -620,7 +607,7 @@ async fn at_the_sites_hourly_cap_reports_are_stored_the_one_that_fills_it_warns_
     pool: PgPool,
 ) {
     a_problem(&pool).await;
-    reports_from_other_clients(&pool, 28, "1 minute").await;
+    reports_from_other_clients(&pool, 28, Duration::MINUTE).await;
     let site = Site::new(&pool);
 
     let twenty_ninth = Post::form(SPAM).send_to(&site).await;
@@ -655,7 +642,7 @@ async fn at_the_sites_hourly_cap_reports_are_stored_the_one_that_fills_it_warns_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn emails_resume_once_the_sites_hourly_window_has_rolled_over(pool: PgPool) {
     a_problem(&pool).await;
-    reports_from_other_clients(&pool, 30, "1 minute").await;
+    reports_from_other_clients(&pool, 30, Duration::MINUTE).await;
     let site = Site::new(&pool);
     Post::form(SPAM).send_to(&site).await;
     assert_eq!(site.emails.sent_to_operator(), []);
@@ -681,7 +668,7 @@ async fn at_the_sites_daily_cap_the_report_that_fills_it_warns_and_emails_resume
     pool: PgPool,
 ) {
     a_problem(&pool).await;
-    reports_from_other_clients(&pool, 99, "2 hours").await;
+    reports_from_other_clients(&pool, 99, Duration::hours(2)).await;
     let site = Site::new(&pool);
 
     Post::form(SPAM).send_to(&site).await;
@@ -711,29 +698,6 @@ async fn at_the_sites_daily_cap_the_report_that_fills_it_warns_and_emails_resume
     assert!(bodies[1].starts_with("Alguien reportó"), "{}", bodies[1]);
 }
 
-/// Stores a **Report** of the **Problem** numbered `number`, received at `received_at`, an
-/// RFC 3339 time, as if a browser had sent it.
-async fn report_received_at(
-    pool: &PgPool,
-    number: i64,
-    received_at: &str,
-    (reason, text, reply_address): (&str, &str, Option<&str>),
-) {
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, reply_address, client, received_at)
-         VALUES ((SELECT id FROM problems WHERE number = $1), $2, $3, $4, $5, $6::timestamptz)",
-    )
-    .bind(number)
-    .bind(reason)
-    .bind(text)
-    .bind(reply_address)
-    .bind(VISITOR)
-    .bind(received_at)
-    .execute(pool)
-    .await
-    .unwrap();
-}
-
 /// What `backend report list --since <since>` prints, called as the binary calls it.
 async fn report_list(pool: &PgPool, since: &str) -> String {
     let since = api::report_list_since(since).unwrap();
@@ -746,25 +710,18 @@ async fn report_list_prints_every_report_since_the_date_oldest_first_and_leaves_
 ) {
     a_problem(&pool).await;
     more_problems(&pool, 1).await;
-    report_received_at(&pool, 2, "2026-12-03T10:15:42.5Z", ("other", "", None)).await;
-    report_received_at(
-        &pool,
-        1,
-        "2026-11-30T23:59:59Z",
-        ("spam", "Antes de la fecha.", None),
-    )
-    .await;
-    report_received_at(
-        &pool,
-        2,
-        "2026-12-01T00:00:00Z",
-        (
-            "personal-data",
-            "Sale mi nombre.\r\nY mi teléfono.",
-            Some("ana@correo.com"),
-        ),
-    )
-    .await;
+    let (first, second) = (PostNumber::problem(1), PostNumber::problem(2));
+    let latest = NewReport::for_reason("other").received_at(datetime!(2026-12-03 10:15:42.5 UTC));
+    with_report(&pool, second, latest).await;
+    let before_the_date = NewReport::for_reason("spam")
+        .saying("Antes de la fecha.")
+        .received_at(datetime!(2026-11-30 23:59:59 UTC));
+    with_report(&pool, first, before_the_date).await;
+    let on_the_date = NewReport::for_reason("personal-data")
+        .saying("Sale mi nombre.\r\nY mi teléfono.")
+        .reply_to("ana@correo.com")
+        .received_at(datetime!(2026-12-01 00:00:00 UTC));
+    with_report(&pool, second, on_the_date).await;
 
     let list = report_list(&pool, "2026-12-01").await;
 
@@ -787,7 +744,8 @@ async fn report_list_prints_every_report_since_the_date_oldest_first_and_leaves_
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn report_list_says_so_when_no_report_was_received_since_the_date(pool: PgPool) {
     a_problem(&pool).await;
-    report_received_at(&pool, 1, "2026-11-30T23:59:59Z", ("spam", "", None)).await;
+    let report = NewReport::for_reason("spam").received_at(datetime!(2026-11-30 23:59:59 UTC));
+    with_report(&pool, PostNumber::problem(1), report).await;
 
     let list = report_list(&pool, "2026-12-01").await;
 
@@ -812,19 +770,20 @@ fn report_list_refuses_a_date_it_cannot_read_with_a_plain_message() {
     }
 }
 
-/// Stores a **Report** of the **Problem** 1 from its own client, received `ago`, a Postgres
-/// interval, before now.
-async fn report_received_ago(pool: &PgPool, client: &str, ago: &str) {
-    sqlx::query(
-        "INSERT INTO reports (problem_id, reason, text, client, received_at)
-         VALUES ((SELECT id FROM problems WHERE number = 1), 'spam', '', $1,
-                 now() - $2::interval)",
-    )
-    .bind(client)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+/// Stores a **Report** of the **Problem** 1 from its own client, received `ago` before now.
+async fn report_received_ago(pool: &PgPool, client: &str, ago: Duration) {
+    let report = NewReport::for_reason("spam")
+        .sent_from(client)
+        .received_ago(ago);
+    with_report(pool, PostNumber::problem(1), report).await;
+}
+
+/// How long ago it was the same day and time of the year before, or the 28th of February when
+/// today is the 29th.
+fn a_year() -> Duration {
+    let now = OffsetDateTime::now_utc();
+    let a_year_ago = now.replace_year(now.year() - 1);
+    now - a_year_ago.unwrap_or(now - Duration::days(366))
 }
 
 /// The client each stored **Report** still holds, from the latest received to the earliest.
@@ -838,10 +797,10 @@ async fn stored_clients(pool: &PgPool) -> Vec<Option<String>> {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_clears_the_client_of_a_report_after_24_hours_and_not_sooner(pool: PgPool) {
     a_problem(&pool).await;
-    report_received_ago(&pool, "192.0.2.1", "0 hours").await;
-    report_received_ago(&pool, "192.0.2.2", "24 hours -1 minute").await;
-    report_received_ago(&pool, "192.0.2.3", "24 hours 1 minute").await;
-    report_received_ago(&pool, "192.0.2.4", "200 days").await;
+    report_received_ago(&pool, "192.0.2.1", Duration::ZERO).await;
+    report_received_ago(&pool, "192.0.2.2", Duration::DAY - Duration::MINUTE).await;
+    report_received_ago(&pool, "192.0.2.3", Duration::DAY + Duration::MINUTE).await;
+    report_received_ago(&pool, "192.0.2.4", Duration::days(200)).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await
@@ -861,10 +820,10 @@ async fn the_cleanup_clears_the_client_of_a_report_after_24_hours_and_not_sooner
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_cleanup_deletes_a_report_after_a_year_and_not_sooner(pool: PgPool) {
     a_problem(&pool).await;
-    report_received_ago(&pool, "192.0.2.1", "24 hours 1 minute").await;
-    report_received_ago(&pool, "192.0.2.2", "1 year -1 minute").await;
-    report_received_ago(&pool, "192.0.2.3", "1 year 1 minute").await;
-    report_received_ago(&pool, "192.0.2.4", "3 years").await;
+    report_received_ago(&pool, "192.0.2.1", Duration::DAY + Duration::MINUTE).await;
+    report_received_ago(&pool, "192.0.2.2", a_year() - Duration::MINUTE).await;
+    report_received_ago(&pool, "192.0.2.3", a_year() + Duration::MINUTE).await;
+    report_received_ago(&pool, "192.0.2.4", Duration::days(3 * 365)).await;
 
     api::clean_up(&pool, &common::empty_store(), &common::block_list_key())
         .await

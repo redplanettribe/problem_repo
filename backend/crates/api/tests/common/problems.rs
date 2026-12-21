@@ -6,7 +6,7 @@
 //! Problem is filed under a Category as posting files it. SQL is left only for the rows no
 //! adapter stores, each behind a function named for what it is.
 
-use api::{PgProblemRepository, PgVoteRepository, ProblemToHide, hide_problem_by_number};
+use api::{PgProblemRepository, PgVoteRepository};
 use axum::http::StatusCode;
 use domain::problems::application::{Posting, ProblemRepository, VoteRepository, Voting};
 use domain::problems::{
@@ -19,12 +19,6 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{LoggedIn, OnTheSite, TestResponse, press, read};
-
-/// What `backend problem hide --number 1 --reason personal-data` runs.
-pub async fn hide_the_first(pool: &PgPool) {
-    let problem = ProblemToHide::read("1", "personal-data", None).unwrap();
-    hide_problem_by_number(pool, &problem).await.unwrap();
-}
 
 /// `member`'s browser on the site posting the form at `/publicar` with `body`, as the browser
 /// writes it.

@@ -14,22 +14,24 @@ mod common;
 
 use api::{
     AddressingToStop, MemoryStore, ProblemToRemove, ReapplyRemovalsError,
-    ReapplySolutionRemovalsError, RemovalsReapplied, SolutionCommandError, SolutionToHide,
-    SolutionToRemove, StoreAdapter, UnreadableSolutionCommand, hide_solution_by_number,
-    list_removals, list_solution_removals, problem_removals_since, reapply_removals,
-    reapply_solution_removals, remove_problem_by_number, remove_solution_by_number,
-    solution_removals_since, stop_addressing,
+    ReapplySolutionRemovalsError, RemovalsReapplied, SolutionCommandError, SolutionToRemove,
+    StoreAdapter, UnreadableSolutionCommand, list_removals, list_solution_removals,
+    problem_removals_since, reapply_removals, reapply_solution_removals, remove_problem_by_number,
+    remove_solution_by_number, solution_removals_since, stop_addressing, unhide_problem_by_number,
+    unhide_solution_by_number,
 };
 use axum::http::StatusCode;
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, back_up, date_solutions, logged_in_member,
-    press, read, record_removed_at, remove_solution_as, restore, rows_in, said,
-    until_a_statement_waits, with_problem, with_problem_by_nobody, with_solution,
+    LoggedIn, NewProblem, NewReport, NewSolution, assert_sent_to, back_up, date_solutions,
+    hide_solution, hide_the_first, logged_in_member, press, read, record_removed_at,
+    remove_solution_as, restore, rows_in, said, unlocked, until_a_statement_waits, with_problem,
+    with_problem_by_nobody, with_record, with_report, with_solution,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -65,8 +67,12 @@ async fn next_solution(pool: &PgPool, poster: &LoggedIn) -> i64 {
     with_solution(pool, poster, solution, 1).await
 }
 
-async fn run(pool: &PgPool, statement: &'static str) {
-    sqlx::query(statement).execute(pool).await.unwrap();
+/// A **Report** on each of the three **Solutions**.
+async fn report_every_solution(pool: &PgPool) {
+    for number in 1..=3 {
+        let report = NewReport::for_reason("spam").saying("Vende");
+        with_report(pool, PostNumber::solution(number), report).await;
+    }
 }
 
 /// `member` presses the button that posts to `path` under the API, and is sent to `location`.
@@ -95,12 +101,6 @@ async fn remove(pool: &PgPool, number: i64, reason: &str) -> Result<(), Solution
 async fn stop(pool: &PgPool, number: i64, problem: i64) -> Result<(), SolutionCommandError> {
     let addressing = AddressingToStop::read(&number.to_string(), &problem.to_string()).unwrap();
     stop_addressing(pool, &addressing).await
-}
-
-/// What `backend solution hide --number <number> --reason spam --note <a note>` runs.
-async fn hide(pool: &PgPool, number: i64) {
-    let solution = SolutionToHide::read(&number.to_string(), "spam", Some("Vende algo")).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
 /// What `backend solution removals --since <since>` prints.
@@ -175,12 +175,7 @@ async fn a_maintainer_removes_a_solution_with_its_statements_and_reports_and_the
     pool: PgPool,
 ) {
     three_of_each(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'spam', 'Vende', now() FROM solutions",
-    )
-    .await;
+    report_every_solution(&pool).await;
 
     assert_eq!(remove(&pool, 1, "spam").await, Ok(()));
 
@@ -222,7 +217,7 @@ async fn it_leaves_the_record_the_posters_removal_leaves_with_the_reason(pool: P
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn one_posted_by_nobody_and_a_hidden_one_are_removed_too(pool: PgPool) {
     let people = three_of_each(&pool).await;
-    hide(&pool, 2).await;
+    hide_solution(&pool, 2, "spam", Some("Vende algo")).await;
     leave(&pool, &people.jose).await;
 
     for number in [1, 2] {
@@ -241,12 +236,7 @@ async fn one_posted_by_nobody_and_a_hidden_one_are_removed_too(pool: PgPool) {
 async fn a_number_no_solution_has_and_one_already_removed_are_told_apart(pool: PgPool) {
     three_of_each(&pool).await;
     // A Problem was Removed with a number no Solution ever had.
-    run(
-        &pool,
-        "INSERT INTO removed_posts (kind, number, posted_at, removed_at)
-         VALUES ('problem', 9, now(), now())",
-    )
-    .await;
+    with_record(&pool, PostNumber::problem(9), None, Duration::ZERO).await;
     remove(&pool, 1, "spam").await.unwrap();
     let recorded = record(&pool, 1).await;
 
@@ -291,12 +281,9 @@ async fn assert_takes_the_poster_first(
         .unwrap();
     let ((), free) = tokio::join!(write, async {
         until_a_statement_waits(pool).await;
-        let free = sqlx::query("SELECT FROM solutions WHERE number = 1 FOR UPDATE SKIP LOCKED")
-            .fetch_all(pool)
-            .await
-            .unwrap();
+        let free = unlocked(pool, "solutions WHERE number = 1").await;
         leaving.rollback().await.unwrap();
-        free.len()
+        free
     });
     assert_eq!(free, 1);
 }
@@ -370,13 +357,8 @@ async fn reapplying_the_list_to_a_restored_backup_leaves_the_database_as_the_rem
     pool: PgPool,
 ) {
     let people = three_of_each(&pool).await;
-    run(
-        &pool,
-        "INSERT INTO reports (solution_id, reason, text, received_at)
-         SELECT id, 'spam', 'Vende', now() FROM solutions",
-    )
-    .await;
-    hide(&pool, 2).await;
+    report_every_solution(&pool).await;
+    hide_solution(&pool, 2, "spam", Some("Vende algo")).await;
     let backup = back_up(&pool).await;
     poster_removes(&pool, &people.jose, 1).await;
     remove(&pool, 2, "personal-data").await.unwrap();
@@ -490,21 +472,13 @@ async fn a_statement_is_taken_apart_a_departed_members_and_the_last_one_included
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn it_reaches_a_hidden_solution_and_a_hidden_problem(pool: PgPool) {
     three_of_each(&pool).await;
-    hide(&pool, 1).await;
-    common::hide_the_first(&pool).await;
+    hide_solution(&pool, 1, "spam", Some("Vende algo")).await;
+    hide_the_first(&pool).await;
 
     assert_eq!(stop(&pool, 1, 1).await, Ok(()));
 
-    run(
-        &pool,
-        "UPDATE solutions SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL",
-    )
-    .await;
-    run(
-        &pool,
-        "UPDATE problems SET hidden_at = NULL, hidden_reason = NULL, hidden_note = NULL",
-    )
-    .await;
+    unhide_solution_by_number(&pool, 1).await.unwrap();
+    unhide_problem_by_number(&pool, 1).await.unwrap();
     assert_eq!(addressed_by(&pool, 1).await, [2]);
 }
 

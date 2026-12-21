@@ -1,0 +1,149 @@
+//! What a test arranges the same way for a **Post** of either kind: a **Hidden** one, a hide
+//! under way, and the record a **Removed** one leaves.
+//!
+//! A Post is hidden by the maintainer's commands, and a record is stored by the adapter a removal
+//! stores it with. SQL is left only for what neither does, each behind a function named for what
+//! it is, and for the writes of the tests whose subject is a rule the schema holds.
+
+use api::{
+    ProblemToHide, SolutionToHide, hide_problem_by_number, hide_solution_by_number, store_removal,
+};
+use domain::problems::{PostKind, PostNumber, RemovalRecord, Remover};
+use domain::reports::ReportReason;
+use sqlx::{Acquire, PgExecutor, PgPool, Postgres};
+use time::{Duration, OffsetDateTime};
+
+use super::{LoggedIn, Outcome};
+
+/// The table the **Posts** of `kind` are kept in.
+const fn table_of(kind: PostKind) -> &'static str {
+    match kind {
+        PostKind::Problem => "problems",
+        PostKind::Solution => "solutions",
+    }
+}
+
+// Hidden Posts.
+
+/// What `backend problem hide --number <number> --reason <reason> [--note <note>]` runs.
+pub async fn hide_problem(pool: &PgPool, number: i64, reason: &str, note: Option<&str>) {
+    let problem = ProblemToHide::read(&number.to_string(), reason, note).unwrap();
+    hide_problem_by_number(pool, &problem).await.unwrap();
+}
+
+/// What `backend solution hide --number <number> --reason <reason> [--note <note>]` runs.
+pub async fn hide_solution(pool: &PgPool, number: i64, reason: &str, note: Option<&str>) {
+    let solution = SolutionToHide::read(&number.to_string(), reason, note).unwrap();
+    hide_solution_by_number(pool, &solution).await.unwrap();
+}
+
+/// What `backend problem hide --number 1 --reason personal-data` runs.
+pub async fn hide_the_first(pool: &PgPool) {
+    hide_problem(pool, 1, "personal-data", None).await;
+}
+
+/// Writes on `executor` that `post` is **Hidden** as spam, for a test that holds a hide under way
+/// in a transaction of its own: the maintainer's command commits the one it makes.
+pub async fn write_hide(executor: impl PgExecutor<'_>, post: PostNumber) {
+    let table = table_of(post.kind);
+    let sql =
+        format!("UPDATE {table} SET hidden_at = now(), hidden_reason = 'spam' WHERE number = $1");
+    let hidden = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(post.number)
+        .execute(executor)
+        .await
+        .unwrap();
+    assert_eq!(hidden.rows_affected(), 1, "no such post: {post:?}");
+}
+
+/// Makes the database refuse every hide of a **Post** of `kind` from now on, for a test about what
+/// a write that fails halfway leaves.
+pub async fn refuse_hides(pool: &PgPool, kind: PostKind) {
+    let table = table_of(kind);
+    let trigger = format!(
+        "CREATE TRIGGER refuse_a_hide BEFORE UPDATE OF hidden_at ON {table}
+         FOR EACH ROW EXECUTE FUNCTION refuse_a_hide()"
+    );
+    sqlx::query(
+        "CREATE FUNCTION refuse_a_hide() RETURNS trigger LANGUAGE plpgsql AS
+         $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(sqlx::AssertSqlSafe(trigger))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+// The schema's rules about a hide, each tried on the Problem numbered 1, so each answers what the
+// database said, a refusal included.
+
+/// Records a hide for `reason`, whether or not it is one of the four, which the maintainer's
+/// command refuses to read.
+pub async fn set_hide_reason(pool: &PgPool, reason: &str) -> Outcome {
+    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = $1 WHERE number = 1")
+        .bind(reason)
+        .execute(pool)
+        .await
+}
+
+/// Records when it was hidden and no reason for it.
+pub async fn set_hide_time_without_a_reason(pool: &PgPool) -> Outcome {
+    sqlx::query("UPDATE problems SET hidden_at = now() WHERE number = 1")
+        .execute(pool)
+        .await
+}
+
+/// Records why it is hidden and not since when.
+pub async fn set_hide_reason_without_a_time(pool: &PgPool) -> Outcome {
+    sqlx::query("UPDATE problems SET hidden_reason = 'spam' WHERE number = 1")
+        .execute(pool)
+        .await
+}
+
+/// Records the note of a hide and no hide.
+pub async fn set_hide_note_without_a_hide(pool: &PgPool) -> Outcome {
+    sqlx::query("UPDATE problems SET hidden_note = 'A note' WHERE number = 1")
+        .execute(pool)
+        .await
+}
+
+// The records Removed Posts leave.
+
+/// Stores on `on`, a pool or a transaction, the record `post` leaves when it was posted
+/// `posted_ago` before now and **Removed** just now, through the adapter a removal stores it with,
+/// and removes nothing. Its poster removed it, or a maintainer, for another reason, when `poster`
+/// is `None` and it was posted by nobody. As in any record, the poster is kept only for a Post
+/// recent enough for a cap to count.
+pub async fn with_record(
+    on: impl Acquire<'_, Database = Postgres>,
+    post: PostNumber,
+    poster: Option<&LoggedIn>,
+    posted_ago: Duration,
+) {
+    let now = OffsetDateTime::now_utc();
+    let poster = poster.map(|poster| poster.member.id());
+    let remover = poster.map_or(Remover::Maintainer(ReportReason::Other), Remover::Poster);
+    let record = RemovalRecord::new(
+        post.kind,
+        post.number,
+        now - posted_ago,
+        poster,
+        None,
+        remover,
+        now,
+    );
+    let mut connection = on.acquire().await.unwrap();
+    store_removal(&mut connection, &record).await.unwrap();
+}
+
+/// Deletes every record a **Removed** **Post** left, which nothing does on the site, so that what
+/// counts from then on is what the test arranges next.
+pub async fn delete_record_rows(pool: &PgPool) {
+    sqlx::query("DELETE FROM removed_posts")
+        .execute(pool)
+        .await
+        .unwrap();
+}

@@ -15,22 +15,13 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, leave_by_command, logged_in_member, read, seeded_vecina,
-    send, with_problem, with_vote,
+    LoggedIn, NewProblem, TestResponse, hide_problem, leave_by_command, logged_in_member, read,
+    seeded_vecina, send, with_problem, with_vote,
 };
 
 /// `poster` posts the next **Problem**, titled `title`.
 async fn posts(pool: &PgPool, poster: &LoggedIn, title: &str) {
     with_problem(pool, poster, NewProblem::titled(title)).await;
-}
-
-/// What `backend problem hide --number <number>` leaves behind.
-async fn hide(pool: &PgPool, number: i64) {
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = $1")
-        .bind(number)
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// `voter` holds a **Vote** on the **Problem** numbered `number`.
@@ -125,7 +116,7 @@ async fn another_member_and_nobody_see_neither_the_hidden_problems_nor_their_cou
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Sin luz").await;
     posts(&pool, &ana, "Sin agua").await;
-    hide(&pool, 2).await;
+    hide_problem(&pool, 2, "spam", None).await;
 
     for reader in [Some(&jose), None] {
         let page = public_page(&pool, "ana", reader).await;
@@ -144,7 +135,7 @@ async fn the_owner_sees_their_hidden_problems_marked_and_counted_and_is_told_the
     let ana = logged_in_member(&pool, "Ana").await;
     posts(&pool, &ana, "Sin luz").await;
     posts(&pool, &ana, "Sin agua").await;
-    hide(&pool, 2).await;
+    hide_problem(&pool, 2, "spam", None).await;
 
     let page = public_page(&pool, "ana", Some(&ana)).await;
 
@@ -163,7 +154,7 @@ async fn the_owner_is_told_something_is_hidden_on_every_page_and_nobody_else_is(
         posts(&pool, &ana, &format!("Problema {n}")).await;
     }
     // The oldest, so the only Hidden one is on page 2 and not on page 1.
-    hide(&pool, 1).await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for path in ["ana/problems", "ana/problems?page=2"] {
         let to_ana = public_page_at(&pool, path, Some(&ana)).await;

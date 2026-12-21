@@ -13,8 +13,7 @@
 mod common;
 
 use api::{
-    ImageToRemove, SolutionToHide, SolutionToRemove, StoreAdapter, hide_solution_by_number,
-    remove_image_by_key, remove_solution_by_number,
+    ImageToRemove, SolutionToRemove, StoreAdapter, remove_image_by_key, remove_solution_by_number,
 };
 use axum::http::{Method, StatusCode, header};
 use domain::images::application::ObjectStore;
@@ -25,9 +24,10 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, block,
-    check_repository_as, consent_to_the_older_notice, image_form, leave_solutions_never_edited,
-    leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member, percent_encoded,
-    picture, post_solution_as, read, send, stored_keys, upload, with_problem,
+    check_repository_as, consent_to_the_older_notice, hide_solution, image_form,
+    leave_solutions_never_edited, leave_solutions_posted_by_nobody, let_solutions_age,
+    logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
+    with_problem,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -169,12 +169,6 @@ async fn images_already_there(pool: &PgPool, count: u8) {
         .await
         .unwrap();
     }
-}
-
-/// What `backend solution hide --number 1 --reason personal-data` runs.
-async fn hide_the_solution(pool: &PgPool) {
-    let solution = SolutionToHide::read("1", "personal-data", None).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -502,7 +496,7 @@ async fn an_image_of_a_hidden_solution_answers_its_poster_alone_who_cannot_add_a
     let site = Site::new(&pool);
     add(&site, &jose).await;
     let key = keys(&pool, &jose).await.remove(0);
-    hide_the_solution(&pool).await;
+    hide_solution(&pool, 1, "personal-data", None).await;
 
     let to_nobody = fetch(&site, &key, None).await;
     let to_ana = fetch(&site, &key, Some(&ana.cookie)).await;
@@ -529,7 +523,7 @@ async fn the_poster_deletes_an_image_of_their_hidden_solution(pool: PgPool) {
     let site = Site::new(&pool);
     add(&site, &jose).await;
     let key = keys(&pool, &jose).await.remove(0);
-    hide_the_solution(&pool).await;
+    hide_solution(&pool, 1, "personal-data", None).await;
 
     let deleted = delete(&site, Some(&jose.cookie), &key).await;
 
@@ -597,7 +591,7 @@ async fn a_maintainer_erases_the_images_of_a_hidden_solution_posted_by_nobody(po
     let site = Site::new(&pool);
     let of_the_problem = images_on_both(&site, &jose).await;
     let held = keys(&pool, &jose).await;
-    hide_the_solution(&pool).await;
+    hide_solution(&pool, 1, "personal-data", None).await;
     // What leaving the site does to the Solutions a Member posted.
     leave_solutions_posted_by_nobody(&pool).await;
 

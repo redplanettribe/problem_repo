@@ -7,8 +7,7 @@
 mod common;
 
 use api::{
-    SolutionToHide, SolutionToRemove, hide_solution_by_number, remove_solution_by_number,
-    solution_number_given, unhide_solution_by_number,
+    SolutionToRemove, remove_solution_by_number, solution_number_given, unhide_solution_by_number,
 };
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -16,8 +15,9 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, TestResponse, logged_in_member, percent_encoded, read, said,
-    with_problem_by_nobody, with_solution_addressing_no_problem, with_solution_by_nobody,
+    LoggedIn, NewProblem, NewSolution, TestResponse, hide_solution, logged_in_member,
+    percent_encoded, read, said, with_problem_by_nobody, with_solution_addressing_no_problem,
+    with_solution_by_nobody,
 };
 
 /// A Solution as a test stores it.
@@ -367,8 +367,7 @@ async fn a_hidden_solution_is_found_by_nobody_its_poster_included_and_found_agai
         .await;
     Stored::named("Mapa de los buses").store(&pool).await;
 
-    let solution = SolutionToHide::read("1", "spam", None).unwrap();
-    hide_solution_by_number(&pool, &solution).await.unwrap();
+    hide_solution(&pool, 1, "spam", None).await;
 
     for cookie in [None, Some(ana.cookie.as_str()), Some(jose.cookie.as_str())] {
         let response = search_as(&pool, "mapa", cookie).await;

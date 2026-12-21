@@ -3,35 +3,15 @@
 # does, and on an entry here whose file is gone or no longer writes SQL, so this list only
 # shrinks: the sweep of spec #387 moves each file's statements into tests/common/ and removes its
 # entry, until only schema.rs, whose subject is the SQL, remains.
-addressing.rs
 avatar.rs
-blocking.rs
-blocking_solutions.rs
-editing_solutions.rs
-hiding.rs
-hiding_solutions.rs
 image_cleanup.rs
 image_delete_logging.rs
 image_deleting.rs
 image_reconcile.rs
 image_serving_logging.rs
 images.rs
-leaving_solutions.rs
 picture_command_logging.rs
-posted_by.rs
-posting.rs
-posting_solutions.rs
-public_page.rs
 reconcile_command_logging.rs
-removals_after_a_restore.rs
-remove_command_logging.rs
-remove_solution_command_logging.rs
-removing.rs
-removing_solutions.rs
-reporting_solutions.rs
-reports.rs
 schema.rs
 seed_pictures.rs
-solution_commands.rs
 solution_images.rs
-votes.rs

@@ -11,8 +11,7 @@
 mod common;
 
 use api::{
-    MemberCommandError, ProblemToHide, hide_problem_by_number, problem_number_given,
-    remove_votes_by_username, unhide_problem_by_number,
+    MemberCommandError, problem_number_given, remove_votes_by_username, unhide_problem_by_number,
 };
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
@@ -23,7 +22,7 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, from_the_site, leave_by_command, leave_the_site_as,
+    consent_to_the_older_notice, from_the_site, hide_problem, leave_by_command, leave_the_site_as,
     let_blocks_lapse_in, logged_in_member, press, press_from_another_site, vote_as, with_problem,
     withdraw_vote_as, without_vote,
 };
@@ -41,13 +40,6 @@ async fn problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
         .described("Desde marzo no hay luz.")
         .posted_ago(Duration::days(1));
     with_problem(pool, poster, problem).await;
-}
-
-async fn hide_the_problem(pool: &PgPool) {
-    sqlx::query("UPDATE problems SET hidden_at = now(), hidden_reason = 'spam' WHERE number = 1")
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 fn cast_path(number: &str) -> String {
@@ -323,7 +315,7 @@ async fn a_hidden_problem_answers_its_bare_number_to_its_poster_too_and_keeps_it
     problem_posted_by(&pool, &ana).await;
     let jose = logged_in_member(&pool, "José").await;
     vote_as(&pool, &jose, 1, "").await;
-    hide_the_problem(&pool).await;
+    hide_problem(&pool, 1, "spam", None).await;
 
     for member in [&jose, &ana] {
         let cast = vote_as(&pool, member, 1, "desde=lista").await;
@@ -593,8 +585,7 @@ async fn the_total_and_the_paging_are_the_same_in_either_order(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_problem_is_in_neither_order_and_comes_back_with_its_votes(pool: PgPool) {
     four_problems_with_votes(&pool).await;
-    let hide = ProblemToHide::read("3", "spam", None).unwrap();
-    hide_problem_by_number(&pool, &hide).await.unwrap();
+    hide_problem(&pool, 3, "spam", None).await;
 
     let hidden_by_votes = numbers_listed(&pool, "?order=votes").await;
     let hidden_newest = numbers_listed(&pool, "").await;
@@ -647,8 +638,7 @@ async fn removing_a_blocked_members_votes_removes_all_of_theirs_hidden_problems_
     pool: PgPool,
 ) {
     let [ana, jose, bea] = four_problems_with_votes(&pool).await;
-    let problem = ProblemToHide::read("3", "spam", None).unwrap();
-    hide_problem_by_number(&pool, &problem).await.unwrap();
+    hide_problem(&pool, 3, "spam", None).await;
     block(&pool, &jose, "spam").await;
 
     let removed = remove_votes_of(&pool, "JOSÉ").await;

@@ -8,17 +8,16 @@
 
 mod common;
 
-use api::{
-    SolutionToHide, hide_solution_by_number, solution_number_given, unhide_solution_by_number,
-};
+use api::{solution_number_given, unhide_solution_by_number};
 use axum::http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, hide_the_first, leave_by_command, logged_in_member, read_as,
-    send, with_problem, with_problems, with_solution_addressing_no_problem,
+    LoggedIn, NewProblem, NewSolution, hide_solution, hide_the_first, leave_by_command,
+    logged_in_member, read_as, send, with_problem, with_problems,
+    with_solution_addressing_no_problem,
 };
 
 /// The **Problem** each poster posts, long ago.
@@ -38,12 +37,6 @@ async fn posts_a_problem(pool: &PgPool, poster: &LoggedIn) {
 async fn posts(pool: &PgPool, poster: &LoggedIn, name: &str) {
     let solution = NewSolution::named(name).described("Así.");
     with_solution_addressing_no_problem(pool, poster, solution).await;
-}
-
-/// What `backend solution hide --number <number> --reason spam` runs.
-async fn hide(pool: &PgPool, number: &str) {
-    let solution = SolutionToHide::read(number, "spam", None).unwrap();
-    hide_solution_by_number(pool, &solution).await.unwrap();
 }
 
 /// The read at `path`, after `/api/v1/members/`, as `reader` asks it, which must be found.
@@ -150,7 +143,7 @@ async fn a_hidden_solution_is_listed_marked_and_counted_to_its_poster_alone(pool
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Mapa").await;
     posts(&pool, &ana, "Buses").await;
-    hide(&pool, "1").await;
+    hide_solution(&pool, 1, "spam", None).await;
 
     assert_listed_and_counted(&pool, Some(&ana), &["Buses", "Mapa"]).await;
     assert_eq!(own_count(&pool, &ana).await, 2);
@@ -182,7 +175,7 @@ async fn the_poster_is_told_one_is_hidden_on_every_page_and_nobody_else_is(pool:
     hide_the_first(&pool).await;
 
     let before = page_at(&pool, "ana/solutions", Some(&ana)).await;
-    hide(&pool, "1").await;
+    hide_solution(&pool, 1, "spam", None).await;
 
     assert_eq!(before["anyHidden"], false);
     for path in ["ana/solutions?perPage=1", "ana/solutions?perPage=1&page=2"] {

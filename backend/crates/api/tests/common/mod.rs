@@ -1,6 +1,7 @@
 //! What the router tests share: the site, a request as a browser on the site makes it and what
 //! the API answered, so no test builds the app or its requests by hand. What a test arranges
-//! is in the module of its feature, as the crates split their code, with time passing, the
+//! is in the module of its feature, as the crates split their code, or in `posts.rs` where it is the
+//! same for a **Post** of either kind, with time passing, the
 //! restore of a backup and the logs a test reads in modules of their own; each is re-exported here,
 //! so a test file names any of it as `common::<name>`.
 
@@ -12,6 +13,7 @@ mod images;
 mod logging;
 mod member_rows;
 mod members;
+mod posts;
 mod problems;
 mod reports;
 mod solutions;
@@ -28,6 +30,8 @@ pub use logging::*;
 pub use member_rows::*;
 #[allow(unused_imports)]
 pub use members::*;
+#[allow(unused_imports)]
+pub use posts::*;
 #[allow(unused_imports)]
 pub use problems::*;
 #[allow(unused_imports)]
@@ -217,6 +221,17 @@ pub async fn until_a_statement_waits(pool: &PgPool) {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     panic!("no statement waited for a lock");
+}
+
+/// How many of `rows`, a table and what narrows it, no transaction holds a lock on, so a test can
+/// tell which rows a write under way took and which it still waits for.
+pub async fn unlocked(pool: &PgPool, rows: &str) -> usize {
+    let sql = format!("SELECT FROM {rows} FOR UPDATE SKIP LOCKED");
+    let free = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    free.len()
 }
 
 /// A request as a browser on the site's own pages makes it, to be finished with a body.
