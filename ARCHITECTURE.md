@@ -1038,7 +1038,8 @@ crates/api/src/
                            with `aviso=solucion-eliminada`, `/soluciones/<number>` or the login
                            page
       requests.rs          the request DTOs (RepositoryCheckForm, SolutionForm,
-                           StandaloneSolutionForm, the same with the Problem's number, and
+                           StandaloneSolutionForm, the same with the Problem's number and the
+                           words searched for it, and
                            SolutionEditForm, which has no Repository: the three describe their
                            bodies to the contract, and the routes read each as a TypedSolution,
                            since `category` repeats; AddressForm, the number
@@ -1352,7 +1353,8 @@ frontend/
                            the block or the limit the read's `addressing` names in place of the
                            search; and the way to report it, with "Editar", "Agregar una
                            imagen (N de 3)", gone at three, and "Eliminar" for its poster;
-                           above the back link, that a Report was received, the changes were
+                           above the back link, that it was posted from its Repository, that a
+                           Report was received, the changes were
                            saved, an Image added or deleted or another Problem said; a Hidden one, which only its
                            poster reads, is noindex, says it was hidden and links to "Eliminar"
                            alone, and says it cannot be edited when an edit was refused for it

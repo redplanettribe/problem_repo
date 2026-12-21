@@ -23,11 +23,6 @@ const SEARCH_ID = "solution-problem-search";
 const HINT_ID = "solution-problem-hint";
 const ERROR_ID = "solution-problem-error";
 
-/** Whether a code of the query string says what is wrong with the Problem picked. */
-export function isProblemError(code: unknown): boolean {
-  return isKeyOf(ERRORS, code);
-}
-
 /**
  * The part of a Solution's form that asks for the one Problem it addresses, when it starts from no
  * Problem's page: a search and what it found as radio buttons. "Buscar" sends the whole form around

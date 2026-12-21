@@ -8,7 +8,7 @@
 //!
 //! What was typed travels back to the form in the query string, under the names of its fields: a
 //! search of the **Problem** is a `GET` of the same form, so the page reads them there already, and
-//! no draft is stored (ADR 0019). Both request logs leave the query string out.
+//! no draft is stored (ADR 0019). The request logs of Node and of the API leave it out.
 
 use axum::response::Response;
 use domain::solutions::application::{
@@ -95,8 +95,7 @@ pub fn without_a_problem(
 }
 
 /// Where a **Solution** not posted leads: to the form with what was `typed`, when that is what is
-/// wrong; to
-/// the **Solution** the **Repository** already is, whether or not it addresses the **Problem**;
+/// wrong; to the **Solution** the **Repository** already is, whether or not it addresses the **Problem**;
 /// or to the first step, naming why.
 pub fn not_posted(refusal: &SolutionRefusal, typed: &TypedSolution) -> Response {
     let back_to_the_form =

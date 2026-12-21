@@ -142,6 +142,8 @@ restore_the_pairing() {
     "${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 3 >/dev/null 2>&1 || true
 }
 restore_the_pairing
+# And the Problem 2, which the walk of the form at /publicar/solucion/formulario hides for a moment.
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null 2>&1 || true
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test')" ||
@@ -2296,8 +2298,8 @@ follow
 expect_page 'role="alert">Elige un Problema: una Solución siempre atiende un Problema.</p>' 'sentence that a Problem is needed'
 [[ "${E2E_BODY}" != *'class="proposal-recover"'* ]] || fail "${E2E_PAGE} says how to recover a text it holds"
 expect_typed ""
-[[ -z "$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")" ]] ||
-    fail "a Solution was posted with no Problem"
+posted="$(run_sql "SELECT number FROM solutions WHERE path = 'minka-ec/salud/turnos-medicos'" "looking for a Solution")"
+[[ -z "${posted}" ]] || fail "a Solution was posted with no Problem"
 pass
 
 # "turnos" is in the title of the seed's Problem 2 and in the description of 5.
@@ -2322,12 +2324,12 @@ check "a Problem Hidden since it was picked comes back with its sentence and is 
 "${E2E_COMPOSE[@]}" exec -T prod backend problem hide --number 2 --reason spam >/dev/null ||
     fail "'backend problem hide' failed in the prod container"
 press
-"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null ||
-    fail "'backend problem unhide' failed in the prod container"
-expect_location '&error=problema-no-disponible&.*#problema$'
-request GET "${E2E_LOCATION%%&problem=2*}&problem=3"
+expect_location '&error=problema-no-disponible&.*&problem=2#problema$'
+follow
 expect_page 'role="alert">Ese Problema no está disponible en el sitio. Elige otro.</p>' 'sentence that the Problem is not available'
 expect_typed ""
+"${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 2 >/dev/null ||
+    fail "'backend problem unhide' failed in the prod container"
 pass
 
 check "a rule of the text comes back under its field with the rest as typed and the Problem still picked"

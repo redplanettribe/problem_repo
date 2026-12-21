@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { isKeyOf } from "@/lib/is-key-of";
 import { type FormPurpose, formCopy } from "./problem-form/form-refused";
-import { isProblemError, ProblemPicker } from "./problem-picker";
+import { ProblemPicker } from "./problem-picker";
 
 // The codes the API sends a refused post or edit back with, one for each rule a field breaks,
 // and the field it is about. Any other code shows nothing.
@@ -66,7 +66,7 @@ const UNFILED: SolutionFiling = { categories: [], tags: [] };
 //
 // `filing` goes in hidden fields, since the API refuses a Solution under no Category; #416 puts the
 // fields of the Categories and the Tags in their place. Until then one with no Category is filed
-// under "Otro".
+// under "Otro", though ADR 0027 has the Member choose.
 export async function SolutionForm({
   purpose,
   action,
@@ -110,7 +110,7 @@ export async function SolutionForm({
         <input type="hidden" name="tags" value={tags.join(", ")} />
       )}
       {purpose === "post" &&
-        (refused || isProblemError(code)) &&
+        (refused || (search && code !== undefined)) &&
         nothingCameBack && <p className="proposal-recover">{copy.recover}</p>}
       <label htmlFor="solution-name">{t("fields.name.label")}</label>
       <div>
