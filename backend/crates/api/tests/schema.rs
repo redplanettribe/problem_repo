@@ -2211,27 +2211,37 @@ const SOLUTIONS_BESIDE_PROBLEMS: i64 = 20261221120000;
 async fn a_filed_tagged_and_voted_solution(pool: &PgPool) {
     insert_member(pool).await;
     add_solution(pool, SOLUTION, "github.com", 1).await.unwrap();
-    file_and_vote_as_a_later_release(pool).await;
+    tag_file_and_vote_for_the_solution(pool).await;
+}
+
+/// Creates the **Tag** above, then does what [`file_tag_and_vote`] does for the **Solution**
+/// above, already stored.
+async fn tag_file_and_vote_for_the_solution(pool: &PgPool) {
+    sqlx::query("INSERT INTO tags (id, folded, display) VALUES ($1::uuid, 'buses', 'buses')")
+        .bind(TAG)
+        .execute(pool)
+        .await
+        .unwrap();
+    file_tag_and_vote(pool, SOLUTION).await;
 }
 
 /// Files the **Solution** `solution` under `movilidad` and `seguridad`, puts the **Tag** above
 /// on it and casts the **Vote** of the **Member** above on it.
 async fn file_tag_and_vote(pool: &PgPool, solution: &str) {
-    let mut connection = pool.acquire().await.unwrap();
-    run(
-        &mut connection,
+    sqlx::query(
         "INSERT INTO solution_categories (solution_id, category_slug)
          VALUES ($1::uuid, 'movilidad'), ($1::uuid, 'seguridad')",
-        solution,
     )
-    .await;
+    .bind(solution)
+    .execute(pool)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO solution_tags (solution_id, tag_id) VALUES ($1::uuid, $2::uuid)")
         .bind(solution)
         .bind(TAG)
-        .execute(&mut *connection)
+        .execute(pool)
         .await
         .unwrap();
-    drop(connection);
     cast_vote_on_solution(pool, solution).await.unwrap();
 }
 
@@ -2525,7 +2535,7 @@ async fn the_release_before_a_solutions_categories_posts_one_with_none_and_edits
     .unwrap();
     transaction.commit().await.unwrap();
     assert_eq!(number, Some(1));
-    file_and_vote_as_a_later_release(&pool).await;
+    tag_file_and_vote_for_the_solution(&pool).await;
 
     sqlx::query(
         "UPDATE solutions
@@ -2551,17 +2561,6 @@ async fn the_release_before_a_solutions_categories_posts_one_with_none_and_edits
         [2, 1, 1],
         "the edit leaves how it is filed alone"
     );
-}
-
-/// Files, tags and votes for the **Solution** above, already stored, as this pull request's
-/// release does before a rollback.
-async fn file_and_vote_as_a_later_release(pool: &PgPool) {
-    sqlx::query("INSERT INTO tags (id, folded, display) VALUES ($1::uuid, 'buses', 'buses')")
-        .bind(TAG)
-        .execute(pool)
-        .await
-        .unwrap();
-    file_tag_and_vote(pool, SOLUTION).await;
 }
 
 /// The numbers of the **Solutions** the release before this one lists, whole or narrowed by the
@@ -2643,9 +2642,7 @@ async fn the_release_before_a_solutions_categories_lists_and_finds_solutions_as_
     .await
     .unwrap();
 
-    let mut listed = older_release_lists(&pool, None).await;
-    listed.sort_unstable();
-    assert_eq!(listed, [1, 2]);
+    assert_eq!(older_release_lists(&pool, None).await, [2, 1]);
     // Through the Problems it addresses alone, whatever it is filed under itself.
     assert_eq!(older_release_lists(&pool, Some("movilidad")).await, [1]);
     assert_eq!(older_release_finds(&pool, "basura").await, [1]);
@@ -2662,7 +2659,7 @@ async fn the_release_before_a_solutions_categories_removes_one_and_its_rows_go_w
     pool: PgPool,
 ) {
     a_solution_that_addresses_a_problem(&pool).await;
-    file_and_vote_as_a_later_release(&pool).await;
+    tag_file_and_vote_for_the_solution(&pool).await;
 
     let mut transaction = pool.begin().await.unwrap();
     run(
@@ -2694,11 +2691,19 @@ async fn the_release_before_a_solutions_categories_removes_one_and_its_rows_go_w
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_erased_by_the_release_before_votes_on_solutions_leaves_none(pool: PgPool) {
     a_solution_that_addresses_a_problem(&pool).await;
-    file_and_vote_as_a_later_release(&pool).await;
+    tag_file_and_vote_for_the_solution(&pool).await;
 
     let mut transaction = pool.begin().await.unwrap();
     for older_write in [
         "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
+        "SELECT issuer, subject, blocked_until, blocked_reason
+         FROM logins WHERE member_id = $1::uuid FOR UPDATE",
+        "DELETE FROM login_attempts
+         WHERE address IN (SELECT subject FROM logins WHERE member_id = $1::uuid
+                           AND issuer = 'email')",
+        "DELETE FROM sent_login_codes
+         WHERE address IN (SELECT subject FROM logins WHERE member_id = $1::uuid
+                           AND issuer = 'email')",
         "DELETE FROM sessions WHERE member_id = $1::uuid",
         "DELETE FROM logins WHERE member_id = $1::uuid",
         "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
@@ -2711,6 +2716,8 @@ async fn a_member_erased_by_the_release_before_votes_on_solutions_leaves_none(po
         "DELETE FROM address_statements WHERE member_id = $1::uuid",
         "DELETE FROM repository_checks WHERE member_id = $1::uuid",
         "DELETE FROM members WHERE id = $1::uuid",
+        "INSERT INTO retired_usernames (username_folded)
+         SELECT 'vecina' WHERE $1::uuid IS NOT NULL ON CONFLICT DO NOTHING",
         "INSERT INTO departures (member_id, departed_at) VALUES ($1::uuid, now())",
     ] {
         run(&mut transaction, older_write, MEMBER).await;
@@ -2760,7 +2767,8 @@ async fn the_release_before_a_solutions_tags_deletes_a_tag_only_a_solution_carri
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_release_before_a_solutions_votes_reads_a_login_on_the_way_to_one(pool: PgPool) {
-    // As above, the row must still be read; that release takes the code for no destination.
+    // Its row must still be read: that release then takes a code it does not know for no
+    // destination, and the login lands on the home page.
     for destination in ["publicar-solucion", "soluciones-mas-votadas"] {
         start_login(&pool, destination).await.unwrap();
 

@@ -1,8 +1,8 @@
 -- What a Solution's own Categories, Tags and Votes need (spec #402, "The tables"; ADR 0027). An
 -- expand (ADR 0007): the release before this one names its columns in every read and write and
 -- never names these tables or `classification`. It posts a Solution with no Category, so nothing
--- here asks for one: the `domain` crate does, as it holds the other limits of a Problem's. It
--- removes a Solution, erases a Member and deletes a Tag with plain deletes, so every reference
+-- here asks for one: that rule and the other limits belong to the `domain` crate, as a Problem's
+-- do. No code reads or writes any of this yet. It removes a Solution, erases a Member and deletes a Tag with plain deletes, so every reference
 -- below says what its rows do then.
 --
 -- Creating the references to `solutions`, `members`, `categories` and `tags`, rewriting
@@ -22,8 +22,7 @@ CREATE TABLE solution_categories (
 );
 
 -- The list of Solutions narrowed by a Category. It also serves the reference to `categories`.
--- Not CONCURRENTLY, here and for each index of a table this file creates: it is empty.
--- squawk-ignore require-concurrent-index-creation
+-- Not CONCURRENTLY, here and for each index below: its table is created empty in this file.
 CREATE INDEX solution_categories_category_slug_solution_id_idx
     ON solution_categories (category_slug, solution_id);
 
@@ -44,7 +43,6 @@ CREATE TABLE solution_tags (
 
 -- The list of Solutions narrowed by a Tag, and whether any carries one. It also serves the
 -- reference to `tags`.
--- squawk-ignore require-concurrent-index-creation
 CREATE INDEX solution_tags_tag_id_solution_id_idx ON solution_tags (tag_id, solution_id);
 
 -- A Vote on a Solution: that it deserves to be used. At most one per Member per Solution, which
@@ -60,14 +58,14 @@ CREATE TABLE solution_votes (
     CONSTRAINT solution_votes_pkey PRIMARY KEY (solution_id, member_id)
 );
 
--- The Votes of one Member, which leaving the site and the removal command delete. It also serves
--- the reference to `members`.
--- squawk-ignore require-concurrent-index-creation
+-- The Votes of one Member, for deleting them all, as `votes_member_id_idx` serves. It also serves
+-- the reference to `members`, whose cascade a Member who leaves relies on until the code names
+-- this table.
 CREATE INDEX solution_votes_member_id_idx ON solution_votes (member_id);
 
 -- The words a Solution's Categories and Tags add to its search text, held as those of a Problem
--- are in `problems.classification`: the code writes them beside the rows they mirror, since a
--- generated column reads no other table (ADR 0023). Empty by default, which is right for every
+-- are in `problems.classification`: a copy the code is to write beside the rows it mirrors, since
+-- a generated column reads no other table (ADR 0023). Empty by default, which is right for every
 -- Solution until the code writes them, and for one the release before this one posts. A constant
 -- default, so no row is rewritten.
 ALTER TABLE solutions ADD COLUMN classification text NOT NULL DEFAULT '';
