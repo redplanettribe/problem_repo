@@ -17,8 +17,11 @@ use api::{
 };
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problems};
+use common::{
+    Buffer, NewProblem, NewSolution, logged_in_member, said, with_problems, with_solutions,
+};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_who_said_it(
@@ -28,20 +31,12 @@ async fn each_command_logs_numbers_and_counts_and_never_what_the_solution_is_or_
     let id = ana.member.id().as_uuid();
     let problem = NewProblem::titled("Falta alumbrado").described("Desde marzo.");
     with_problems(&pool, &ana, 2, &problem).await;
-    for statement in [
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, where_to_use,
-                                posted_by, created_at, updated_at)
-         SELECT 'github.com', n, 'minka-ec/mapa-basura', 'Mapita', 'Camiones de la zona.',
-                'https://uso.example.org', $1, now(), now()
-         FROM generate_series(1, 2) AS n",
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT solutions.id, problems.id, $1, now() FROM solutions, problems",
-    ] {
-        sqlx::query(statement)
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
+    let mapita = NewSolution::named("Mapita")
+        .described("Camiones de la zona.")
+        .at_path("minka-ec/mapa-basura")
+        .used_at("https://uso.example.org");
+    for solution in with_solutions(&pool, &ana, 2, &mapita, 1).await {
+        said(&pool, &ana, solution, 2, OffsetDateTime::now_utc()).await;
     }
     sqlx::query(
         "INSERT INTO reports (solution_id, reason, text, received_at)

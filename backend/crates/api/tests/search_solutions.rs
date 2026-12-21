@@ -13,81 +13,72 @@ use api::{
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use uuid::Uuid;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    NewProblem, TestResponse, logged_in_member, percent_encoded, read, with_problem_by_nobody,
+    LoggedIn, NewProblem, NewSolution, TestResponse, logged_in_member, percent_encoded, read, said,
+    with_problem_by_nobody, with_solution_addressing_no_problem, with_solution_by_nobody,
 };
 
-/// A Solution as a test stores it; `days_ago` orders the Solutions by when they were posted.
+/// A Solution as a test stores it.
 struct Stored<'a> {
-    name: &'a str,
-    path: &'a str,
-    description: &'a str,
-    where_to_use: Option<&'a str>,
-    days_ago: i32,
-    posted_by: Option<Uuid>,
+    solution: NewSolution,
+    posted_by: Option<&'a LoggedIn>,
 }
 
 impl<'a> Stored<'a> {
-    /// In a **Repository** whose path holds no word a test searches.
-    fn named(name: &'a str) -> Self {
+    /// In a **Repository** whose path holds no word a test searches, nor does its description.
+    fn named(name: &str) -> Self {
         Self {
-            name,
-            path: "zzz/yyy",
-            description: "",
-            where_to_use: None,
-            days_ago: 0,
+            solution: NewSolution::named(name)
+                .at_path("zzz/yyy")
+                .described("Así."),
             posted_by: None,
         }
     }
 
-    fn at(self, path: &'a str) -> Self {
-        Self { path, ..self }
-    }
-
-    fn described(self, description: &'a str) -> Self {
+    fn at(self, path: &str) -> Self {
         Self {
-            description,
+            solution: self.solution.at_path(path),
             ..self
         }
     }
 
-    fn used_at(self, where_to_use: &'a str) -> Self {
+    fn described(self, description: &str) -> Self {
         Self {
-            where_to_use: Some(where_to_use),
+            solution: self.solution.described(description),
             ..self
         }
     }
 
-    fn posted_days_ago(self, days_ago: i32) -> Self {
-        Self { days_ago, ..self }
+    fn used_at(self, where_to_use: &str) -> Self {
+        Self {
+            solution: self.solution.used_at(where_to_use),
+            ..self
+        }
     }
 
-    fn posted_by(self, member: Uuid) -> Self {
+    fn posted_days_ago(self, days_ago: i64) -> Self {
+        Self {
+            solution: self.solution.posted_ago(Duration::days(days_ago)),
+            ..self
+        }
+    }
+
+    fn posted_by(self, member: &'a LoggedIn) -> Self {
         Self {
             posted_by: Some(member),
             ..self
         }
     }
 
-    /// Stores it, numbered after those stored before it, each in a **Repository** of its own.
+    /// Stores it, numbered after those stored before it, each in a **Repository** of its own and
+    /// addressing no Problem.
     async fn store(self, pool: &PgPool) {
-        sqlx::query(
-            "INSERT INTO solutions (host, host_repository_id, path, name, description,
-                                    where_to_use, posted_by, created_at, updated_at)
-             VALUES ('github.com', (SELECT count(*) + 1 FROM solutions), $1, $2, $3, $4, $5,
-                     now() - $6 * interval '1 day', now() - $6 * interval '1 day')",
-        )
-        .bind(self.path)
-        .bind(self.name)
-        .bind(self.description)
-        .bind(self.where_to_use)
-        .bind(self.posted_by)
-        .bind(self.days_ago)
-        .execute(pool)
-        .await
-        .unwrap();
+        match self.posted_by {
+            Some(poster) => with_solution_addressing_no_problem(pool, poster, self.solution).await,
+            None => with_solution_by_nobody(pool, self.solution).await,
+        };
     }
 }
 
@@ -211,17 +202,11 @@ async fn where_to_use_it_the_posters_username_and_a_problems_title_find_nothing(
     let ana = logged_in_member(&pool, "Anastasia").await;
     Stored::named("Fila virtual")
         .used_at("https://turnos.example.org/quito")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     with_problem_by_nobody(&pool, NewProblem::titled("Madrugar por un cupo")).await;
-    sqlx::query(
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-         SELECT solutions.id, problems.id, now() FROM solutions, problems",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    said(&pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
 
     for words in ["turnos", "quito", "anastasia", "madrugar", "cupo"] {
         assert_eq!(search(&pool, words).await.body, nothing_found(words));
@@ -377,7 +362,7 @@ async fn a_hidden_solution_is_found_by_nobody_its_poster_included_and_found_agai
     let ana = logged_in_member(&pool, "Ana").await;
     let jose = logged_in_member(&pool, "José").await;
     Stored::named("Mapa de la basura")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
     Stored::named("Mapa de los buses").store(&pool).await;
@@ -405,7 +390,7 @@ async fn a_hidden_solution_is_found_by_nobody_its_poster_included_and_found_agai
 async fn a_removed_solution_is_found_by_nobody(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     Stored::named("Mapa de la basura")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
 
@@ -431,7 +416,7 @@ async fn each_item_is_the_card_a_public_page_shows(pool: PgPool) {
         .at("minka-ec/mapa-basura")
         .described("Muestra\nel camino.")
         .used_at("https://basura.example.org")
-        .posted_by(ana.member.id().as_uuid())
+        .posted_by(&ana)
         .store(&pool)
         .await;
 

@@ -14,12 +14,13 @@ mod common;
 use axum::body::Body;
 use axum::http::{Method, StatusCode, header};
 use sqlx::PgPool;
+use time::Duration;
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, leave_the_site_as, log_in,
+    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, leave_the_site_as, log_in,
     logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, send,
-    with_problem, with_vote,
+    with_checks, with_logged_statements, with_problem, with_solution, with_vote,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -858,33 +859,13 @@ async fn reapplying_a_leave_to_a_restored_backup_deletes_the_members_votes_again
     assert_eq!(votes(&pool).await, beas_votes(&bea, problems));
 }
 
-/// A **Solution** posted by the **Member** `member`, who said that it addresses `problem`, beside
+/// A **Solution** posted by the **Member** `member` for the **Problem** numbered `problem`, beside
 /// a check of a **Repository** and a row of the log of statements, both theirs.
-async fn a_solution_posted_by(pool: &PgPool, member: &LoggedIn, problem: Uuid) {
-    let id = member.member.id().as_uuid();
-    sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                    created_at, updated_at)
-             SELECT 'github.com', count(*) + 1, 'otra/mapa', 'Mapa', 'Muestra.', $1, now(), now()
-             FROM solutions
-             RETURNING id
-         )
-         INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
-         SELECT id, $2, $1, now() FROM solution",
-    )
-    .bind(id)
-    .bind(problem)
-    .execute(pool)
-    .await
-    .unwrap();
-    for insert in [
-        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-         VALUES ($1, now(), 'github.com', 'otra/mapa')",
-        "INSERT INTO address_statements (member_id, said_at) VALUES ($1, now())",
-    ] {
-        sqlx::query(insert).bind(id).execute(pool).await.unwrap();
-    }
+async fn a_solution_posted_by(pool: &PgPool, member: &LoggedIn, problem: i64) {
+    let solution = NewSolution::named("Mapa").described("Muestra.");
+    with_solution(pool, member, solution, problem).await;
+    with_checks(pool, member, 1, Duration::ZERO).await;
+    with_logged_statements(pool, member, 1, Duration::ZERO).await;
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -893,7 +874,7 @@ async fn reapplying_a_leave_to_a_restored_backup_clears_the_member_from_solution
 ) {
     let jose = logged_in_member(&pool, "José").await;
     let bea = logged_in_member(&pool, "bea").await;
-    let problem = a_problem_posted_by(&pool, &bea).await;
+    let (_, problem) = a_problem_titled(&pool, &bea, "Sin agua").await;
     a_solution_posted_by(&pool, &jose, problem).await;
     a_solution_posted_by(&pool, &bea, problem).await;
     let backup = back_up(&pool).await;

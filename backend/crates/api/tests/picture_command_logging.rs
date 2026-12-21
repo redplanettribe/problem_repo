@@ -16,7 +16,7 @@ use api::{
 };
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problem};
+use common::{Buffer, NewProblem, NewSolution, logged_in_member, with_problem, with_solution};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const DESCRIPTION: &str = "Desde marzo no hay luz.";
@@ -47,20 +47,13 @@ async fn each_command_logs_what_it_erased_and_nothing_the_picture_shows_nor_the_
     .execute(&pool)
     .await
     .unwrap();
+    let solution = NewSolution::named(NAME).described("Así.").at_path(PATH);
+    with_solution(&pool, &ana, solution, 1).await;
     sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                    created_at, updated_at)
-             VALUES ('github.com', 1, $2, $3, 'Así.', $4, now(), now())
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, solution_id, description, width, height, added_at)
-         SELECT $1, id, $5, 1600, 1200, now() FROM solution",
+        "INSERT INTO problem_images (key, solution_id, description, width, height, added_at)
+         SELECT $1, id, $2, 1600, 1200, now() FROM solutions",
     )
     .bind(SOLUTION_IMAGE_KEY)
-    .bind(PATH)
-    .bind(NAME)
-    .bind(ana.member.id().as_uuid())
     .bind(IMAGE_DESCRIPTION)
     .execute(&pool)
     .await

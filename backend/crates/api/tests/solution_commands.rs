@@ -27,9 +27,9 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, date_solutions, logged_in_member, press, read,
-    record_removed_at, remove_solution_as, said, until_a_statement_waits, with_problem,
-    with_problem_by_nobody,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, date_solutions, logged_in_member, press,
+    read, record_removed_at, remove_solution_as, said, until_a_statement_waits, with_problem,
+    with_problem_by_nobody, with_solution,
 };
 
 /// The day a list is asked from in the tests that apply it again: before any removal.
@@ -50,27 +50,19 @@ async fn three_of_each(pool: &PgPool) -> People {
         with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
     for _ in 1..=3 {
-        let number = next_solution(pool, &jose).await;
-        said(pool, &jose, number, 1, OffsetDateTime::now_utc()).await;
+        next_solution(pool, &jose).await;
     }
     said(pool, &ana, 1, 2, OffsetDateTime::now_utc()).await;
     People { ana, jose }
 }
 
-/// Stores the next **Solution**, posted by `poster`, and answers its number.
+/// Stores the next **Solution**, posted by `poster` for the first **Problem**, and answers its
+/// number.
 async fn next_solution(pool: &PgPool, poster: &LoggedIn) -> i64 {
-    sqlx::query_scalar(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', coalesce(max(host_repository_id), 0) + 1, 'minka-ec/mapa', 'Mapa',
-                'Muestra.', $1, now(), now()
-         FROM solutions
-         RETURNING number",
-    )
-    .bind(poster.member.id().as_uuid())
-    .fetch_one(pool)
-    .await
-    .unwrap()
+    let solution = NewSolution::named("Mapa")
+        .described("Muestra.")
+        .at_path("minka-ec/mapa");
+    with_solution(pool, poster, solution, 1).await
 }
 
 async fn run(pool: &PgPool, statement: &'static str) {

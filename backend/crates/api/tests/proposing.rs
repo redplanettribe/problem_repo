@@ -20,7 +20,7 @@ use time::Duration;
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, empty_store,
     hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press, read,
-    reassign_problem_to, send, with_problem,
+    reassign_problem_to, send, with_checks, with_problem,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -71,21 +71,6 @@ async fn checks_kept(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
-}
-
-/// Keeps `count` checks by `member` that found nothing, asked for `ago` (Postgres syntax).
-async fn with_checks(pool: &PgPool, member: &LoggedIn, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-         SELECT $1, now() - $3::interval, 'github.com', 'minka-ec/no-existe'
-         FROM generate_series(1, $2)",
-    )
-    .bind(member.member.id().as_uuid())
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 /// What `backend problem unhide --number 1` runs.
@@ -180,7 +165,7 @@ async fn a_form_with_no_address_is_text_that_is_no_address(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_first_check_that_fails_answers(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    with_checks(&pool, &jose, 20, "1 hour").await;
+    with_checks(&pool, &jose, 20, Duration::HOUR).await;
     sqlx::query("UPDATE members SET consent_version = consent_version - 1 WHERE id = $1")
         .bind(jose.member.id().as_uuid())
         .execute(&pool)
@@ -259,9 +244,9 @@ async fn a_problem_nobody_can_see_is_not_found_and_no_host_is_asked(pool: PgPool
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_20th_check_of_a_day_is_allowed_and_the_21st_is_refused_with_its_wait(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    with_checks(&pool, &jose, 5, "25 hours").await;
-    with_checks(&pool, &jose, 1, "23 hours 30 minutes").await;
-    with_checks(&pool, &jose, 17, "2 hours").await;
+    with_checks(&pool, &jose, 5, Duration::hours(25)).await;
+    with_checks(&pool, &jose, 1, Duration::DAY - Duration::minutes(30)).await;
+    with_checks(&pool, &jose, 17, Duration::hours(2)).await;
 
     let nineteenth = check(&pool, &jose, MISSING).await;
     let twentieth = check(&pool, &jose, PUBLIC).await;
@@ -276,7 +261,7 @@ async fn the_20th_check_of_a_day_is_allowed_and_the_21st_is_refused_with_its_wai
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_check_whose_host_was_not_asked_spends_none_of_the_20(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    with_checks(&pool, &jose, 19, "1 hour").await;
+    with_checks(&pool, &jose, 19, Duration::HOUR).await;
 
     for _ in 0..2 {
         let not_asked = check(&pool, &jose, NOT_ASKED).await;
@@ -293,7 +278,7 @@ async fn a_check_whose_host_was_not_asked_spends_none_of_the_20(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_checks_at_once_do_not_both_take_the_last_place(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    with_checks(&pool, &jose, 19, "2 hours").await;
+    with_checks(&pool, &jose, 19, Duration::hours(2)).await;
 
     let (one, other) = tokio::join!(check(&pool, &jose, PUBLIC), check(&pool, &jose, PUBLIC));
 
@@ -415,8 +400,8 @@ async fn step_two_needs_a_member_and_a_problem_anyone_can_see(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_hourly_cleanup_deletes_the_checks_older_than_a_day_and_keeps_newer_ones(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    with_checks(&pool, &jose, 3, "24 hours 1 minute").await;
-    with_checks(&pool, &jose, 2, "23 hours 59 minutes").await;
+    with_checks(&pool, &jose, 3, Duration::DAY + Duration::MINUTE).await;
+    with_checks(&pool, &jose, 2, Duration::DAY - Duration::MINUTE).await;
     check(&pool, &jose, PUBLIC).await;
 
     api::clean_up(&pool, &empty_store(), &common::block_list_key())

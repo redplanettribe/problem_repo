@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, hide_the_first, logged_in_member, read_as, send, with_problem,
-    with_problems,
+    LoggedIn, NewProblem, NewSolution, hide_the_first, logged_in_member, read_as, send,
+    with_problem, with_problems, with_solution_addressing_no_problem,
 };
 
 /// The **Problem** each poster posts, long ago.
@@ -33,19 +33,11 @@ async fn posts_a_problem(pool: &PgPool, poster: &LoggedIn) {
     with_problem(pool, poster, sin_luz()).await;
 }
 
-/// `poster` posts the next **Solution**, named `name`, with no licence.
+/// `poster` posts the next **Solution**, named `name`, with no licence, which addresses no
+/// **Problem** a test would count.
 async fn posts(pool: &PgPool, poster: &LoggedIn, name: &str) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', n, 'otra/' || n, $1, 'Así.', $2, now(), now()
-         FROM (SELECT count(*) + 1 AS n FROM solutions)",
-    )
-    .bind(name)
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let solution = NewSolution::named(name).described("Así.");
+    with_solution_addressing_no_problem(pool, poster, solution).await;
 }
 
 /// What `backend solution hide --number <number> --reason spam` runs.
@@ -95,11 +87,11 @@ async fn a_members_solutions_come_newest_first_with_what_a_card_shows(pool: PgPo
     let jose = logged_in_member(&pool, "José").await;
     posts(&pool, &ana, "Mapa de la basura").await;
     posts(&pool, &jose, "Cortes de agua").await;
-    posts(&pool, &ana, "Buses").await;
-    sqlx::query("UPDATE solutions SET licence = 'MIT' WHERE number = 3")
-        .execute(&pool)
-        .await
-        .unwrap();
+    let buses = NewSolution::named("Buses")
+        .described("Así.")
+        .at_path("otra/3")
+        .licensed("MIT");
+    with_solution_addressing_no_problem(&pool, &ana, buses).await;
 
     let page = page_at(&pool, "ana/solutions", None).await;
 

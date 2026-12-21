@@ -20,9 +20,9 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, date_record_of,
-    hide_the_first, let_solutions_age, logged_in_member, percent_encoded, post_solution_as, press,
-    press_from_another_site, read_as, remove_problem_as, remove_solution_as, say_addresses_as,
-    until_a_statement_waits, with_problem,
+    delete_solution_row, hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age,
+    logged_in_member, percent_encoded, post_solution_as, press, press_from_another_site, read_as,
+    remove_problem_as, remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -290,7 +290,7 @@ async fn one_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool
     let people = joses_solution_of_anas_problem(&pool).await;
     // The Problem with the same number does not stand in for a Solution.
     let none = remove_solution_as(&pool, &people.ana, 2).await;
-    run(&pool, "UPDATE solutions SET posted_by = NULL").await;
+    leave_solutions_posted_by_nobody(&pool).await;
 
     let nobodys = remove_solution_as(&pool, &people.jose, 1).await;
 
@@ -353,10 +353,7 @@ async fn of_two_presses_at_once_one_removes_it_and_both_are_told_so(pool: PgPool
 async fn one_removed_while_a_member_says_what_it_addresses_is_not_available(pool: PgPool) {
     let people = joses_solution_of_anas_problem(&pool).await;
     let mut removal = pool.begin().await.unwrap();
-    sqlx::query("DELETE FROM solutions")
-        .execute(&mut *removal)
-        .await
-        .unwrap();
+    delete_solution_row(&mut *removal, 1).await;
 
     let (said, ()) = tokio::join!(say_addresses_as(&pool, &people.ana, 2, 1), async {
         until_a_statement_waits(&pool).await;

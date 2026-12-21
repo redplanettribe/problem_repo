@@ -220,10 +220,11 @@ pub async fn with_problems(
     numbers
 }
 
-/// The caps on posting a **Problem** at `now` with every limit at its most, so they refuse
-/// nothing: what posting through the adapter takes, built from the per-**Member** numbers, and
-/// none across the site.
-fn caps_refusing_nothing(now: OffsetDateTime) -> CapsInForce {
+/// The caps in force at `now` with every limit at its most, so they refuse nothing: what posting a
+/// **Problem** or a **Solution**, a statement that one addresses the other and a check of a
+/// **Repository** take through their adapters, built from the per-**Member** numbers, and none
+/// across the site.
+pub(super) fn caps_refusing_nothing(now: OffsetDateTime) -> CapsInForce {
     PostingCaps::per_member(u32::MAX, u32::MAX, u32::MAX).in_force(now, now)
 }
 

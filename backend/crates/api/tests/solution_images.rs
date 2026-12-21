@@ -25,8 +25,9 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, Site, TestResponse, add_image_as, assert_sent_to, check_repository_as,
-    image_form, let_solutions_age, logged_in_member, percent_encoded, picture, post_solution_as,
-    read, send, stored_keys, upload, with_problem,
+    image_form, leave_solutions_never_edited, leave_solutions_posted_by_nobody, let_solutions_age,
+    logged_in_member, percent_encoded, picture, post_solution_as, read, send, stored_keys, upload,
+    with_problem,
 };
 
 /// The page of the **Solution** each test adds to, numbered 1 and named "Mapa de la basura".
@@ -579,10 +580,7 @@ async fn a_maintainer_erases_an_image_and_it_is_gone_from_the_read_its_address_a
     let site = Site::new(&pool);
     images_on_both(&site, &jose).await;
     let held = keys(&pool, &jose).await;
-    sqlx::query("UPDATE solutions SET edited_at = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    leave_solutions_never_edited(&pool).await;
 
     let removed = maintainer_removes(&site, &held[0]).await;
 
@@ -611,10 +609,7 @@ async fn a_maintainer_erases_the_images_of_a_hidden_solution_posted_by_nobody(po
     let held = keys(&pool, &jose).await;
     hide_the_solution(&pool).await;
     // What leaving the site does to the Solutions a Member posted.
-    sqlx::query("UPDATE solutions SET posted_by = NULL")
-        .execute(&pool)
-        .await
-        .unwrap();
+    leave_solutions_posted_by_nobody(&pool).await;
 
     for key in &held {
         let removed = maintainer_removes(&site, key).await;

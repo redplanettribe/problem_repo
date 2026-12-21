@@ -14,12 +14,17 @@ use api::{
     unhide_solution_by_number,
 };
 use axum::http::StatusCode;
+use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime};
+use uuid::uuid;
 
 use common::{
-    NewProblem, TestResponse, empty_store, logged_in_member, read, reassign_problem_to,
-    with_problem_by_nobody, with_problem_under_no_category,
+    NewProblem, NewSolution, SolutionRow, TestResponse, empty_store, insert_solution_row,
+    logged_in_member, read, reassign_problem_to, reassign_solution_to, said_by_nobody,
+    with_problem_by_nobody, with_problem_under_no_category, with_solution_by_nobody,
 };
 
 /// Stores a Problem titled `title`, posted by nobody and filed under `categories`, or under
@@ -37,31 +42,12 @@ async fn store_problem(pool: &PgPool, title: &str, categories: &[&str]) {
 /// Stores a Solution named `name`, posted `day` days into 2026 by nobody, in a **Repository** of
 /// its own, that addresses the Problems numbered `problems`. Solutions are numbered in the order
 /// stored, from 1.
-async fn store_solution(pool: &PgPool, name: &str, day: i32, problems: &[i64]) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, created_at,
-                                updated_at)
-         VALUES ('github.com', (SELECT count(*) + 1 FROM solutions),
-                 'minka-ec/r' || (SELECT count(*) + 1 FROM solutions), $1, 'Así.',
-                 timestamptz '2026-01-01 00:00:00Z' + $2 * interval '1 day',
-                 timestamptz '2026-01-01 00:00:00Z' + $2 * interval '1 day')",
-    )
-    .bind(name)
-    .bind(day)
-    .execute(pool)
-    .await
-    .unwrap();
-    for problem in problems {
-        sqlx::query(
-            "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-             SELECT solutions.id, problems.id, now()
-             FROM solutions, problems WHERE solutions.name = $1 AND problems.number = $2",
-        )
-        .bind(name)
-        .bind(problem)
-        .execute(pool)
-        .await
-        .unwrap();
+async fn store_solution(pool: &PgPool, name: &str, day: i64, problems: &[i64]) {
+    let solution =
+        NewSolution::named(name).posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(day));
+    let number = with_solution_by_nobody(pool, solution).await;
+    for &problem in problems {
+        said_by_nobody(pool, number, problem, OffsetDateTime::now_utc()).await;
     }
 }
 
@@ -156,17 +142,18 @@ async fn each_solution_listed_is_the_card_of_a_public_page_without_whether_it_is
     pool: PgPool,
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, licence, name, description,
-                                where_to_use, posted_by, created_at, updated_at)
-         VALUES ('gitlab.com', 7, 'minka-ec/buses', 'AGPL-3.0-only', 'Buses en vivo',
-                 E'Dónde viene\nel bus.', 'https://buses.example', $1,
-                 '2026-12-02 08:30:00-05', '2026-12-03 09:00:00-05')",
-    )
-    .bind(ana.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let buses = NewSolution::named("Buses en vivo")
+        .described("Dónde viene\nel bus.")
+        .in_repository(RepositoryHost::GitLab, 7, "minka-ec/buses")
+        .licensed("AGPL-3.0-only")
+        .used_at("https://buses.example")
+        .posted_at(datetime!(2026-12-02 08:30 -5));
+    let row = SolutionRow {
+        posted_by: Some(&ana),
+        updated_at: Some(datetime!(2026-12-03 09:00 -5)),
+        ..SolutionRow::of(buses)
+    };
+    insert_solution_row(&pool, &row).await;
 
     let response = list(&pool, "").await;
 
@@ -219,22 +206,14 @@ async fn the_list_is_paged_as_the_list_of_problems_is(pool: PgPool) {
 async fn two_solutions_posted_at_the_same_instant_are_ordered_by_id_on_every_page(pool: PgPool) {
     // The one stored first has the lesser id, so the order of storing cannot pass for the
     // order by id, greatest first.
-    for (id, name, repository) in [
-        ("00000000-0000-7000-8000-000000000001", "Otra", 1_i64),
-        ("ffffffff-ffff-7fff-bfff-ffffffffffff", "Una", 2),
+    for (id, name) in [
+        (uuid!("00000000-0000-7000-8000-000000000001"), "Otra"),
+        (uuid!("ffffffff-ffff-7fff-bfff-ffffffffffff"), "Una"),
     ] {
-        sqlx::query(
-            "INSERT INTO solutions (id, host, host_repository_id, path, name, description,
-                                    created_at, updated_at)
-             VALUES ($1::uuid, 'github.com', $3, 'minka-ec/r' || $3, $2, 'Así.',
-                     '2026-01-02Z', '2026-01-02Z')",
-        )
-        .bind(id)
-        .bind(name)
-        .bind(repository)
-        .execute(&pool)
-        .await
-        .unwrap();
+        let solution = NewSolution::named(name)
+            .with_id(id)
+            .posted_at(datetime!(2026-01-02 00:00 UTC));
+        with_solution_by_nobody(&pool, solution).await;
     }
 
     let whole = list(&pool, "").await;
@@ -360,11 +339,7 @@ async fn a_hidden_solution_is_in_no_list_for_its_poster_either_until_it_is_shown
 ) {
     let ana = logged_in_member(&pool, "Ana").await;
     store_a_catalogue(&pool).await;
-    sqlx::query("UPDATE solutions SET posted_by = $1 WHERE number = 3")
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_solution_to(&pool, 3, &ana).await;
 
     hide_solution(&pool, "3").await;
 
@@ -415,11 +390,7 @@ async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_li
     // Ana posted both the Problem and its Solution: she sees her Hidden Problem elsewhere, and
     // the list is narrowed for her as for anyone.
     reassign_problem_to(&pool, 1, &ana).await;
-    sqlx::query("UPDATE solutions SET posted_by = $1 WHERE number = 1")
-        .bind(ana.member.id().as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
+    reassign_solution_to(&pool, 1, &ana).await;
 
     hide_problem(&pool, "1").await;
 

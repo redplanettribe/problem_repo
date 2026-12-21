@@ -12,11 +12,13 @@ use api::{MemberToBlock, block_by_username};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, check_repository_as, edit_solution_as, logged_in_member,
-    post_solution_as, press, press_from_another_site, read, until_a_statement_waits,
-    with_problem_by_nobody,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, edit_solution_as,
+    leave_solutions_posted_by_nobody, logged_in_member, post_solution_as, press,
+    press_from_another_site, read, until_a_statement_waits, with_problem_by_nobody,
+    with_solution_addressing_no_problem, write_solution_edit,
 };
 
 /// The page of the **Solution** each test edits, numbered 1, and its edit page.
@@ -30,20 +32,17 @@ const REWRITTEN: &str = "name=++Plano+de%09la+basura+&description=Uno.%0D%0A%0D%
 const AS_STORED: &str =
     "name=+Mapa++de+la+basura&description=As%C3%AD.%0D%0A&where_to_use=mapa.example.org";
 
-/// José, logged in, and the **Solution** numbered 1, posted by him an hour ago.
+/// José, logged in, and the **Solution** numbered 1, posted by him an hour ago and
+/// addressing no **Problem**.
 async fn jose_and_his_solution(pool: &PgPool) -> LoggedIn {
     let jose = logged_in_member(pool, "José").await;
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, licence, name, description,
-                                where_to_use, posted_by, created_at, updated_at)
-         VALUES ('github.com', 42, 'minka-ec/mapa-basura', 'MIT', 'Mapa de la basura', 'Así.',
-                 'https://mapa.example.org', $1, now() - interval '1 hour',
-                 now() - interval '1 hour')",
-    )
-    .bind(jose.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    let mapa = NewSolution::named("Mapa de la basura")
+        .described("Así.")
+        .at_path("minka-ec/mapa-basura")
+        .licensed("MIT")
+        .used_at("https://mapa.example.org")
+        .posted_ago(Duration::HOUR);
+    with_solution_addressing_no_problem(pool, &jose, mapa).await;
     jose
 }
 
@@ -293,7 +292,7 @@ async fn another_member_is_sent_to_the_bare_address_and_nothing_changes(pool: Pg
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_solution_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
-    run(&pool, "UPDATE solutions SET posted_by = NULL").await;
+    leave_solutions_posted_by_nobody(&pool).await;
     let before = stored(&pool).await;
 
     for number in ["1", "2"] {
@@ -342,10 +341,7 @@ async fn a_solution_hidden_while_it_is_edited_stays_as_it_was(pool: PgPool) {
 async fn of_two_edits_at_once_the_last_one_wins_whole(pool: PgPool) {
     let jose = jose_and_his_solution(&pool).await;
     let mut first = pool.begin().await.unwrap();
-    sqlx::query("UPDATE solutions SET name = 'Otro', where_to_use = NULL, edited_at = now()")
-        .execute(&mut *first)
-        .await
-        .unwrap();
+    write_solution_edit(&mut *first, 1, "Otro", None).await;
 
     // As it was before the first one: judged against what that one leaves, it is a change.
     let (response, ()) = tokio::join!(edit_solution_as(&pool, &jose, 1, AS_STORED), async {

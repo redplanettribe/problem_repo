@@ -16,7 +16,10 @@ use serde_json::Value;
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, NewProblem, let_sessions_age, logged_in_member, read, with_problem};
+use common::{
+    LoggedIn, NewProblem, NewSolution, let_sessions_age, logged_in_member, read, with_problem,
+    with_solution_addressing_no_problem,
+};
 
 /// The key of the **Image** a row points at.
 const IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -127,20 +130,13 @@ async fn the_objects_of_a_solutions_image_are_kept_at_any_age(pool: PgPool) {
     // The cleanup reads every key of the one table and asks nothing of the post, so the release
     // that knows no Image of a Solution spares them too after a rollback (ADR 0024).
     let ana = logged_in_member(&pool, "Ana").await;
+    let solution = NewSolution::named("Mapa de la basura").described("Dice cuándo pasa el camión");
+    with_solution_addressing_no_problem(&pool, &ana, solution).await;
     sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions
-                 (host, host_repository_id, path, name, description, posted_by, created_at,
-                  updated_at)
-             VALUES ('github.com', 1, 'ana/mapa-basura', 'Mapa de la basura',
-                     'Dice cuándo pasa el camión', $2, now(), now())
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT $1, id, 1600, 1200, now() FROM solution",
+        "INSERT INTO problem_images (key, solution_id, width, height, added_at)
+         SELECT $1, id, 1600, 1200, now() FROM solutions",
     )
     .bind(IMAGE)
-    .bind(ana.member.id().as_uuid())
     .execute(&pool)
     .await
     .unwrap();

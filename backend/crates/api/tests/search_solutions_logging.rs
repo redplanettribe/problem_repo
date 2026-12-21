@@ -19,7 +19,9 @@ use axum::http::{Method, StatusCode};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use common::{Buffer, NODE_PEER, Site, TestResponse, from_the_site};
+use common::{
+    Buffer, NODE_PEER, NewSolution, Site, TestResponse, from_the_site, with_solution_by_nobody,
+};
 
 /// Searches `query`, a query string, on the site whose database is `pool`.
 async fn search(pool: &PgPool, query: &str) -> TestResponse {
@@ -34,15 +36,10 @@ async fn search(pool: &PgPool, query: &str) -> TestResponse {
 async fn a_search_logs_how_many_it_matched_and_whether_it_fell_back_and_never_its_words(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, created_at,
-                                updated_at)
-         VALUES ('github.com', 1, 'vecindario/vidrio-plaza', 'Vidrio de la plaza', 'Recicla.',
-                 now(), now())",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let vidrio = NewSolution::named("Vidrio de la plaza")
+        .described("Recicla.")
+        .at_path("vecindario/vidrio-plaza");
+    with_solution_by_nobody(&pool, vidrio).await;
     // A closed port: a search on it fails in the database.
     let unreachable = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(500))

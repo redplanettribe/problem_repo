@@ -8,7 +8,6 @@ avatar.rs
 become_member.rs
 block_list.rs
 blocking.rs
-blocking_logging.rs
 blocking_solutions.rs
 consent.rs
 editing.rs
@@ -23,7 +22,6 @@ image_serving_logging.rs
 images.rs
 leave.rs
 leaving_solutions.rs
-listing_solutions.rs
 login.rs
 login_destination.rs
 members.rs
@@ -32,9 +30,7 @@ posted_by.rs
 posting.rs
 posting_solutions.rs
 proposing.rs
-proposing_logging.rs
 public_page.rs
-public_page_solutions.rs
 reconcile_command_logging.rs
 removals_after_a_restore.rs
 remove_command_logging.rs
@@ -44,12 +40,7 @@ removing_solutions.rs
 reporting_solutions.rs
 reports.rs
 schema.rs
-search_solutions.rs
-search_solutions_logging.rs
 seed_pictures.rs
-seed_solutions.rs
-solution_command_logging.rs
 solution_commands.rs
 solution_images.rs
-solutions_sitemap.rs
 votes.rs

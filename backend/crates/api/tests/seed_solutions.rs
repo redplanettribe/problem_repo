@@ -11,12 +11,13 @@ mod common;
 use api::HostsAdapter;
 use axum::http::{Method, StatusCode, header};
 use domain::solutions::application::{HostAnswer, PublicRepository, RepositoryHosts};
-use domain::solutions::{RepositoryAddress, SolutionText};
+use domain::solutions::{RepositoryAddress, RepositoryHost, SolutionText};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use common::{
-    LoggedIn, check_repository_as, percent_encoded, read, seeded_member, seeded_vecina, send,
+    LoggedIn, NewSolution, SolutionRow, check_repository_as, insert_solution_row, percent_encoded,
+    read, seeded_member, seeded_vecina, send, without_statement,
 };
 
 /// The dev seed, run again below to show that it is idempotent.
@@ -506,13 +507,8 @@ async fn each_word_the_seed_names_is_held_only_where_its_comment_says(pool: PgPo
 )]
 async fn seeding_again_changes_no_solution_and_brings_back_no_statement(pool: PgPool) {
     // tendera undid hers on 18.
-    sqlx::query(
-        "DELETE FROM solution_addresses_problem
-         USING problems WHERE problems.id = problem_id AND problems.number = 18",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let tendera = seeded_member(&pool, "tendera").await;
+    without_statement(&pool, &tendera, 2, 18).await;
     let rows = solution_rows(&pool).await;
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
@@ -544,15 +540,16 @@ async fn seeding_again_does_not_bring_back_a_removed_solution(pool: PgPool) {
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_dev_seed_loads_onto_a_database_where_solution_2_was_posted_locally(pool: PgPool) {
-    sqlx::query(
-        "INSERT INTO solutions (number, host, host_repository_id, path, name, description,
-                                created_at, updated_at)
-         VALUES (2, 'github.com', 900000001, 'minka-ec/mapa-basura', 'Posted locally', 'Así.',
-                 now(), now())",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let posted = NewSolution::named("Posted locally").in_repository(
+        RepositoryHost::GitHub,
+        900_000_001,
+        "minka-ec/mapa-basura",
+    );
+    let row = SolutionRow {
+        number: Some(2),
+        ..SolutionRow::of(posted)
+    };
+    insert_solution_row(&pool, &row).await;
 
     sqlx::raw_sql(DEV_SEED).execute(&pool).await.unwrap();
 

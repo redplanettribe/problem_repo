@@ -16,7 +16,7 @@ use domain::images::application::{DroppedPictures, ObjectStore};
 use sqlx::PgPool;
 use time::Duration;
 
-use common::{LoggedIn, NewProblem, logged_in_member, with_problem};
+use common::{LoggedIn, NewProblem, NewSolution, logged_in_member, with_problem, with_solution};
 
 /// The **Image** whose objects the store holds.
 const KEPT_IMAGE: &str = "0123456789abcdef0123456789abcdef";
@@ -70,23 +70,20 @@ async fn problem_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
     .unwrap();
 }
 
-/// Stores the **Solution** numbered 1, posted by `poster` an hour ago, holding an **Image**
-/// keyed each of `keys`.
+/// Stores the **Solution** numbered 1, posted by `poster` an hour ago for the **Problem** numbered
+/// 1, holding an **Image** keyed each of `keys`.
 async fn solution_with_images(pool: &PgPool, poster: &LoggedIn, keys: &[&str]) {
+    let solution = NewSolution::named("Mapa de la basura")
+        .described("Así.")
+        .posted_ago(Duration::hours(1));
+    let number = with_solution(pool, poster, solution, 1).await;
     sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions
-                 (host, host_repository_id, path, name, description, posted_by, created_at,
-                  updated_at)
-             VALUES ('github.com', 1, 'minka-ec/mapa-basura', 'Mapa de la basura', 'Así.', $2,
-                     now() - interval '1 hour', now() - interval '1 hour')
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT key, id, 1600, 1200, now() FROM solution, unnest($1::text[]) AS key",
+        "INSERT INTO problem_images (key, solution_id, width, height, added_at)
+         SELECT key, id, 1600, 1200, now() FROM solutions, unnest($1::text[]) AS key
+         WHERE number = $2",
     )
     .bind(keys)
-    .bind(poster.member.id().as_uuid())
+    .bind(number)
     .execute(pool)
     .await
     .unwrap();

@@ -12,17 +12,19 @@ mod common;
 
 use api::{MemberToBlock, block_by_username};
 use axum::http::{StatusCode, header};
+use domain::solutions::RepositoryHost;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, assert_sent_to, check_repository_as,
-    delete_problem_row, end_first_day_of, hide_the_first, leave_the_site_as,
-    let_repository_checks_age, let_solutions_age, let_statements_age,
-    let_statements_of_solution_age, logged_in_member, percent_encoded, post_problem_as,
-    post_solution_as, press, read_as, reassign_problems_to, seeded_member, until_a_statement_waits,
-    with_problem, with_problems, with_vote,
+    LoggedIn, NewProblem, NewSolution, Site, SolutionRow, TestResponse, assert_sent_to,
+    check_repository_as, delete_problem_row, delete_solution_rows, end_first_day_of,
+    hide_the_first, insert_solution_row, leave_the_site_as, let_repository_checks_age,
+    let_solutions_age, let_statements_age, let_statements_of_solution_age, logged_in_member,
+    percent_encoded, post_problem_as, post_solution_as, press, read_as, reassign_problems_to, said,
+    seeded_member, until_a_statement_waits, with_checks, with_problem, with_problems,
+    with_solutions, with_solutions_by_nobody, with_vote,
 };
 
 const POST: &str = "/api/v1/problems/1/solutions";
@@ -355,14 +357,12 @@ async fn a_post_waits_for_another_of_the_same_repository_under_way(pool: PgPool)
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     let mut under_way = pool.begin().await.unwrap();
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, created_at,
-                                updated_at)
-         VALUES ('github.com', 900000001, 'minka-ec/mapa-basura', 'Otra', 'Así.', now(), now())",
-    )
-    .execute(&mut *under_way)
-    .await
-    .unwrap();
+    let otra = NewSolution::named("Otra").in_repository(
+        RepositoryHost::GitHub,
+        900_000_001,
+        "minka-ec/mapa-basura",
+    );
+    insert_solution_row(&mut *under_way, &SolutionRow::of(otra)).await;
 
     let (response, ()) = tokio::join!(post(&pool, &jose, PUBLIC), async {
         until_a_statement_waits(&pool).await;
@@ -512,11 +512,12 @@ async fn a_solution_lists_the_problems_it_addresses_in_the_order_said_with_their
     let jose = jose_and_anas_problems(&pool).await;
     check(&pool, &jose, PUBLIC).await;
     post(&pool, &jose, PUBLIC).await;
-    run(
+    said(
         &pool,
-        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_at)
-         SELECT solutions.id, problems.id, now() - interval '1 day'
-         FROM solutions, problems WHERE problems.number = 2",
+        &jose,
+        1,
+        2,
+        OffsetDateTime::now_utc() - Duration::DAY,
     )
     .await;
     // Every Member votes for the first: Ana and José.
@@ -634,22 +635,9 @@ async fn a_solution_stays_posted_by_nobody_once_its_member_left(pool: PgPool) {
 
 // The posting caps (ADR 0019), which both steps ask.
 
-/// Stores `count` **Solutions** posted `ago` (Postgres syntax) by `member`, or by nobody, as
-/// other Members' posts the site-wide caps count.
-async fn with_solutions(pool: &PgPool, member: Option<&LoggedIn>, count: i32, ago: &str) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', (SELECT count(*) FROM solutions) + n, 'otra/' || n, 'Otra', 'Así.',
-                $1, now() - $3::interval, now() - $3::interval
-         FROM generate_series(1, $2) AS n",
-    )
-    .bind(member.map(|member| member.member.id().as_uuid()))
-    .bind(count)
-    .bind(ago)
-    .execute(pool)
-    .await
-    .unwrap();
+/// A **Solution** posted `ago` before now, as the ones a cap counts.
+fn otra(ago: Duration) -> NewSolution {
+    NewSolution::named("Otra").posted_ago(ago)
 }
 
 /// Makes every **Solution** a record of a **Removed** one, as its removal leaves it.
@@ -660,7 +648,7 @@ async fn remove_every_solution(pool: &PgPool) {
          SELECT 'solution', number, created_at, now(), posted_by FROM solutions",
     )
     .await;
-    run(pool, "DELETE FROM solutions").await;
+    delete_solution_rows(pool).await;
 }
 
 async fn checks_kept(pool: &PgPool) -> i64 {
@@ -694,7 +682,7 @@ async fn assert_both_steps_allow(pool: &PgPool, member: &LoggedIn) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_posts_a_solution_a_minute(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, Some(&jose), 1, "61 seconds").await;
+    with_solutions(&pool, &jose, 1, &otra(Duration::seconds(61)), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
     let_solutions_age(&pool, Duration::seconds(30)).await;
@@ -706,7 +694,7 @@ async fn a_member_posts_a_solution_a_minute(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, Some(&jose), 1, "3 hours 30 minutes").await;
+    with_solutions(&pool, &jose, 1, &otra(Duration::minutes(210)), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
     let_solutions_age(&pool, Duration::minutes(2)).await;
@@ -718,7 +706,7 @@ async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool
 async fn the_fifth_solution_of_a_day_is_posted_and_the_sixth_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     end_first_day_of(&pool, &jose).await;
-    with_solutions(&pool, Some(&jose), 4, "3 hours 30 minutes").await;
+    with_solutions(&pool, &jose, 4, &otra(Duration::minutes(210)), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
     let_solutions_age(&pool, Duration::minutes(2)).await;
@@ -736,19 +724,19 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
     for (count, ago, limit, refusal) in [
         (
             59,
-            "20 minutes 30 seconds",
+            Duration::minutes(20) + Duration::seconds(30),
             "60 soluciones en una hora",
             "limite-sitio&minutos=40",
         ),
         (
             199,
-            "3 hours 30 minutes",
+            Duration::minutes(210),
             "200 soluciones en 24 horas",
             "limite-sitio&horas=21",
         ),
     ] {
-        run(&pool, "DELETE FROM solutions").await;
-        with_solutions(&pool, None, count, ago).await;
+        delete_solution_rows(&pool).await;
+        with_solutions_by_nobody(&pool, count, &otra(ago)).await;
         check(&pool, &jose, PUBLIC).await;
 
         let filling = post_solution_as(&site, &jose, 1, &form(&filled(PUBLIC))).await;
@@ -766,7 +754,7 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_solution_and_the_record_of_a_removed_one_still_count(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, Some(&jose), 2, "3 hours 30 minutes").await;
+    with_solutions(&pool, &jose, 2, &otra(Duration::minutes(210)), 1).await;
 
     run(
         &pool,
@@ -785,9 +773,9 @@ async fn problems_count_toward_no_cap_on_solutions_nor_solutions_toward_one_on_p
 ) {
     let jose = jose_and_anas_problems(&pool).await;
     // As many of each kind as close it, half of them Removed.
-    with_solutions(&pool, Some(&jose), 100, "30 seconds").await;
+    with_solutions(&pool, &jose, 100, &otra(Duration::seconds(30)), 1).await;
     remove_every_solution(&pool).await;
-    with_solutions(&pool, Some(&jose), 100, "30 seconds").await;
+    with_solutions(&pool, &jose, 100, &otra(Duration::seconds(30)), 1).await;
 
     let problem = post_problem_as(
         &pool,
@@ -795,7 +783,7 @@ async fn problems_count_toward_no_cap_on_solutions_nor_solutions_toward_one_on_p
         "title=Sin+agua&description=Desde+ayer.&category=salud",
     )
     .await;
-    run(&pool, "DELETE FROM solutions").await;
+    delete_solution_rows(&pool).await;
     run(&pool, "DELETE FROM removed_posts").await;
     with_problems(
         &pool,
@@ -862,21 +850,12 @@ async fn the_block_is_open_closed_with_the_wait_or_blocked_for_the_member_asking
     assert_eq!(proposing(&pool, Some(&jose)).await, open);
 
     // A posting cap closes nothing: the Repository may be a Solution already.
-    with_solutions(&pool, Some(&jose), 5, "30 seconds").await;
-    let checks = |count: i32| {
-        sqlx::query(
-            "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-             SELECT $1, now() - interval '3 hours 30 minutes', 'github.com', 'minka-ec/no-existe'
-             FROM generate_series(1, $2)",
-        )
-        .bind(jose.member.id().as_uuid())
-        .bind(count)
-        .execute(&pool)
-    };
-    checks(19).await.unwrap();
+    with_solutions(&pool, &jose, 5, &otra(Duration::seconds(30)), 1).await;
+    let ago = Duration::minutes(210);
+    with_checks(&pool, &jose, 19, ago).await;
     assert_eq!(proposing(&pool, Some(&jose)).await, open);
 
-    checks(1).await.unwrap();
+    with_checks(&pool, &jose, 1, ago).await;
     assert_eq!(
         proposing(&pool, Some(&jose)).await,
         json!({ "refusal": "checksUsedUp", "wait": { "hours": 21 } })

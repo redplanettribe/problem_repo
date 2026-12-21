@@ -14,7 +14,7 @@ use api::{LogFormat, MemoryStore, StoreAdapter, reconcile_images, subscriber};
 use domain::images::application::ObjectStore;
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problem};
+use common::{Buffer, NewProblem, NewSolution, logged_in_member, with_problem, with_solution};
 
 const TITLE: &str = "Falta alumbrado en el parque";
 const IMAGE_KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -39,20 +39,13 @@ async fn the_command_logs_how_many_rows_it_dropped_and_nothing_of_whose(pool: Pg
     .execute(&pool)
     .await
     .unwrap();
+    let solution = NewSolution::named(NAME).described("Así.").at_path(PATH);
+    with_solution(&pool, &ana, solution, 1).await;
     sqlx::query(
-        "WITH solution AS (
-             INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                    created_at, updated_at)
-             VALUES ('github.com', 1, $2, $3, 'Así.', $4, now(), now())
-             RETURNING id
-         )
-         INSERT INTO problem_images (key, solution_id, width, height, added_at)
-         SELECT key, id, 1600, 1200, now() FROM solution, unnest($1::text[]) AS key",
+        "INSERT INTO problem_images (key, solution_id, width, height, added_at)
+         SELECT key, id, 1600, 1200, now() FROM solutions, unnest($1::text[]) AS key",
     )
     .bind(SOLUTION_IMAGE_KEYS)
-    .bind(PATH)
-    .bind(NAME)
-    .bind(ana.member.id().as_uuid())
     .execute(&pool)
     .await
     .unwrap();

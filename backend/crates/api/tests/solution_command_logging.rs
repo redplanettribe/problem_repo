@@ -15,21 +15,17 @@ use api::{
 use serde_json::json;
 use sqlx::PgPool;
 
-use common::Buffer;
+use common::{Buffer, NewSolution, with_solution_by_nobody};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hide_and_an_unhide_are_logged_with_the_number_and_the_reason_and_never_what_it_is(
     pool: PgPool,
 ) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, where_to_use,
-                                created_at, updated_at)
-         VALUES ('github.com', 1, 'minka-ec/mapa-basura', 'Mapita', 'Camiones de la zona.',
-                 'https://uso.example.org', now(), now())",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
+    let mapita = NewSolution::named("Mapita")
+        .described("Camiones de la zona.")
+        .at_path("minka-ec/mapa-basura")
+        .used_at("https://uso.example.org");
+    with_solution_by_nobody(&pool, mapita).await;
     let noted = SolutionToHide::read("1", "spam", Some("Mapita vende rifas")).unwrap();
     let plain = SolutionToHide::read("1", "other", Some("  ")).unwrap();
     let buffer = Buffer::default();

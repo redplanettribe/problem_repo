@@ -13,9 +13,10 @@ mod common;
 use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use axum::http::StatusCode;
 use sqlx::PgPool;
+use time::Duration;
 
 use common::{
-    Buffer, LoggedIn, NewProblem, check_repository_as, logged_in_member, read,
+    Buffer, LoggedIn, NewProblem, check_repository_as, logged_in_member, read, with_checks,
     with_problem_by_nobody,
 };
 
@@ -54,14 +55,7 @@ async fn no_line_holds_a_repositorys_path_and_a_cap_or_a_block_that_refuses_name
     ] {
         propose(&pool, &jose, path).await;
     }
-    sqlx::query(
-        "INSERT INTO repository_checks (member_id, checked_at, host, asked_path)
-         SELECT $1, now(), 'github.com', 'a/b' FROM generate_series(1, 17)",
-    )
-    .bind(jose.member.id().as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_checks(&pool, &jose, 17, Duration::ZERO).await;
     propose(&pool, &jose, "minka-ec%2Fmapa-basura").await;
     let block = MemberToBlock::read("jose", "spam", None).unwrap();
     block_by_username(&pool, &common::block_list_key(), &block)

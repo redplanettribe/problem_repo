@@ -18,8 +18,8 @@ use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, check_repository_as, logged_in_member, press, read,
-    remove_solution_as, said, with_problem, withdraw_addresses_as,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, logged_in_member,
+    press, read, remove_solution_as, said, with_problem, with_solution, withdraw_addresses_as,
 };
 
 /// The page of the **Problem** numbered 1.
@@ -56,26 +56,17 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         (2, &jose, "Cortes"),
         (3, &jose, "Rutas"),
     ] {
-        sqlx::query(
-            "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                    created_at, updated_at)
-             VALUES ('github.com', $1, 'otra/' || $2, $2, 'Así.', $3,
-                     now() - interval '9 days', now() - interval '9 days')",
-        )
-        .bind(number)
-        .bind(name)
-        .bind(poster.member.id().as_uuid())
-        .execute(pool)
-        .await
-        .unwrap();
-        said(pool, poster, number, 1, long_ago(number)).await;
+        let solution = NewSolution::named(name)
+            .described("Así.")
+            .posted_at(long_ago(number));
+        with_solution(pool, poster, solution, 1).await;
     }
     said(pool, &jose, 1, 2, long_ago(1)).await;
     People { ana, jose }
 }
 
-/// When the statements about the **Solution** numbered `solution` were said: nine days ago, a
-/// minute later for each number.
+/// When the **Solution** numbered `solution` was posted and the statements about it were said:
+/// nine days ago, a minute later for each number.
 fn long_ago(solution: i64) -> OffsetDateTime {
     OffsetDateTime::now_utc() - Duration::days(9) + Duration::minutes(solution)
 }

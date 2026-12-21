@@ -15,7 +15,8 @@ use serde_json::Value;
 use sqlx::PgPool;
 
 use common::{
-    Site, add_image_as, delete_problem_row, image_form, picture, read, seeded_vecina, stored_keys,
+    Site, add_image_as, delete_problem_row, delete_solution_row, image_form, picture, read,
+    seeded_vecina, stored_keys,
 };
 
 /// Seeds the sample pictures into `site`, as `just seed` does after `dev.sql`.
@@ -316,10 +317,7 @@ async fn a_sample_post_that_is_gone_or_full_and_an_avatar_already_chosen_leave_n
 ) {
     let site = Site::new(&pool);
     delete_problem_row(&pool, 4).await;
-    sqlx::query("DELETE FROM solutions WHERE number = 2")
-        .execute(&pool)
-        .await
-        .unwrap();
+    delete_solution_row(&pool, 2).await;
     for key in ["a".repeat(32), "b".repeat(32), "c".repeat(32)] {
         sqlx::query(
             "INSERT INTO problem_images (key, problem_id, width, height, added_at)

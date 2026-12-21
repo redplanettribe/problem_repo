@@ -12,7 +12,7 @@ mod common;
 use api::{LogFormat, MemberToBlock, block_by_username, subscriber};
 use sqlx::PgPool;
 
-use common::{Buffer, NewProblem, logged_in_member, with_problems};
+use common::{Buffer, NewProblem, NewSolution, logged_in_member, with_problems, with_solutions};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_block_logs_the_members_id_and_how_many_posts_of_each_kind_it_hid_and_never_the_username(
@@ -21,16 +21,7 @@ async fn a_block_logs_the_members_id_and_how_many_posts_of_each_kind_it_hid_and_
     let jose = logged_in_member(&pool, "José").await;
     let jose_id = jose.member.id().as_uuid();
     with_problems(&pool, &jose, 2, &NewProblem::titled("Problema")).await;
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', n, 'otra/' || n, 'Otra', 'Así.', $1, now(), now()
-         FROM generate_series(1, 3) AS n",
-    )
-    .bind(jose_id)
-    .execute(&pool)
-    .await
-    .unwrap();
+    with_solutions(&pool, &jose, 3, &NewSolution::named("Otra"), 1).await;
     let member = MemberToBlock::read("jose", "spam", Some("2030-03-01")).unwrap();
     let key = common::block_list_key();
     let buffer = Buffer::default();

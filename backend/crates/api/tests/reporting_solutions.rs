@@ -17,9 +17,9 @@ use time::Duration;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, from_the_site,
-    let_reports_age, logged_in_member, press_from, press_from_another_site,
-    reports_for_reason_received_at, with_problems,
+    LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, assert_sent_to,
+    from_the_site, let_reports_age, logged_in_member, press_from, press_from_another_site,
+    reports_for_reason_received_at, with_problems, with_solutions,
 };
 
 /// The visitor's address, as Cloudflare names it to Node, and somebody else's.
@@ -43,16 +43,7 @@ async fn joses_posts(pool: &PgPool) -> LoggedIn {
         &NewProblem::titled("Falta alumbrado en el parque"),
     )
     .await;
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', i, 'minka-ec/mapa-' || i, 'Mapa de la basura', '', $1, now(), now()
-         FROM generate_series(1, 3) AS i",
-    )
-    .bind(jose.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
+    with_solutions(pool, &jose, 3, &NewSolution::named("Mapa de la basura"), 1).await;
     jose
 }
 

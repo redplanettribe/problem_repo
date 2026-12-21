@@ -17,9 +17,10 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NewProblem, assert_sent_to, check_repository_as, logged_in_member, pending_login,
-    post_solution_as, press, read, remove_problem_as, remove_solution_as, said, say_addresses_as,
-    session_cookie_from, until_a_statement_waits, with_problem,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, logged_in_member,
+    pending_login, post_solution_as, press, read, remove_problem_as, remove_solution_as,
+    said_unlogged, say_addresses_as, session_cookie_from, until_a_statement_waits, with_problem,
+    with_solution, with_solution_addressing_no_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -44,8 +45,8 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
     for title in ["Falta alumbrado", "Sin agua", "Calle rota"] {
         with_problem(pool, &ana, NewProblem::titled(title).described("Así.")).await;
     }
-    a_solution_by(pool, &ana, "Alertas").await;
-    said(pool, &ana, 1, 1, OffsetDateTime::now_utc()).await;
+    let alertas = NewSolution::named("Alertas").described("Así.");
+    with_solution(pool, &ana, alertas, 1).await;
     check_repository_as(pool, &jose, 1, PROPOSED).await;
     post_solution_as(pool, &jose, 1, PROPOSED).await;
     check_repository_as(pool, &ana, 3, PROPOSED).await;
@@ -55,21 +56,6 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
         assert!(location.ends_with("?aviso=solucion-enlazada"), "{location}");
     }
     People { ana, jose }
-}
-
-/// Stores the next **Solution**, posted by `poster` and said to address nothing yet.
-async fn a_solution_by(pool: &PgPool, poster: &LoggedIn, name: &str) {
-    sqlx::query(
-        "INSERT INTO solutions (host, host_repository_id, path, name, description, posted_by,
-                                created_at, updated_at)
-         SELECT 'github.com', count(*) + 1, 'otra/' || $1, $1, 'Así.', $2, now(), now()
-         FROM solutions",
-    )
-    .bind(name)
-    .bind(poster.member.id().as_uuid())
-    .execute(pool)
-    .await
-    .unwrap();
 }
 
 /// `member` presses "Sí, dejar el sitio".
@@ -226,16 +212,17 @@ async fn assert_takes_statements_in_order(pool: &PgPool, write: impl Future<Outp
 
 /// Ana, who posted three **Problems** and three **Solutions**, and José, who said that the
 /// **Solution** addresses the **Problem** of each of `statements`, by number, stored in that
-/// order.
+/// order: the only statements there are, and none in the log.
 async fn jose_said(pool: &PgPool, statements: [(i64, i64); 3]) -> People {
     let ana = logged_in_member(pool, "Ana").await;
     let jose = logged_in_member(pool, "José").await;
     for name in ["Uno", "Dos", "Tres"] {
         with_problem(pool, &ana, NewProblem::titled(name).described("Así.")).await;
-        a_solution_by(pool, &ana, name).await;
+        let solution = NewSolution::named(name).described("Así.");
+        with_solution_addressing_no_problem(pool, &ana, solution).await;
     }
     for (solution, problem) in statements {
-        said(pool, &jose, solution, problem, OffsetDateTime::now_utc()).await;
+        said_unlogged(pool, &jose, solution, problem, OffsetDateTime::now_utc()).await;
     }
     People { ana, jose }
 }
