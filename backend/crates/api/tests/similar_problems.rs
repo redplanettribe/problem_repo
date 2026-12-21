@@ -153,7 +153,7 @@ const MISSED: [(&str, &str); 12] = [
 
 async fn store_the_titles(pool: &PgPool) {
     for (title, place) in TITLES {
-        with_problem_by_nobody(pool, NewProblem::titled(title).at(place)).await;
+        with_problem_by_nobody(pool, NewProblem::titled(title).at_place(place)).await;
     }
 }
 

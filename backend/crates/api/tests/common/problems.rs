@@ -123,15 +123,9 @@ impl NewProblem {
         self
     }
 
-    /// Occurring at the **Place** `place`.
-    pub fn at_place(mut self, place: &str) -> Self {
-        self.place = Some(place.to_owned());
-        self
-    }
-
-    /// Occurring at the **Place** `place`, or at none.
-    pub fn at(mut self, place: Option<&str>) -> Self {
-        self.place = place.map(str::to_owned);
+    /// Occurring at the **Place** `place`, or at none: a literal or what a test's table holds.
+    pub fn at_place<'p>(mut self, place: impl Into<Option<&'p str>>) -> Self {
+        self.place = place.into().map(str::to_owned);
         self
     }
 
@@ -288,7 +282,7 @@ pub async fn with_problem_under_no_category(
         .execute(&mut *transaction)
         .await
         .unwrap();
-    classify(&mut transaction, id).await;
+    write_searched_words(&mut transaction, id).await;
     transaction.commit().await.unwrap();
     number
 }
@@ -324,14 +318,14 @@ async fn insert_row_by_nobody(pool: &PgPool, problem: &NewProblem) -> i64 {
     .execute(&mut *transaction)
     .await
     .unwrap();
-    classify(&mut transaction, entity.id()).await;
+    write_searched_words(&mut transaction, entity.id()).await;
     transaction.commit().await.unwrap();
     number
 }
 
 /// Writes the searched words of the **Problem** `id` from its **Categories** and **Tags**, as
 /// posting writes them.
-async fn classify(connection: &mut PgConnection, id: Uuid) {
+async fn write_searched_words(connection: &mut PgConnection, id: Uuid) {
     sqlx::query(
         "UPDATE problems
          SET classification = concat_ws(' ',

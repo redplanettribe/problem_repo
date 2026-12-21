@@ -30,7 +30,7 @@ struct Stored<'a> {
     title: &'a str,
     place: Option<&'a str>,
     description: Option<&'a str>,
-    days_ago: i64,
+    days_ago: i32,
     posted_by: Option<&'a LoggedIn>,
 }
 
@@ -59,7 +59,7 @@ impl<'a> Stored<'a> {
         }
     }
 
-    fn posted_days_ago(self, days_ago: i64) -> Self {
+    fn posted_days_ago(self, days_ago: i32) -> Self {
         Self { days_ago, ..self }
     }
 
@@ -73,8 +73,8 @@ impl<'a> Stored<'a> {
     /// Stores it, numbered after those stored before it: posted by its Member, or by nobody.
     async fn store(self, pool: &PgPool) {
         let mut problem = NewProblem::titled(self.title)
-            .at(self.place)
-            .posted_ago(Duration::days(self.days_ago));
+            .at_place(self.place)
+            .posted_ago(Duration::days(i64::from(self.days_ago)));
         if let Some(description) = self.description {
             problem = problem.described(description);
         }
