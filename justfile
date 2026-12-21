@@ -218,8 +218,8 @@ e2e: _env
 # Run every check CI runs
 check: check-backend check-frontend check-workflows check-infra check-docs
 
-# Backend: no api test file writes SQL outside its shared module but those on the shrinking
-# allowlist (spec #387), with shellcheck on that check and its tests against fixtures; the
+# Backend: no api test file writes SQL outside its shared module but the schema tests, on the
+# check's allowlist (spec #387), with shellcheck on that check and its tests against fixtures; the
 # database server has production's locale (ADR 0023), formatting, clippy with the workspace
 # lints, tests, fresh `.sqlx/` offline data, dependency licenses, bans and sources (`deny.toml`),
 # squawk on the migrations the branch adds.

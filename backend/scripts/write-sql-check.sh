@@ -2,9 +2,8 @@
 # The check on write SQL in the api crate's tests (spec #387): SQL that writes a table lives in
 # the shared test module, tests/common/, so a schema change lands there once. It fails on
 # `INSERT INTO`, `UPDATE ` or `DELETE FROM` anywhere in a line of a test file outside
-# tests/common/, unless the allowlist names the file.
-# The allowlist only shrinks: it fails too on an entry whose file is gone or holds no write SQL,
-# so an entry is removed in the change that moves the file's last statement.
+# tests/common/, unless the allowlist names the file, as it names the schema tests alone.
+# It fails too on an entry whose file is gone or holds no write SQL, so none outlives its reason.
 # `just check-backend` runs it; its tests are tests/run.sh, against fixtures/.
 #
 # usage: write-sql-check.sh [tests] [allowlist]
@@ -73,7 +72,7 @@ done <<<"${allowed}"
 if ((failures > 0)); then
     echo "write-sql-check: move each statement into a helper of the shared test module," \
         "tests/common/, and call it from the test; never add a file to ${shown}," \
-        "which only shrinks" >&2
+        "which exempts only the schema tests" >&2
     exit 1
 fi
 echo "write-sql-check: no test file outside tests/common/ writes SQL but the ${entries} on ${shown}"
