@@ -92,8 +92,8 @@ pub fn not_posted(refusal: &SolutionRefusal) -> Response {
         SolutionRefusal::Text { repository, error } => {
             back_to_the_form(repository, text_refusal_code(*error))
         }
-        SolutionRefusal::AlreadyAddresses(solution)
-        | SolutionRefusal::AlreadyASolution { solution, .. } => already_a_solution(solution),
+        SolutionRefusal::AlreadyAddresses(solution) => already_a_solution(solution),
+        SolutionRefusal::AlreadyASolution { solution, .. } => already_a_solution(solution),
     }
 }
 

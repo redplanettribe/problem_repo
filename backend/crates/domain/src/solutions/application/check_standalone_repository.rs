@@ -13,7 +13,7 @@ use crate::members::application::{MemberRepository, RepositoryError, may_write};
 /// A **Member** giving the address of a **Repository** on no **Problem's** page, the first step of
 /// posting a **Solution** that starts from the **Repository**.
 #[derive(Debug, Clone, Copy)]
-pub struct LoneCheckRequest<'a> {
+pub struct StandaloneCheckRequest<'a> {
     /// The **Member** who would post it, logged in.
     pub member: &'a Member,
     /// The version of the **Privacy notice** in force.
@@ -26,7 +26,7 @@ pub struct LoneCheckRequest<'a> {
 
 /// What a check that was not refused found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LoneCheck {
+pub enum StandaloneCheck {
     /// The **Repository** is public and no **Solution** yet, so the **Member** may go on to post
     /// it. What its host answered is stored for the second step.
     New(PublicRepository),
@@ -37,7 +37,7 @@ pub enum LoneCheck {
 
 /// Why a check ended with nowhere to go on to.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum LoneCheckError {
+pub enum StandaloneCheckError {
     /// The **Member's** consent is to an older **Privacy notice**, which they must accept
     /// again first (ADR 0014).
     #[error("the Member's consent is to an older Privacy notice")]
@@ -69,16 +69,16 @@ pub enum LoneCheckError {
 ///
 /// # Errors
 ///
-/// [`LoneCheckError`], naming the first check that failed, or that the Member left the site
+/// [`StandaloneCheckError`], naming the first check that failed, or that the Member left the site
 /// meanwhile, or that storage failed.
-pub async fn check_repository_alone<M, C, S, H>(
+pub async fn check_standalone_repository<M, C, S, H>(
     members: &M,
     checks: &C,
     solutions: &S,
     hosts: &H,
-    request: LoneCheckRequest<'_>,
+    request: StandaloneCheckRequest<'_>,
     now: OffsetDateTime,
-) -> Result<LoneCheck, LoneCheckError>
+) -> Result<StandaloneCheck, StandaloneCheckError>
 where
     M: MemberRepository,
     C: RepositoryCheckRepository,
@@ -87,10 +87,10 @@ where
 {
     let member = request.member;
     if !member.consent_is_current(request.consent_version) {
-        return Err(LoneCheckError::ConsentNotCurrent);
+        return Err(StandaloneCheckError::ConsentNotCurrent);
     }
     if !may_write(members, member.id(), now).await? {
-        return Err(LoneCheckError::Blocked);
+        return Err(StandaloneCheckError::Blocked);
     }
     let asked = AskedRepository {
         id: request.id,
@@ -99,17 +99,19 @@ where
     };
     let repository = match ask_its_host(checks, hosts, asked, now).await? {
         Asked::Public(repository) => repository,
-        Asked::Refused(refusal) => return Err(LoneCheckError::Refused(refusal)),
-        Asked::NoMember => return Err(LoneCheckError::NoMember),
+        Asked::Refused(refusal) => return Err(StandaloneCheckError::Refused(refusal)),
+        Asked::NoMember => return Err(StandaloneCheckError::NoMember),
     };
     match solutions.with_repository(&repository, None).await? {
-        Some(existing) if existing.hidden => Err(LoneCheckError::Refused(CheckRefusal::Hidden)),
-        Some(existing) => Ok(LoneCheck::AlreadyASolution(existing.solution)),
+        Some(existing) if existing.hidden => {
+            Err(StandaloneCheckError::Refused(CheckRefusal::Hidden))
+        }
+        Some(existing) => Ok(StandaloneCheck::AlreadyASolution(existing.solution)),
         None => match one_more_post_fits(solutions, member, now).await? {
-            Ok(()) => Ok(LoneCheck::New(repository)),
-            Err(reached) => Err(LoneCheckError::Refused(CheckRefusal::PostingCapReached(
-                reached,
-            ))),
+            Ok(()) => Ok(StandaloneCheck::New(repository)),
+            Err(reached) => Err(StandaloneCheckError::Refused(
+                CheckRefusal::PostingCapReached(reached),
+            )),
         },
     }
 }
@@ -160,8 +162,8 @@ mod tests {
         FakeHosts::answering(HostAnswer::Public(repository()))
     }
 
-    fn request(ana: &Member) -> LoneCheckRequest<'_> {
-        LoneCheckRequest {
+    fn request(ana: &Member) -> StandaloneCheckRequest<'_> {
+        StandaloneCheckRequest {
             member: ana,
             consent_version: IN_FORCE,
             id: Uuid::from_u128(7),
@@ -173,9 +175,9 @@ mod tests {
         checks: &InMemoryChecks,
         solutions: &InMemorySolutions,
         hosts: &FakeHosts,
-    ) -> Result<LoneCheck, LoneCheckError> {
+    ) -> Result<StandaloneCheck, StandaloneCheckError> {
         let ana = ana();
-        block_on(check_repository_alone(
+        block_on(check_standalone_repository(
             &site(),
             checks,
             solutions,
@@ -191,7 +193,7 @@ mod tests {
 
         let checked = check(&checks, &InMemorySolutions::default(), &public());
 
-        assert_eq!(checked, Ok(LoneCheck::New(repository())));
+        assert_eq!(checked, Ok(StandaloneCheck::New(repository())));
         let kept = checks.checks();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].member_id, ana().id());
@@ -221,7 +223,7 @@ mod tests {
                 &FakeHosts::answering(answer),
             );
 
-            assert_eq!(checked, Err(LoneCheckError::Refused(refusal)));
+            assert_eq!(checked, Err(StandaloneCheckError::Refused(refusal)));
             assert_eq!(checks.checks().len(), kept, "{refusal:?}");
         }
     }
@@ -242,12 +244,15 @@ mod tests {
 
         assert_eq!(
             seen,
-            Ok(LoneCheck::AlreadyASolution(NamedSolution {
+            Ok(StandaloneCheck::AlreadyASolution(NamedSolution {
                 number: 1,
                 name
             }))
         );
-        assert_eq!(hidden, Err(LoneCheckError::Refused(CheckRefusal::Hidden)));
+        assert_eq!(
+            hidden,
+            Err(StandaloneCheckError::Refused(CheckRefusal::Hidden))
+        );
     }
 
     #[test]
@@ -260,9 +265,9 @@ mod tests {
         let reached = CapReached::FirstDay(Wait::Hours(22));
         assert_eq!(
             checked,
-            Err(LoneCheckError::Refused(CheckRefusal::PostingCapReached(
-                reached
-            )))
+            Err(StandaloneCheckError::Refused(
+                CheckRefusal::PostingCapReached(reached)
+            ))
         );
     }
 
@@ -272,24 +277,24 @@ mod tests {
     fn the_first_check_that_fails_answers_and_no_host_is_asked() {
         let ana = ana();
         let block = Block::new(ReportReason::SpamOrAdvertising, None, NOW).unwrap();
-        let blocked = || site().with_block(&address("ana"), block.clone());
-        let consented = LoneCheckRequest {
+        let blocked = || site().with_block(&address("ana"), block);
+        let consented = StandaloneCheckRequest {
             repository: "no",
             ..request(&ana)
         };
-        let everything_wrong = LoneCheckRequest {
+        let everything_wrong = StandaloneCheckRequest {
             consent_version: IN_FORCE + 1,
             ..consented
         };
-        let refused = |refusal| Err(LoneCheckError::Refused(refusal));
+        let refused = |refusal| Err(StandaloneCheckError::Refused(refusal));
 
         for (members, request, expected) in [
             (
                 blocked(),
                 everything_wrong,
-                Err(LoneCheckError::ConsentNotCurrent),
+                Err(StandaloneCheckError::ConsentNotCurrent),
             ),
-            (blocked(), consented, Err(LoneCheckError::Blocked)),
+            (blocked(), consented, Err(StandaloneCheckError::Blocked)),
             (
                 site(),
                 consented,
@@ -305,7 +310,7 @@ mod tests {
                 InMemoryChecks::default().with_checks_at(ana.id(), [NOW - Duration::hours(20); 20]);
             let hosts = public();
 
-            let checked = block_on(check_repository_alone(
+            let checked = block_on(check_standalone_repository(
                 &members,
                 &checks,
                 &InMemorySolutions::default(),
@@ -329,7 +334,7 @@ mod tests {
         for checks in [gone, leaving] {
             let checked = check(&checks, &InMemorySolutions::default(), &public());
 
-            assert_eq!(checked, Err(LoneCheckError::NoMember));
+            assert_eq!(checked, Err(StandaloneCheckError::NoMember));
             assert_eq!(checks.checks(), []);
         }
     }

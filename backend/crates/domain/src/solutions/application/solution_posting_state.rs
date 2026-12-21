@@ -22,7 +22,7 @@ pub struct SolutionPostingState {
 /// Whether the **Member** `member` may post a **Solution** at `now` with no **Problem** named yet,
 /// so the site tells them before they write rather than after.
 ///
-/// It answers what [`check_repository_alone`](super::check_repository_alone) and
+/// It answers what [`check_standalone_repository`](super::check_standalone_repository) and
 /// [`post_solution`](super::post_solution) would of a new **Repository**, leaving out what needs
 /// its address or the text. Unlike [`proposing_state`](super::proposing_state) it reads no cap on
 /// statements, since a **Repository** that is a **Solution** already leads to that one's page,

@@ -6,7 +6,7 @@
 mod ask_its_host;
 mod caps;
 mod check_repository;
-mod check_repository_alone;
+mod check_standalone_repository;
 mod edit_solution;
 #[cfg(test)]
 mod fakes;
@@ -28,8 +28,8 @@ mod withdraw_statement;
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
 };
-pub use check_repository_alone::{
-    LoneCheck, LoneCheckError, LoneCheckRequest, check_repository_alone,
+pub use check_standalone_repository::{
+    StandaloneCheck, StandaloneCheckError, StandaloneCheckRequest, check_standalone_repository,
 };
 pub use edit_solution::{
     EditSolutionError, EditSolutionRequest, EditedSolution, SolutionEdited, edit_solution,

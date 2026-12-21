@@ -1,6 +1,7 @@
 //! Whether one more **Solution**, one more statement that one addresses a **Problem**, or one more
-//! check of a **Repository** fits a **Member's** caps, as the first step of proposing and what the
-//! site says before it ask, outside the write that asks again.
+//! check of a **Repository** fits a **Member's** caps, as the first step of proposing asks
+//! of the first two, and what the site says before it of all three, outside the write that asks
+//! again.
 
 use time::OffsetDateTime;
 

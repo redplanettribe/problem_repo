@@ -48,4 +48,4 @@ When the host does not answer within 5 seconds, or its anonymous limit is spent,
     The host is asked first, so the check counts.
 - Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402): a **Member** may start from the **Repository** with no **Problem** named, and the check is the same one, first, with the same refusals and counted in the same 20 a day.
   A check answers for a **Repository** and not for a **Problem**, so one made on a **Problem's** page serves the form that starts from the **Repository**, and the other way round.
-  A **Repository** that is a **Solution** anyone sees already leads to that **Solution's** page, where a Member says that it addresses another **Problem**, whatever cap they reached.
+  A **Repository** that is a **Solution** anyone sees already leads to that **Solution's** page, where a Member says that it addresses another **Problem**, and no posting cap refuses it.

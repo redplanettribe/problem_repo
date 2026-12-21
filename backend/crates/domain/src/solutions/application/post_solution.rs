@@ -82,8 +82,8 @@ pub enum SolutionRefusal {
     /// the second step may offer to say.
     #[error("the Repository is a Solution already")]
     AlreadyASolution {
-        /// The **Solution** it is.
-        solution: NamedSolution,
+        /// The **Solution** it is, boxed to keep the error small.
+        solution: Box<NamedSolution>,
         /// The **Repository** the second step is shown again for.
         repository: PublicRepository,
     },
@@ -301,7 +301,7 @@ fn already(existing: ExistingSolution, repository: PublicRepository) -> Solution
         SolutionRefusal::AlreadyAddresses(existing.solution)
     } else {
         SolutionRefusal::AlreadyASolution {
-            solution: existing.solution,
+            solution: Box::new(existing.solution),
             repository,
         }
     }
@@ -638,7 +638,7 @@ mod tests {
             (
                 on_the_site(&ana, NOW, 2),
                 refused_with(SolutionRefusal::AlreadyASolution {
-                    solution: posted_as_1(),
+                    solution: Box::new(posted_as_1()),
                     repository: repository(),
                 }),
             ),

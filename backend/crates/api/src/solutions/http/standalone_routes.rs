@@ -7,8 +7,8 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::solutions::application::{
-    self, LoneCheck, LoneCheckError, LoneCheckRequest, PostSolutionError, PostSolutionRequest,
-    SolutionPosted,
+    self, PostSolutionError, PostSolutionRequest, SolutionPosted, StandaloneCheck,
+    StandaloneCheckError, StandaloneCheckRequest,
 };
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -107,7 +107,7 @@ async fn check_repository(
         return Ok(standalone_outcome::log_in_first());
     };
     let Form(form) = form?;
-    let request = LoneCheckRequest {
+    let request = StandaloneCheckRequest {
         member: &member,
         consent_version: CONSENT_VERSION,
         id: Uuid::now_v7(),
@@ -118,27 +118,28 @@ async fn check_repository(
     let solutions = PgSolutionRepository::new(&state.pool);
     let hosts = &state.repository_hosts;
     let now = OffsetDateTime::now_utc();
-    let checked =
-        application::check_repository_alone(&members, &checks, &solutions, hosts, request, now)
-            .await;
+    let checked = application::check_standalone_repository(
+        &members, &checks, &solutions, hosts, request, now,
+    )
+    .await;
     match checked {
-        Ok(LoneCheck::New(repository)) => Ok(standalone_outcome::checked(&repository)),
-        Ok(LoneCheck::AlreadyASolution(solution)) => {
+        Ok(StandaloneCheck::New(repository)) => Ok(standalone_outcome::checked(&repository)),
+        Ok(StandaloneCheck::AlreadyASolution(solution)) => {
             Ok(standalone_outcome::already_a_solution(&solution))
         }
-        Err(LoneCheckError::ConsentNotCurrent) => {
+        Err(StandaloneCheckError::ConsentNotCurrent) => {
             Ok(standalone_outcome::accept_privacy_notice_first())
         }
-        Err(LoneCheckError::Blocked) => {
+        Err(StandaloneCheckError::Blocked) => {
             log_blocked_check(member.id());
             Ok(standalone_outcome::blocked())
         }
-        Err(LoneCheckError::Refused(refusal)) => {
+        Err(StandaloneCheckError::Refused(refusal)) => {
             log_check_refusal(member.id(), refusal);
             Ok(standalone_outcome::refused(refusal))
         }
-        Err(LoneCheckError::NoMember) => Ok(standalone_outcome::log_in_first()),
-        Err(LoneCheckError::Repository(error)) => Err(error.into()),
+        Err(StandaloneCheckError::NoMember) => Ok(standalone_outcome::log_in_first()),
+        Err(StandaloneCheckError::Repository(error)) => Err(error.into()),
     }
 }
 
@@ -246,8 +247,8 @@ async fn posting_state(
 ///
 /// The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
 /// answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
-/// page: the same rules, caps and codes, checked in the same order, and nothing is stored on a
-/// refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
+/// page: the same rules, caps and codes, checked in the same order but for what a missing check
+/// says below, and nothing is stored on a refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
 /// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
 /// first step, `/publicar/solucion?error=bloqueado`.
 ///

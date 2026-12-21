@@ -1173,8 +1173,8 @@ export interface paths {
          *     are stored together.
          * @description The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
          *     answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
-         *     page: the same rules, caps and codes, checked in the same order, and nothing is stored on a
-         *     refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
+         *     page: the same rules, caps and codes, checked in the same order but for what a missing check
+         *     says below, and nothing is stored on a refusal. Nobody is logged in: `Location` is `/entrar?destino=publicar-solucion`. The Member's
          *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: the
          *     first step, `/publicar/solucion?error=bloqueado`.
          *
