@@ -2,7 +2,8 @@
 //! binary must be applied, while migrations the binary does not know (applied by a newer
 //! release before a rollback) are tolerated. Also what the migrations leave behind that no
 //! query reads yet, what a search finds among the rows an older release writes, and the dev
-//! seed's Categories and Tags, whose searched words are rebuilt here from the tables.
+//! seed's Categories and Tags, a Solution's among them, whose searched words are rebuilt here from
+//! the tables.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -2786,49 +2787,59 @@ async fn the_release_before_a_solutions_votes_reads_a_login_on_the_way_to_one(po
     }
 }
 
-// The dev seed's Categories and Tags (spec #311, "Locally" and "Search").
+// The dev seed's Categories and Tags (spec #311, "Locally" and "Search"; spec #402, "Commands,
+// locally, docs").
 
 /// The dev seed, run twice below to show that it is idempotent.
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
-/// Every **Problem's** number, its searched words as stored, and those words rebuilt here from
-/// the tables they mirror: its **Categories'** names in the list's order, then its **Tags'**
-/// display forms by folded form, joined by spaces. The order is the tables' own, as `classify`
-/// reads it; what this compares is the stored copy against the rows it mirrors.
-async fn searched_words(pool: &PgPool) -> Vec<(i64, String, String)> {
-    let rows: Vec<(i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
-        "SELECT p.number, p.classification,
-                coalesce((SELECT array_agg(c.name ORDER BY c.position)
-                          FROM problem_categories AS pc
-                          JOIN categories AS c ON c.slug = pc.category_slug
-                          WHERE pc.problem_id = p.id), '{}'),
-                coalesce((SELECT array_agg(t.display ORDER BY t.folded)
-                          FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
-                          WHERE pt.problem_id = p.id), '{}')
-         FROM problems AS p ORDER BY p.number",
+/// Every post, as its kind and its number, its searched words as stored, and those words rebuilt
+/// here from the tables they mirror: its **Categories'** names in the list's order, then its
+/// **Tags'** display forms by folded form, joined by spaces. The order is the tables' own, as
+/// `classify` reads it; what this compares is the stored copy against the rows it mirrors.
+async fn searched_words(pool: &PgPool) -> Vec<((String, i64), String, String)> {
+    let rows: Vec<(String, i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT 'problem' AS kind, p.number, p.classification,
+                ARRAY(SELECT c.name
+                      FROM problem_categories AS pc JOIN categories AS c ON c.slug = pc.category_slug
+                      WHERE pc.problem_id = p.id ORDER BY c.position),
+                ARRAY(SELECT t.display
+                      FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
+                      WHERE pt.problem_id = p.id ORDER BY t.folded)
+         FROM problems AS p
+         UNION ALL
+         SELECT 'solution', s.number, s.classification,
+                ARRAY(SELECT c.name
+                      FROM solution_categories AS sc JOIN categories AS c ON c.slug = sc.category_slug
+                      WHERE sc.solution_id = s.id ORDER BY c.position),
+                ARRAY(SELECT t.display
+                      FROM solution_tags AS st JOIN tags AS t ON t.id = st.tag_id
+                      WHERE st.solution_id = s.id ORDER BY t.folded)
+         FROM solutions AS s
+         ORDER BY 1, 2",
     )
     .fetch_all(pool)
     .await
     .unwrap();
     rows.into_iter()
-        .map(|(number, stored, names, displays)| {
+        .map(|(kind, number, stored, names, displays)| {
             let rebuilt = names
                 .into_iter()
                 .chain(displays)
                 .collect::<Vec<_>>()
                 .join(" ");
-            (number, stored, rebuilt)
+            ((kind, number), stored, rebuilt)
         })
         .collect()
 }
 
-/// The numbers of the **Problems** whose searched words are not what the tables say.
-async fn stale_searched_words(pool: &PgPool) -> Vec<i64> {
+/// The posts whose searched words are not what the tables say.
+async fn stale_searched_words(pool: &PgPool) -> Vec<(String, i64)> {
     searched_words(pool)
         .await
         .into_iter()
         .filter(|(_, stored, rebuilt)| stored != rebuilt)
-        .map(|(number, _, _)| number)
+        .map(|(post, _, _)| post)
         .collect()
 }
 
@@ -2836,33 +2847,30 @@ async fn stale_searched_words(pool: &PgPool) -> Vec<i64> {
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn the_searched_words_of_every_sample_problem_are_what_its_categories_and_tags_say(
+async fn the_searched_words_of_every_sample_post_are_what_its_categories_and_tags_say(
     pool: PgPool,
 ) {
-    // The column is a copy the repository writes beside the rows it mirrors, with no trigger
-    // (spec #311, "Search"): a write that forgets it makes search go stale without an error.
+    // The column is a copy written beside the rows it mirrors, with no trigger (spec #311,
+    // "Search"): a write that forgets it makes search go stale without an error.
     let words = searched_words(&pool).await;
-    assert_eq!(words.len(), 26);
+    assert_eq!(words.len(), 26 + 22);
     assert_eq!(
         words
             .iter()
             .filter(|(_, stored, _)| stored.is_empty())
-            .count(),
-        1,
-        "only the Problem with neither has no searched words: {words:?}"
+            .map(|(post, _, _)| post.clone())
+            .collect::<Vec<_>>(),
+        [("problem".to_owned(), 16), ("solution".to_owned(), 12)],
+        "only the posts with neither have no searched words: {words:?}"
     );
-    assert_eq!(
-        stale_searched_words(&pool).await,
-        Vec::<i64>::new(),
-        "{words:?}"
-    );
+    assert_eq!(stale_searched_words(&pool).await, [], "{words:?}");
 }
 
 #[sqlx::test(
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn a_sample_problems_searched_words_changed_by_hand_are_found_stale(pool: PgPool) {
+async fn a_sample_posts_searched_words_changed_by_hand_are_found_stale(pool: PgPool) {
     for (number, words) in [(4, "Seguridad"), (16, "Otro"), (1, "")] {
         sqlx::query("UPDATE problems SET classification = $2 WHERE number = $1")
             .bind(number)
@@ -2871,8 +2879,20 @@ async fn a_sample_problems_searched_words_changed_by_hand_are_found_stale(pool: 
             .await
             .unwrap();
     }
+    sqlx::query("UPDATE solutions SET classification = 'Otro' WHERE number = 12")
+        .execute(&pool)
+        .await
+        .unwrap();
 
-    assert_eq!(stale_searched_words(&pool).await, [1, 4, 16]);
+    assert_eq!(
+        stale_searched_words(&pool).await,
+        [
+            ("problem".to_owned(), 1),
+            ("problem".to_owned(), 4),
+            ("problem".to_owned(), 16),
+            ("solution".to_owned(), 12),
+        ]
+    );
 }
 
 /// Each sample **Problem's** number, the slugs of its **Categories** in the list's order and
@@ -2956,7 +2976,15 @@ async fn the_dev_seed_shows_every_state_of_categories_and_tags(pool: PgPool) {
         .collect();
     counts.sort_unstable_by(|a, b| b.cmp(a));
     assert!(counts[1] >= 3 && counts[0] > counts[1], "{counts:?}");
-    assert!(counts.iter().all(|count| *count > 0), "{counts:?}");
+    let unused: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM tags
+         WHERE id NOT IN (SELECT tag_id FROM problem_tags)
+           AND id NOT IN (SELECT tag_id FROM solution_tags)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unused, 0, "a Tag goes with the last post that carries it");
     assert!(
         problems
             .iter()
@@ -2980,7 +3008,7 @@ async fn the_dev_seed_shows_every_state_of_categories_and_tags(pool: PgPool) {
         );
     }
 
-    // One refused Tag and one merged one, carried by no Problem; the merge's target is a Tag.
+    // One refused Tag and one merged one, carried by no post; the merge's target is a Tag.
     assert_eq!(refused.len(), 1);
     assert_eq!(merged.len(), 1);
     let (merged_away, target) = &merged[0];

@@ -1,9 +1,10 @@
 -- Sample Problems, Solutions, Members, Votes, Categories and Tags for local development only;
 -- production gets no seed data (ADR 0007). Applied by `just dev`, `just db-reset` and `just seed`.
 -- Idempotent: every row has a fixed key, fixed timestamps and, for a Problem or a Solution, a
--- fixed number, so running it again leaves the same rows. Besides the sample Problems' searched
--- words, which it rebuilds from their Categories and Tags, it never updates a row, so a database
--- seeded by an older version of this file keeps the old rows; `just db-reset` loads these.
+-- fixed number, so running it again leaves the same rows. Besides the searched words of the sample
+-- Problems and Solutions, which it rebuilds from their Categories and Tags, it never updates a row,
+-- so a database seeded by an older version of this file keeps the old rows; `just db-reset` loads
+-- these.
 --
 -- The sample Images, of Problems and of a Solution, and vecina's Avatar are not here: `just
 -- seed` puts them after this file with the `seed-pictures` binary (crates/api/src/images/seed.rs),
@@ -132,7 +133,8 @@ ON CONFLICT (id) DO NOTHING;
 -- - `barrio`: shared by 22 Problems that are not Hidden, 2, 6 and every one of 7 to 26, more
 --   than the 20 of a page, so a search for it shows the page links and a second page of 2.
 -- tendera posted 7 to 26, so her Public page has a second page too, and vecina's stays as it
--- was. They are newer than 1 to 6, hold no Vote, and none is edited or Hidden.
+-- was. They are newer than 1 to 6, hold no Vote, and none is edited or Hidden. 26 was posted
+-- together with the Solution 15, below, so it is a day newer than 25.
 -- A local database can already hold Problems numbered 7 upward, posted on the local stack, so
 -- this insert skips a row whose number is taken as well as one already seeded, instead of
 -- failing; `just db-reset` loads them all.
@@ -376,8 +378,8 @@ VALUES
         'La cancha del barrio queda a oscuras desde las seis de la tarde y los jóvenes ya no pueden jugar.',
         NULL,
         '019af5a0-6c00-7000-8000-0000000000a2',
-        '2026-12-11 23:00:00-05',
-        '2026-12-11 23:00:00-05',
+        '2026-12-12 23:00:00-05',
+        '2026-12-12 23:00:00-05',
         NULL,
         NULL, NULL
     )
@@ -465,8 +467,9 @@ ON CONFLICT DO NOTHING;
 -- folds a Tag, so `folded` is written out here, and a test holds each pair to `Tag::new`.
 -- "sin respuesta" is carried by six Problems and "niñez" by four, so the popular Tags have an
 -- order; 4 carries six, the most a Problem may; "mercados populares" is carried by the Hidden 3
--- alone, so its list is a 404 and the hints leave it out; many carry none. A Tag a maintainer
--- refused or merged away locally is not created again.
+-- alone, so its list is a 404 and the hints leave it out; many carry none. The last four are
+-- carried by Solutions alone, below. A Tag a maintainer refused or merged away locally is not
+-- created again.
 INSERT INTO tags (id, folded, display)
 SELECT seeded.id::uuid, seeded.folded, seeded.display
 FROM (
@@ -482,7 +485,11 @@ FROM (
         ('019af5a0-6c00-7000-8000-0000000000d9', 'reportes', 'reportes'),
         ('019af5a0-6c00-7000-8000-0000000000da', 'noche', 'noche'),
         ('019af5a0-6c00-7000-8000-0000000000db', 'animales', 'animales'),
-        ('019af5a0-6c00-7000-8000-0000000000dc', 'accesibilidad', 'accesibilidad')
+        ('019af5a0-6c00-7000-8000-0000000000dc', 'accesibilidad', 'accesibilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000dd', 'mapas', 'mapas'),
+        ('019af5a0-6c00-7000-8000-0000000000de', 'sin conexion', 'sin conexión'),
+        ('019af5a0-6c00-7000-8000-0000000000df', 'datos abiertos', 'datos abiertos'),
+        ('019af5a0-6c00-7000-8000-0000000000e0', 'fotos', 'fotos')
 ) AS seeded (id, folded, display)
 WHERE NOT EXISTS (SELECT FROM refused_tags WHERE refused_tags.folded = seeded.folded)
   AND NOT EXISTS (SELECT FROM merged_tags WHERE merged_tags.folded = seeded.folded)
@@ -524,7 +531,7 @@ ON CONFLICT DO NOTHING;
 
 -- What `backend tag refuse --tag groseria` and `backend tag merge --from huecos --into baches`
 -- leave: "grosería" is refused in any spelling, and "huecos" typed on a form is stored as
--- "baches". No Problem carries either, and neither has a row in `tags`: a local one keeps them
+-- "baches". No post carries either, and neither has a row in `tags`: a local one keeps them
 -- from being written.
 INSERT INTO refused_tags (folded)
 SELECT 'groseria'
@@ -537,12 +544,13 @@ ON CONFLICT DO NOTHING;
 
 -- The searched words (spec #311, "Search"), written as the repository's `classify` writes them
 -- after a post or an edit: the Categories' names in the list's order, then the Tags' display
--- forms by folded form, joined by spaces. A copy of the rows above, so the one UPDATE of this
--- file, and it rewrites the same words on every run; a schema test rebuilds them from the
--- tables and compares (tests/schema.rs). The search checks look for two of them:
+-- forms by folded form, joined by spaces. A copy of the rows above, so this is an UPDATE, as only
+-- the one for the Solutions at the end of this file is too, and it rewrites the same words on
+-- every run; a schema test rebuilds both from the tables and compares (tests/schema.rs). The
+-- search checks look for two of them:
 -- - `niñez`: a Tag of 5, 14, 18 and 21, in no title, description or Place; `ninez` finds them.
 -- - `gobierno`: in the name of "Trámites y gobierno" alone, the Category of 2 and 17, and in
---   no title, description or Place.
+--   no title, description or Place. It finds Solutions too, as said below.
 -- Only the sample Problems this file added, whose fixed keys run from 1 to 26 and no other
 -- Problem's falls between: a Problem posted locally keeps what the repository wrote.
 UPDATE problems
@@ -570,11 +578,13 @@ WHERE id BETWEEN '019af5a0-6c00-7000-8000-000000000001' AND '019af5a0-6c00-7000-
 -- - 6 is Hidden: vecina alone sees its page, marked so on her Public page, and 4, the only
 --   Problem it addresses, shows no Solution.
 -- - 7 to 22 follow below, for the lists and the search.
+-- - 15, one of those, was posted together with the Problem 26: same poster, same moment, same
+--   Categories and Tags.
 -- And of the Problems: 1 has three Solutions, 2, 3 and 4; 4, 5, 6 and 12 show none; and the rest
 -- have one, the Hidden 3 among them, which vecina alone sees.
 -- vecina posted 1, 2 and 6, and tendera 3, 5 and 7 to 22; ciclista posted none.
 -- 2 has two Images, which `seed-pictures` puts there, so vecina may add one more; the rest have
--- none.
+-- none. The Categories, Tags and Votes of each are at the end of this file.
 --
 -- The Repositories are invented, and each is one the sample adapter answers for with the same
 -- host, id, path and licence (sample_hosts.rs in the `api` crate); a test holds the two together.
@@ -691,8 +701,8 @@ ON CONFLICT DO NOTHING;
 --   are not Hidden, more than the 20 of a page, and no Problem.
 -- Of the words named above the Problems of this file, `arboles`, `barrio`, `inventario` and
 -- `madrugada` are in no Solution, so each finds what it says and Solutions none.
--- The searched text of a Solution needs no writing here, unlike a Problem's `classification`: its
--- `search` column is generated by the database from the name, the path and the description.
+-- None of them is in a Category's name or in a Tag of a Solution, which add words of their own at
+-- the end of this file.
 --
 -- Under the Categories of the Problems they address: "Movilidad y transporte" holds several
 -- Solutions, 2, 3, 4 and more; "Otro" holds none, though the Problem 12 is filed under it, and
@@ -865,4 +875,136 @@ FROM (
 JOIN solutions ON solutions.id = said.solution_id
 JOIN problems ON problems.id = said.problem_id
 WHERE NOT EXISTS (SELECT FROM solution_addresses_problem WHERE solution_id = solutions.id)
+ON CONFLICT DO NOTHING;
+
+-- What the sample Solutions carry of their own (spec #402, "What a Solution gains"; ADR 0027),
+-- independent of the Problems they address. Each is filed under one to three Categories, but 12:
+-- - 12 is under none and carries no Tag, as one posted by the release before Categories is after a
+--   rollback. The Problem it addresses, 16, has none either. Two Votes put it among the most
+--   voted, so every page that shows a Solution is seen showing one with no Category.
+-- - 4 is under three, two of which the Problem it addresses is not under.
+-- - 15 has those of the Problem 26, posted with it.
+-- - 1 is under "Economía y empleo", which no other Solution is, though nobody sees its Problem.
+-- - None is under "Otro".
+-- As for a Problem, only a sample this file added that is filed under nothing yet.
+INSERT INTO solution_categories (solution_id, category_slug)
+SELECT solutions.id, filed.category_slug
+FROM (
+    VALUES
+        ('019af5a0-6c00-7000-8000-0000000000e1'::uuid, 'economia'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000e3', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000e3', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000e4', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000e4', 'salud'),
+        ('019af5a0-6c00-7000-8000-0000000000e4', 'medio-ambiente'),
+        ('019af5a0-6c00-7000-8000-0000000000e5', 'salud'),
+        ('019af5a0-6c00-7000-8000-0000000000e5', 'tramites'),
+        ('019af5a0-6c00-7000-8000-0000000000e6', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000e6', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000e7', 'comunidad'),
+        ('019af5a0-6c00-7000-8000-0000000000e7', 'educacion'),
+        ('019af5a0-6c00-7000-8000-0000000000e8', 'educacion'),
+        ('019af5a0-6c00-7000-8000-0000000000e9', 'servicios-basicos'),
+        ('019af5a0-6c00-7000-8000-0000000000ea', 'medio-ambiente'),
+        ('019af5a0-6c00-7000-8000-0000000000ea', 'seguridad'),
+        ('019af5a0-6c00-7000-8000-0000000000eb', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000eb', 'tramites'),
+        ('019af5a0-6c00-7000-8000-0000000000ed', 'medio-ambiente'),
+        ('019af5a0-6c00-7000-8000-0000000000ed', 'comunidad'),
+        ('019af5a0-6c00-7000-8000-0000000000ee', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000ee', 'salud'),
+        ('019af5a0-6c00-7000-8000-0000000000ef', 'seguridad'),
+        ('019af5a0-6c00-7000-8000-0000000000ef', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000f0', 'basura'),
+        ('019af5a0-6c00-7000-8000-0000000000f1', 'basura'),
+        ('019af5a0-6c00-7000-8000-0000000000f1', 'medio-ambiente'),
+        ('019af5a0-6c00-7000-8000-0000000000f2', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000f2', 'salud'),
+        ('019af5a0-6c00-7000-8000-0000000000f3', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000f3', 'comunidad'),
+        ('019af5a0-6c00-7000-8000-0000000000f4', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000f4', 'comunidad'),
+        ('019af5a0-6c00-7000-8000-0000000000f5', 'espacio-publico'),
+        ('019af5a0-6c00-7000-8000-0000000000f5', 'medio-ambiente'),
+        ('019af5a0-6c00-7000-8000-0000000000f6', 'movilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000f6', 'seguridad')
+) AS filed (solution_id, category_slug)
+JOIN solutions ON solutions.id = filed.solution_id
+WHERE NOT EXISTS (SELECT FROM solution_categories WHERE solution_id = solutions.id)
+ON CONFLICT DO NOTHING;
+
+-- Tags from the one pool, so that each case shows:
+-- - `mapas`, `sin conexión` and `datos abiertos` are carried by Solutions alone, and `fotos` by the
+--   Hidden 6 alone, so nobody sees it on any post.
+-- - `buses`, `turnos`, `accesibilidad` and others are carried by a Problem and a Solution, and
+--   `alumbrado público` by the two posted together, 15 and the Problem 26.
+-- - 2 carries six, the most a post may, and many carry none.
+-- Joined by folded form, and only a sample that carries none yet, as for a Problem.
+INSERT INTO solution_tags (solution_id, tag_id)
+SELECT solutions.id, tags.id
+FROM (
+    VALUES
+        ('019af5a0-6c00-7000-8000-0000000000e1'::uuid, 'sin conexion'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'accesibilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'buses'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'datos abiertos'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'mapas'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'noche'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', 'reportes'),
+        ('019af5a0-6c00-7000-8000-0000000000e3', 'buses'),
+        ('019af5a0-6c00-7000-8000-0000000000e3', 'datos abiertos'),
+        ('019af5a0-6c00-7000-8000-0000000000e4', 'mapas'),
+        ('019af5a0-6c00-7000-8000-0000000000e5', 'turnos'),
+        ('019af5a0-6c00-7000-8000-0000000000e6', 'baches'),
+        ('019af5a0-6c00-7000-8000-0000000000e6', 'fotos'),
+        ('019af5a0-6c00-7000-8000-0000000000e8', 'sin conexion'),
+        ('019af5a0-6c00-7000-8000-0000000000ed', 'turnos'),
+        ('019af5a0-6c00-7000-8000-0000000000ee', 'accesibilidad'),
+        ('019af5a0-6c00-7000-8000-0000000000ee', 'mapas'),
+        ('019af5a0-6c00-7000-8000-0000000000ef', 'alumbrado publico')
+) AS tagged (solution_id, folded)
+JOIN solutions ON solutions.id = tagged.solution_id
+JOIN tags ON tags.folded = tagged.folded
+WHERE NOT EXISTS (SELECT FROM solution_tags WHERE solution_id = solutions.id)
+ON CONFLICT DO NOTHING;
+
+-- The words those add to search, written as the Problems' are above. Two show it, each held by no
+-- sample's name, Repository path or description:
+-- - `gobierno`: the Category of the Solutions 5 and 11, and of the Problems 2 and 17.
+-- - `accesibilidad`: a Tag of the Solutions 2 and 14, and of the Problem 22.
+-- Only the sample Solutions, by their fixed keys.
+UPDATE solutions
+SET classification = concat_ws(' ',
+    (SELECT string_agg(categories.name, ' ' ORDER BY position)
+     FROM solution_categories JOIN categories ON slug = category_slug
+     WHERE solution_id = solutions.id),
+    (SELECT string_agg(display, ' ' ORDER BY folded)
+     FROM solution_tags JOIN tags ON tags.id = tag_id
+     WHERE solution_id = solutions.id))
+WHERE id BETWEEN '019af5a0-6c00-7000-8000-0000000000e1' AND '019af5a0-6c00-7000-8000-0000000000f6';
+
+-- Votes that order the sample Solutions otherwise than by newest, with ties: 4 has 3; 12 and 2
+-- have 2; 20, 15, 8 and 1 have 1; the rest none. So seven have one, more than the six a section of
+-- the home page is to show, and the oldest of the last tie, 1, is the one left out. Of the three that
+-- address the Problem 1, said in the order 2, 3, 4, the most voted is the last said.
+-- vecina voted for 4, 12 and 20 and not for the others, so logged in as her a list shows
+-- Solutions she voted for and Solutions she did not. The Hidden 6 has none.
+INSERT INTO solution_votes (solution_id, member_id, cast_at)
+SELECT solutions.id, cast_votes.member_id, cast_votes.cast_at
+FROM (
+    VALUES
+        ('019af5a0-6c00-7000-8000-0000000000e4'::uuid, '019af5a0-6c00-7000-8000-0000000000a1'::uuid, '2026-12-14 08:00:00-05'::timestamptz),
+        ('019af5a0-6c00-7000-8000-0000000000e4', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-14 09:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e4', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-14 10:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-14 11:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e2', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-14 12:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000ec', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-14 13:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000ec', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-14 14:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000f4', '019af5a0-6c00-7000-8000-0000000000a1', '2026-12-14 15:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000ef', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-14 16:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e8', '019af5a0-6c00-7000-8000-0000000000a2', '2026-12-14 17:00:00-05'),
+        ('019af5a0-6c00-7000-8000-0000000000e1', '019af5a0-6c00-7000-8000-0000000000a3', '2026-12-14 18:00:00-05')
+) AS cast_votes (solution_id, member_id, cast_at)
+JOIN solutions ON solutions.id = cast_votes.solution_id
 ON CONFLICT DO NOTHING;
