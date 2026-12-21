@@ -49,3 +49,4 @@ The design is resolved in [issue #185](https://github.com/redplanettribe/problem
     An unknown slug answers `404`, as it does for **Problems**.
   - `GET /api/v1/solutions/sitemap` answers which **Categories** hold at least one **Solution**, in the list's order, for the site's sitemap to list a **Category's** list of **Solutions** only while it is not empty, as it does a **Category's** list of **Problems**.
   - Renaming a **Category** rewrites nothing of a **Solution**: its searched words hold no **Category**, and the list narrows by the slug, which never changes.
+- Superseded in part 2026-12-20 by [ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md): a **Solution** is to carry **Categories** and **Tags** of its own, so "Solutions carry neither" above and the amendment of 2026-12-17 describe the site only until that record is built.

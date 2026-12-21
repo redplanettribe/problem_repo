@@ -14,12 +14,12 @@ Where a Problem occurs, in the words of the Member who posted it; a Problem may 
 _Avoid_: Location, address, barrio, sector, ubicación
 
 **Category**:
-A subject area that maintainers define and a Problem is filed under; a Problem has one to three, and Solutions have none.
+A subject area that maintainers define and a Problem or a Solution is filed under; each has one to three of its own.
 The site calls it "categoría".
 _Avoid_: Topic, section, theme, tema
 
 **Tag**:
-A word or short phrase that the Member who posted a Problem attaches to it; a Problem has up to six, and Solutions have none.
+A word or short phrase that the Member who posted a Problem or a Solution attaches to it; each has up to six of its own.
 Two Tags that differ only in capitals or accents are the same Tag.
 The site calls it "etiqueta".
 _Avoid_: Hashtag, label, keyword
@@ -78,9 +78,9 @@ Posting a Problem that has no Solution yet; it is not a separate concept from a 
 _Avoid_: Request (as a noun), ticket
 
 **Vote**:
-A Member's mark that a Problem deserves a Solution; a Member has at most one Vote on a Problem and can withdraw it.
-A Vote does not claim the Member has the Problem themselves, and Solutions have no Votes.
-There is no Vote against a Problem.
+A Member's mark that a Problem deserves a Solution, or that a Solution deserves to be used; a Member has at most one Vote on each Problem and each Solution and can withdraw it.
+A Vote does not claim the Member has the Problem themselves or has used the Solution.
+There is no Vote against a Problem or a Solution.
 _Avoid_: Upvote, downvote, like, rating, apoyo
 
 **Report**:
