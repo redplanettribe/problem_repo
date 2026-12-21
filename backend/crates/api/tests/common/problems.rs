@@ -1,6 +1,6 @@
 //! **Problems**: arranging one, filed under its **Categories** and carrying its **Tags**, and a
 //! **Vote** on one; posting, editing, removing and voting on one as a **Member**; hiding one as a
-//! maintainer; and reading the **Tags** stored.
+//! maintainer; and reading the first, or the **Tags** stored.
 //!
 //! A Problem and a Vote are stored by the adapters production stores them with, so an arranged
 //! Problem is filed under a Category as posting files it. SQL that writes is left only for the
@@ -46,6 +46,11 @@ pub async fn remove_problem_as(
 ) -> TestResponse {
     let uri = format!("/api/v1/problems/{number}/remove");
     press(on, &uri, "", Some(&member.cookie)).await
+}
+
+/// The read of the **Problem** numbered 1, by whoever's `cookie` it is.
+pub async fn read_the_first(on: &impl OnTheSite, cookie: Option<&str>) -> TestResponse {
+    read(on, "/api/v1/problems/1", cookie).await
 }
 
 /// `member` presses the **Vote** pill of the **Problem** numbered `number`, with `body` as the

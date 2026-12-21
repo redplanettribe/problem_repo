@@ -17,7 +17,7 @@ use sqlx::PgPool;
 
 use common::{
     LoggedIn, NewSolution, SolutionRow, check_repository_as, insert_solution_row, percent_encoded,
-    read, seeded_member, seeded_vecina, send, without_statement,
+    proposal_shown_to, read, seeded_member, seeded_vecina, send, without_statement,
 };
 
 /// The dev seed, run again below to show that it is idempotent.
@@ -82,15 +82,6 @@ async fn propose_for_5(pool: &PgPool, member: &LoggedIn, repository: &str) -> St
     let response = check_repository_as(pool, member, 5, &body).await;
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{repository}");
     response.header(header::LOCATION).to_owned()
-}
-
-/// What the second step of proposing `repository` for the **Problem** numbered 5 shows `member`.
-async fn proposal_for_5(pool: &PgPool, member: &LoggedIn, repository: &str) -> Value {
-    let uri = format!(
-        "/api/v1/problems/5/solutions/proposal?repository={}",
-        percent_encoded(repository)
-    );
-    found_at(pool, &uri, Some(member)).await
 }
 
 /// The second step of proposing the **Repository** at `address` for the **Problem** numbered 5.
@@ -291,7 +282,7 @@ async fn a_seeded_repository_given_on_another_problem_leads_to_the_confirmation(
             continue;
         }
         assert_eq!(sent_to, second_step(&address));
-        let shown = proposal_for_5(&pool, asker, &address).await;
+        let shown = proposal_shown_to(&pool, asker, 5, &address).await;
         assert_eq!(shown["refusal"], Value::Null, "{address}");
         assert_eq!(shown["solution"]["number"], repository.number, "{address}");
     }
@@ -343,7 +334,7 @@ async fn the_samples_the_seed_leaves_free_answer_as_their_names_say(pool: PgPool
             propose_for_5(&pool, &ciclista, given).await,
             second_step(current)
         );
-        let shown = proposal_for_5(&pool, &ciclista, current).await;
+        let shown = proposal_shown_to(&pool, &ciclista, 5, current).await;
         assert_eq!(shown["refusal"], Value::Null, "{current}");
         assert_eq!(shown["solution"], Value::Null, "{current}");
     }

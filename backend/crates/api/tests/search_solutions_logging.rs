@@ -11,24 +11,12 @@ mod common;
 
 use std::time::Duration;
 
-use axum::body::Body;
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
+use domain::problems::PostKind;
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
-use common::{
-    NODE_PEER, NewSolution, Site, TestResponse, capture_logs, from_the_site,
-    with_solution_by_nobody,
-};
-
-/// Searches `query`, a query string, on the site whose database is `pool`.
-async fn search(pool: &PgPool, query: &str) -> TestResponse {
-    let request = from_the_site(Method::GET, &format!("/api/v1/solutions/search?{query}"))
-        .header("x-request-id", "a-search")
-        .body(Body::empty())
-        .unwrap();
-    Site::new(pool).send_from(NODE_PEER, request).await
-}
+use common::{NewSolution, capture_logs, search_with_request_id, with_solution_by_nobody};
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_search_logs_how_many_it_matched_and_whether_it_fell_back_and_never_its_words(
@@ -47,13 +35,14 @@ async fn a_search_logs_how_many_it_matched_and_whether_it_fell_back_and_never_it
     // span's lines and an extractor's rejection included, holds its words.
     let (guard, buffer) = capture_logs("trace");
 
-    let matched = search(&pool, "q=vidrio+plaza").await;
-    let by_path = search(&pool, "q=vecindario%2Fvidrio-plaza").await;
-    let similar = search(&pool, "q=bidrio").await;
-    let unmatched = search(&pool, "q=xilofonista").await;
-    let filler = search(&pool, "q=de+la").await;
-    let refused = search(&pool, "q=zanahoria&page=uno").await;
-    let failed = search(&unreachable, "q=murcielago").await;
+    let matched = search_with_request_id(&pool, PostKind::Solution, "q=vidrio+plaza").await;
+    let by_path =
+        search_with_request_id(&pool, PostKind::Solution, "q=vecindario%2Fvidrio-plaza").await;
+    let similar = search_with_request_id(&pool, PostKind::Solution, "q=bidrio").await;
+    let unmatched = search_with_request_id(&pool, PostKind::Solution, "q=xilofonista").await;
+    let filler = search_with_request_id(&pool, PostKind::Solution, "q=de+la").await;
+    let refused = search_with_request_id(&pool, PostKind::Solution, "q=zanahoria&page=uno").await;
+    let failed = search_with_request_id(&unreachable, PostKind::Solution, "q=murcielago").await;
     drop(guard);
 
     assert_eq!(matched.status, StatusCode::OK);

@@ -12,15 +12,13 @@ use api::{
 };
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
-use serde_json::Value;
 use sqlx::PgPool;
-use sqlx::postgres::PgQueryResult;
 use time::{Duration, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, hide_of, leave_the_site_as, logged_in_member, post_problem_as,
-    press_from, read, set_hide_note_without_a_hide, set_hide_reason,
-    set_hide_reason_without_a_time, set_hide_time_without_a_reason, with_problem,
+    LoggedIn, NewProblem, Site, constraint_broken, hide_of, leave_the_site_as, logged_in_member,
+    numbers, post_problem_as, press_from, read, read_the_first, set_hide_note_without_a_hide,
+    set_hide_reason, set_hide_reason_without_a_time, set_hide_time_without_a_reason, with_problem,
     with_problem_by_nobody,
 };
 
@@ -62,15 +60,6 @@ async fn in_the_sitemap(pool: &PgPool) -> Vec<i64> {
     let response = read(pool, "/api/v1/problems/sitemap", None).await;
     assert_eq!(response.status, StatusCode::OK);
     numbers(&response.body["problems"])
-}
-
-fn numbers(entries: &Value) -> Vec<i64> {
-    entries
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|entry| entry["number"].as_i64().unwrap())
-        .collect()
 }
 
 /// What the read of the Problem numbered `number` answers.
@@ -318,15 +307,6 @@ async fn a_hidden_problem_keeps_its_tags_and_carries_them_again_once_unhidden(po
     assert_eq!(read.body["categories"][0]["slug"], "seguridad");
 }
 
-/// The constraint the database named when it refused `result`'s statement.
-fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<String> {
-    let error = result.unwrap_err();
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
-        .map(str::to_owned)
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hides_reason_cannot_take_another_value(pool: PgPool) {
     three_problems(&pool).await;
@@ -392,17 +372,12 @@ async fn a_hidden_problem_posted_by(pool: &PgPool, poster: &LoggedIn) {
         .unwrap();
 }
 
-/// What the read of the Problem numbered 1 answers to the browser whose cookies are `cookie`.
-async fn read_as(pool: &PgPool, cookie: Option<&str>) -> common::TestResponse {
-    read(pool, "/api/v1/problems/1", cookie).await
-}
-
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn its_poster_reads_a_hidden_problem_marked_hidden(pool: PgPool) {
     let poster = logged_in_member(&pool, "vecina").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
 
-    let response = read_as(&pool, Some(&poster.cookie)).await;
+    let response = read_the_first(&pool, Some(&poster.cookie)).await;
 
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body["number"], 1);
@@ -416,7 +391,7 @@ async fn a_hidden_problem_is_read_without_its_reason_or_its_note(pool: PgPool) {
     let poster = logged_in_member(&pool, "vecina").await;
     a_hidden_problem_posted_by(&pool, &poster).await;
 
-    let response = read_as(&pool, Some(&poster.cookie)).await;
+    let response = read_the_first(&pool, Some(&poster.cookie)).await;
 
     let mut fields: Vec<&str> = response
         .body
@@ -464,7 +439,7 @@ async fn another_member_and_a_logged_out_person_get_the_plain_not_found(pool: Pg
     let never_given = read(&pool, "/api/v1/problems/9", None).await;
 
     for cookie in [Some(neighbour.cookie.as_str()), None] {
-        let response = read_as(&pool, cookie).await;
+        let response = read_the_first(&pool, cookie).await;
 
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{cookie:?}");
         assert_eq!(response.body, never_given.body, "{cookie:?}");
@@ -479,7 +454,7 @@ async fn a_visible_problem_is_read_as_not_hidden_by_anyone(pool: PgPool) {
     unhide(&pool, "1").await.unwrap();
 
     for cookie in [Some(poster.cookie.as_str()), Some(&neighbour.cookie), None] {
-        let response = read_as(&pool, cookie).await;
+        let response = read_the_first(&pool, cookie).await;
 
         assert_eq!(response.status, StatusCode::OK, "{cookie:?}");
         assert_eq!(response.body["hidden"], false, "{cookie:?}");
@@ -551,7 +526,7 @@ async fn once_its_poster_leaves_the_site_a_hidden_problem_stays_hidden_and_nobod
     assert!(hidden_at.is_some());
     for cookie in [Some(poster.cookie.as_str()), Some(&neighbour.cookie), None] {
         assert_eq!(
-            read_as(&pool, cookie).await.status,
+            read_the_first(&pool, cookie).await.status,
             StatusCode::NOT_FOUND,
             "{cookie:?}"
         );

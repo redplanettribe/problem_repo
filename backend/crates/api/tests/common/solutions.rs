@@ -1,22 +1,25 @@
 //! **Solutions**, the statements that one addresses a **Problem** and the checks of
 //! **Repositories**: arranging each; and posting, editing and removing a Solution, and saying or
-//! withdrawing that it addresses a Problem, as a **Member**.
+//! withdrawing that it addresses a Problem, as a **Member**; and reading the second step of
+//! proposing one.
 //!
 //! What a Member posts, says or checks is stored by the adapter production stores it with. SQL
 //! is left only for the rows no adapter stores, each behind a function named for what it is.
 
 use api::{PgRepositoryCheckRepository, PgSolutionRepository};
+use axum::http::StatusCode;
 use domain::solutions::application::{
     self, Addressing, CheckBeginning, NewAddressStatement, NewRepositoryCheck, PublicRepository,
     RepositoryCheckRepository, SolutionPosting, SolutionRepository, Withdrawal,
 };
 use domain::solutions::{RepositoryAddress, RepositoryHost, SolutionText, WhereToUse};
+use serde_json::Value;
 use sqlx::{PgExecutor, PgPool};
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::problems::caps_refusing_nothing;
-use super::{LoggedIn, OnTheSite, TestResponse, press};
+use super::{LoggedIn, OnTheSite, TestResponse, percent_encoded, press, read};
 
 /// `member` gives a **Repository** on the page of the **Problem** numbered `problem`, the first
 /// step of posting a **Solution**, with `body` as the form writes it (`repository=...`, and the
@@ -29,6 +32,33 @@ pub async fn check_repository_as(
 ) -> TestResponse {
     let uri = format!("/api/v1/problems/{problem}/solutions/check");
     press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// `member` reads the second step of proposing `repository` for the **Problem** numbered
+/// `problem`, whatever the read answers.
+pub async fn proposal_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    problem: i64,
+    repository: &str,
+) -> TestResponse {
+    let uri = format!(
+        "/api/v1/problems/{problem}/solutions/proposal?repository={}",
+        percent_encoded(repository)
+    );
+    read(on, &uri, Some(&member.cookie)).await
+}
+
+/// What [`proposal_as`] shows `member`, which must be found.
+pub async fn proposal_shown_to(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    problem: i64,
+    repository: &str,
+) -> Value {
+    let read = proposal_as(on, member, problem, repository).await;
+    assert_eq!(read.status, StatusCode::OK, "{repository}: {}", read.body);
+    read.body
 }
 
 /// `member` posts the **Solution** in `body`, the second step's form as the browser writes it,

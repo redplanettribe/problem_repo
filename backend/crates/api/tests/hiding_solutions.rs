@@ -12,14 +12,15 @@ use api::{
 };
 use axum::http::{StatusCode, header};
 use domain::problems::PostNumber;
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, edit_solution_as,
-    hide_of, hide_problem, hide_the_first, logged_in_member, percent_encoded, post_solution_as,
-    read_as, remove_solution_as, say_addresses_as, with_problem,
+    hide_of, hide_problem, hide_the_first, logged_in_member, numbers, percent_encoded,
+    post_solution_as, problems_and_count_of, read_as, remove_solution_as, say_addresses_as,
+    solutions_and_count_of, with_problem,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -114,38 +115,6 @@ async fn unhide(pool: &PgPool, number: &str) -> Result<(), SolutionCommandError>
     unhide_solution_by_number(pool, solution_number_given(number).unwrap()).await
 }
 
-fn numbers(posts: &Value) -> Vec<i64> {
-    posts
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|post| post["number"].as_i64().unwrap())
-        .collect()
-}
-
-/// The numbers of the **Solutions** the **Problem** numbered `problem` lists, and how many its own
-/// read counts, as `reader` is answered.
-async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let uri = format!("/api/v1/problems/{problem}");
-    let list = read_as(pool, &format!("{uri}/solutions"), reader).await;
-    let problem = read_as(pool, &uri, reader).await;
-    (
-        numbers(&list.body["solutions"]),
-        problem.body["solutionCount"].as_i64().unwrap(),
-    )
-}
-
-/// The numbers of the **Problems** the **Solution** numbered 1 addresses, and how many its read
-/// counts, as `reader` is answered.
-async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let solution = read_as(pool, "/api/v1/solutions/1", reader).await;
-    assert_eq!(solution.status, StatusCode::OK);
-    (
-        numbers(&solution.body["problems"]),
-        solution.body["problemCount"].as_i64().unwrap(),
-    )
-}
-
 /// The numbers the **Solutions'** sitemap read gives `reader`, in order.
 async fn in_the_sitemap(pool: &PgPool, reader: Option<&LoggedIn>) -> Vec<i64> {
     let sitemap = read_as(pool, "/api/v1/solutions/sitemap", reader).await;
@@ -208,7 +177,10 @@ async fn a_number_no_solution_has_is_said_by_both_commands_and_changes_nothing(p
         hidden.unwrap_err().to_string(),
         "no Solution has the number 3; nothing changed"
     );
-    assert_eq!(solutions_of(&pool, 1, None).await, (vec![1, 2], 2));
+    assert_eq!(
+        solutions_and_count_of(&pool, 1, None).await,
+        (vec![1, 2], 2)
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -349,16 +321,22 @@ async fn a_hidden_solution_leaves_every_problem_it_addresses_for_everybody_and_c
     hide(&pool).await;
 
     for reader in people.every_reader() {
-        assert_eq!(solutions_of(&pool, 1, reader).await, (vec![2], 1));
-        assert_eq!(solutions_of(&pool, 2, reader).await, (vec![], 0));
+        assert_eq!(solutions_and_count_of(&pool, 1, reader).await, (vec![2], 1));
+        assert_eq!(solutions_and_count_of(&pool, 2, reader).await, (vec![], 0));
     }
 
     unhide(&pool, "1").await.unwrap();
 
     for reader in people.every_reader() {
-        assert_eq!(solutions_of(&pool, 1, reader).await, (vec![1, 2], 2));
-        assert_eq!(solutions_of(&pool, 2, reader).await, (vec![1], 1));
-        assert_eq!(problems_of(&pool, reader).await, (vec![1, 2], 2));
+        assert_eq!(
+            solutions_and_count_of(&pool, 1, reader).await,
+            (vec![1, 2], 2)
+        );
+        assert_eq!(solutions_and_count_of(&pool, 2, reader).await, (vec![1], 1));
+        assert_eq!(
+            problems_and_count_of(&pool, 1, reader).await,
+            (vec![1, 2], 2)
+        );
     }
 }
 
@@ -371,7 +349,7 @@ async fn a_hidden_problem_leaves_every_solution_that_addresses_it_for_everybody_
     hide_the_first(&pool).await;
 
     for reader in people.every_reader() {
-        assert_eq!(problems_of(&pool, reader).await, (vec![2], 1));
+        assert_eq!(problems_and_count_of(&pool, 1, reader).await, (vec![2], 1));
         // The only one it addresses: the Solution stays, and reads as addressing none.
         let second = read_as(&pool, "/api/v1/solutions/2", reader).await;
         assert_eq!(second.status, StatusCode::OK);
@@ -383,8 +361,14 @@ async fn a_hidden_problem_leaves_every_solution_that_addresses_it_for_everybody_
     api::unhide_problem_by_number(&pool, 1).await.unwrap();
 
     for reader in people.every_reader() {
-        assert_eq!(problems_of(&pool, reader).await, (vec![1, 2], 2));
-        assert_eq!(solutions_of(&pool, 1, reader).await, (vec![1, 2], 2));
+        assert_eq!(
+            problems_and_count_of(&pool, 1, reader).await,
+            (vec![1, 2], 2)
+        );
+        assert_eq!(
+            solutions_and_count_of(&pool, 1, reader).await,
+            (vec![1, 2], 2)
+        );
     }
 }
 
@@ -412,7 +396,7 @@ async fn a_hidden_solutions_repository_is_not_available_and_nobody_says_it_addre
 
     unhide(&pool, "1").await.unwrap();
 
-    assert_eq!(problems_of(&pool, None).await, (vec![1, 2], 2));
+    assert_eq!(problems_and_count_of(&pool, 1, None).await, (vec![1, 2], 2));
     assert_sent_to(
         &check(&pool, &people.ana, 1).await,
         &format!("{first}?error=ya-atiende&solucion=1#proponer"),

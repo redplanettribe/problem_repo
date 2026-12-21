@@ -1103,7 +1103,9 @@ crates/api/tests/          one file per feature or contract, driving the router
                            send and the MemoryStore its pictures are kept in; a request as a
                            browser on the site makes it: read(), press(), which sends a form,
                            and upload_in_pieces(); assert_sent_to(), which checks where a 303
-                           sends the browser; and count(), how many rows a table holds
+                           sends the browser, and set_cookies(), what it was handed; count(),
+                           how many rows a table holds, and constraint_broken(), the one a
+                           refused statement broke
     members.rs             logged_in_member(), which hands a test a logged-in Member's cookie,
                            seeded_member(), which logs in a Member of the dev seed, and
                            seeded_vecina(), its vecina; pending_login(), which hands it the
@@ -1115,12 +1117,14 @@ crates/api/tests/          one file per feature or contract, driving the router
     problems.rs            with_problem(), which stores a NewProblem posted by a Member, and
                            with_vote(); and the acts, such as post_problem_as()
     solutions.rs           with_solution(), which stores a NewSolution; said(), which stores that
-                           a Member said a Solution addresses a Problem; with_checks(); and the
-                           acts, such as post_solution_as()
+                           a Member said a Solution addresses a Problem; with_checks(); the acts,
+                           such as post_solution_as(); and proposal_as(), the read of the second
+                           step of proposing one
     posts.rs               what is the same for a Post of either kind: hide_problem() and
                            hide_solution(), which hide one as the maintainer's commands do,
                            with_record(), which stores the record a Removed one leaves, and the
-                           reads records() and hides()
+                           reads, such as records(), hides(), solutions_and_count_of() and
+                           problems_and_count_of()
     reports.rs             with_report(), which stores a Report on a Post
     images.rs              with_image() and with_avatar(), which store an Image or an Avatar with
                            its objects; stored() and stored_keys(), what the store holds

@@ -1,6 +1,7 @@
 //! What a test arranges the same way for a **Post** of either kind: a **Hidden** one, a hide
-//! under way, and the record a **Removed** one leaves; and the reads of what a hide and a removal
-//! leave stored.
+//! under way, and the record a **Removed** one leaves; the reads of what a hide and a removal
+//! leave stored; and the reads of the site that are the same for either kind, or give one of the
+//! other's.
 //!
 //! A Post is hidden by the maintainer's commands, and a record is stored by the adapter a removal
 //! stores it with. SQL that writes is left only for what neither does, each behind a function
@@ -9,13 +10,15 @@
 use api::{
     ProblemToHide, SolutionToHide, hide_problem_by_number, hide_solution_by_number, store_removal,
 };
+use axum::body::Body;
+use axum::http::{Method, StatusCode};
 use domain::problems::{PostKind, PostNumber, RemovalRecord, Remover};
 use domain::reports::ReportReason;
 use serde_json::Value;
 use sqlx::{Acquire, PgExecutor, PgPool, Postgres};
 use time::{Duration, OffsetDateTime};
 
-use super::{LoggedIn, Outcome, count};
+use super::{LoggedIn, NODE_PEER, OnTheSite, Outcome, TestResponse, count, from_the_site, read_as};
 
 /// The table the **Posts** of `kind` are kept in.
 pub(super) const fn table_of(kind: PostKind) -> &'static str {
@@ -195,4 +198,66 @@ pub async fn counts_a_removal_changes(pool: &PgPool) -> [i64; 4] {
         count(pool, "reports").await,
         count(pool, "removed_posts").await,
     ]
+}
+
+// Reading Posts.
+
+/// The numbers of `posts`, a list of them as a read gives it, in order.
+pub fn numbers(posts: &Value) -> Vec<i64> {
+    posts
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|post| post["number"].as_i64().unwrap())
+        .collect()
+}
+
+/// The numbers of the **Solutions** the **Problem** numbered `problem` lists, and how many its own
+/// read counts, as `reader` is answered.
+pub async fn solutions_and_count_of(
+    on: &impl OnTheSite,
+    problem: i64,
+    reader: Option<&LoggedIn>,
+) -> (Vec<i64>, i64) {
+    let uri = format!("/api/v1/problems/{problem}");
+    let list = read_as(on, &format!("{uri}/solutions"), reader).await;
+    let problem = read_as(on, &uri, reader).await;
+    (
+        numbers(&list.body["solutions"]),
+        problem.body["solutionCount"].as_i64().unwrap(),
+    )
+}
+
+/// The numbers of the **Problems** the **Solution** numbered `solution` addresses, and how many its
+/// read counts, as `reader` is answered.
+pub async fn problems_and_count_of(
+    on: &impl OnTheSite,
+    solution: i64,
+    reader: Option<&LoggedIn>,
+) -> (Vec<i64>, i64) {
+    let uri = format!("/api/v1/solutions/{solution}");
+    let solution = read_as(on, &uri, reader).await;
+    assert_eq!(solution.status, StatusCode::OK);
+    (
+        numbers(&solution.body["problems"]),
+        solution.body["problemCount"].as_i64().unwrap(),
+    )
+}
+
+/// Searches the **Posts** of `kind` with `query`, a query string, in a request whose
+/// `x-request-id` is `a-search`, for a test that finds the request's lines in the logs by it.
+pub async fn search_with_request_id(
+    on: &impl OnTheSite,
+    kind: PostKind,
+    query: &str,
+) -> TestResponse {
+    let posts = match kind {
+        PostKind::Problem => "problems",
+        PostKind::Solution => "solutions",
+    };
+    let request = from_the_site(Method::GET, &format!("/api/v1/{posts}/search?{query}"))
+        .header("x-request-id", "a-search")
+        .body(Body::empty())
+        .unwrap();
+    on.site().send_from(NODE_PEER, request).await
 }

@@ -22,9 +22,9 @@ use common::{
     LoggedIn, NewProblem, NewReport, TestResponse, assert_sent_to, block, check_repository_as,
     consent_to_the_older_notice, date_record_of, delete_solution_row, hide_solution,
     hide_the_first, leave_solutions_posted_by_nobody, let_solutions_age, logged_in_member,
-    percent_encoded, post_solution_as, press, press_from_another_site, read_as, records,
-    remove_problem_as, remove_solution_as, say_addresses_as, until_a_statement_waits, with_problem,
-    with_report,
+    percent_encoded, post_solution_as, press, press_from_another_site, problems_and_count_of,
+    read_as, records, remove_problem_as, remove_solution_as, say_addresses_as,
+    solutions_and_count_of, until_a_statement_waits, with_problem, with_report,
 };
 
 /// Where the browser is sent once the **Solution** is removed.
@@ -90,35 +90,6 @@ async fn remove_the_problem(pool: &PgPool, member: &LoggedIn) {
     assert_sent_to(&removed, "/?aviso=problema-eliminado");
 }
 
-/// The numbers of the **Solutions** the **Problem** numbered `problem` lists, and how many its own
-/// read counts, as `reader` is answered.
-async fn solutions_of(pool: &PgPool, problem: i64, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let uri = format!("/api/v1/problems/{problem}");
-    let list = read_as(pool, &format!("{uri}/solutions"), reader).await;
-    let numbers = list.body["solutions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|solution| solution["number"].as_i64().unwrap())
-        .collect();
-    let problem = read_as(pool, &uri, reader).await;
-    (numbers, problem.body["solutionCount"].as_i64().unwrap())
-}
-
-/// The numbers of the **Problems** the **Solution** numbered 1 addresses, and how many its read
-/// counts, as `reader` is answered.
-async fn problems_of(pool: &PgPool, reader: Option<&LoggedIn>) -> (Vec<i64>, i64) {
-    let solution = read_as(pool, "/api/v1/solutions/1", reader).await;
-    assert_eq!(solution.status, StatusCode::OK);
-    let numbers = solution.body["problems"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|problem| problem["number"].as_i64().unwrap())
-        .collect();
-    (numbers, solution.body["problemCount"].as_i64().unwrap())
-}
-
 // The poster removes.
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -130,7 +101,7 @@ async fn the_poster_removes_it_and_it_is_gone_from_its_page_and_every_problem_it
     say(&pool, &people.ana, 1, 2).await;
     say(&pool, &people.jose, 1, 3).await;
     assert_eq!(
-        problems_of(&pool, Some(&people.jose)).await,
+        problems_and_count_of(&pool, 1, Some(&people.jose)).await,
         (vec![1, 2, 3], 3)
     );
 
@@ -141,7 +112,10 @@ async fn the_poster_removes_it_and_it_is_gone_from_its_page_and_every_problem_it
         let page = read_as(&pool, "/api/v1/solutions/1", reader).await;
         assert_eq!(page.status, StatusCode::NOT_FOUND);
         for problem in 1..=3 {
-            assert_eq!(solutions_of(&pool, problem, reader).await, (vec![], 0));
+            assert_eq!(
+                solutions_and_count_of(&pool, problem, reader).await,
+                (vec![], 0)
+            );
         }
     }
 }
@@ -190,7 +164,7 @@ async fn its_repository_is_posted_again_right_after_and_takes_a_new_number(pool:
         &again,
         "/problemas/1-falta-alumbrado-en-el-parque?aviso=solucion-publicada",
     );
-    assert_eq!(solutions_of(&pool, 1, None).await, (vec![2], 1));
+    assert_eq!(solutions_and_count_of(&pool, 1, None).await, (vec![2], 1));
     let first = read_as(&pool, "/api/v1/solutions/1", None).await;
     assert_eq!(first.status, StatusCode::NOT_FOUND);
 }
@@ -202,7 +176,7 @@ async fn another_solution_and_its_statements_stay(pool: PgPool) {
 
     remove_solution_as(&pool, &people.jose, 1).await;
 
-    assert_eq!(solutions_of(&pool, 1, None).await, (vec![2], 1));
+    assert_eq!(solutions_and_count_of(&pool, 1, None).await, (vec![2], 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -228,7 +202,7 @@ async fn a_blocked_poster_and_one_on_an_older_consent_remove_theirs(pool: PgPool
     let response = remove_solution_as(&pool, &people.jose, 1).await;
 
     assert_sent_to(&response, REMOVED);
-    assert_eq!(solutions_of(&pool, 1, None).await, (vec![], 0));
+    assert_eq!(solutions_and_count_of(&pool, 1, None).await, (vec![], 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -252,7 +226,7 @@ async fn another_member_is_refused_even_one_who_said_what_it_addresses(pool: PgP
     let response = remove_solution_as(&pool, &people.ana, 1).await;
 
     assert_sent_to(&response, "/soluciones/1");
-    assert_eq!(problems_of(&pool, None).await, (vec![1, 2], 2));
+    assert_eq!(problems_and_count_of(&pool, 1, None).await, (vec![1, 2], 2));
     assert_eq!(records(&pool).await, Vec::<Value>::new());
 }
 
@@ -267,7 +241,7 @@ async fn one_posted_by_nobody_and_a_number_none_has_are_no_solution(pool: PgPool
 
     assert_sent_to(&none, "/soluciones/2");
     assert_sent_to(&nobodys, "/soluciones/1");
-    assert_eq!(problems_of(&pool, None).await, (vec![1], 1));
+    assert_eq!(problems_and_count_of(&pool, 1, None).await, (vec![1], 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -280,7 +254,7 @@ async fn logged_out_it_leads_to_the_login_and_from_another_origin_it_is_refused(
 
     assert_sent_to(&logged_out, "/entrar?destino=solucion-1");
     assert_eq!(cross_site.status, StatusCode::FORBIDDEN);
-    assert_eq!(problems_of(&pool, None).await, (vec![1], 1));
+    assert_eq!(problems_and_count_of(&pool, 1, None).await, (vec![1], 1));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -337,7 +311,7 @@ async fn one_removed_while_a_member_says_what_it_addresses_is_not_available(pool
         "{}",
         said.header(header::LOCATION)
     );
-    assert_eq!(solutions_of(&pool, 2, None).await, (vec![], 0));
+    assert_eq!(solutions_and_count_of(&pool, 2, None).await, (vec![], 0));
 }
 
 // What the record is for.
@@ -358,7 +332,7 @@ async fn one_posted_and_removed_still_counts_toward_the_daily_cap(pool: PgPool) 
         location.contains("error=limite-primer-dia&horas="),
         "{location}"
     );
-    assert_eq!(solutions_of(&pool, 1, None).await, (vec![], 0));
+    assert_eq!(solutions_and_count_of(&pool, 1, None).await, (vec![], 0));
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -395,11 +369,14 @@ async fn removing_a_problem_takes_the_statements_about_it_and_leaves_its_solutio
     propose(&pool, &people.ana, 2, CUTS).await;
     // The second Solution addresses the first Problem too.
     say(&pool, &people.jose, 2, 1).await;
-    assert_eq!(solutions_of(&pool, 1, None).await, (vec![1, 2], 2));
+    assert_eq!(
+        solutions_and_count_of(&pool, 1, None).await,
+        (vec![1, 2], 2)
+    );
 
     remove_the_problem(&pool, &people.ana).await;
 
-    assert_eq!(problems_of(&pool, None).await, (vec![], 0));
+    assert_eq!(problems_and_count_of(&pool, 1, None).await, (vec![], 0));
     let second = read_as(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(second.body["problemCount"], 1);
     assert_eq!(second.body["problems"][0]["number"], 2);
@@ -413,18 +390,21 @@ async fn each_kind_leaves_the_others_count_while_hidden_for_its_poster_too(pool:
     hide_the_first(&pool).await;
 
     for reader in [None, Some(&people.ana), Some(&people.jose)] {
-        assert_eq!(problems_of(&pool, reader).await, (vec![2], 1));
+        assert_eq!(problems_and_count_of(&pool, 1, reader).await, (vec![2], 1));
     }
     // Their own page still shows to its poster, with its Solutions.
     assert_eq!(
-        solutions_of(&pool, 1, Some(&people.ana)).await,
+        solutions_and_count_of(&pool, 1, Some(&people.ana)).await,
         (vec![1], 1)
     );
 
     hide_solution(&pool, 1, "spam", Some("Vende")).await;
 
     for reader in [None, Some(&people.ana), Some(&people.jose)] {
-        assert_eq!(solutions_of(&pool, 2, reader).await, (vec![], 0));
+        assert_eq!(solutions_and_count_of(&pool, 2, reader).await, (vec![], 0));
     }
-    assert_eq!(problems_of(&pool, Some(&people.jose)).await, (vec![2], 1));
+    assert_eq!(
+        problems_and_count_of(&pool, 1, Some(&people.jose)).await,
+        (vec![2], 1)
+    );
 }

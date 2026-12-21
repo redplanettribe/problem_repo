@@ -15,14 +15,13 @@ mod common;
 use api::{LoginToUnblock, MemberCommandError, UnreadableMemberCommand, unblock_login_by_email};
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
-use sqlx::postgres::PgQueryResult;
 use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, block, block_list_key, come_back, insert_block_list_row, leave_the_site_as,
-    let_blocks_lapse_in, let_listed_block_of_lapse_in, let_listed_blocks_lapse_in,
-    logged_in_member, press,
+    LoggedIn, block, block_list_key, come_back, constraint_broken, insert_block_list_row,
+    leave_the_site_as, let_blocks_lapse_in, let_listed_block_of_lapse_in,
+    let_listed_blocks_lapse_in, logged_in_member, press,
 };
 
 /// What `backend login unblock --email <email>` runs.
@@ -286,15 +285,6 @@ async fn the_cleanup_deletes_a_listed_hash_once_its_date_has_passed_and_not_befo
     let listed = listed(&pool).await;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].0, hash_of("beto@example.test"));
-}
-
-/// The constraint the database named when it refused `result`'s statement.
-fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<String> {
-    let error = result.unwrap_err();
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
-        .map(str::to_owned)
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

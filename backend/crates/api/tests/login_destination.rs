@@ -14,12 +14,12 @@ mod common;
 
 use axum::http::{StatusCode, header};
 use sqlx::PgPool;
-use sqlx::postgres::PgQueryResult;
 use time::Duration;
 
 use common::{
-    NewProblem, Site, TestResponse, let_login_code_sends_age, logged_in_member, press,
-    set_login_destination, with_login_destination_of_a_newer_version, with_problem_by_nobody,
+    NewProblem, Site, TestResponse, constraint_broken, let_login_code_sends_age, logged_in_member,
+    press, set_login_destination, with_login_destination_of_a_newer_version,
+    with_problem_by_nobody,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -352,15 +352,6 @@ async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool:
         off_the_list.header(header::LOCATION),
         "/entrar?error=correo"
     );
-}
-
-/// The constraint the database named when it refused `result`'s statement.
-fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<String> {
-    let error = result.unwrap_err();
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
-        .map(str::to_owned)
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

@@ -82,8 +82,14 @@ impl TestResponse {
 
 /// Asserts that `response` sends the browser to `location`.
 pub fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     assert_eq!(response.header(header::LOCATION), location);
+}
+
+/// The cookies `response` set, each as `name=value; attributes`.
+pub fn set_cookies(response: &TestResponse) -> Vec<&str> {
+    let values = response.headers.get_all(header::SET_COOKIE);
+    values.iter().map(|value| value.to_str().unwrap()).collect()
 }
 
 /// Node's address as Rust sees it in the production container: every request arrives from
@@ -231,6 +237,15 @@ pub async fn count(pool: &PgPool, table: &str) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+/// The constraint the database named when it refused `result`'s statement.
+pub fn constraint_broken(result: Outcome) -> Option<String> {
+    let error = result.unwrap_err();
+    error
+        .as_database_error()
+        .and_then(|error| error.constraint())
+        .map(str::to_owned)
 }
 
 /// How many of `rows`, a table and what narrows it, no transaction holds a lock on, so a test can

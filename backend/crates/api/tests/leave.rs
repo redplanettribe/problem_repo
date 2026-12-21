@@ -21,8 +21,8 @@ use common::{
     LoggedIn, NODE_PEER, NewProblem, NewSolution, Site, TestResponse, back_up, block, bring_back,
     count, erase_as_a_release_with_posting, erase_as_the_first_release, leave_the_site_as, log_in,
     logged_in_member, pending_login, post_problem_as, press, read, remove_problem_as, restore,
-    rows_in, rows_of, send, with_checks, with_departure, with_logged_statements, with_problem,
-    with_solution, with_vote,
+    rows_in, rows_of, send, set_cookies, with_checks, with_departure, with_logged_statements,
+    with_problem, with_solution, with_vote,
 };
 
 const LEAVE: &str = "/api/v1/me/leave";
@@ -47,12 +47,6 @@ async fn rows(pool: &PgPool) -> [i64; 7] {
     .await
     .unwrap();
     <[i64; 7]>::from(counts)
-}
-
-/// The cookies `response` set, each as `name=value; attributes`.
-fn set_cookies(response: &TestResponse) -> Vec<&str> {
-    let values = response.headers.get_all(header::SET_COOKIE);
-    values.iter().map(|value| value.to_str().unwrap()).collect()
 }
 
 /// The **Member** `username`, logged in on two devices, who also asked for a **Login code**

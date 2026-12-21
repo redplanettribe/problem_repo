@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, TestResponse, count, edit_problem_as, hide_the_first, logged_in_member,
-    post_problem_as, read, stored_tags, with_tags_created,
+    LoggedIn, TestResponse, assert_sent_to, count, edit_problem_as, hide_the_first,
+    logged_in_member, post_problem_as, read, stored_tags, with_tags_created,
 };
 
 /// A Problem's text and Category, titled `title` (with `+` for spaces), to which a post adds
@@ -32,11 +32,6 @@ fn assert_saved(response: &TestResponse) {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     let location = response.header(header::LOCATION);
     assert!(!location.contains("error="), "{location}");
-}
-
-fn assert_sent_to(response: &TestResponse, location: &str) {
-    assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
-    assert_eq!(response.header(header::LOCATION), location);
 }
 
 /// A new **Member** named `username` posts a Problem titled `title` carrying `tags`, as typed

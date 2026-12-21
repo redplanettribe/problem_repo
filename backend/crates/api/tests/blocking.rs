@@ -20,14 +20,13 @@ use domain::members::application::PostsHidden;
 use domain::members::{Block, MemberId};
 use domain::problems::{PostKind, PostNumber};
 use sqlx::PgPool;
-use sqlx::postgres::PgQueryResult;
 use time::macros::datetime;
 use time::{Date, Duration, Month, OffsetDateTime};
 
 use common::{
-    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, hidden_at, hide_problem,
-    hides, leave_the_site_as, let_block_of_lapse_in, logged_in_member, press, press_from, read,
-    refuse_hides, set_block_end_without_a_reason, set_block_reason,
+    LoggedIn, NewProblem, Site, TestResponse, consent_to_the_older_notice, constraint_broken,
+    hidden_at, hide_problem, hides, leave_the_site_as, let_block_of_lapse_in, logged_in_member,
+    press, press_from, read, refuse_hides, set_block_end_without_a_reason, set_block_reason,
     set_block_reason_without_an_end, with_login, with_problem, with_problem_by_nobody,
 };
 
@@ -424,15 +423,6 @@ async fn the_cleanup_lifts_a_block_once_its_date_has_passed_and_not_before(pool:
     assert_eq!(blocks[0], ("ana@example.test".to_owned(), None, None));
     assert_eq!(blocks[1].2.as_deref(), Some("spam"));
     assert!(blocks[1].1.is_some());
-}
-
-/// The constraint the database named when it refused `result`'s statement.
-fn constraint_broken(result: Result<PgQueryResult, sqlx::Error>) -> Option<String> {
-    let error = result.unwrap_err();
-    error
-        .as_database_error()
-        .and_then(|error| error.constraint())
-        .map(str::to_owned)
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

@@ -24,7 +24,7 @@ use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
     consent_to_the_older_notice, count, from_the_site, hide_problem, leave_by_command,
     leave_the_site_as, let_blocks_lapse_in, logged_in_member, press, press_from_another_site,
-    vote_as, with_problem, withdraw_vote_as, without_vote,
+    read_the_first, vote_as, with_problem, withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -395,11 +395,6 @@ async fn cast_on(pool: &PgPool, member: &LoggedIn, number: i64) {
     assert_eq!(response.status, StatusCode::SEE_OTHER);
 }
 
-/// The read of the **Problem** numbered 1, by whoever's `cookie` it is.
-async fn read_as(pool: &PgPool, cookie: Option<&str>) -> TestResponse {
-    common::read(pool, "/api/v1/problems/1", cookie).await
-}
-
 /// `votes` and `votedByMe` of a **Problem** as a read answers it.
 fn votes_of(problem: &Value) -> (i64, bool) {
     (
@@ -456,9 +451,9 @@ async fn a_problem_with_one_vote_reads_voted_by_me_only_to_the_member_who_holds_
     let bea = logged_in_member(&pool, "bea").await;
     vote_as(&pool, &jose, 1, "").await;
 
-    let to_the_voter = read_as(&pool, Some(&jose.cookie)).await;
-    let to_another_member = read_as(&pool, Some(&bea.cookie)).await;
-    let to_nobody = read_as(&pool, None).await;
+    let to_the_voter = read_the_first(&pool, Some(&jose.cookie)).await;
+    let to_another_member = read_the_first(&pool, Some(&bea.cookie)).await;
+    let to_nobody = read_the_first(&pool, None).await;
 
     assert_eq!(votes_of(&to_the_voter.body), (1, true));
     assert_eq!(votes_of(&to_another_member.body), (1, false));
@@ -469,8 +464,8 @@ async fn a_problem_with_one_vote_reads_voted_by_me_only_to_the_member_who_holds_
 async fn a_problem_with_no_votes_reads_none_to_anyone(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
 
-    let to_a_member = read_as(&pool, Some(&jose.cookie)).await;
-    let to_nobody = read_as(&pool, None).await;
+    let to_a_member = read_the_first(&pool, Some(&jose.cookie)).await;
+    let to_nobody = read_the_first(&pool, None).await;
     let listed_to_nobody = list_as(&pool, "", None).await;
 
     assert_eq!(votes_of(&to_a_member.body), (0, false));
@@ -486,7 +481,7 @@ async fn a_withdrawn_vote_no_longer_counts(pool: PgPool) {
     withdraw_vote_as(&pool, &jose, 1, "").await;
 
     assert_eq!(
-        votes_of(&read_as(&pool, Some(&jose.cookie)).await.body),
+        votes_of(&read_the_first(&pool, Some(&jose.cookie)).await.body),
         (0, false)
     );
 }
@@ -498,7 +493,10 @@ async fn a_blocked_members_vote_still_counts(pool: PgPool) {
 
     block(&pool, &jose, "spam").await;
 
-    assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
+    assert_eq!(
+        votes_of(&read_the_first(&pool, None).await.body),
+        (1, false)
+    );
     assert_eq!(listed(&list_as(&pool, "", None).await), [(1, 1, false)]);
 }
 
@@ -605,7 +603,10 @@ async fn after_a_member_who_voted_leaves_the_site_the_counts_drop(pool: PgPool) 
         listed(&list_as(&pool, "?order=votes", Some(&ana.cookie)).await),
         [(4, 1, false), (3, 1, true), (1, 1, false), (2, 0, false)]
     );
-    assert_eq!(votes_of(&read_as(&pool, None).await.body), (1, false));
+    assert_eq!(
+        votes_of(&read_the_first(&pool, None).await.body),
+        (1, false)
+    );
 }
 
 // Removing a **Blocked** **Member's** **Votes**: the Operator's command, called through the

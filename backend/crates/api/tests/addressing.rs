@@ -22,9 +22,9 @@ use common::{
     consent_to_the_notice_in_force, consent_to_the_older_notice, date_logged_statements,
     delete_solution_row, empty_store, end_first_day_of, hide_solution, hide_the_first,
     leave_the_site_as, let_logged_statements_age, let_statements_age, logged_in_member,
-    percent_encoded, post_solution_as, press, read, said_unlogged, say_addresses_as, send,
-    set_solution_path, until_a_statement_waits, with_logged_statements, with_problem,
-    with_problem_by_nobody, with_solution, with_solutions, withdraw_addresses_as,
+    percent_encoded, post_solution_as, press, proposal_shown_to, read, said_unlogged,
+    say_addresses_as, send, set_solution_path, until_a_statement_waits, with_logged_statements,
+    with_problem, with_problem_by_nobody, with_solution, with_solutions, withdraw_addresses_as,
 };
 
 /// A sample **Repository** (CONTRIBUTING.md) renamed since, by its old path and its new one.
@@ -76,17 +76,6 @@ async fn said_a_day_ago(pool: &PgPool, member: &LoggedIn) {
 async fn check(pool: &PgPool, member: &LoggedIn, problem: i64, repository: &str) -> TestResponse {
     let body = format!("repository={}", percent_encoded(repository));
     check_repository_as(pool, member, problem, &body).await
-}
-
-/// What the second step of proposing `repository` for the **Problem** numbered 1 shows `member`.
-async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> Value {
-    let uri = format!(
-        "/api/v1/problems/1/solutions/proposal?repository={}",
-        percent_encoded(repository)
-    );
-    let read = read(pool, &uri, Some(&member.cookie)).await;
-    assert_eq!(read.status, StatusCode::OK);
-    read.body
 }
 
 /// The **Solutions** of the **Problem** numbered `problem`, as `reader` is answered.
@@ -166,7 +155,7 @@ async fn a_solution_of_another_problem_leads_to_step_two_which_shows_it_by_eithe
             ),
         );
         assert_eq!(
-            proposal(&pool, &jose, name).await,
+            proposal_shown_to(&pool, &jose, 1, name).await,
             json!({
                 "refusal": null,
                 "repository": {
@@ -195,7 +184,7 @@ async fn a_hidden_solution_is_not_available_at_any_step_even_to_its_poster(pool:
         let checked = check(&pool, member, 1, NEW_NAME).await;
         assert_back_at_the_block(&checked, "solucion-no-disponible");
         assert_eq!(
-            proposal(&pool, member, NEW_NAME).await,
+            proposal_shown_to(&pool, member, 1, NEW_NAME).await,
             json!({ "refusal": "solucion-no-disponible", "repository": null, "solution": null })
         );
         let said = say_addresses_as(&pool, member, 1, 1).await;
@@ -212,7 +201,7 @@ async fn step_two_opened_again_once_it_is_said_names_the_solution_that_already_a
     check(&pool, &jose, 1, NEW_NAME).await;
     say_addresses_as(&pool, &jose, 1, 1).await;
 
-    let again = proposal(&pool, &jose, NEW_NAME).await;
+    let again = proposal_shown_to(&pool, &jose, 1, NEW_NAME).await;
 
     assert_eq!(again["refusal"], "ya-atiende");
     assert_eq!(again["repository"], Value::Null);

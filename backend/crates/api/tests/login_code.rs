@@ -16,7 +16,7 @@ use time::Duration;
 
 use common::{
     NODE_PEER, Site, TestResponse, count, from_the_site, let_login_code_sends_age,
-    let_login_codes_age, logged_in_member, press, press_from_another_site, read,
+    let_login_codes_age, logged_in_member, press, press_from_another_site, read, set_cookies,
 };
 
 const SEND: &str = "/api/v1/login/codes";
@@ -64,12 +64,6 @@ async fn ask_for_code(site: &Site, email: &str) -> Asked {
 /// The browser whose cookies are `cookie` posts the form with `code` typed in it.
 async fn type_code(site: &Site, cookie: Option<&str>, code: &str) -> TestResponse {
     press(site, CHECK, format!("code={code}"), cookie).await
-}
-
-/// The cookies `response` set, each as `name=value; attributes`.
-fn set_cookies(response: &TestResponse) -> Vec<&str> {
-    let values = response.headers.get_all(header::SET_COOKIE);
-    values.iter().map(|value| value.to_str().unwrap()).collect()
 }
 
 /// The browser is sent home with a session cookie and without its login cookie, and answers

@@ -19,8 +19,8 @@ use time::Duration;
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, block, check_repository_as,
     consent_to_the_notice_in_force, consent_to_the_older_notice, count, empty_store,
-    hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press, read,
-    reassign_problem_to, send, with_checks, with_problem,
+    hide_the_first, let_repository_checks_age, logged_in_member, percent_encoded, press,
+    proposal_as, read, reassign_problem_to, send, with_checks, with_problem,
 };
 
 const CHECK: &str = "/api/v1/problems/1/solutions/check";
@@ -49,15 +49,6 @@ async fn jose_and_anas_problem(pool: &PgPool) -> LoggedIn {
 async fn check(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
     let body = format!("repository={}", percent_encoded(repository));
     check_repository_as(pool, member, 1, &body).await
-}
-
-/// What step two of proposing `repository` shows `member`.
-async fn proposal(pool: &PgPool, member: &LoggedIn, repository: &str) -> TestResponse {
-    let uri = format!(
-        "/api/v1/problems/1/solutions/proposal?repository={}",
-        percent_encoded(repository)
-    );
-    read(pool, &uri, Some(&member.cookie)).await
 }
 
 /// What step two shows when the **Member** must check the **Repository** again.
@@ -297,8 +288,14 @@ async fn step_two_shows_the_repository_as_its_host_described_it(pool: PgPool) {
     check(&pool, &jose, PUBLIC).await;
     check(&pool, &jose, "https://codeberg.org/minka-ec/cortes-de-agua").await;
 
-    let with_a_licence = proposal(&pool, &jose, PUBLIC).await;
-    let without = proposal(&pool, &jose, "https://codeberg.org/minka-ec/cortes-de-agua").await;
+    let with_a_licence = proposal_as(&pool, &jose, 1, PUBLIC).await;
+    let without = proposal_as(
+        &pool,
+        &jose,
+        1,
+        "https://codeberg.org/minka-ec/cortes-de-agua",
+    )
+    .await;
 
     assert_eq!(with_a_licence.status, StatusCode::OK);
     assert_eq!(
@@ -337,7 +334,7 @@ async fn step_two_finds_a_renamed_repository_by_either_path(pool: PgPool) {
         ),
     );
     for address in [RENAMED, "https://github.com/Minka-ec/alertas-de-lluvia"] {
-        let read = proposal(&pool, &jose, address).await;
+        let read = proposal_as(&pool, &jose, 1, address).await;
         assert_eq!(
             read.body["repository"]["path"], "minka-ec/alertas-de-lluvia",
             "{address}"
@@ -353,7 +350,7 @@ async fn step_two_has_nothing_to_show_without_the_members_own_check_of_the_last_
     check(&pool, &jose, MISSING).await;
     check(&pool, &jose, UNANSWERED).await;
 
-    let another_members = proposal(&pool, &vecina, PUBLIC).await;
+    let another_members = proposal_as(&pool, &vecina, 1, PUBLIC).await;
 
     assert_eq!(another_members.status, StatusCode::OK);
     assert_eq!(another_members.body, lapsed());
@@ -365,18 +362,18 @@ async fn step_two_has_nothing_to_show_without_the_members_own_check_of_the_last_
         "",
     ] {
         assert_eq!(
-            proposal(&pool, &jose, address).await.body,
+            proposal_as(&pool, &jose, 1, address).await.body,
             lapsed(),
             "{address:?}"
         );
     }
     let_repository_checks_age(&pool, Duration::minutes(59)).await;
     assert_eq!(
-        proposal(&pool, &jose, PUBLIC).await.body["refusal"],
+        proposal_as(&pool, &jose, 1, PUBLIC).await.body["refusal"],
         Value::Null
     );
     let_repository_checks_age(&pool, Duration::MINUTE).await;
-    assert_eq!(proposal(&pool, &jose, PUBLIC).await.body, lapsed());
+    assert_eq!(proposal_as(&pool, &jose, 1, PUBLIC).await.body, lapsed());
     assert_eq!(
         count(&pool, "repository_checks").await,
         3,
@@ -396,7 +393,7 @@ async fn step_two_needs_a_member_and_a_problem_anyone_can_see(pool: PgPool) {
     )
     .await;
     hide_the_first(&pool).await;
-    let hidden = proposal(&pool, &jose, PUBLIC).await;
+    let hidden = proposal_as(&pool, &jose, 1, PUBLIC).await;
 
     assert_eq!(logged_out.status, StatusCode::UNAUTHORIZED);
     assert_eq!(hidden.status, StatusCode::NOT_FOUND);
@@ -415,7 +412,7 @@ async fn the_hourly_cleanup_deletes_the_checks_older_than_a_day_and_keeps_newer_
 
     assert_eq!(count(&pool, "repository_checks").await, 3);
     assert_eq!(
-        proposal(&pool, &jose, PUBLIC).await.body["refusal"],
+        proposal_as(&pool, &jose, 1, PUBLIC).await.body["refusal"],
         Value::Null
     );
 }
