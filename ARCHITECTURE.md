@@ -1050,7 +1050,8 @@ crates/api/src/
                            addresses another Problem: that page with
                            `aviso=solucion-enlazada`, its block `#otro-problema` with an
                            `error` in the codes of proposing_outcome.rs (`ya-atiende` carries
-                           the Problem's number), `/soluciones/<number>`, or the login or
+                           the Problem's number) or its own two about the Problem, which
+                           standalone_outcome.rs shares, `/soluciones/<number>`, or the login or
                            re-consent page; and the block's address
       proposing_outcome.rs where the browser is sent after each step: after the first, the
                            second; after the second, the Problem's page with

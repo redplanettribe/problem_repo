@@ -8,8 +8,10 @@
 //! since the redirect from a bare number drops the query string.
 
 use axum::response::Response;
+use domain::solutions::application::StatementRefusal;
 
 use super::address::{solution_number_path, solution_path};
+use super::proposing_outcome::statement_cap_code;
 use crate::http::redirect::see_other;
 
 // A consent to an older Privacy notice is answered as on a Problem's page.
@@ -48,19 +50,39 @@ pub fn said(number: i64, name: &str) -> Response {
     see_other(format!("{page}?aviso=solucion-enlazada"))
 }
 
-/// Back to the block, naming with `error` why it was not said.
-pub fn not_said(number: i64, name: &str, error: &str) -> Response {
-    let page = solution_path(number, name);
-    see_other(format!("{page}?error={error}{ADDRESSING_BLOCK}"))
+/// Back to the block, which asks for a **Problem**: the form named none.
+pub fn no_problem_chosen(number: i64, name: &str) -> Response {
+    back_to_the_block(number, name, NO_PROBLEM_CHOSEN)
 }
 
-/// The code of the **Solution** already addressing the **Problem** numbered `problem`.
-pub fn already_addresses(problem: i64) -> String {
-    format!("ya-atiende&problema={problem}")
+/// Back to the block, which says that nobody can see the **Problem**.
+pub fn problem_unavailable(number: i64, name: &str) -> Response {
+    back_to_the_block(number, name, PROBLEM_UNAVAILABLE)
+}
+
+/// Back to the block, which says the **Member** is **Blocked** and whom to write to.
+pub fn blocked(number: i64, name: &str) -> Response {
+    back_to_the_block(number, name, "bloqueado")
+}
+
+/// Back to the block, naming why the **Solution** may not be said to address the **Problem**
+/// numbered `problem`.
+pub fn not_said(number: i64, name: &str, problem: i64, refusal: StatementRefusal) -> Response {
+    let error = match refusal {
+        StatementRefusal::NoSolution => return no_solution(number),
+        StatementRefusal::AlreadyAddresses(_) => format!("ya-atiende&problema={problem}"),
+        StatementRefusal::CapReached(reached) => statement_cap_code(reached),
+    };
+    back_to_the_block(number, name, &error)
 }
 
 /// To the page of the number, which renders the `404` page, or a **Hidden** **Solution** to its
 /// poster: none anyone can see has it.
 pub fn no_solution(number: i64) -> Response {
     see_other(solution_number_path(number))
+}
+
+fn back_to_the_block(number: i64, name: &str, error: &str) -> Response {
+    let page = solution_path(number, name);
+    see_other(format!("{page}?error={error}{ADDRESSING_BLOCK}"))
 }

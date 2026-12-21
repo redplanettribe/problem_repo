@@ -103,12 +103,18 @@ async function BlockBody({
       </p>
     );
   }
+  const refused = await refusalIn(query, solution);
   if (addressing.refusal !== null) {
     const tLimits = await getTranslations("ProposingBlock.limits");
     const wait = await waitInWords(addressing.wait);
-    return <p>{tLimits(LIMITS[addressing.refusal], { wait })}</p>;
+    // Saying it again within the minute is refused for the Problem first, which is told too.
+    return (
+      <>
+        {refused !== null && <Refused>{refused}</Refused>}
+        <p>{tLimits(LIMITS[addressing.refusal], { wait })}</p>
+      </>
+    );
   }
-  const refused = await refusalIn(query, solution);
   const words = searchedWordsOf(query[SEARCH_FIELD]);
   const found = words === "" ? null : await searchProblems(words, 1);
   return (
@@ -117,11 +123,7 @@ async function BlockBody({
         <p id={HINT_ID} className="form-hint">
           {t("hint")}
         </p>
-        {refused !== null && (
-          <p id={ERROR_ID} className="form-error" role="alert">
-            {refused}
-          </p>
-        )}
+        {refused !== null && <Refused>{refused}</Refused>}
         <div className="proposing-field">
           <input
             name={SEARCH_FIELD}
@@ -143,6 +145,14 @@ async function BlockBody({
         <FoundProblems solution={solution} found={found} />
       )}
     </>
+  );
+}
+
+function Refused({ children }: { children: ReactNode }) {
+  return (
+    <p id={ERROR_ID} className="form-error" role="alert">
+      {children}
+    </p>
   );
 }
 
@@ -216,7 +226,9 @@ async function FoundProblems({
                 {already && (
                   <span className="problem-choice-already">{t("already")}</span>
                 )}
-                <span className="solution-excerpt">{problem.excerpt}</span>
+                <span className="problem-choice-excerpt">
+                  {problem.excerpt}
+                </span>
               </span>
             </label>
           );

@@ -2366,6 +2366,9 @@ check "within the minute the block says the limit in place of the search, and th
 open_page "${solution_page}?q=turnos"
 expect_no_problem_search "a Member who reached the limit"
 expect_page '<p>Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.</p>' 'sentence of the limit'
+expect_address_refused 5 'ya-atiende&problema=5' \
+    "Esta Solución ya atiende ese Problema: <a href=\"${first_problem}\">Cuidado de niños entre vecinos</a>."
+expect_page '<p>Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.</p>' 'sentence of the limit under the refusal'
 open_page "${third_problem}"
 look_within_new_solution
 expect_page "${WITHDRAW}" '"Quitar de este Problema"'

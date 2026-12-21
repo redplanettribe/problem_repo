@@ -725,50 +725,50 @@ async fn say_it_addresses_another(
         return Ok(addressing_outcome::log_in_first(number));
     };
     let Form(form) = form?;
-    let refused = match post_number(form.problem.trim()) {
-        None => Some(addressing_outcome::NO_PROBLEM_CHOSEN.to_owned()),
-        Some(problem) => {
-            let request = SayItAddressesRequest {
-                member: &member,
-                consent_version: CONSENT_VERSION,
-                number: problem,
-                solution: number,
-            };
-            match said_and_logged(&state, request).await {
-                Ok(_) => None,
-                Err(SayItAddressesError::ConsentNotCurrent) => {
-                    return Ok(addressing_outcome::accept_privacy_notice_first());
-                }
-                Err(SayItAddressesError::NoMember) => {
-                    return Ok(addressing_outcome::log_in_first(number));
-                }
-                Err(SayItAddressesError::Repository(error)) => return Err(error.into()),
-                Err(SayItAddressesError::Blocked) => Some("bloqueado".to_owned()),
-                Err(SayItAddressesError::NoProblem) => {
-                    Some(addressing_outcome::PROBLEM_UNAVAILABLE.to_owned())
-                }
-                Err(SayItAddressesError::Refused { refusal, .. }) => match refusal {
-                    StatementRefusal::NoSolution => {
-                        return Ok(addressing_outcome::no_solution(number));
-                    }
-                    StatementRefusal::AlreadyAddresses(_) => {
-                        Some(addressing_outcome::already_addresses(problem))
-                    }
-                    StatementRefusal::CapReached(reached) => {
-                        Some(proposing_outcome::statement_cap_code(reached))
-                    }
-                },
-            }
+    let Some(problem) = post_number(form.problem.trim()) else {
+        return at_visible_name(&state, number, addressing_outcome::no_problem_chosen).await;
+    };
+    let request = SayItAddressesRequest {
+        member: &member,
+        consent_version: CONSENT_VERSION,
+        number: problem,
+        solution: number,
+    };
+    match said_and_logged(&state, request).await {
+        Ok(_) => at_visible_name(&state, number, addressing_outcome::said).await,
+        Err(SayItAddressesError::ConsentNotCurrent) => {
+            Ok(addressing_outcome::accept_privacy_notice_first())
         }
-    };
-    // The use case names the Problem and not the Solution, so its page's address is read here.
-    let Some(solution) = infrastructure::by_number(&state.pool, number, None).await? else {
-        return Ok(addressing_outcome::no_solution(number));
-    };
-    Ok(match refused {
-        None => addressing_outcome::said(number, &solution.name),
-        Some(error) => addressing_outcome::not_said(number, &solution.name, &error),
-    })
+        Err(SayItAddressesError::Blocked) => {
+            at_visible_name(&state, number, addressing_outcome::blocked).await
+        }
+        Err(SayItAddressesError::NoProblem) => {
+            at_visible_name(&state, number, addressing_outcome::problem_unavailable).await
+        }
+        Err(SayItAddressesError::Refused { refusal, .. }) => {
+            at_visible_name(&state, number, |number, name| {
+                addressing_outcome::not_said(number, name, problem, refusal)
+            })
+            .await
+        }
+        Err(SayItAddressesError::NoMember) => Ok(addressing_outcome::log_in_first(number)),
+        Err(SayItAddressesError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// The page `page` builds for the **Solution** numbered `number` by its name, which the use case
+/// that says what it addresses does not answer; read as anyone sees it. With none, it is the bare
+/// number, which renders the `404` page, or a **Hidden** Solution to its poster.
+async fn at_visible_name(
+    state: &AppState,
+    number: i64,
+    page: impl FnOnce(i64, &str) -> Response,
+) -> Result<Response, AppError> {
+    let solution = infrastructure::by_number(&state.pool, number, None).await?;
+    Ok(solution.map_or_else(
+        || addressing_outcome::no_solution(number),
+        |solution| page(number, &solution.name),
+    ))
 }
 
 /// Logs that the cap on statements refused one, at either step.

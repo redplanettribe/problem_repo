@@ -165,6 +165,7 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
         "description".to_owned(),
         json!("Muestra cuándo pasa el camión."),
     );
+    whole.insert("addressing".to_owned(), json!(null));
     whole.insert("postedByMe".to_owned(), json!(false));
     whole.insert("hidden".to_owned(), json!(false));
     whole.insert("editedAt".to_owned(), Value::Null);

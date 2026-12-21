@@ -156,10 +156,11 @@ async fn one_who_comes_back_is_not_the_poster_and_neither_edits_nor_removes_it(p
     let pepe = come_back(&pool, &people.jose.email, "pepe").await;
 
     assert_eq!(nobodys["postedByMe"], json!(false));
-    assert_eq!(
-        the_read_at(&pool, "solutions/2", Some(&pepe)).await,
-        nobodys
-    );
+    let mut pepes = the_read_at(&pool, "solutions/2", Some(&pepe)).await;
+    // As any Member, and nobody logged out, he is told whether he may say it addresses another.
+    let addressing = pepes["addressing"].take();
+    assert_eq!(addressing, json!({ "refusal": null, "wait": null }));
+    assert_eq!(pepes, nobodys);
     let edited = press(&pool, "/api/v1/solutions/2/edit", PROPOSED, Some(&pepe)).await;
     let removed = press(&pool, "/api/v1/solutions/2/remove", "", Some(&pepe)).await;
     assert_sent_to(&edited, "/soluciones/2");
