@@ -20,9 +20,9 @@ use sqlx::PgPool;
 use time::macros::datetime;
 
 use common::{
-    LoggedIn, NewProblem, NewReport, back_up, hide_problem, logged_in_member, record_removed_at,
-    records, remove_problem_as, restore, rows_a_removal_touches, rows_in, with_problem,
-    with_report, with_vote,
+    LoggedIn, NewProblem, NewReport, back_up, counts_a_removal_changes, hide_problem,
+    logged_in_member, record_removed_at, records, remove_problem_as, restore, rows_in,
+    with_problem, with_report, with_vote,
 };
 
 /// Stores the next **Problem**, posted by `poster`, and answers its number. A poster posts it
@@ -153,7 +153,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
     let after_the_removals = state(&pool).await;
     let saved = removals(&pool, LONG_AGO).await;
     restore(&pool, &backup).await;
-    assert_eq!(rows_a_removal_touches(&pool).await, [3, 2, 2, 0]);
+    assert_eq!(counts_a_removal_changes(&pool).await, [3, 2, 2, 0]);
 
     let reapplied = reapply(&pool, &saved).await;
 
@@ -164,7 +164,7 @@ async fn reapplying_the_saved_list_to_a_restored_backup_leaves_the_database_as_t
             removed_again: 2,
         }
     );
-    assert_eq!(rows_a_removal_touches(&pool).await, [1, 0, 0, 2]);
+    assert_eq!(counts_a_removal_changes(&pool).await, [1, 0, 0, 2]);
     assert_eq!(state(&pool).await, after_the_removals);
 }
 

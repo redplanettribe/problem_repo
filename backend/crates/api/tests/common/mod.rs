@@ -224,7 +224,7 @@ pub async fn until_a_statement_waits(pool: &PgPool) {
 }
 
 /// How many rows `table` holds, the whole of it: a count of some of them has a name of its own,
-/// or stays in the test that asks it.
+/// or stays in the test that asks it. `table` is always a literal of the tests.
 pub async fn count(pool: &PgPool, table: &str) -> i64 {
     let sql = format!("SELECT count(*) FROM {table}");
     sqlx::query_scalar(sqlx::AssertSqlSafe(sql))

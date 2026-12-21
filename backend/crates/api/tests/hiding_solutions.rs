@@ -11,14 +11,15 @@ use api::{
     solution_number_given, unhide_solution_by_number,
 };
 use axum::http::{StatusCode, header};
+use domain::problems::PostNumber;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
 use common::{
     LoggedIn, NewProblem, TestResponse, assert_sent_to, check_repository_as, edit_solution_as,
-    hide_problem, hide_the_first, logged_in_member, percent_encoded, post_solution_as, read_as,
-    remove_solution_as, say_addresses_as, with_problem,
+    hide_of, hide_problem, hide_the_first, logged_in_member, percent_encoded, post_solution_as,
+    read_as, remove_solution_as, say_addresses_as, with_problem,
 };
 
 /// The **Repository** of the **Solution** numbered 1, a sample one (CONTRIBUTING.md).
@@ -113,18 +114,6 @@ async fn unhide(pool: &PgPool, number: &str) -> Result<(), SolutionCommandError>
     unhide_solution_by_number(pool, solution_number_given(number).unwrap()).await
 }
 
-/// What the **Solution** numbered `number` records of a hide: when, why and the note.
-async fn recorded(
-    pool: &PgPool,
-    number: i64,
-) -> (Option<OffsetDateTime>, Option<String>, Option<String>) {
-    sqlx::query_as("SELECT hidden_at, hidden_reason, hidden_note FROM solutions WHERE number = $1")
-        .bind(number)
-        .fetch_one(pool)
-        .await
-        .unwrap()
-}
-
 fn numbers(posts: &Value) -> Vec<i64> {
     posts
         .as_array()
@@ -175,12 +164,15 @@ async fn hiding_records_when_why_and_the_note_on_that_solution_alone(pool: PgPoo
         .await
         .unwrap();
 
-    let (hidden_at, reason, note) = recorded(&pool, 1).await;
+    let (hidden_at, reason, note) = hide_of(&pool, PostNumber::solution(1)).await;
     let hidden_at = hidden_at.unwrap();
     assert!(hidden_at >= before && hidden_at <= OffsetDateTime::now_utc());
     assert_eq!(reason.as_deref(), Some("personal-data"));
     assert_eq!(note.as_deref(), Some("Names a neighbour"));
-    assert_eq!(recorded(&pool, 2).await, (None, None, None));
+    assert_eq!(
+        hide_of(&pool, PostNumber::solution(2)).await,
+        (None, None, None)
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -190,12 +182,15 @@ async fn hiding_takes_each_of_the_four_reasons_and_unhiding_clears_what_was_reco
     for reason in ["personal-data", "spam", "offensive-or-illegal", "other"] {
         hide_with(&pool, "1", reason, Some("  ")).await.unwrap();
 
-        let (_, recorded_reason, note) = recorded(&pool, 1).await;
+        let (_, recorded_reason, note) = hide_of(&pool, PostNumber::solution(1)).await;
         assert_eq!((recorded_reason.as_deref(), note), (Some(reason), None));
 
         unhide(&pool, "1").await.unwrap();
 
-        assert_eq!(recorded(&pool, 1).await, (None, None, None));
+        assert_eq!(
+            hide_of(&pool, PostNumber::solution(1)).await,
+            (None, None, None)
+        );
     }
 }
 
@@ -221,7 +216,7 @@ async fn a_solution_already_in_that_state_is_said_and_keeps_what_was_recorded(po
     two_solutions(&pool).await;
     let not_hidden = unhide(&pool, "1").await;
     hide(&pool).await;
-    let first = recorded(&pool, 1).await;
+    let first = hide_of(&pool, PostNumber::solution(1)).await;
 
     let again = hide_with(&pool, "1", "other", Some("Something else")).await;
 
@@ -230,7 +225,7 @@ async fn a_solution_already_in_that_state_is_said_and_keeps_what_was_recorded(po
         again.unwrap_err().to_string(),
         "Solution 1 is already Hidden; nothing changed"
     );
-    assert_eq!(recorded(&pool, 1).await, first);
+    assert_eq!(hide_of(&pool, PostNumber::solution(1)).await, first);
     assert_eq!(not_hidden, Err(SolutionCommandError::NotHidden(1)));
     assert_eq!(
         not_hidden.unwrap_err().to_string(),

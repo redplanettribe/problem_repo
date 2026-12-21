@@ -3,8 +3,8 @@
 //! leave stored.
 //!
 //! A Post is hidden by the maintainer's commands, and a record is stored by the adapter a removal
-//! stores it with. SQL is left only for what neither does, each behind a function named for what
-//! it is, and for the writes of the tests whose subject is a rule the schema holds.
+//! stores it with. SQL that writes is left only for what neither does, each behind a function
+//! named for what it is, and for the writes of the tests whose subject is a rule the schema holds.
 
 use api::{
     ProblemToHide, SolutionToHide, hide_problem_by_number, hide_solution_by_number, store_removal,
@@ -69,6 +69,21 @@ pub async fn hides(pool: &PgPool, kind: PostKind) -> Vec<Hide> {
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// What `post` records of a hide: when, why and the note, each `None` when it is not **Hidden**.
+pub async fn hide_of(
+    pool: &PgPool,
+    post: PostNumber,
+) -> (Option<OffsetDateTime>, Option<String>, Option<String>) {
+    let table = table_of(post.kind);
+    let sql =
+        format!("SELECT hidden_at, hidden_reason, hidden_note FROM {table} WHERE number = $1");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(post.number)
+        .fetch_one(pool)
         .await
         .unwrap()
 }
@@ -171,9 +186,9 @@ pub async fn records(pool: &PgPool) -> Vec<Value> {
         .unwrap()
 }
 
-/// How many **Problems**, **Votes**, **Reports** and records of removals are stored: what the
-/// removal of a Problem takes, and what it leaves.
-pub async fn rows_a_removal_touches(pool: &PgPool) -> [i64; 4] {
+/// How many **Problems**, **Votes**, **Reports** and records of removals are stored, in that
+/// order, which the removal of a Problem changes.
+pub async fn counts_a_removal_changes(pool: &PgPool) -> [i64; 4] {
     [
         count(pool, "problems").await,
         count(pool, "votes").await,

@@ -1,10 +1,10 @@
 //! **Problems**: arranging one, filed under its **Categories** and carrying its **Tags**, and a
-//! **Vote** on one; posting, editing, removing and voting on one as a **Member**; and hiding one
-//! as a maintainer.
+//! **Vote** on one; posting, editing, removing and voting on one as a **Member**; hiding one as a
+//! maintainer; and reading the **Tags** stored.
 //!
 //! A Problem and a Vote are stored by the adapters production stores them with, so an arranged
-//! Problem is filed under a Category as posting files it. SQL is left only for the rows no
-//! adapter stores, each behind a function named for what it is.
+//! Problem is filed under a Category as posting files it. SQL that writes is left only for the
+//! rows no adapter stores, each behind a function named for what it is.
 
 use api::{PgProblemRepository, PgVoteRepository};
 use axum::http::StatusCode;
