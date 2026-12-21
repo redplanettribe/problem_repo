@@ -15,8 +15,8 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use common::{
-    LoggedIn, NewProblem, TestResponse, logged_in_member, read, seeded_vecina, send, with_problem,
-    with_vote,
+    LoggedIn, NewProblem, TestResponse, leave_by_command, logged_in_member, read, seeded_vecina,
+    send, with_problem, with_vote,
 };
 
 /// `poster` posts the next **Problem**, titled `title`.
@@ -289,14 +289,7 @@ async fn a_member_who_left_the_site_answers_not_found(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     posts(&pool, &ana, "Sin luz").await;
 
-    api::leave_by_username(
-        &pool,
-        &common::empty_store(),
-        &common::block_list_key(),
-        "Ana",
-    )
-    .await
-    .unwrap();
+    leave_by_command(&pool, &ana).await;
 
     assert_not_found(&public_page_at(&pool, "ana/problems", None).await);
 }

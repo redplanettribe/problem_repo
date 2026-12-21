@@ -17,8 +17,8 @@ use sqlx::PgPool;
 use time::Duration;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, hide_the_first, logged_in_member, read_as, send,
-    with_problem, with_problems, with_solution_addressing_no_problem,
+    LoggedIn, NewProblem, NewSolution, hide_the_first, leave_by_command, logged_in_member, read_as,
+    send, with_problem, with_problems, with_solution_addressing_no_problem,
 };
 
 /// The **Problem** each poster posts, long ago.
@@ -278,14 +278,7 @@ async fn what_the_list_of_problems_refuses_this_one_refuses_alike(pool: PgPool) 
     logged_in_member(&pool, "Ana").await;
     let carla = logged_in_member(&pool, "Carla").await;
     posts(&pool, &carla, "Mapa").await;
-    api::leave_by_username(
-        &pool,
-        &common::empty_store(),
-        &common::block_list_key(),
-        "Carla",
-    )
-    .await
-    .unwrap();
+    leave_by_command(&pool, &carla).await;
 
     for (username, query, status) in [
         ("carla", "", StatusCode::NOT_FOUND),

@@ -17,10 +17,10 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 
 use common::{
-    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, logged_in_member,
-    pending_login, post_solution_as, press, read, remove_problem_as, remove_solution_as,
-    said_unlogged, say_addresses_as, session_cookie_from, until_a_statement_waits, with_problem,
-    with_solution, with_solution_addressing_no_problem,
+    LoggedIn, NewProblem, NewSolution, assert_sent_to, check_repository_as, come_back,
+    logged_in_member, post_solution_as, press, read, remove_problem_as, remove_solution_as,
+    said_unlogged, say_addresses_as, until_a_statement_waits, with_problem, with_solution,
+    with_solution_addressing_no_problem,
 };
 
 /// The form of both steps of proposing a sample **Repository** (CONTRIBUTING.md) new to the site.
@@ -62,16 +62,6 @@ async fn ana_and_jose_posted(pool: &PgPool) -> People {
 async fn leave(pool: &PgPool, member: &LoggedIn) {
     let left = press(pool, "/api/v1/me/leave", "", Some(&member.cookie)).await;
     assert_sent_to(&left, "/?aviso=despedida");
-}
-
-/// `member`, who left, becomes the **Member** "pepe" through the same address, and is answered
-/// the cookie of their new session.
-async fn come_back(pool: &PgPool, member: &LoggedIn) -> String {
-    let pending = pending_login(pool, &member.email).await;
-    let form = "username=pepe&is_15_or_older=on&accepts_privacy_notice=on";
-    let back = press(pool, "/api/v1/members", form, Some(&pending)).await;
-    assert_sent_to(&back, "/?aviso=bienvenida");
-    session_cookie_from(&back)
 }
 
 /// What the read at `path` under the API answers the browser whose cookies are `cookie`.
@@ -145,7 +135,7 @@ async fn what_they_said_stands_and_no_member_may_undo_it(pool: PgPool) {
     leave(&pool, &people.jose).await;
 
     // Ana posted both the Solution and the Problem; José is back through the same address.
-    let pepe = come_back(&pool, &people.jose).await;
+    let pepe = come_back(&pool, &people.jose.email, "pepe").await;
     assert_eq!(may_withdraw(&pool, None).await, false);
     for cookie in [&people.ana.cookie, &pepe] {
         assert_eq!(may_withdraw(&pool, Some(cookie)).await, false);
@@ -169,7 +159,7 @@ async fn one_who_comes_back_is_not_the_poster_and_neither_edits_nor_removes_it(p
     leave(&pool, &people.jose).await;
     let nobodys = the_read_at(&pool, "solutions/2", None).await;
 
-    let pepe = come_back(&pool, &people.jose).await;
+    let pepe = come_back(&pool, &people.jose.email, "pepe").await;
 
     assert_eq!(nobodys["postedByMe"], json!(false));
     assert_eq!(

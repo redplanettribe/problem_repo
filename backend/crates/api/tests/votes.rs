@@ -23,9 +23,9 @@ use uuid::Uuid;
 
 use common::{
     LoggedIn, NODE_PEER, NewProblem, Site, TestResponse, assert_sent_to, block,
-    consent_to_the_older_notice, from_the_site, leave_the_site_as, let_blocks_lapse_in,
-    logged_in_member, press, press_from_another_site, vote_as, with_problem, withdraw_vote_as,
-    without_vote,
+    consent_to_the_older_notice, from_the_site, leave_by_command, leave_the_site_as,
+    let_blocks_lapse_in, logged_in_member, press, press_from_another_site, vote_as, with_problem,
+    withdraw_vote_as, without_vote,
 };
 
 /// The title of the **Problem** each test votes on, numbered 1.
@@ -255,15 +255,7 @@ async fn nobody_logged_in_is_sent_to_log_in_and_back_to_the_problem_and_stores_n
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_member_who_left_the_site_is_sent_to_log_in(pool: PgPool) {
     let jose = jose_and_anas_problem(&pool).await;
-    api::leave_by_username(
-        &pool,
-        &common::empty_store(),
-        &common::block_list_key(),
-        "jose",
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    leave_by_command(&pool, &jose).await;
 
     let response = vote_as(&pool, &jose, 1, "").await;
 

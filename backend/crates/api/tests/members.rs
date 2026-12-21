@@ -1,6 +1,6 @@
 //! The Members feature, on a freshly migrated Postgres per test: first the rules the schema
-//! itself holds, tried through the rows of `common/member_rows.rs`, then the endpoints and the cleanup, which drive the router
-//! with a Member the shared helper has already logged in.
+//! itself holds, tried through the rows of `common/member_rows.rs`, then the endpoints and
+//! the cleanup, which drive the router with a Member the shared helper has already logged in.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

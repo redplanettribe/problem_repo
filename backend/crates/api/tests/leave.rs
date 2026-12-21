@@ -134,7 +134,7 @@ async fn the_problems_a_member_posted_remain_posted_by_nobody_once_they_leave(po
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_release_that_predates_posting_can_still_erase_a_member_who_posted(pool: PgPool) {
     // After a rollback, the older release's leave erases a Member without knowing `posted_by`
-    // (ADR 0007): these are its writes on the rows a Member who posted has.
+    // (ADR 0007); the reference leaves what they posted, posted by nobody.
     let jose = logged_in_member(&pool, "José").await;
     let problem = a_problem_posted_by(&pool, &jose).await;
 
@@ -649,7 +649,7 @@ async fn the_cleanup_leaves_the_departure_of_a_member_who_just_left(pool: PgPool
 }
 
 /// The tables these tests compare: those of Member login, in an order in which rows can be
-/// brought back to them, with the block list, the **Problems**, which name who posted them, the
+/// brought back to them, with the **Block list**, the **Problems**, which name who posted them, the
 /// **Votes**, the **Solutions**, what each is said to address and by whom, the checks of
 /// **Repositories**, the log of statements and the records of **Removed** posts, which name who
 /// posted them too; the departures come last.

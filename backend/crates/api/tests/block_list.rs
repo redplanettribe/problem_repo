@@ -20,9 +20,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use common::{
-    LoggedIn, block, block_list_key, insert_block_list_row, leave_the_site_as, let_blocks_lapse_in,
-    let_listed_block_of_lapse_in, let_listed_blocks_lapse_in, logged_in_member, pending_login,
-    press, session_cookie_from,
+    LoggedIn, block, block_list_key, come_back, insert_block_list_row, leave_the_site_as,
+    let_blocks_lapse_in, let_listed_block_of_lapse_in, let_listed_blocks_lapse_in,
+    logged_in_member, press,
 };
 
 /// What `backend login unblock --email <email>` runs.
@@ -35,23 +35,6 @@ async fn unblock_login(pool: &PgPool, email: &str) -> Result<(), MemberCommandEr
 async fn leave(pool: &PgPool, member: &LoggedIn) {
     let left = leave_the_site_as(pool, member).await;
     assert_eq!(left.status, StatusCode::SEE_OTHER);
-}
-
-/// Someone who proved just now that they control `email` picks the **Username** `username`
-/// and consents, through the router, as anyone becoming a **Member** does. Answers the
-/// `Cookie` header their browser sends from then on.
-async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
-    let cookie = pending_login(pool, email).await;
-    let became = press(
-        pool,
-        "/api/v1/members",
-        format!("username={username}&is_15_or_older=on&accepts_privacy_notice=on"),
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(became.status, StatusCode::SEE_OTHER);
-    assert_eq!(became.header(header::LOCATION), "/?aviso=bienvenida");
-    session_cookie_from(&became)
 }
 
 /// The **Member** logged in with `cookie` posts a **Problem** from the form at `/publicar`;

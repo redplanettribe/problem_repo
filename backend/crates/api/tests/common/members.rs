@@ -2,7 +2,8 @@
 //! to become one.
 //!
 //! The Member, their Login, their session and the Pending login are stored by the same
-//! functions the API uses, so each token is hashed in one place.
+//! functions the API uses, so each token is hashed in one place. SQL stores only what no adapter
+//! does, and each helper that runs it says so.
 
 use api::{
     CONSENT_VERSION, LOGIN_COOKIE, LoginToken, MemberToBlock, PgLoginAttemptRepository,
@@ -17,7 +18,8 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::{
-    OnTheSite, TestResponse, block_list_key, empty_store, read, send, set_login_destination,
+    OnTheSite, TestResponse, assert_sent_to, block_list_key, empty_store, press, read, send,
+    set_login_destination,
 };
 
 /// A **Member** logged in on one device.
@@ -96,8 +98,8 @@ pub async fn seeded_member(pool: &PgPool, username: &str) -> LoggedIn {
     }
 }
 
-/// Gives `member` one more email **Login**, `address`, which v1 never does but the schema allows
-/// (ADR 0012).
+/// Gives `member` one more email **Login**, `address`, which v1 never does, so no adapter
+/// stores it, but the schema allows (ADR 0012).
 pub async fn with_login(pool: &PgPool, member: &LoggedIn, address: &str) {
     sqlx::query("INSERT INTO logins (issuer, subject, member_id) VALUES ('email', $1, $2)")
         .bind(address)
@@ -119,7 +121,8 @@ pub async fn consent_to_the_older_notice(pool: &PgPool, member: &LoggedIn) {
 }
 
 /// Undoes [`consent_to_the_older_notice`]: `member`'s consent is to the **Privacy notice** in
-/// force again, given when they became a **Member**, through the adapter that records one.
+/// force again, through the adapter that records one, given at the moment `member` holds. So it
+/// also undoes time passed for that consent, such as the end of their first day.
 pub async fn consent_to_the_notice_in_force(pool: &PgPool, member: &LoggedIn) {
     let member = &member.member;
     PgMemberRepository::new(pool, &block_list_key())
@@ -138,14 +141,32 @@ pub async fn block(pool: &PgPool, member: &LoggedIn, reason: &str) {
         .unwrap();
 }
 
-/// A **Member** called `username` who joined and left the site just now, through what
-/// `backend member leave --username <username>` runs.
-pub async fn departed_member(pool: &PgPool, username: &str) {
-    logged_in_member(pool, username).await;
+/// `member` leaves the site by what `backend member leave --username <the member's>` runs, for a
+/// test about what stays once they are gone.
+pub async fn leave_by_command(pool: &PgPool, member: &LoggedIn) {
+    let username = member.member.username().as_typed();
     let left = leave_by_username(pool, &empty_store(), &block_list_key(), username)
         .await
         .unwrap();
     assert!(left.is_some(), "{username} did not leave");
+}
+
+/// A **Member** called `username` who joined and left the site just now, as
+/// [`leave_by_command`] has them leave.
+pub async fn departed_member(pool: &PgPool, username: &str) {
+    let member = logged_in_member(pool, username).await;
+    leave_by_command(pool, &member).await;
+}
+
+/// Someone who proved just now that they control `email` picks the **Username** `username` and
+/// consents, through the router, as anyone becoming a **Member** does. Answers the `Cookie`
+/// header their browser sends from then on.
+pub async fn come_back(pool: &PgPool, email: &str, username: &str) -> String {
+    let pending = pending_login(pool, email).await;
+    let form = format!("username={username}&is_15_or_older=on&accepts_privacy_notice=on");
+    let back = press(pool, "/api/v1/members", form, Some(&pending)).await;
+    assert_sent_to(&back, "/?aviso=bienvenida");
+    session_cookie_from(&back)
 }
 
 /// Records that a **Member** left `ago` before now, and answers the id they had. Stored through
@@ -206,8 +227,8 @@ async fn erase_with(pool: &PgPool, member: &LoggedIn, writes: &[&'static str]) {
 
 /// Puts `count` **Login codes** on record, as the caps on asking for one count them, the latest
 /// sent a second before `latest_ago` ago and each one a second before the next, and no login
-/// attempt: a log no adapter writes by itself. `{n}` in `address` and in `client` is the code's number, so one call
-/// can record codes for as many addresses or clients.
+/// attempt: a log no adapter writes by itself. `{n}` in `address` and in `client` is the code's
+/// number, so one call can record codes for as many addresses or clients.
 pub async fn with_login_code_sends(
     pool: &PgPool,
     count: i32,
@@ -251,7 +272,8 @@ pub async fn pending_login(pool: &PgPool, email: &str) -> String {
 }
 
 /// Stands up a login attempt whose **Login code** was sent to `email` just now and has not been
-/// typed. Answers the `Cookie` header of the browser that asked for it.
+/// typed. The send is on record, as asking for one leaves it. Answers the `Cookie` header of the
+/// browser that asked for it.
 pub async fn unverified_login_attempt(pool: &PgPool, email: &str) -> String {
     let token = start_login_attempt(pool, email, OffsetDateTime::now_utc()).await;
     cookie_header(&login_cookie(&token), LOGIN_COOKIE)
@@ -259,7 +281,8 @@ pub async fn unverified_login_attempt(pool: &PgPool, email: &str) -> String {
 
 /// Stores a login attempt for `email` whose code expires `code_expires_in` from now and, when
 /// `hold_expires_in` is given, was verified so that its hold as a **Pending login** ends that
-/// long from now; each is negative for the past.
+/// long from now; each is negative for the past. The send of its code is on record too, at the
+/// moment the attempt started.
 pub async fn with_login_attempt(
     pool: &PgPool,
     email: &str,
@@ -279,7 +302,8 @@ pub async fn with_login_attempt(
     }
 }
 
-/// Starts a login attempt for `email` at `now`, through the adapter that sends its code.
+/// Starts a login attempt for `email` at `now`, through the adapter that stores it with the
+/// record of its code's send.
 async fn start_login_attempt(pool: &PgPool, email: &str, now: OffsetDateTime) -> LoginToken {
     let token = LoginToken::generate().unwrap();
     let code_hash = token.code_hash(LoginCode::new(123_456).unwrap());

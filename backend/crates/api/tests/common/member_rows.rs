@@ -61,8 +61,8 @@ pub async fn insert_session_row(
     .await
 }
 
-/// Inserts the row of a login attempt, whose verification and hold a test gives apart, as the
-/// schema refuses.
+/// Inserts the row of a login attempt, whose verification and hold a test gives together or
+/// apart.
 pub async fn insert_login_attempt_row(
     pool: &PgPool,
     token: &str,
