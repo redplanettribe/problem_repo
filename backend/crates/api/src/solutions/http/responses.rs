@@ -189,12 +189,10 @@ impl SolutionResponse {
         let image_adding = solution
             .posted_by_me
             .then(|| ImageAddingResponse::new(solution.hidden, images.len(), cap));
-        let on_card = problems.first().map(|first| AddressedOnCardReadModel {
-            solution_id: solution.id,
-            count: i64::try_from(problems.len()).unwrap_or(i64::MAX),
-            first_number: first.number,
-            first_title: first.title.clone(),
-        });
+        let problem_count = i64::try_from(problems.len()).unwrap_or(i64::MAX);
+        let first_problem = problems
+            .first()
+            .map(|first| FirstProblemResponse::new(first.number, first.title.clone()));
         Self {
             images: images.into_iter().map(ImageResponse::from).collect(),
             image_adding,
@@ -206,7 +204,7 @@ impl SolutionResponse {
                 .into_iter()
                 .map(AddressedProblemResponse::from)
                 .collect(),
-            summary: SolutionSummaryResponse::new(solution, on_card),
+            summary: SolutionSummaryResponse::new(solution, problem_count, first_problem),
         }
     }
 }
@@ -309,7 +307,7 @@ impl ProblemSolutionsResponse {
                 .into_iter()
                 .map(|solution| ProblemSolutionResponse {
                     may_withdraw: solution.may_withdraw,
-                    summary: SolutionSummaryResponse::with_its_own(solution, &mut addressed),
+                    summary: SolutionSummaryResponse::with_problems_from(solution, &mut addressed),
                 })
                 .collect(),
         }
@@ -406,7 +404,7 @@ impl PublicPageSolutionResponse {
             .into_iter()
             .map(|solution| Self {
                 hidden: solution.hidden,
-                summary: SolutionSummaryResponse::with_its_own(solution, &mut addressed),
+                summary: SolutionSummaryResponse::with_problems_from(solution, &mut addressed),
             })
             .collect()
     }
@@ -544,22 +542,30 @@ impl SolutionSummaryResponse {
     ) -> Vec<Self> {
         solutions
             .into_iter()
-            .map(|solution| Self::with_its_own(solution, &mut addressed))
+            .map(|solution| Self::with_problems_from(solution, &mut addressed))
             .collect()
     }
 
-    /// The Solution `solution`, with what `addressed` holds for it by its id, taken out.
-    fn with_its_own(
+    /// The Solution `solution`, with the Problems `addressed` holds for it by its id, which it
+    /// takes out: none when it is not a key.
+    fn with_problems_from(
         solution: SolutionReadModel,
         addressed: &mut HashMap<Uuid, AddressedOnCardReadModel>,
     ) -> Self {
-        let on_card = addressed.remove(&solution.id);
-        Self::new(solution, on_card)
+        let Some(problems) = addressed.remove(&solution.id) else {
+            return Self::new(solution, 0, None);
+        };
+        let first = FirstProblemResponse::new(problems.first_number, problems.first_title);
+        Self::new(solution, problems.count, Some(first))
     }
 
-    /// The Solution `solution`, whose card says `on_card` of the Problems it addresses; `None`
-    /// when it addresses none anyone can see.
-    fn new(solution: SolutionReadModel, on_card: Option<AddressedOnCardReadModel>) -> Self {
+    /// The Solution `solution`, which addresses `problem_count` Problems anyone can see, the first
+    /// of them `first_problem`.
+    fn new(
+        solution: SolutionReadModel,
+        problem_count: i64,
+        first_problem: Option<FirstProblemResponse>,
+    ) -> Self {
         Self {
             id: solution.id,
             number: solution.number,
@@ -573,8 +579,8 @@ impl SolutionSummaryResponse {
             },
             where_to_use: solution.where_to_use,
             posted_by: solution.posted_by.map(PostedByResponse::from),
-            problem_count: on_card.as_ref().map_or(0, |on_card| on_card.count),
-            first_problem: on_card.map(FirstProblemResponse::from),
+            problem_count,
+            first_problem,
             created_at: solution.created_at,
             updated_at: solution.updated_at,
         }
@@ -594,12 +600,12 @@ pub struct FirstProblemResponse {
     pub slug: String,
 }
 
-impl From<AddressedOnCardReadModel> for FirstProblemResponse {
-    fn from(on_card: AddressedOnCardReadModel) -> Self {
+impl FirstProblemResponse {
+    fn new(number: i64, title: String) -> Self {
         Self {
-            number: on_card.first_number,
-            slug: text::slug(&on_card.first_title),
-            title: on_card.first_title,
+            number,
+            slug: text::slug(&title),
+            title,
         }
     }
 }

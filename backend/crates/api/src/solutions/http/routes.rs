@@ -764,7 +764,7 @@ async fn of_problem(
     // Nothing is withdrawn on a Hidden Problem, so nobody is told they may.
     let withdrawer = reader.filter(|_| !problem.hidden);
     let listed = infrastructure::of_problem(&state.pool, problem.id, withdrawer).await?;
-    let addressed = addressed_by_each(&state.pool, &listed).await?;
+    let addressed = problems_of_each(&state.pool, &listed).await?;
     let proposing = match member {
         Some(member) if !problem.hidden => {
             let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
@@ -849,7 +849,7 @@ async fn public_page_solutions(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let problems = problems::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let addressed = addressed_by_each(&state.pool, &listed).await?;
+    let addressed = problems_of_each(&state.pool, &listed).await?;
     let items = PublicPageSolutionResponse::each(listed, addressed);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageSolutionsResponse::new(
@@ -925,7 +925,7 @@ async fn list(
     let slug = category.as_ref().map(|category| category.slug.as_str());
     let solutions = infrastructure::list(&state.pool, slug, page.limit(), page.offset()).await?;
     let total = infrastructure::count(&state.pool, slug).await?;
-    let addressed = addressed_by_each(&state.pool, &solutions).await?;
+    let addressed = problems_of_each(&state.pool, &solutions).await?;
     let items = SolutionSummaryResponse::each(solutions, addressed);
     Ok(Json(SolutionListResponse {
         page: Page::new(page, items, total),
@@ -1001,14 +1001,14 @@ async fn search(
         fell_back = found.fell_back(),
         "a search for Solutions ran"
     );
-    let addressed = addressed_by_each(&state.pool, found.solutions()).await?;
+    let addressed = problems_of_each(&state.pool, found.solutions()).await?;
     Ok(Json(SolutionSearchResultsResponse::new(
         found, page, query, addressed,
     )))
 }
 
 /// What the card of each of `solutions` says of the Problems it addresses, by the Solution's id.
-async fn addressed_by_each(
+async fn problems_of_each(
     pool: &PgPool,
     solutions: &[SolutionReadModel],
 ) -> Result<HashMap<Uuid, AddressedOnCardReadModel>, sqlx::Error> {

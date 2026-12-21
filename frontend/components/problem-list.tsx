@@ -26,7 +26,7 @@ import type { VotedFrom } from "@/lib/api/votes";
 // a Solution is proposed.
 //
 // The home list and the search results send each Problem's Categories, which its card names on
-// its meta line; a Public page sends none, so its cards stay as they were. Each kind of card is
+// its meta line; a Public page sends none, so its cards name none. Each kind of card is
 // typed whole, so a read that stops sending what its cards show fails to compile.
 type Card = ProblemSummary & { hidden?: boolean } & Partial<
     Pick<ProblemListItem, "categories">

@@ -103,6 +103,20 @@ if [[ -n "${left_behind}" ]]; then
         fail "'backend solution remove' failed in the prod container"
 fi
 
+# Undoes what the check of the cards' counts stores and hides: at its end, and here in case an
+# earlier run on this stack failed within it, since the checks before it read those posts.
+restore_the_pairing() {
+    "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
+        -c "DELETE FROM solution_addresses_problem USING solutions, problems
+            WHERE solutions.id = solution_id AND problems.id = problem_id
+              AND solutions.number = 2 AND problems.number = 5" ||
+        fail "deleting that Solution 2 addresses Problem 5 failed in the prod-db container"
+    # Each refuses a post that is not Hidden, which is what this is for.
+    "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 1 >/dev/null 2>&1 || true
+    "${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 3 >/dev/null 2>&1 || true
+}
+restore_the_pairing
+
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "DELETE FROM sent_login_codes WHERE address = 'vecina@example.test'" ||
     fail "forgetting the Login codes sent to vecina failed in the prod-db container"
@@ -843,19 +857,6 @@ expect_solutions_counted() {
 
 FIRST_ADDRESSED="<a href=\"${SOLUTIONS_PROBLEM}\">Horarios de buses en tiempo real</a>"
 THEN_ADDRESSED="<a href=\"${addressed_page}\">Transporte escolar inseguro</a>"
-
-# What a check below stores and hides, undone here too, in case an earlier run failed within it.
-restore_the_pairing() {
-    "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-        -c "DELETE FROM solution_addresses_problem USING solutions, problems
-            WHERE solutions.id = solution_id AND problems.id = problem_id
-              AND solutions.number = 2 AND problems.number = 5" ||
-        fail "deleting that Solution 2 addresses Problem 5 failed in the prod-db container"
-    # Each refuses a post that is not Hidden, which is what this is for.
-    "${E2E_COMPOSE[@]}" exec -T prod backend problem unhide --number 1 >/dev/null 2>&1 || true
-    "${E2E_COMPOSE[@]}" exec -T prod backend solution unhide --number 3 >/dev/null 2>&1 || true
-}
-restore_the_pairing
 
 check "a Solution's card names the Problem it addresses first and how many more, the same on the list, in the results of a search and on a Public page"
 for page in /soluciones "/buscar?q=buses&tipo=soluciones" "${VECINA}/soluciones"; do
