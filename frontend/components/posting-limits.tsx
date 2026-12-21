@@ -35,6 +35,6 @@ export async function solutionLimitInWords(
   limit: Exclude<ProposingRefusal, "blocked">,
   wait: Wait | null,
 ): Promise<string> {
-  const t = await getTranslations("RepositoryForm.limits");
+  const t = await getTranslations("SolutionLimits");
   return t(limit, { wait: await waitInWords(wait) });
 }

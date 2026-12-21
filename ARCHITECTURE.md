@@ -1524,7 +1524,8 @@ frontend/
                            LOG_IN_TO_POST_SOLUTION, the login page that lands back on it,
                            CHECK_STANDALONE_REPOSITORY_PATH, where its form posts, and
                            readSolutionPostingState() and readStandaloneProposal(), what it and
-                           the step after it read; readProposal(), what the second
+                           the step after it read; repositoryIn(), the address a second step's
+                           `repositorio` names; readProposal(), what the second
                            step shows, and proposalPath(), its address; postSolutionPath(),
                            sayItAddressesPath() and withdrawStatementPath(), where the
                            step's two forms and "Quitar de este Problema" post;

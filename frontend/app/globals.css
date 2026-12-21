@@ -380,7 +380,7 @@ a {
   color: var(--muted);
 }
 
-/* The way on from an empty list whose header has no call to action, such as the Solutions'. */
+/* The way on from an empty list to another, such as from the Solutions to the Problems. */
 .empty-state .empty-state-action {
   margin-top: 1.25rem;
 }
@@ -1164,7 +1164,8 @@ a {
   text-align: left;
 }
 
-/* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet. */
+/* "Proponer una Solución": dashed, since it holds the place of a Solution nobody gave yet;
+   and the same field where posting one starts from its Repository. */
 .proposing {
   padding: 0.9rem;
   border: 1px dashed var(--border);

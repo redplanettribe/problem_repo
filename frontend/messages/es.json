@@ -126,17 +126,17 @@
       "noAnswer": "No pudimos comprobar el repositorio. Inténtalo en unos minutos.",
       "lapsed": "Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.",
       "unavailable": "Esa Solución no está disponible en el sitio."
-    },
-    "limits": {
-      "checksUsedUp": "Hoy ya comprobaste 20 repositorios, que es el límite diario. Podrás comprobar otro en {wait}.",
-      "siteWide": "En este momento no se pueden publicar soluciones. Inténtalo más tarde.",
-      "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otra.",
-      "firstDay": "En tu primer día puedes publicar 2 soluciones. Podrás publicar otra en {wait}.",
-      "perDay": "Ya publicaste varias soluciones hoy. Podrás publicar otra en {wait}.",
-      "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
-      "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
-      "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
     }
+  },
+  "SolutionLimits": {
+    "checksUsedUp": "Hoy ya comprobaste 20 repositorios, que es el límite diario. Podrás comprobar otro en {wait}.",
+    "siteWide": "En este momento no se pueden publicar soluciones. Inténtalo más tarde.",
+    "perMinute": "Acabas de publicar. Espera un minuto antes de publicar otra.",
+    "firstDay": "En tu primer día puedes publicar 2 soluciones. Podrás publicar otra en {wait}.",
+    "perDay": "Ya publicaste varias soluciones hoy. Podrás publicar otra en {wait}.",
+    "statementsPerMinute": "Acabas de enlazar una Solución. Espera un minuto antes de enlazar otra.",
+    "statementsFirstDay": "En tu primer día puedes decir de 5 Soluciones que atienden un Problema. Podrás proponer otra en {wait}.",
+    "statementsPerDay": "Hoy ya dijiste de 10 Soluciones que atienden un Problema, que es el límite diario. Podrás proponer otra en {wait}."
   },
   "ProposalPage": {
     "title": "Proponer una Solución",

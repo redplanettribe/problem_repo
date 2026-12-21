@@ -23,8 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 // The second step of posting a Solution that starts from its Repository, at
-// ?repositorio=<address>: a sheet of what the first step found, with no host asked here. The form
-// under it is the next ticket's (#411). Whatever leaves nothing to do here leads elsewhere, as on
+// ?repositorio=<address>: a sheet of what the first step found, with no host asked here. It has no
+// field yet. Whatever leaves nothing to do here leads elsewhere, as on
 // a Problem's page: no check from the last hour or a Hidden Solution, to the first step, which
 // says so; a Repository that became a Solution since, to its page; and a block or a posting cap,
 // to the first step, which reads it from the API. Checks used up do not: the one made serves.

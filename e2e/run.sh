@@ -3090,6 +3090,12 @@ follow
 expect_problem_pills "Quitar mi voto" 1 "${VOTED}"
 pass
 
+# The part of the page fetched last says the limit of checks, with its wait.
+expect_checks_used_up() {
+    [[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
+        fail "${E2E_PAGE} does not say the limit of checks with its wait"
+}
+
 # A check is counted whatever its host answers, so a missing Repository's address spends them.
 check "a Member who used up the day's 20 checks reads why the last address was refused, and the limit with its wait in place of the field"
 open_page "${problem}"
@@ -3104,8 +3110,7 @@ done
 look_within "${PROPOSING[@]}"
 expect_no_proposing_field "a Member with no check left"
 expect_page "role=\"alert\">${NOT_FOUND}</p>" 'sentence about the last address'
-[[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
-    fail "${E2E_PAGE} does not say the limit of checks with its wait"
+expect_checks_used_up
 [[ "${E2E_BODY}" != *'Pega la dirección'* ]] || fail "${E2E_PAGE} shows the hint with no field"
 press
 expect_location "^${problem}\\?error=limite-comprobaciones&horas=[1-9][0-9]*#proponer\$"
@@ -3119,8 +3124,7 @@ check "the same Member reads the limit and its wait at /publicar/solucion in pla
 open_page "/publicar/solucion?error=repositorio-no-encontrado"
 expect_no_first_step_field "a Member with no check left"
 expect_page "role=\"alert\">${NOT_FOUND}</p>" 'sentence about the last address'
-[[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
-    fail "${E2E_PAGE} does not say the limit of checks with its wait"
+expect_checks_used_up
 open_page "${standalone_form}"
 [[ "${E2E_PAGE}" == "${standalone_form}" ]] || fail "${standalone_form} led to ${E2E_PAGE}"
 take_session_back
