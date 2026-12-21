@@ -52,20 +52,14 @@ mod tests {
 
     use pollster::block_on;
 
-    use super::super::fakes::{InMemoryProblems, ana_posts_tagged, hide_the_first, tags_by_number};
+    use super::super::fakes::{
+        InMemoryProblems, ana_posts_tagged, hide_the_first, problems_alone, tags_by_number,
+    };
     use super::super::refuse_tag::refuse_tag;
     use super::*;
 
     fn tag(typed: &str) -> Tag {
         Tag::new(typed).unwrap()
-    }
-
-    /// `problems` **Problems** and no **Solution**: the fake holds Problems alone.
-    const fn problems_alone(problems: u64) -> TaggedPosts {
-        TaggedPosts {
-            problems,
-            solutions: 0,
-        }
     }
 
     fn merge(

@@ -261,7 +261,7 @@ pub trait ProblemRepository {
 
 /// How many posts of each kind a maintainer's command on a **Tag** acted on, **Hidden** ones
 /// counted: the Tags are one pool for both kinds (ADR 0027), and the maintainer reads both.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaggedPosts {
     /// How many **Problems**.
     pub problems: u64,
@@ -294,8 +294,8 @@ pub trait TagRepository {
 
     /// Puts `into` in the place of `from` on every post that carries `from`, a **Hidden** one
     /// included, once on one that carried both, and answers how many posts of each kind carried
-    /// `from`, in one step that also rewrites the searched words of every post that carries `into` after
-    /// it. No post's edit mark moves.
+    /// `from`, in one step that also rewrites the searched words of every post that carries
+    /// `into` after it. No post's edit mark moves.
     ///
     /// `into` is created with the display form given when a post carries `from` and it has no
     /// row, since a Tag no post carries has none; an existing one takes that display form, which

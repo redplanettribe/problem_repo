@@ -686,11 +686,7 @@ impl TagRepository for InMemoryProblems {
         self.refused_tags
             .borrow_mut()
             .insert(tag.folded().to_owned());
-        // The fake holds Problems alone.
-        Ok(TaggedPosts {
-            problems: touched,
-            solutions: 0,
-        })
+        Ok(problems_alone(touched))
     }
 
     async fn allow(&self, tag: &Tag) -> Result<bool, RepositoryError> {
@@ -739,11 +735,7 @@ impl TagRepository for InMemoryProblems {
             tags.remove(from.folded());
             merged.insert(from.folded().to_owned(), into.display().to_owned());
         }
-        // The fake holds Problems alone.
-        Ok(TaggedPosts {
-            problems: touched,
-            solutions: 0,
-        })
+        Ok(problems_alone(touched))
     }
 
     async fn forget_creations_before(&self, before: OffsetDateTime) -> Result<(), RepositoryError> {
@@ -757,6 +749,15 @@ impl TagRepository for InMemoryProblems {
     async fn delete_unused(&self) -> Result<u64, RepositoryError> {
         self.check()?;
         Ok(self.drop_unused_tags(None))
+    }
+}
+
+/// `problems` **Problems** and no **Solution**: what a command on a **Tag** acted on here, since
+/// this fake holds Problems alone.
+pub const fn problems_alone(problems: u64) -> TaggedPosts {
+    TaggedPosts {
+        problems,
+        solutions: 0,
     }
 }
 

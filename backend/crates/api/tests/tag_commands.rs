@@ -22,7 +22,7 @@ use time::Duration;
 use common::{
     LoggedIn, NewProblem, NewSolution, TestResponse, assert_sent_to, count, edit_problem_as,
     hide_solution, hide_the_first, logged_in_member, numbers, percent_encoded, post_problem_as,
-    read, remove_solution_as, stored_tags, with_problem, with_solution,
+    read, remove_solution_as, stored_tags, unhide_problem, with_problem, with_solution,
     with_tag_no_problem_carries, with_tags_created,
 };
 
@@ -596,7 +596,7 @@ async fn a_merge_moves_both_kinds_once_and_the_target_finds_both(pool: PgPool) {
     }
     assert_eq!(found(&pool, "solutions", "residuos").await, [2, 1]);
     // The Problem is Hidden, so search finds it for nobody; it is shown again.
-    common::unhide_problem(&pool, 1).await.unwrap();
+    unhide_problem(&pool, 1).await.unwrap();
     assert_eq!(found(&pool, "problems", "residuos").await, [1]);
 }
 
