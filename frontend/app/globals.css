@@ -74,6 +74,13 @@ a {
   margin-bottom: 1rem;
 }
 
+/* Both ways to post, one under the other on a phone too narrow for the two. */
+.posting-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 /* A link that leads to a form reads as that form's main button. */
 .button {
   display: inline-block;

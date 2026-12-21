@@ -14,9 +14,9 @@ import {
 // the list of Solutions; the link of the list being read is marked as the current page (spec
 // #383). Then a search box: a GET form that works without JavaScript (ADR 0001), holding the words
 // searched on /buscar, which takes the header's free room. Logged out, or with a Pending login, the
-// header ends with the login page; logged in, with the Member menu. "Publicar un Problema" is not
-// in the row: the headers of the lists of Problems offer it to everyone, and the Member menu to a
-// Member on every page. The site's name is not here: it is in every page's title and in the
+// header ends with the login page; logged in, with the Member menu. "Publicar un Problema"
+// and "Publicar una Solución" are not in the row: the headers of both lists offer them to everyone,
+// and the Member menu to a Member on every page. The site's name is not here: it is in every page's title and in the
 // footer.
 export async function SiteHeader() {
   const [member, searchedWords, list, t] = await Promise.all([

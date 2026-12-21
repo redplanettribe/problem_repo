@@ -7,9 +7,10 @@
 # Each run logs in a fresh Member, with a fresh address and Username, so a run never depends on
 # the one before on the same stack, and a second fresh Member to see a Problem it did not post
 # and the first one's Public page as someone else. It also logs in the seed's vecina, to read the
-# sample Solution that is Hidden as its poster: three Login codes per run, under the login limits
-# (ADR 0015). Her address is the same in every run, so a run starts by forgetting, in the `prod-db`
-# container, the codes an earlier one had sent to it, which would refuse another within a minute.
+# sample Solution that is Hidden as its poster, and the seed's tendera, on the way from "Publicar una
+# Solución" to its first step: four Login codes per run, under the login limits (ADR 0015). Their
+# addresses are the same in every run, so a run starts by forgetting, in the `prod-db` container, the
+# codes an earlier one had sent to them, which would refuse another within a minute.
 #
 # A change that adds a form the browser posts adds at least one check here that presses it from
 # the rendered page (read_form, fill, press) and follows the 303 (follow). The helpers are in
@@ -43,6 +44,10 @@
 # leaves the block closed to them for a minute, so it is not the one who spends checks; the run
 # starts by removing that Solution, with `backend solution remove` in the `prod` container, when
 # an earlier run that failed on the same stack left it.
+#
+# The second Member also gives those addresses at /publicar/solucion, where posting a Solution starts
+# from its Repository; the poster reads the posting cap there, then the block, and the second Member
+# the limit of checks.
 #
 # The block "¿Atiende otro Problema?" is walked on that Solution's page by the second Member, who
 # searches the seed's Problems, says that it addresses 2 too and undoes it on that one's page; vecina
@@ -122,8 +127,8 @@ restore_the_pairing() {
 restore_the_pairing
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
-    -c "DELETE FROM sent_login_codes WHERE address = 'vecina@example.test'" ||
-    fail "forgetting the Login codes sent to vecina failed in the prod-db container"
+    -c "DELETE FROM sent_login_codes WHERE address IN ('vecina@example.test', 'tendera@example.test')" ||
+    fail "forgetting the Login codes sent to vecina and tendera failed in the prod-db container"
 
 "${E2E_COMPOSE[@]}" exec -T prod-db psql -U postgres -d problem_repo -v ON_ERROR_STOP=1 -qtA \
     -c "UPDATE reports SET client = NULL WHERE client IS NOT NULL" ||
@@ -282,7 +287,7 @@ header_lists() {
 }
 
 # The header of the page fetched last, logged out, holding "Problemas", "Soluciones", the search
-# box and "Entrar", and no "Publicar un Problema"; $1 names the link marked as the current page,
+# box and "Entrar", and neither way to post; $1 names the link marked as the current page,
 # by its address, or is empty.
 expect_logged_out_header() {
     expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''/entrar Entrar'
@@ -290,13 +295,13 @@ expect_logged_out_header() {
 
 # The header of the page fetched last, logged in as ${username} or as $3, holding "Problemas", "Soluciones",
 # the search box and the Member menu, and nothing outside the menu after the search box: within
-# it, the Username as text, "Publicar un Problema", "Mi perfil", "Mi página pública", a rule and
-# "Salir". $1 names the link marked as the current page, or is empty. The menu's control, named
+# it, the Username as text, "Publicar un Problema", "Publicar una Solución", "Mi perfil", "Mi página
+# pública", a rule and "Salir". $1 names the link marked as the current page, or is empty. The menu's control, named
 # with the Username alone, is the Avatar at the address $2 or, when $2 is empty, the circle with
 # the Username's first letter in capitals. The run's Usernames are already in their folded form.
 expect_member_header() {
     local member="${3:-${username}}"
-    expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''menu'$'\n'"text ${member}"$'\n''/publicar Publicar un Problema'$'\n''/perfil Mi perfil'$'\n'"/miembros/${member} Mi página pública"$'\n''rule'$'\n''form /api/v1/session/logout'$'\n''end menu'
+    expect_header "$(header_lists "$1")"$'\n''form /buscar'$'\n''menu'$'\n'"text ${member}"$'\n''/publicar Publicar un Problema'$'\n''/publicar/solucion Publicar una Solución'$'\n''/perfil Mi perfil'$'\n'"/miembros/${member} Mi página pública"$'\n''rule'$'\n''form /api/v1/session/logout'$'\n''end menu'
     local body="${E2E_BODY}" letter="${member:0:1}"
     local control="<summary class=\"member-menu-control\"><span class=\"visually-hidden\">${member}</span>"
     if [[ -n "$2" ]]; then
@@ -1320,19 +1325,24 @@ posting_times() {
         grep -oE 'dateTime="[^"]*"' | cut -d '"' -f 2 || true
 }
 
-check "logged out, the header leads with \"Problemas\" and \"Soluciones\", marks the list being read and ends with \"Entrar\", the list of Problems still offers \"Publicar un Problema\", and the site's name is in each page's title and footer, not in the header"
+check "logged out, the header leads with \"Problemas\" and \"Soluciones\", marks the list being read and ends with \"Entrar\", both lists offer \"Publicar un Problema\" and \"Publicar una Solución\", and the site's name is in each page's title and footer, not in the header"
+# The list fetched last offers both ways to post in its own header.
+expect_posting_links() {
+    look_within '<header class="page-header list-header">' '</header>' "list's header"
+    expect_page '<a class="button" href="/publicar">Publicar un Problema</a><a class="button" href="/publicar/solucion">Publicar una Solución</a>' '"Publicar un Problema" and "Publicar una Solución" side by side in the list'"'"'s header'
+}
 put_session_aside
 for page in / "/?orden=votos&pagina=2" "/problemas?categoria=movilidad" "/problemas?etiqueta=buses&categoria=movilidad&pagina=1"; do
     open_page "${page}"
     expect_logged_out_header /
     expect_site_name
-    look_within '<header class="page-header list-header">' '</header>' "list's header"
-    expect_page '<a class="button" href="/publicar">Publicar un Problema</a>' '"Publicar un Problema" linking to /publicar in the list'"'"'s header'
+    expect_posting_links
 done
 for page in /soluciones "/soluciones?categoria=movilidad" "/soluciones?pagina=2"; do
     open_page "${page}"
     expect_logged_out_header /soluciones
     expect_site_name
+    expect_posting_links
 done
 for page in /problemas/5 /soluciones/2-buses-en-vivo /buscar "/buscar?q=arboles" /privacidad; do
     open_page "${page}"
@@ -1419,7 +1429,7 @@ pass
 check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
 for slug in economia otro; do
     open_page "/soluciones?categoria=${slug}"
-    expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Se proponen desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Se proponen desde la página de un Problema." with a link to the Problems'
+    expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Publica una, o proponla desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Publica una, o proponla desde la página de un Problema." with a link to the Problems'
     expect_page "${NOINDEX}" 'noindex, follow'
     [[ "$(canonical)" == "${site_origin}/soluciones?categoria=${slug}" ]] ||
         fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
@@ -2054,15 +2064,22 @@ expect_proposal_refused() {
     expect_page "role=\"alert\">$4</p>" "sentence \"$4\" above the field"
 }
 
+# The sentences of the refusals, the same on a Problem's page and at /publicar/solucion.
+OTHER_HOST="Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg."
+NOT_FOUND="No encontramos un repositorio público en esa dirección."
+NO_ANSWER="No pudimos comprobar el repositorio. Inténtalo en unos minutos."
+UNAVAILABLE="Esa Solución no está disponible en el sitio."
+LAPSED="Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez."
+
 check "an address on another host, a missing Repository's, a silent host's and a Hidden Solution's each come back to the block with its sentence above the field"
 expect_proposal_refused "${problem}" "https://bitbucket.org/minka-ec/mapa-basura" repositorio-otro-sitio \
-    "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg."
+    "${OTHER_HOST}"
 expect_proposal_refused "${problem}" "https://github.com/minka-ec/no-existe" repositorio-no-encontrado \
-    "No encontramos un repositorio público en esa dirección."
+    "${NOT_FOUND}"
 expect_proposal_refused "${problem}" "https://github.com/minka-ec/sin-respuesta" repositorio-sin-respuesta \
-    "No pudimos comprobar el repositorio. Inténtalo en unos minutos."
+    "${NO_ANSWER}"
 expect_proposal_refused "${problem}" "https://github.com/minka-ec/baches-a-la-vista" solucion-no-disponible \
-    "Esa Solución no está disponible en el sitio."
+    "${UNAVAILABLE}"
 pass
 
 check "the Repository of a Solution the Problem already lists comes back to the block, which links that Solution"
@@ -2081,6 +2098,100 @@ read_form repository
 fill repository "https://github.com/minka-ec/mapa-basura"
 press_without_cookies
 expect_location "^/entrar\\?destino=solucion-para-${number}\$"
+pass
+
+# Gives the address $1 at /publicar/solucion and presses "Continuar".
+give_repository() {
+    open_page /publicar/solucion
+    [[ "${E2E_PAGE}" == /publicar/solucion ]] || fail "/publicar/solucion led to ${E2E_PAGE}"
+    read_form repository
+    fill repository "$1"
+    press
+}
+
+# The first step fetched last says $1 above the field, left empty.
+expect_first_step_refusal() {
+    look_within '<form action="/api/v1/solutions/check"' '</form>' "form of the first step"
+    read_form repository
+    expect_field repository ""
+    E2E_BODY="${E2E_BODY%%<input*}"
+    expect_page "role=\"alert\">$1</p>" "sentence \"$1\" above the field"
+}
+
+# Gives the address $1 at /publicar/solucion, which comes back with the code $2 and says $3.
+expect_repository_refused() {
+    give_repository "$1"
+    expect_location "^/publicar/solucion\\?error=$2\$"
+    follow
+    expect_first_step_refusal "$3"
+}
+
+check "logged out, \"Publicar una Solución\" leads to log in, and logging in lands on its first step, which asks for the Repository's address"
+keep_session other
+E2E_COOKIES=()
+open_page /soluciones
+[[ "${E2E_BODY}" =~ \<a\ class=\"button\"\ href=\"([^\"]*)\"\>Publicar\ una\ Solución\</a\> ]] ||
+    fail "${E2E_PAGE} shows nobody no \"Publicar una Solución\""
+posting_link="${BASH_REMATCH[1]}"
+open_page "${posting_link}"
+[[ "${E2E_PAGE}" == "/entrar?destino=publicar-solucion" ]] || fail "${posting_link} led nobody to ${E2E_PAGE}"
+log_in tendera@example.test "${posting_link}"
+[[ "${E2E_PAGE}" == /publicar/solucion ]] || fail "logging in from \"Publicar una Solución\" landed on ${E2E_PAGE}"
+expect_page '<h1>Publicar una Solución</h1>' 'heading "Publicar una Solución"'
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex, nofollow'
+expect_page 'Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.' "hint of the block on a Problem's page"
+expect_page 'placeholder="github.com/quito-recicla/puntos-de-acopio"' "placeholder of the block on a Problem's page"
+[[ "${E2E_BODY}" != *'role="alert"'* ]] || fail "${E2E_PAGE} opens with an error"
+read_form repository
+expect_field repository ""
+browse_as other
+pass
+
+check "at /publicar/solucion, an address on another host, a missing Repository's, a silent host's and a Hidden Solution's each come back with the block's sentence above the field"
+expect_repository_refused "https://bitbucket.org/minka-ec/mapa-basura" repositorio-otro-sitio "${OTHER_HOST}"
+expect_repository_refused "https://github.com/minka-ec/no-existe" repositorio-no-encontrado "${NOT_FOUND}"
+expect_repository_refused "https://github.com/minka-ec/sin-respuesta" repositorio-sin-respuesta "${NO_ANSWER}"
+expect_repository_refused "https://github.com/minka-ec/baches-a-la-vista" solucion-no-disponible "${UNAVAILABLE}"
+pass
+
+check "the Repository of a Solution on the site leads from /publicar/solucion to its page, at the block for another Problem"
+give_repository "github.com/minka-ec/buses-en-vivo"
+expect_location '^/soluciones/2-buses-en-vivo#otro-problema$'
+follow
+look_within "${ADDRESSING[@]}"
+read_form q
+pass
+
+check "a new public Repository leads from /publicar/solucion to the address of the form, noindex, which shows it with its licence and \"Cambiar\""
+give_repository "http://www.github.com/minka-ec/mapa-basura/tree/main?tab=readme"
+standalone_form="/publicar/solucion/formulario?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura"
+[[ "${E2E_LOCATION}" == "${standalone_form}" ]] || fail "the 303 went to ${E2E_LOCATION}, expected ${standalone_form}"
+follow
+[[ "${E2E_PAGE}" == "${standalone_form}" ]] || fail "${standalone_form} led to ${E2E_PAGE}"
+expect_page '<meta name="robots" content="noindex, nofollow"/>' 'noindex, nofollow'
+expect_outside_link https://github.com/minka-ec/mapa-basura github.com/minka-ec/mapa-basura
+expect_page '<a href="/publicar/solucion">Cambiar</a>' '"Cambiar" back to the first step'
+expect_fact Licencia AGPL-3.0
+pass
+
+check "the address of the form with no check of its Repository comes back to /publicar/solucion, which says it lapsed, and leads nobody to log in"
+for page in "/publicar/solucion/formulario?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Falertas-de-lluvia" /publicar/solucion/formulario; do
+    open_page "${page}"
+    [[ "${E2E_PAGE}" == "/publicar/solucion?error=repositorio-vencido" ]] || fail "${page} with no check landed on ${E2E_PAGE}"
+    expect_first_step_refusal "${LAPSED}"
+done
+E2E_COOKIES=()
+open_page "${standalone_form}"
+[[ "${E2E_PAGE}" == "/entrar?destino=publicar-solucion" ]] || fail "${standalone_form} led nobody to ${E2E_PAGE}"
+browse_as other
+pass
+
+check "a press of the first step left open after the session ended answers 303 to the login that comes back to it"
+open_page /publicar/solucion
+read_form repository
+fill repository "https://github.com/minka-ec/mapa-basura"
+press_without_cookies
+expect_location '^/entrar\?destino=publicar-solucion$'
 pass
 
 check "another Member sees neither \"Editar\", \"Agregar una foto\" nor \"Eliminar\" on the Problem, and their addresses answer 404"
@@ -2150,7 +2261,7 @@ check "opening the second step with no check of the Repository comes back to the
 open_page "${first_problem}/proponer?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no check landed on ${E2E_PAGE}"
 look_within "${PROPOSING[@]}"
-expect_page 'role="alert">Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.</p>' 'sentence that the check lapsed'
+expect_page "role=\"alert\">${LAPSED}</p>" 'sentence that the check lapsed'
 open_page "${first_problem}/proponer"
 [[ "${E2E_PAGE}" == "${first_problem}?error=repositorio-vencido#proponer" ]] || fail "the second step with no Repository landed on ${E2E_PAGE}"
 pass
@@ -2222,6 +2333,20 @@ solution_number="${solution_number%%-*}"
 look_within_new_solution
 expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
 [[ "${E2E_BODY}" != *"${WITHDRAW}"* ]] || fail "the Solution's last statement can be undone"
+pass
+
+# At /publicar/solucion, fetched last, no field is shown to $1.
+expect_no_first_step_field() {
+    [[ "${E2E_BODY}" != *'name="repository"'* ]] || fail "${E2E_PAGE} shows $1 the field for a Repository's address"
+}
+
+check "a Member who just posted a Solution reads the limit at /publicar/solucion in place of the field, and the form of what is a Solution now leads to its page"
+open_page /publicar/solucion
+[[ "${E2E_PAGE}" == /publicar/solucion ]] || fail "/publicar/solucion led to ${E2E_PAGE}"
+expect_page '<p>Acabas de publicar. Espera un minuto antes de publicar otra.</p>' 'sentence of the limit'
+expect_no_first_step_field "a Member who reached a posting cap"
+open_page "/publicar/solucion/formulario?repositorio=https%3A%2F%2F${NEW_REPOSITORY//\//%2F}"
+[[ "${E2E_PAGE}" == "${solution_page}#otro-problema" ]] || fail "the form of a Repository that is a Solution landed on ${E2E_PAGE}"
 pass
 
 check "the posted Solution's page opens from its Problem with its facts and the Problem's count of Votes, and shows \"Editar\", \"Agregar una imagen\" and \"Eliminar\" to its poster"
@@ -2916,6 +3041,12 @@ expect_no_problem_search "a Blocked Member"
 expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
 pass
 
+check "a Blocked Member reads the same sentence at /publicar/solucion, in place of the field"
+open_page /publicar/solucion
+expect_page "<p>Tu acceso para publicar está bloqueado. Escríbenos a " "sentence that posting is blocked"
+expect_no_first_step_field "a Blocked Member"
+pass
+
 check "a Blocked Member whose undoing found the Solution gone reads so at the top of the Problem's page"
 open_page "${problem}?error=desenlazar-no-disponible"
 expect_withdraw_unavailable
@@ -2972,7 +3103,7 @@ for _ in $(seq 20); do
 done
 look_within "${PROPOSING[@]}"
 expect_no_proposing_field "a Member with no check left"
-expect_page 'role="alert">No encontramos un repositorio público en esa dirección.</p>' 'sentence about the last address'
+expect_page "role=\"alert\">${NOT_FOUND}</p>" 'sentence about the last address'
 [[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
     fail "${E2E_PAGE} does not say the limit of checks with its wait"
 [[ "${E2E_BODY}" != *'Pega la dirección'* ]] || fail "${E2E_PAGE} shows the hint with no field"
@@ -2982,6 +3113,16 @@ follow
 look_within "${PROPOSING[@]}"
 [[ "$(grep -oF 'Hoy ya comprobaste 20 repositorios' <<<"${E2E_BODY}" | wc -l)" == 1 ]] ||
     fail "${E2E_PAGE} does not say the limit of checks once"
+pass
+
+check "the same Member reads the limit and its wait at /publicar/solucion in place of the field, under why the last address was refused, and the form of a Repository already checked still opens"
+open_page "/publicar/solucion?error=repositorio-no-encontrado"
+expect_no_first_step_field "a Member with no check left"
+expect_page "role=\"alert\">${NOT_FOUND}</p>" 'sentence about the last address'
+[[ "${E2E_BODY}" =~ \<p\>Hoy\ ya\ comprobaste\ 20\ repositorios,\ que\ es\ el\ límite\ diario\.\ Podrás\ comprobar\ otro\ en\ [1-9][0-9]*\ horas\.\</p\> ]] ||
+    fail "${E2E_PAGE} does not say the limit of checks with its wait"
+open_page "${standalone_form}"
+[[ "${E2E_PAGE}" == "${standalone_form}" ]] || fail "${standalone_form} led to ${E2E_PAGE}"
 take_session_back
 pass
 

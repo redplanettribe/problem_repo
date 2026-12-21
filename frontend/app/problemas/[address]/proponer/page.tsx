@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { cache } from "react";
-import { RepositoryLink } from "@/components/repository-link";
+import { CheckedRepository } from "@/components/checked-repository";
 import { SolutionForm } from "@/components/solution-form";
 import { type Problem, problemPath } from "@/lib/api/problems";
 import {
@@ -14,6 +14,7 @@ import {
   proposingBlockPath,
   readProblemSolutions,
   readProposal,
+  repositoryIn,
   type Repository,
   repositoryUrl,
 } from "@/lib/api/solutions";
@@ -69,13 +70,6 @@ const stepAt = cache(
   },
 );
 
-type Query = Record<string, string | string[] | undefined>;
-
-// The address in `repositorio`; one missing or repeated is no address, so it has no check.
-function repositoryIn({ repositorio }: Query): string {
-  return typeof repositorio === "string" ? repositorio : "";
-}
-
 export async function generateMetadata({
   params,
   searchParams,
@@ -115,15 +109,12 @@ export default async function ProposalPage({
         <h1>{t("title")}</h1>
       </header>
       <dl className="fact-sheet">
-        <dt>{t("facts.problem")}</dt>
+        <dt>{t("problem")}</dt>
         <dd>{problem.title}</dd>
-        <dt>{t("facts.repository")}</dt>
-        <dd>
-          <RepositoryLink repository={repository} /> (
-          <Link href={proposingBlockPath(problem)}>{t("facts.change")}</Link>)
-        </dd>
-        <dt>{t("facts.licence")}</dt>
-        <dd>{repository.licence ?? t("facts.noLicence")}</dd>
+        <CheckedRepository
+          repository={repository}
+          changeHref={proposingBlockPath(problem)}
+        />
       </dl>
       {solution === null ? (
         <SolutionForm

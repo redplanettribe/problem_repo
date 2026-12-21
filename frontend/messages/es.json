@@ -8,7 +8,6 @@
     "description": "Un catálogo comunitario donde las personas de Quito publican los Problemas que tienen y encuentran o piden proyectos de código abierto que los resuelvan.",
     "heading": "Problemas de la comunidad",
     "intro": "Lo que necesitan las personas de Quito.",
-    "post": "Publicar un Problema",
     "orders": {
       "label": "Orden de la lista",
       "newest": "Más recientes",
@@ -43,7 +42,7 @@
     "empty": {
       "site": "Todavía no hay Soluciones en el sitio.",
       "category": "Todavía no hay Soluciones en esta categoría.",
-      "body": "Se proponen desde la página de un Problema.",
+      "body": "Publica una, o proponla desde la página de un Problema.",
       "toProblems": "Ver los Problemas"
     }
   },
@@ -105,16 +104,27 @@
   },
   "ProposingBlock": {
     "title": "Proponer una Solución",
+    "logIn": "Entra para proponer una Solución",
+    "alreadyAddresses": "Esa Solución ya atiende este Problema: <solution>{name}</solution>."
+  },
+  "SolutionPostingPage": {
+    "title": "Publicar una Solución",
+    "lead": "Empieza por su repositorio. Así sabrás enseguida si ya está en el sitio.",
+    "repository": "El repositorio de la Solución",
+    "toList": "Volver a las Soluciones"
+  },
+  "SolutionPostingFormPage": {
+    "title": "Publicar una Solución"
+  },
+  "RepositoryForm": {
     "hint": "Pega la dirección de su repositorio en GitHub, GitLab.com o Codeberg.",
     "placeholder": "github.com/quito-recicla/puntos-de-acopio",
     "submit": "Continuar",
-    "logIn": "Entra para proponer una Solución",
     "errors": {
       "otherHost": "Por ahora solo aceptamos repositorios de GitHub, GitLab.com y Codeberg.",
       "notFound": "No encontramos un repositorio público en esa dirección.",
       "noAnswer": "No pudimos comprobar el repositorio. Inténtalo en unos minutos.",
       "lapsed": "Pasó más de una hora desde que comprobamos el repositorio. Escribe su dirección otra vez.",
-      "alreadyAddresses": "Esa Solución ya atiende este Problema: <solution>{name}</solution>.",
       "unavailable": "Esa Solución no está disponible en el sitio."
     },
     "limits": {
@@ -131,18 +141,18 @@
   "ProposalPage": {
     "title": "Proponer una Solución",
     "back": "← Volver al Problema",
-    "facts": {
-      "problem": "Problema",
-      "repository": "Repositorio",
-      "change": "Cambiar",
-      "licence": "Licencia",
-      "noLicence": "No detectada"
-    },
+    "problem": "Problema",
     "cancel": "Cancelar",
     "existing": {
       "heading": "Ya es una Solución del sitio",
       "submit": "Enlazar con este Problema"
     }
+  },
+  "CheckedRepository": {
+    "repository": "Repositorio",
+    "change": "Cambiar",
+    "licence": "Licencia",
+    "noLicence": "No detectada"
   },
   "SolutionForm": {
     "fields": {
@@ -481,11 +491,14 @@
     "search": "Buscar",
     "problems": "Problemas",
     "solutions": "Soluciones",
-    "post": "Publicar un Problema",
     "logIn": "Entrar",
     "logOut": "Salir",
     "profile": "Mi perfil",
     "publicPage": "Mi página pública"
+  },
+  "PostingLinks": {
+    "problem": "Publicar un Problema",
+    "solution": "Publicar una Solución"
   },
   "Footer": {
     "privacy": "Privacidad",

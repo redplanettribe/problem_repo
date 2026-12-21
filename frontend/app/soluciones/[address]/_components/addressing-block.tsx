@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
-import { PostingBlocked, waitInWords } from "@/components/posting-limits";
+import {
+  PostingBlocked,
+  solutionLimitInWords,
+} from "@/components/posting-limits";
 import {
   type PostingState,
   problemPath,
@@ -105,13 +108,12 @@ async function BlockBody({
   }
   const refused = await refusalIn(query, solution);
   if (addressing.refusal !== null) {
-    const tLimits = await getTranslations("ProposingBlock.limits");
-    const wait = await waitInWords(addressing.wait);
+    const limit = LIMITS[addressing.refusal];
     // Saying it again within the minute is refused for the Problem first, which is told too.
     return (
       <>
         {refused !== null && <Refused>{refused}</Refused>}
-        <p>{tLimits(LIMITS[addressing.refusal], { wait })}</p>
+        <p>{await solutionLimitInWords(limit, addressing.wait)}</p>
       </>
     );
   }

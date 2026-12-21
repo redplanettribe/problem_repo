@@ -8,6 +8,7 @@ import {
   avatarPath,
 } from "@/lib/api/members";
 import { publicPagePath } from "@/lib/api/problems";
+import { SOLUTION_POSTING_PATH } from "@/lib/api/solutions";
 import { AVATAR_SIDE_PX } from "@/components/avatar";
 
 /**
@@ -20,7 +21,10 @@ import { AVATAR_SIDE_PX } from "@/components/avatar";
  * outside it, which the spec accepts: every entry leaves the page, and each load renders it shut.
  */
 export async function MemberMenu({ member }: { member: CurrentMember }) {
-  const t = await getTranslations("Header");
+  const [t, tPosting] = await Promise.all([
+    getTranslations("Header"),
+    getTranslations("PostingLinks"),
+  ]);
   return (
     <details className="member-menu site-header-end">
       {/* The control's accessible name is the Username, said once: the picture has an empty alt
@@ -43,7 +47,8 @@ export async function MemberMenu({ member }: { member: CurrentMember }) {
       </summary>
       <div className="member-menu-entries">
         <p className="member-menu-username">{member.username}</p>
-        <Link href="/publicar">{t("post")}</Link>
+        <Link href="/publicar">{tPosting("problem")}</Link>
+        <Link href={SOLUTION_POSTING_PATH}>{tPosting("solution")}</Link>
         <Link href="/perfil">{t("profile")}</Link>
         <Link href={publicPagePath(member.usernameFolded)}>
           {t("publicPage")}

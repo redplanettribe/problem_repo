@@ -32,6 +32,10 @@ export type ProposingState = components["schemas"]["ProposingState"];
 export type ProposingRefusal = components["schemas"]["ProposingRefusal"];
 /** What the second step of proposing a Solution shows, or why it cannot go on. */
 export type Proposal = components["schemas"]["Proposal"];
+/** Whether the Member asking may post a Solution that starts from its Repository, the wait until
+ * they may check one more, and the Categories. */
+export type SolutionPostingState =
+  components["schemas"]["SolutionPostingState"];
 /** The Solution a Repository already is, as the second step shows it. */
 export type ProposedSolution = components["schemas"]["ProposedSolution"];
 /** A public Repository, as its host described it when a Member checked it. */
@@ -48,6 +52,27 @@ const CHECK_REPOSITORY_PATH =
 export function checkRepositoryPath(number: number): string {
   return CHECK_REPOSITORY_PATH.replace("{number}", String(number));
 }
+
+/**
+ * Where the page that starts a Solution from its Repository posts the address, which the browser
+ * itself requests as it does the block's form.
+ */
+export const CHECK_STANDALONE_REPOSITORY_PATH =
+  "/api/v1/solutions/check" satisfies keyof paths;
+
+/** The page where posting a Solution starts, from its Repository and no Problem's page. */
+export const SOLUTION_POSTING_PATH = "/publicar/solucion";
+
+/** That page with the outcome code it is to tell of, as the API's own 303 writes it. */
+export function solutionPostingErrorPath(error: string): string {
+  return `${SOLUTION_POSTING_PATH}?${new URLSearchParams({ error }).toString()}`;
+}
+
+/**
+ * The login page, told to come back to where posting a Solution starts: a destination the API
+ * keeps, and the one it sends a logged-out address to.
+ */
+export const LOG_IN_TO_POST_SOLUTION = "/entrar?destino=publicar-solucion";
 
 // Where the second step's form posts a Solution, and where its confirmation and the button that
 // undoes it post, which the browser itself requests as it does the block's form.
@@ -103,6 +128,14 @@ export function proposalPath(
   repository: string,
 ): string {
   return `${problemPath(problem)}/proponer?repositorio=${encodeURIComponent(repository)}`;
+}
+
+/** The address the second step reads in `repositorio`; one missing or repeated is no address, so
+ * no check is found by it. */
+export function repositoryIn({
+  repositorio,
+}: Record<string, string | string[] | undefined>): string {
+  return typeof repositorio === "string" ? repositorio : "";
 }
 
 /** A Repository's address without its scheme, as the site shows it: "github.com/owner/name". */
@@ -255,6 +288,44 @@ export async function readProposal(
   throw new Error(
     `Reading a proposal for Problem ${number} answered ${response.status}`,
   );
+}
+
+/**
+ * Whether the Member whose request is being rendered may post a Solution now, from the same checks
+ * a post runs, so the pages that start from its Repository say so before they write.
+ *
+ * Any failure throws, so the error page renders rather than a field the check would refuse.
+ */
+export async function readSolutionPostingState(): Promise<SolutionPostingState> {
+  const { data, response } = await api.GET("/api/v1/solutions/posting", {
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Reading the posting state of Solutions answered ${response.status}`,
+    );
+  }
+  return data;
+}
+
+/**
+ * What the form of a Solution that starts from the Repository at the address `repository` shows
+ * the Member whose request is being rendered, as `readProposal` does for a Problem. Any failure
+ * throws, so the error page renders.
+ */
+export async function readStandaloneProposal(
+  repository: string,
+): Promise<Proposal> {
+  const { data, response } = await api.GET("/api/v1/solutions/proposal", {
+    params: { query: { repository } },
+    cache: "no-store",
+  });
+  if (!data) {
+    throw new Error(
+      `Reading a proposal with no Problem answered ${response.status}`,
+    );
+  }
+  return data;
 }
 
 /**

@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { CategoryRow } from "@/components/category-row";
 import { EmptyState } from "@/components/empty-state";
 import { PageLinks } from "@/components/page-links";
+import { PostingLinks } from "@/components/posting-links";
 import { SolutionList } from "@/components/solution-list";
 import { listCategories } from "@/lib/api/problems";
 import { currentMemberWithCurrentConsent } from "@/lib/consent";
@@ -74,6 +75,7 @@ export default async function SolutionListPage({
           <h1>{list.category?.name ?? t("heading")}</h1>
           {category === undefined && <p>{t("intro")}</p>}
         </div>
+        <PostingLinks />
       </header>
       <CategoryRow
         categories={categories}

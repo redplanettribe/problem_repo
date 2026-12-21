@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 
 // An empty list: the whole site with no Problem or no Solution yet, or a Category's list with
-// none in it. A
-// list of Problems has its call to action in its header, "Publicar un Problema"; one with none
-// there, such as the list of Solutions, passes its own as `action`, under the body.
+// none in it. Both lists offer to post in their header; one with somewhere else to go on, such as
+// the list of Solutions to the Problems, passes that as `action`, under the body.
 export function EmptyState({
   title,
   body,

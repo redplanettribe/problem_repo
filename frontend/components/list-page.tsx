@@ -5,6 +5,7 @@ import { CategoryRow } from "@/components/category-row";
 import { EmptyState } from "@/components/empty-state";
 import { OrderLinks } from "@/components/order-links";
 import { PageLinks } from "@/components/page-links";
+import { PostingLinks } from "@/components/posting-links";
 import { ProblemList } from "@/components/problem-list";
 import { type ProblemListPage, listCategories } from "@/lib/api/problems";
 import { type ListView, isNarrowed, listPath } from "@/lib/list-address";
@@ -67,9 +68,7 @@ export async function ListPage({
             </p>
           )}
         </div>
-        <Link className="button" href="/publicar">
-          {t("post")}
-        </Link>
+        <PostingLinks />
       </header>
       <CategoryRow
         categories={categories}
