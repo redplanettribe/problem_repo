@@ -1244,6 +1244,7 @@ async fn a_fully_migrated_database_has_the_tables_of_solutions(pool: PgPool) {
         ("solutions", "hidden_reason", "text", "YES"),
         ("solutions", "hidden_note", "text", "YES"),
         ("solutions", "search", "tsvector", "YES"),
+        ("solutions", "classification", "text", "NO"),
     ]
     .map(|(table, column, kind, nullable)| {
         (
@@ -2196,6 +2197,585 @@ async fn reconciling_by_the_release_before_a_solutions_images_drops_the_rows_it_
 
     assert_eq!(dropped, 1);
     assert_eq!(image_keys(&pool).await, [OTHER_IMAGE_KEY]);
+}
+
+// What a Solution's Categories, Tags, Votes and searched words need (spec #402, "The tables";
+// ADR 0027).
+
+/// The version of the migration that lets a **Solution** carry its own **Categories**, **Tags**
+/// and **Votes**.
+const SOLUTIONS_BESIDE_PROBLEMS: i64 = 20261221120000;
+
+/// The **Member** and the **Solution** above, the Solution filed under `movilidad` and
+/// `seguridad`, tagged with the **Tag** above and voted for by the Member.
+async fn a_filed_tagged_and_voted_solution(pool: &PgPool) {
+    insert_member(pool).await;
+    add_solution(pool, SOLUTION, "github.com", 1).await.unwrap();
+    file_and_vote_as_a_later_release(pool).await;
+}
+
+/// Files the **Solution** `solution` under `movilidad` and `seguridad`, puts the **Tag** above
+/// on it and casts the **Vote** of the **Member** above on it.
+async fn file_tag_and_vote(pool: &PgPool, solution: &str) {
+    let mut connection = pool.acquire().await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO solution_categories (solution_id, category_slug)
+         VALUES ($1::uuid, 'movilidad'), ($1::uuid, 'seguridad')",
+        solution,
+    )
+    .await;
+    sqlx::query("INSERT INTO solution_tags (solution_id, tag_id) VALUES ($1::uuid, $2::uuid)")
+        .bind(solution)
+        .bind(TAG)
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    drop(connection);
+    cast_vote_on_solution(pool, solution).await.unwrap();
+}
+
+/// Stores the **Vote** of the **Member** above on the **Solution** `solution`.
+async fn cast_vote_on_solution(pool: &PgPool, solution: &str) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO solution_votes (solution_id, member_id, cast_at)
+         VALUES ($1::uuid, $2::uuid, now())",
+    )
+    .bind(solution)
+    .bind(MEMBER)
+    .execute(pool)
+    .await
+    .map(|_| ())
+}
+
+/// How many rows link a **Solution** to its **Categories**, to its **Tags** and to its **Votes**.
+async fn rows_of_solutions(pool: &PgPool) -> [i64; 3] {
+    [
+        count(pool, "solution_categories").await,
+        count(pool, "solution_tags").await,
+        count(pool, "solution_votes").await,
+    ]
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_fully_migrated_database_has_the_tables_of_a_solutions_categories_tags_and_votes(
+    pool: PgPool,
+) {
+    assert!(embedded_versions().contains(&SOLUTIONS_BESIDE_PROBLEMS));
+    check_schema(&pool).await.unwrap();
+    let columns: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT table_name::text, column_name::text, data_type::text, is_nullable::text,
+                column_default::text
+         FROM information_schema.columns
+         WHERE table_schema = 'public'
+           AND (table_name IN ('solution_categories', 'solution_tags', 'solution_votes')
+                OR (table_name = 'solutions' AND column_name = 'classification'))
+         ORDER BY table_name, ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    let time = "timestamp with time zone";
+    let expected = [
+        ("solution_categories", "solution_id", "uuid", None),
+        ("solution_categories", "category_slug", "text", None),
+        ("solution_tags", "solution_id", "uuid", None),
+        ("solution_tags", "tag_id", "uuid", None),
+        ("solution_votes", "solution_id", "uuid", None),
+        ("solution_votes", "member_id", "uuid", None),
+        ("solution_votes", "cast_at", time, None),
+        ("solutions", "classification", "text", Some("''::text")),
+    ]
+    .map(|(table, column, kind, default)| {
+        (
+            table.to_owned(),
+            column.to_owned(),
+            kind.to_owned(),
+            "NO".to_owned(),
+            default.map(str::to_owned),
+        )
+    });
+    assert_eq!(columns, expected);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solutions_categories_tags_and_votes_are_keyed_and_indexed_for_narrowing_and_leaving(
+    pool: PgPool,
+) {
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT replace(indexdef, ' ON public.', ' ON ') FROM pg_indexes
+         WHERE tablename IN ('solution_categories', 'solution_tags', 'solution_votes')
+         ORDER BY indexname",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        indexes,
+        [
+            "CREATE INDEX solution_categories_category_slug_solution_id_idx \
+             ON solution_categories USING btree (category_slug, solution_id)",
+            "CREATE UNIQUE INDEX solution_categories_pkey \
+             ON solution_categories USING btree (solution_id, category_slug)",
+            "CREATE UNIQUE INDEX solution_tags_pkey \
+             ON solution_tags USING btree (solution_id, tag_id)",
+            "CREATE INDEX solution_tags_tag_id_solution_id_idx \
+             ON solution_tags USING btree (tag_id, solution_id)",
+            "CREATE INDEX solution_votes_member_id_idx \
+             ON solution_votes USING btree (member_id)",
+            "CREATE UNIQUE INDEX solution_votes_pkey \
+             ON solution_votes USING btree (solution_id, member_id)",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_second_vote_by_the_same_member_on_the_same_solution_is_refused(pool: PgPool) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+    add_solution(&pool, OTHER_SOLUTION, "github.com", 2)
+        .await
+        .unwrap();
+    cast_vote_on_solution(&pool, SOLUTION).await.unwrap();
+    cast_vote_on_solution(&pool, OTHER_SOLUTION).await.unwrap();
+
+    let second = cast_vote_on_solution(&pool, SOLUTION).await;
+
+    assert_eq!(broken_rule(second).as_deref(), Some("solution_votes_pkey"));
+    assert_eq!(count(&pool, "solution_votes").await, 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solution_cannot_be_filed_under_a_category_the_table_does_not_hold(pool: PgPool) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+
+    let refused = sqlx::query(
+        "INSERT INTO solution_categories (solution_id, category_slug)
+         VALUES ($1::uuid, 'deportes')",
+    )
+    .bind(SOLUTION)
+    .execute(&pool)
+    .await;
+
+    assert_eq!(
+        broken_rule(refused).as_deref(),
+        Some("solution_categories_category_slug_fkey")
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_solution_row_deletes_its_categories_tags_and_votes_and_no_others(pool: PgPool) {
+    a_filed_tagged_and_voted_solution(&pool).await;
+    add_solution(&pool, OTHER_SOLUTION, "github.com", 2)
+        .await
+        .unwrap();
+    file_tag_and_vote(&pool, OTHER_SOLUTION).await;
+    assert_eq!(rows_of_solutions(&pool).await, [4, 2, 2]);
+
+    sqlx::query("DELETE FROM solutions WHERE id = $1::uuid")
+        .bind(SOLUTION)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(rows_of_solutions(&pool).await, [2, 1, 1]);
+    let left: Vec<String> = sqlx::query_scalar(
+        "SELECT solution_id::text FROM solution_categories
+         UNION SELECT solution_id::text FROM solution_tags
+         UNION SELECT solution_id::text FROM solution_votes",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(left, [OTHER_SOLUTION]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_a_member_row_deletes_their_votes_on_solutions_and_keeps_the_solution(
+    pool: PgPool,
+) {
+    a_filed_tagged_and_voted_solution(&pool).await;
+
+    sqlx::query("DELETE FROM members WHERE id = $1::uuid")
+        .bind(MEMBER)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(count(&pool, "solutions").await, 1);
+    assert_eq!(rows_of_solutions(&pool).await, [2, 1, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_of_a_solutions_classification_is_found_with_and_without_its_accent_at_the_weight_of_path(
+    pool: PgPool,
+) {
+    insert_member(&pool).await;
+    add_solution(&pool, SOLUTION, "github.com", 1)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE solutions SET name = 'semáforo', path = 'parque', description = 'basura'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!solution_is_found_by(&pool, "ciclovía").await);
+
+    sqlx::query("UPDATE solutions SET classification = 'Movilidad y transporte ciclovía'")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Found by the search the site already has, which reads the `search` column.
+    // `ciclov%C3%ADa` is "ciclovía", encoded.
+    for typed in ["ciclov%C3%ADa", "ciclovia", "CICLOVIA"] {
+        let response = read(&pool, &format!("/api/v1/solutions/search?q={typed}"), None).await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+        assert_eq!(response.body["similar"], false, "{typed:?}");
+        assert_eq!(response.body["total"], 1, "{typed:?}");
+    }
+    let weighted: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT lexeme || ':' || weight
+         FROM solutions, unnest(search), unnest(weights) AS weight ORDER BY 1",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        weighted,
+        [
+            "basur:C",
+            "ciclov:B",
+            "ciclovi:B",
+            "movil:B",
+            "parqu:B",
+            "semafor:A",
+            "transport:B",
+        ]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_may_lead_to_the_form_of_a_solution_and_to_the_solutions_by_votes(pool: PgPool) {
+    for destination in ["publicar-solucion", "soluciones-mas-votadas"] {
+        start_login(&pool, destination).await.unwrap();
+    }
+
+    for destination in [
+        "publicar-",
+        "publicar-solucion-12",
+        "Publicar-solucion",
+        "/publicar/solucion",
+        "soluciones",
+        "soluciones-mas-votadas/",
+        "soluciones-mas-votadas\n",
+    ] {
+        assert_eq!(
+            broken_rule(start_login(&pool, destination).await).as_deref(),
+            Some("login_attempts_destination_is_known"),
+            "{destination:?}"
+        );
+    }
+}
+
+// The release before a Solution's own Categories, Tags and Votes on their schema, after a
+// rollback and while the migration runs (ADR 0007, spec #402 "Scope and the pull request"). The
+// statements are those of that release, copied here, so none of them changes when the code does.
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_categories_posts_one_with_none_and_edits_it(pool: PgPool) {
+    insert_member(&pool).await;
+    insert_problem(&pool).await;
+    let mut transaction = pool.begin().await.unwrap();
+
+    let number: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO solutions (id, host, host_repository_id, path, licence, name, description,
+                                where_to_use, posted_by, created_at, updated_at)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9::uuid, now(), now())
+         ON CONFLICT (host, host_repository_id) DO NOTHING
+         RETURNING number",
+    )
+    .bind(SOLUTION)
+    .bind("github.com")
+    .bind(1_i64)
+    .bind("ana/mapa-basura")
+    .bind("MIT")
+    .bind("Mapa de la basura")
+    .bind("Dice cuándo pasa el camión")
+    .bind("https://mapa.example.org")
+    .bind(MEMBER)
+    .fetch_optional(&mut *transaction)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO solution_addresses_problem (solution_id, problem_id, said_by, said_at)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, now())",
+    )
+    .bind(SOLUTION)
+    .bind(PROBLEM)
+    .bind(MEMBER)
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+    assert_eq!(number, Some(1));
+    file_and_vote_as_a_later_release(&pool).await;
+
+    sqlx::query(
+        "UPDATE solutions
+                 SET name = $2, description = $3, where_to_use = $4, edited_at = now(),
+                     updated_at = now()
+                 WHERE id = $1::uuid",
+    )
+    .bind(SOLUTION)
+    .bind("Mapa del reciclaje")
+    .bind("Dice dónde reciclar")
+    .bind(None::<String>)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let stored: (String, String) = sqlx::query_as("SELECT name, classification FROM solutions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, ("Mapa del reciclaje".to_owned(), String::new()));
+    assert_eq!(
+        rows_of_solutions(&pool).await,
+        [2, 1, 1],
+        "the edit leaves how it is filed alone"
+    );
+}
+
+/// Files, tags and votes for the **Solution** above, already stored, as this pull request's
+/// release does before a rollback.
+async fn file_and_vote_as_a_later_release(pool: &PgPool) {
+    sqlx::query("INSERT INTO tags (id, folded, display) VALUES ($1::uuid, 'buses', 'buses')")
+        .bind(TAG)
+        .execute(pool)
+        .await
+        .unwrap();
+    file_tag_and_vote(pool, SOLUTION).await;
+}
+
+/// The numbers of the **Solutions** the release before this one lists, whole or narrowed by the
+/// **Categories** of the **Problems** they address. The statement is that of its list, with the
+/// condition `visible_solutions!` splices in.
+async fn older_release_lists(pool: &PgPool, category: Option<&str>) -> Vec<i64> {
+    sqlx::query(
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at FROM solutions WHERE hidden_at IS NULL
+         AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
+                JOIN problems ON problems.id = statement.problem_id
+                JOIN problem_categories ON problem_categories.problem_id = problems.id
+                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
+                  AND problem_categories.category_slug = $3))
+         ORDER BY created_at DESC, id DESC
+         LIMIT $1 OFFSET $2"#,
+    )
+    .bind(20_i64)
+    .bind(0_i64)
+    .bind(category)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get("number"))
+    .collect()
+}
+
+/// The numbers of the **Solutions** the release before this one finds by `words`, best match
+/// first. The statement is that of its search, with the condition `visible_solutions!` splices in.
+async fn older_release_finds(pool: &PgPool, words: &str) -> Vec<i64> {
+    sqlx::query(
+        r#"SELECT id, number, name, description, host, path, licence, where_to_use,
+            (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
+            false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
+            updated_at, edited_at FROM solutions WHERE hidden_at IS NULL
+         AND (search @@ websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($3::text))
+              OR search @@ websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))
+              OR search @@ websearch_to_tsquery('spanish', search_fold($4::text)))
+         ORDER BY greatest(
+                ts_rank(search, websearch_to_tsquery('spanish', lower($3::text COLLATE pg_unicode_fast))),
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($3::text))),
+                ts_rank(search, websearch_to_tsquery('spanish', lower($4::text COLLATE pg_unicode_fast))),
+                ts_rank(search, websearch_to_tsquery('spanish', search_fold($4::text)))
+            ) DESC, created_at DESC, id DESC
+         LIMIT $1 OFFSET $2"#,
+    )
+    .bind(20_i64)
+    .bind(0_i64)
+    .bind(words)
+    .bind(words.replace('/', " "))
+    .fetch_all(pool)
+    .await
+    .unwrap()
+    .iter()
+    .map(|row| row.get("number"))
+    .collect()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_categories_lists_and_finds_solutions_as_before(
+    pool: PgPool,
+) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    file_and_tag_problem(&pool).await;
+    add_solution(&pool, OTHER_SOLUTION, "github.com", 2)
+        .await
+        .unwrap();
+    file_tag_and_vote(&pool, OTHER_SOLUTION).await;
+    sqlx::query(
+        "UPDATE solutions SET name = 'Rutas', path = 'luis/rutas', description = 'Horarios'
+         WHERE id = $1::uuid",
+    )
+    .bind(OTHER_SOLUTION)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let mut listed = older_release_lists(&pool, None).await;
+    listed.sort_unstable();
+    assert_eq!(listed, [1, 2]);
+    // Through the Problems it addresses alone, whatever it is filed under itself.
+    assert_eq!(older_release_lists(&pool, Some("movilidad")).await, [1]);
+    assert_eq!(older_release_finds(&pool, "basura").await, [1]);
+    assert_eq!(older_release_finds(&pool, "luis/rutas").await, [2]);
+    // No word of a Category or a Tag is searched until the code writes them.
+    assert_eq!(
+        older_release_finds(&pool, "movilidad").await,
+        Vec::<i64>::new()
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_categories_removes_one_and_its_rows_go_with_it(
+    pool: PgPool,
+) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    file_and_vote_as_a_later_release(&pool).await;
+
+    let mut transaction = pool.begin().await.unwrap();
+    run(
+        &mut transaction,
+        "INSERT INTO removed_posts
+             (kind, number, posted_at, removed_at, posted_by, removed_reason, hidden_at,
+              hidden_reason)
+         VALUES ('solution', 1, now(), now(), $1::uuid, NULL, NULL, NULL)",
+        MEMBER,
+    )
+    .await;
+    for older_write in [
+        "SELECT FROM solution_addresses_problem WHERE solution_id = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "DELETE FROM solution_addresses_problem WHERE solution_id = $1::uuid",
+        "DELETE FROM reports WHERE solution_id = $1::uuid",
+        "DELETE FROM problem_images WHERE solution_id = $1::uuid RETURNING key",
+        "DELETE FROM solutions WHERE id = $1::uuid",
+    ] {
+        run(&mut transaction, older_write, SOLUTION).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "solutions").await, 0);
+    assert_eq!(rows_of_solutions(&pool).await, [0, 0, 0]);
+    assert_eq!(count(&pool, "removed_posts").await, 1);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_member_erased_by_the_release_before_votes_on_solutions_leaves_none(pool: PgPool) {
+    a_solution_that_addresses_a_problem(&pool).await;
+    file_and_vote_as_a_later_release(&pool).await;
+
+    let mut transaction = pool.begin().await.unwrap();
+    for older_write in [
+        "SELECT username_folded, avatar_key FROM members WHERE id = $1::uuid FOR UPDATE",
+        "DELETE FROM sessions WHERE member_id = $1::uuid",
+        "DELETE FROM logins WHERE member_id = $1::uuid",
+        "UPDATE problems SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE solutions SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "UPDATE removed_posts SET posted_by = NULL WHERE posted_by = $1::uuid",
+        "DELETE FROM votes WHERE member_id = $1::uuid",
+        "SELECT FROM solution_addresses_problem WHERE said_by = $1::uuid
+         ORDER BY solution_id, problem_id FOR UPDATE",
+        "UPDATE solution_addresses_problem SET said_by = NULL WHERE said_by = $1::uuid",
+        "DELETE FROM address_statements WHERE member_id = $1::uuid",
+        "DELETE FROM repository_checks WHERE member_id = $1::uuid",
+        "DELETE FROM members WHERE id = $1::uuid",
+        "INSERT INTO departures (member_id, departed_at) VALUES ($1::uuid, now())",
+    ] {
+        run(&mut transaction, older_write, MEMBER).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "members").await, 0);
+    assert_eq!(count(&pool, "solutions").await, 1);
+    assert_eq!(rows_of_solutions(&pool).await, [2, 1, 0]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_tags_deletes_a_tag_only_a_solution_carries(pool: PgPool) {
+    // That release deletes a Tag once no Problem carries it, when a Problem is removed or
+    // edited, and hourly, and does not know a Solution may. Refusing the delete would fail the
+    // removal of the Problem with it, so the Tag leaves the Solution instead.
+    a_solution_that_addresses_a_problem(&pool).await;
+    file_and_tag_problem(&pool).await;
+    file_tag_and_vote(&pool, SOLUTION).await;
+
+    let mut transaction = pool.begin().await.unwrap();
+    for (older_write, id) in [
+        (
+            "DELETE FROM problem_tags WHERE problem_id = $1::uuid RETURNING tag_id",
+            PROBLEM,
+        ),
+        ("DELETE FROM problems WHERE id = $1::uuid", PROBLEM),
+        (
+            "SELECT id FROM tags WHERE id = ANY(ARRAY[$1::uuid]) ORDER BY folded FOR UPDATE",
+            TAG,
+        ),
+        (
+            "DELETE FROM tags
+             WHERE id = ANY(ARRAY[$1::uuid])
+               AND NOT EXISTS (SELECT 1 FROM problem_tags WHERE tag_id = tags.id)",
+            TAG,
+        ),
+    ] {
+        run(&mut transaction, older_write, id).await;
+    }
+    transaction.commit().await.unwrap();
+
+    assert_eq!(count(&pool, "tags").await, 0);
+    assert_eq!(count(&pool, "solutions").await, 1);
+    assert_eq!(rows_of_solutions(&pool).await, [2, 0, 1]);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_release_before_a_solutions_votes_reads_a_login_on_the_way_to_one(pool: PgPool) {
+    // As above, the row must still be read; that release takes the code for no destination.
+    for destination in ["publicar-solucion", "soluciones-mas-votadas"] {
+        start_login(&pool, destination).await.unwrap();
+
+        let row = sqlx::query(
+            "SELECT address, code_hash, tries_left, code_expires_at, hold_expires_at, destination
+             FROM login_attempts WHERE token_hash = sha256(convert_to($1, 'UTF8'))",
+        )
+        .bind(destination)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(row.get::<String, _>("address"), "vecina@example.test");
+        assert_eq!(row.get::<String, _>("destination"), destination);
+    }
 }
 
 // The dev seed's Categories and Tags (spec #311, "Locally" and "Search").

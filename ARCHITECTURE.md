@@ -323,8 +323,9 @@ crates/domain/src/
                            where it returns the person to once logged in
     login_destination.rs   LoginDestination: the fixed list of pages a login may return a person
                            to, each by its code (`publicar`, `mas-votados`,
-                           `problema-<number>`, `solucion-para-<number>` and
-                           `solucion-<number>`, whose DestinationNumber is read as a number and
+                           `problema-<number>`, `solucion-para-<number>`,
+                           `solucion-<number>`, `publicar-solucion` and
+                           `soluciones-mas-votadas`; a DestinationNumber is read as a number and
                            nothing else), so login is no open redirect
     send_cap.rs            SendCap: the caps on sending Login codes, per address, per client and
                            site-wide

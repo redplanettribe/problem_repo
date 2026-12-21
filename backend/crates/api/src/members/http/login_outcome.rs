@@ -9,7 +9,7 @@
 //!
 //! A login on the way somewhere returns the person there instead of the home page, but only
 //! to a page on the fixed list of [`LoginDestination`], so login cannot be used as an open
-//! redirect (specs #202 and #237).
+//! redirect (specs #202, #237, #333 and #402).
 
 use axum::http::header;
 use axum::response::{AppendHeaders, IntoResponse, Response};
@@ -40,6 +40,12 @@ const POSTING_FORM: &str = "/publicar";
 
 /// The list of **Problems** ordered by **Votes**, most first.
 const MOST_VOTED: &str = "/?orden=votos";
+
+/// The form a **Member** posts a **Solution** with, started from no **Problem's** page.
+const SOLUTION_POSTING_FORM: &str = "/publicar/solucion";
+
+/// The list of **Solutions** ordered by **Votes**, most first.
+const MOST_VOTED_SOLUTIONS: &str = "/soluciones?orden=votos";
 
 /// The page that asks a **Member** to accept the **Privacy notice** in force, after a material
 /// change to it (ADR 0014).
@@ -221,6 +227,8 @@ fn landing(destination: Option<LoginDestination>, otherwise: &str) -> String {
             LoginDestination::ProblemPage(number) => problem_number_path(number.get()),
             LoginDestination::ProposingBlock(number) => proposing_block_path(number.get()),
             LoginDestination::SolutionPage(number) => solution_number_path(number.get()),
+            LoginDestination::SolutionPostingForm => SOLUTION_POSTING_FORM.to_owned(),
+            LoginDestination::MostVotedSolutions => MOST_VOTED_SOLUTIONS.to_owned(),
         },
     )
 }

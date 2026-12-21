@@ -3,7 +3,9 @@
 //! the person lands on it once logged in, through the **Login code**, the **Username** and
 //! consent steps. The posting form (spec #202), and the list ordered by **Votes** and one
 //! **Problem's** page, where a person logs in on the way to voting (spec #237); and the
-//! block on that page that proposes a **Solution**, and a **Solution's** own page (spec #333).
+//! block on that page that proposes a **Solution**, and a **Solution's** own page (spec #333);
+//! and the form that posts a **Solution** from no **Problem's** page, and the list of
+//! **Solutions** ordered by **Votes** (spec #402).
 //!
 //! A test walks every step through the router and reads the code its app sent from the
 //! `Recording` sender, never from a log. Time moves by rewriting rows; nothing sleeps.
@@ -183,6 +185,26 @@ async fn a_login_on_the_way_to_edit_a_solution_lands_on_its_page(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_login_on_the_way_to_post_a_solution_or_to_vote_on_one_lands_where_it_was_going(
+    pool: PgPool,
+) {
+    let site = Site::new(&pool);
+    let vecina = logged_in_member(&pool, "Vecina").await;
+
+    for (code, page) in [
+        ("publicar-solucion", "/publicar/solucion"),
+        ("soluciones-mas-votadas", "/soluciones?orden=votos"),
+    ] {
+        let cookie = ask_for_code(&site, &vecina.email, &format!("&destination={code}")).await;
+
+        let returned = type_the_code(&site, &cookie, &vecina.email).await;
+
+        assert_logged_in_at(&returned, page);
+        let_login_code_sends_age(&pool, PAST_THE_ADDRESS_CAP).await;
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_login_on_the_way_to_vote_casts_nothing(pool: PgPool) {
     let site = Site::new(&pool);
     with_problem_by_nobody(
@@ -311,6 +333,8 @@ async fn a_destination_on_the_list_is_stored_as_its_code(pool: PgPool) {
         "problema-12",
         "solucion-para-12",
         "solucion-12",
+        "publicar-solucion",
+        "soluciones-mas-votadas",
     ]
     .into_iter()
     .enumerate()
@@ -338,6 +362,8 @@ async fn the_login_page_is_given_the_destination_back_when_no_code_is_sent(pool:
         "problema-12",
         "solucion-para-12",
         "solucion-12",
+        "publicar-solucion",
+        "soluciones-mas-votadas",
     ] {
         let on_the_list = press(&site, SEND, format!("email=no&destination={code}"), None).await;
 
