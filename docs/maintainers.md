@@ -512,27 +512,37 @@ INSERT INTO categories (slug, name, position) VALUES ('vivienda', 'Vivienda', 12
 The slug is lowercase words of `a` to `z` joined by single hyphens, which the table checks.
 The API reads the list from the table, in `position` order, so nothing else changes.
 
-To rename one, update its name, and in the same migration rewrite the searched words of every **Problem** filed under it, which hold the **Category's** name and which nothing else rewrites ([ADR 0023](adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
-The expression is the one the repository's `classify` writes, in `backend/crates/api/src/problems/infrastructure/storage.rs`: the names of the **Problem's** **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
+To rename one, update its name, and in the same migration rewrite the searched words of every **Problem** and every **Solution** filed under it, which hold the **Category's** name and which nothing else rewrites ([ADR 0023](adr/0023-search-folds-text-itself-and-every-database-runs-the-c-locale.md)).
+They are the words the repository's `classify` writes for either kind, in `backend/crates/api/src/problems/infrastructure/storage.rs`: the names of the post's **Categories** by `position`, then its **Tags'** display forms by folded form, joined by spaces.
 
 ```sql
 UPDATE categories SET name = 'Movilidad, tránsito y transporte' WHERE slug = 'movilidad';
 
 UPDATE problems
 SET classification = concat_ws(' ',
-    (SELECT string_agg(name, ' ' ORDER BY position)
+    (SELECT string_agg(categories.name, ' ' ORDER BY position)
      FROM problem_categories JOIN categories ON slug = category_slug
      WHERE problem_id = problems.id),
     (SELECT string_agg(display, ' ' ORDER BY folded)
-     FROM problem_tags JOIN tags ON id = tag_id
+     FROM problem_tags JOIN tags ON tags.id = tag_id
      WHERE problem_id = problems.id))
 WHERE id IN (SELECT problem_id FROM problem_categories WHERE category_slug = 'movilidad');
+
+UPDATE solutions
+SET classification = concat_ws(' ',
+    (SELECT string_agg(categories.name, ' ' ORDER BY position)
+     FROM solution_categories JOIN categories ON slug = category_slug
+     WHERE solution_id = solutions.id),
+    (SELECT string_agg(display, ' ' ORDER BY folded)
+     FROM solution_tags JOIN tags ON tags.id = tag_id
+     WHERE solution_id = solutions.id))
+WHERE id IN (SELECT solution_id FROM solution_categories WHERE category_slug = 'movilidad');
 ```
 
-Copy the expression from `classify` as it stands then, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every **Problem** filed under a **Category** that moved.
-Without it, search goes on finding those **Problems** by the old name and not by the new one, with no error.
+`tests/schema.rs` runs this block against the dev seed, so it stays true to the tables.
+Should `classify` write other words by then, write those, since it is the truth; when `position` changes the order of the list, the same rewrite holds for every post filed under a **Category** that moved.
+Without it, search goes on finding those posts by the old name and not by the new one, with no error.
 The addresses and links keep working through a rename, since they carry the slug.
-Nothing of a **Solution** needs rewriting: its searched words hold no **Category**, and its list narrows by the slug, through the **Categories** of the **Problems** it addresses ([ADR 0026](adr/0026-maintainers-define-categories-and-members-create-tags.md)).
 
 ## A Member who asks by email to leave the site
 

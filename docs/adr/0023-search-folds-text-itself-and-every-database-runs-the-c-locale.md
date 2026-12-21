@@ -57,3 +57,9 @@ The design is resolved in [issue #164](https://github.com/redplanettribe/problem
     Checked against the dev seed's names in `tests/similar_solutions.rs`: typos of words of five letters or more score above one half (`quaderno` 0.67, `pradas` 0.57, `virtal` 0.57), and a word that only starts alike scores one half or less (`paraditas` 0.50, `vivero` 0.43), so **Solutions** need no threshold of their own.
     The misses are of the kind accepted for **Problems**: a swapped pair in a short word (`cuadreno`, `rustas`, `fial`) and three words typed as one (`busesenvivo`).
   - The two kinds are searched apart, each with its own count of exact matches and its own fallback; the 2-second timeout holds for each, and the words are stored nowhere.
+- Amended 2026-12-21, by [spec #402](https://github.com/redplanettribe/problem_repo/issues/402), for a **Solution's** own **Categories** and **Tags** ([ADR 0027](0027-solutions-carry-their-own-categories-tags-and-votes.md)):
+  - A **Solution's** searched words also hold the names of its **Categories** and its **Tags'** display forms, in the column `solutions.classification`, as `problems.classification` holds a **Problem's**.
+    Its `search` column reads them at weight B, that of its **Repository's** path, lowercased and folded, so a match on them ranks between one on the name and one on the description, as for a **Problem**.
+    The fallback still compares the name and the last part of the path alone.
+  - One function of the repository, `classify`, builds the words of both kinds from the tables, and posting and editing a **Solution** call it in their own transaction.
+    A migration that renames a **Category** rewrites them for the **Solutions** filed under it too; [`docs/maintainers.md`](../maintainers.md#adding-or-renaming-a-category) gives the statement for both kinds, and `tests/schema.rs` runs it as written there.

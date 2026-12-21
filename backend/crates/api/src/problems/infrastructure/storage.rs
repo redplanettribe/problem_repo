@@ -4,25 +4,39 @@ use domain::members::application::RepositoryError;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Writes the searched words of the **Problem** `problem_id`, which the `search` column reads
-/// at the weight of **Place**, from the rows they mirror (spec #311 "Search", ADR 0023).
+/// Writes the searched words of the post `post_id`, a **Problem** or a **Solution**, from the
+/// rows they mirror: the names of its **Categories** in the list's order, then its **Tags**. The
+/// `search` column of either kind reads them at one weight (spec #311 "Search", ADR 0023).
 ///
 /// Read from the tables, in the transaction that wrote them, so they hold each Tag's stored
 /// display form, not the spelling typed. No trigger writes them: spec #311 keeps out a write
-/// the code cannot see, as ADR 0010 does. Whatever changes a Problem's Categories or Tags calls
+/// the code cannot see, as ADR 0010 does. Whatever changes a post's Categories or Tags calls
 /// this, or search goes stale without an error.
-pub async fn classify(connection: &mut PgConnection, problem_id: Uuid) -> Result<(), sqlx::Error> {
+///
+/// One statement for both kinds, so that the words are built in one place. No two posts share an
+/// id, so it finds the rows of one kind alone.
+pub async fn classify(connection: &mut PgConnection, post_id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "UPDATE problems
-         SET classification = concat_ws(' ',
-             (SELECT string_agg(name, ' ' ORDER BY position)
-              FROM problem_categories JOIN categories ON slug = category_slug
-              WHERE problem_id = $1),
-             (SELECT string_agg(display, ' ' ORDER BY folded)
-              FROM problem_tags JOIN tags ON id = tag_id
-              WHERE problem_id = $1))
-         WHERE id = $1",
-        problem_id,
+        "WITH words AS (
+             SELECT concat_ws(' ',
+                 (SELECT string_agg(name, ' ' ORDER BY position)
+                  FROM categories
+                  WHERE slug IN (SELECT category_slug FROM problem_categories
+                                 WHERE problem_id = $1
+                                 UNION ALL
+                                 SELECT category_slug FROM solution_categories
+                                 WHERE solution_id = $1)),
+                 (SELECT string_agg(display, ' ' ORDER BY folded)
+                  FROM tags
+                  WHERE id IN (SELECT tag_id FROM problem_tags WHERE problem_id = $1
+                               UNION ALL
+                               SELECT tag_id FROM solution_tags WHERE solution_id = $1))
+             ) AS joined
+         ), problem AS (
+             UPDATE problems SET classification = joined FROM words WHERE id = $1
+         )
+         UPDATE solutions SET classification = joined FROM words WHERE id = $1",
+        post_id,
     )
     .execute(connection)
     .await?;

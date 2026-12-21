@@ -6,8 +6,10 @@ use domain::solutions::application::SolutionContent;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Files the **Solution** `solution_id`, which is filed under nothing, under `categories`, and puts
-/// the **Tags** `tag_ids` on it.
+use crate::problems::classify;
+
+/// Files the **Solution** `solution_id`, which is filed under nothing, under `categories`, puts
+/// the **Tags** `tag_ids` on it, and writes the searched words both add to it.
 pub async fn file(
     connection: &mut PgConnection,
     solution_id: Uuid,
@@ -27,9 +29,9 @@ pub async fn file(
         solution_id,
         tag_ids,
     )
-    .execute(connection)
+    .execute(&mut *connection)
     .await?;
-    Ok(())
+    classify(connection, solution_id).await
 }
 
 /// The ids of the **Tags** the **Solution** `solution_id` carries.

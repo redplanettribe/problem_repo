@@ -18,7 +18,7 @@ pub use problem_repository::PgProblemRepository;
 pub use removal_records::{
     forget_posters_before, removals_since, removed, removed_by, store_removal, stored_hiding,
 };
-pub use storage::delete_unused_tags;
+pub use storage::{classify, delete_unused_tags};
 pub use tag_repository::PgTagRepository;
 pub use tags_of_a_post::claim_tags;
 pub use vote_repository::PgVoteRepository;

@@ -51,6 +51,8 @@ jobs:
             backend:
               - *shared
               - "backend/**"
+              # The one doc a test reads: tests/schema.rs runs its SQL for renaming a Category.
+              - docs/maintainers.md
             # RustSec advisories run only when the lockfile or the policy changes (#24).
             advisories:
               - backend/Cargo.lock

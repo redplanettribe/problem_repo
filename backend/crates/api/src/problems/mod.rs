@@ -45,9 +45,9 @@ pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, PgProblemRepository,
     PgTagRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
     addressed_by, addressed_by_each, begin_search, by_number, categories, category_by_slug,
-    claim_tags, count_posted_by_member, delete_unused_tags, forget_posters_before, image_seen_by,
-    lock_visible_problem, removals_since, removed, removed_by, store_removal, stored_hiding,
-    words_to_compare,
+    claim_tags, classify, count_posted_by_member, delete_unused_tags, forget_posters_before,
+    image_seen_by, lock_visible_problem, removals_since, removed, removed_by, store_removal,
+    stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

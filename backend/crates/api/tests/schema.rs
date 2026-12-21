@@ -2925,6 +2925,60 @@ async fn a_sample_posts_searched_words_changed_by_hand_are_found_stale(pool: PgP
     );
 }
 
+/// The guide for maintainers, whose statement that renames a **Category** the test below runs.
+const MAINTAINERS_GUIDE: &str = include_str!("../../../../docs/maintainers.md");
+
+/// The SQL the guide gives for renaming a **Category**: the first block after "To rename one".
+fn renaming_in_the_guide() -> &'static str {
+    let (_, renaming) = MAINTAINERS_GUIDE.split_once("\nTo rename one, ").unwrap();
+    let (_, block) = renaming.split_once("```sql\n").unwrap();
+    block.split_once("```").unwrap().0
+}
+
+/// Every post filed under the **Category** `movilidad`, as its kind and its number.
+async fn posts_under_movilidad(pool: &PgPool) -> Vec<Post> {
+    sqlx::query_as(
+        "SELECT 'problem' AS kind, number
+         FROM problems JOIN problem_categories ON problem_id = id
+         WHERE category_slug = 'movilidad'
+         UNION ALL
+         SELECT 'solution', number
+         FROM solutions JOIN solution_categories ON solution_id = id
+         WHERE category_slug = 'movilidad'
+         ORDER BY 1, 2",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(
+    migrator = "api::MIGRATOR",
+    fixtures(path = "../../../seeds", scripts("dev"))
+)]
+async fn the_guides_renaming_of_a_category_rewrites_the_words_of_the_posts_of_both_kinds_under_it(
+    pool: PgPool,
+) {
+    let under_it = posts_under_movilidad(&pool).await;
+    for kind in ["problem", "solution"] {
+        assert!(under_it.iter().any(|(of, _)| of == kind), "no {kind}");
+    }
+
+    sqlx::raw_sql(renaming_in_the_guide())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let renamed: Vec<Post> = searched_words(&pool)
+        .await
+        .into_iter()
+        .filter(|(_, stored, _)| stored.contains("Movilidad, tránsito y transporte"))
+        .map(|(post, _, _)| post)
+        .collect();
+    assert_eq!(renamed, under_it);
+    assert_eq!(stale_searched_words(&pool).await, []);
+}
+
 /// Each sample **Problem's** number, the slugs of its **Categories** in the list's order and
 /// the folded forms of its **Tags**, and whether it is **Hidden**.
 async fn filing(pool: &PgPool) -> Vec<(i64, Vec<String>, Vec<String>, bool)> {

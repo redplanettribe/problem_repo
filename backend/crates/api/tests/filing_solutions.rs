@@ -1,9 +1,10 @@
 //! The **Categories** and **Tags** of a **Solution** (spec #402, "What a Solution gains"; ADR
 //! 0027), on a freshly migrated Postgres per test with the sample **Repositories** in the hosts'
-//! place: posted through each of the two routes, edited by its poster, read on every read, refused
-//! with the codes of a **Problem's** form, and gone with the **Solution**. They are its own: nothing
-//! done to a **Problem** changes them. The pool of Tags and the cap on new ones are one for both
-//! kinds of post; what the cap does to Problems alone is in `tag_cap.rs`.
+//! place: posted through each of the two routes, edited by its poster, read on every read, found
+//! by their words in a search, refused with the codes of a **Problem's** form, and gone with the
+//! **Solution**. They are its own: nothing done to a **Problem** changes them. The pool of Tags and
+//! the cap on new ones are one for both kinds of post; what the cap does to Problems alone is in
+//! `tag_cap.rs`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -18,7 +19,7 @@ use time::Duration;
 use common::{
     LoggedIn, NewProblem, NewSolution, TestResponse, assert_sent_to, check_standalone_as, count,
     edit_problem_as, edit_solution_as, end_first_day_of, let_problems_age, let_solutions_age,
-    logged_in_member, percent_encoded, post_problem_as, post_solution_as,
+    logged_in_member, numbers, percent_encoded, post_problem_as, post_solution_as,
     post_standalone_solution_as, read_as, remove_problem_as, remove_solution_as, stored_tags,
     unlocked, until_a_statement_waits, with_problem, with_solution,
     with_solution_addressing_no_problem, with_tags_created,
@@ -302,6 +303,62 @@ async fn one_filed_under_no_category_as_the_release_before_posted_it_is_read_wit
         assert_eq!(read.status, StatusCode::OK, "{uri}");
         let solution = read.body.pointer(card).unwrap();
         assert_eq!(filing_in(solution), (vec![], vec![]), "{uri}");
+    }
+}
+
+// The words they add to search (ADR 0023).
+
+/// The numbers of the **Solutions** a search of `words` matches exactly, in its order.
+async fn found(pool: &PgPool, words: &str) -> Vec<i64> {
+    let uri = format!("/api/v1/solutions/search?q={}", percent_encoded(words));
+    let response = read_as(pool, &uri, None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+    assert_eq!(response.body["similar"], false, "{words:?}");
+    numbers(&response.body["items"])
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_word_only_in_its_categorys_name_or_in_a_tag_finds_one_posted_either_way(pool: PgPool) {
+    let (_, jose) = ana_and_jose(&pool).await;
+    let filing = "category=movilidad&category=servicios-basicos&tags=Ciclov%C3%ADa+rota%2C+norte";
+
+    for (way, repository) in BOTH_WAYS.into_iter().zip([MAP, CUTS]) {
+        let response = way.post(&pool, &jose, repository, filing).await;
+        assert_sent_to(&response, &way.posted().replace("/1-mapa", "/2-mapa"));
+        let_solutions_age(&pool, Duration::HOUR).await;
+    }
+
+    for word in [
+        "transporte",
+        "movilidad",
+        "básicos",
+        "BASICOS",
+        "ciclovía",
+        "ciclovia",
+        "Ciclovía rota",
+        "norte",
+    ] {
+        assert_eq!(found(&pool, word).await, [2, 1], "{word:?}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_edit_of_its_categories_and_tags_changes_the_words_that_find_it(pool: PgPool) {
+    let (_, jose) = ana_and_jose(&pool).await;
+    with_the_map(&pool, &jose).await;
+    for word in ["ambiente", "parques"] {
+        assert_eq!(found(&pool, word).await, [1], "{word:?}");
+    }
+
+    let edit = format!("{TEXT}&category=salud&tags=sem%C3%A1foro");
+    let response = edit_solution_as(&pool, &jose, 1, &edit).await;
+
+    assert_sent_to(&response, &format!("{PAGE}?aviso=editado"));
+    for gone in ["ambiente", "parques"] {
+        assert!(found(&pool, gone).await.is_empty(), "{gone:?}");
+    }
+    for added in ["salud", "semáforo", "semaforo"] {
+        assert_eq!(found(&pool, added).await, [1], "{added:?}");
     }
 }
 

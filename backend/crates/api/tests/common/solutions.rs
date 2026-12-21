@@ -389,7 +389,7 @@ pub async fn with_solutions_by_nobody(pool: &PgPool, count: usize, solution: &Ne
 }
 
 /// A **Solution's** row as a test writes it, its text held to the rules posting holds it to,
-/// filed under its **Categories**, carrying no **Tag** and addressing no **Problem**: for a test
+/// filed under its **Categories** with their names in its searched words, carrying no **Tag** and addressing no **Problem**: for a test
 /// whose read shows one row posting would not store, such as a chosen number or a last change apart
 /// from the posting, or that holds a post under way in a transaction of its own.
 pub struct SolutionRow<'a> {
@@ -426,9 +426,12 @@ pub async fn insert_solution_row(executor: impl PgExecutor<'_>, row: &SolutionRo
     sqlx::query_scalar(
         "WITH stored AS (
              INSERT INTO solutions (id, number, host, host_repository_id, path, licence, name,
-                                    description, where_to_use, posted_by, created_at, updated_at)
+                                    description, where_to_use, posted_by, created_at, updated_at,
+                                    classification)
              VALUES ($1, coalesce($2, nextval('solutions_number_seq')), $3, $4, $5, $6, $7, $8,
-                     $9, $10, $11, $12)
+                     $9, $10, $11, $12,
+                     (SELECT coalesce(string_agg(categories.name, ' ' ORDER BY position), '')
+                      FROM categories WHERE slug = ANY($13)))
              RETURNING number
          ), filed AS (
              INSERT INTO solution_categories (solution_id, category_slug)
