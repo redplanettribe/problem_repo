@@ -37,12 +37,12 @@ async fn each_command_logs_the_tag_it_was_given_and_how_many_problems_it_touched
         .unwrap();
     drop(guard);
 
-    let line = |message: &str| buffer.first_line_saying(message);
-    let refused = line("a maintainer refused a Tag");
+    let refused = buffer.first_line_saying("a maintainer refused a Tag");
     assert_eq!(refused["tag"], "grosería");
     assert_eq!(refused["problems"], 1);
-    assert_eq!(line("a maintainer allowed a Tag")["tag"], "groseria");
-    let merged = line("a maintainer merged a Tag");
+    let allowed = buffer.first_line_saying("a maintainer allowed a Tag");
+    assert_eq!(allowed["tag"], "groseria");
+    let merged = buffer.first_line_saying("a maintainer merged a Tag");
     assert_eq!(merged["from"], "basuras");
     assert_eq!(merged["into"], "basura");
     assert_eq!(merged["problems"], 1);

@@ -3,8 +3,8 @@
 //!
 //! Each `*_logging.rs` is a binary of its own with one test: the subscriber is the test thread's
 //! default, and tracing caches per call site whether anything listens, so tests running beside it
-//! on other threads without one could hide its lines. The tests of `logging.rs` share a binary,
-//! since every one that sends a request captures its logs.
+//! on other threads without one could hide its lines. The tests of `tests/logging.rs` share a
+//! binary, since every one that sends a request captures its logs.
 
 use std::io;
 use std::sync::{Arc, Mutex};
