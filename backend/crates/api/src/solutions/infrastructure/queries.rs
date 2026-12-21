@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::read_models::{
     CheckedRepositoryReadModel, PostedByMemberCountReadModel, ProblemSolutionCountReadModel,
     ProposedSolutionReadModel, SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel,
-    SolutionSearchReadModel, SolutionSitemapEntryReadModel,
+    SolutionSearchReadModel, SolutionSitemapEntryReadModel, SolutionVotesReadModel,
 };
 use crate::problems::{
     self, CategoryReadModel, ListNarrowing, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
@@ -71,17 +71,49 @@ pub async fn by_number(
     .await
 }
 
-/// What the card of each of `solutions` shows beside its row. The caller has already read the
-/// Solutions, so whoever reads them sees them.
+/// What the card of each of `solutions` shows `reader` beside its row. The caller has already
+/// read the Solutions, so whoever reads them sees them.
 pub async fn on_cards(
     pool: &PgPool,
     solutions: &[SolutionReadModel],
+    reader: Option<MemberId>,
 ) -> Result<SolutionCardsReadModel, sqlx::Error> {
     let ids: Vec<Uuid> = solutions.iter().map(|solution| solution.id).collect();
     Ok(SolutionCardsReadModel {
         addressed: problems::addressed_by_each(pool, &ids).await?,
         filed: filing_of(pool, &ids).await?,
+        voted: votes_on(pool, &ids, reader).await?,
     })
+}
+
+/// The **Votes** on each of the Solutions `solution_ids`, and whether `reader` holds one of them,
+/// by the Solution's id. One that holds none is not a key.
+pub async fn votes_on(
+    pool: &PgPool,
+    solution_ids: &[Uuid],
+    reader: Option<MemberId>,
+) -> Result<HashMap<Uuid, SolutionVotesReadModel>, sqlx::Error> {
+    let voted = sqlx::query!(
+        r#"SELECT solution_id, count(*) AS "votes!",
+               COALESCE(bool_or(member_id = $2), false) AS "voted_by_me!"
+           FROM solution_votes
+           WHERE solution_id = ANY($1)
+           GROUP BY solution_id"#,
+        solution_ids,
+        reader.map(|member| member.as_uuid()),
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(voted
+        .into_iter()
+        .map(|solution| {
+            let votes = SolutionVotesReadModel {
+                votes: solution.votes,
+                voted_by_me: solution.voted_by_me,
+            };
+            (solution.solution_id, votes)
+        })
+        .collect())
 }
 
 /// The **Categories** each of the Solutions `solution_ids` is filed under and the **Tags** it
@@ -254,7 +286,7 @@ pub async fn count_posted_by_member(
 
 /// At most `limit` of the Solutions anyone sees that `narrowing` keeps, after skipping `offset`,
 /// newest first, the id breaking ties between equal timestamps: the list of every Solution. A
-/// **Hidden** one is listed for nobody, its poster included, so the answer is the same for every
+/// **Hidden** one is listed for nobody, its poster included, so the rows are the same for every
 /// reader.
 ///
 /// It is narrowed by the Solutions' own **Categories** and **Tags** (ADR 0027), never by those of
@@ -348,7 +380,7 @@ pub const SIMILAR_SOLUTIONS_MAX: u32 = SIMILAR_PROBLEMS_MAX;
 /// At most `limit` of the Solutions anyone sees that hold every one of `words` in their name,
 /// their **Repository's** path, the names of their **Categories**, their **Tags** or their
 /// description, after skipping `offset`, best match first, and how many there are across every page. A **Hidden** one is found by nobody, its poster
-/// included, so the answer is the same for every reader.
+/// included, so the rows are the same for every reader.
 ///
 /// `words` are read as the search of **Problems** reads them, twice, lowercased and folded,
 /// against the `search` column, which holds the name above the path and the words of the

@@ -146,6 +146,8 @@ async fn a_solution_posted_is_read_on_its_own_and_on_its_problem(pool: PgPool) {
         },
         "whereToUse": "https://mapa.example.org",
         "postedBy": { "username": "José", "usernameFolded": "jose" },
+        "votes": 0,
+        "votedByMe": false,
         "problemCount": 1,
         "firstProblem": {
             "number": 1,

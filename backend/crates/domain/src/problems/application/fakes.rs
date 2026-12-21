@@ -349,12 +349,16 @@ impl InMemoryProblems {
 
     /// The **Problem** numbered `number` if anyone can see it, or why a **Vote** on it by
     /// `member_id` changes nothing.
-    fn votable(&self, number: i64, member_id: MemberId) -> Result<VotedProblem, Voting> {
+    fn votable(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<VotedProblem, Voting<VotedProblem>> {
         if self.departed.borrow().contains(&member_id) {
             return Err(Voting::NoMember);
         }
         if self.states.borrow().get(&number) != Some(&ProblemState::Shown) {
-            return Err(Voting::NoProblem);
+            return Err(Voting::NoPost);
         }
         let title = self
             .posts
@@ -798,7 +802,7 @@ impl VoteRepository for InMemoryProblems {
         number: i64,
         member_id: MemberId,
         _cast_at: OffsetDateTime,
-    ) -> Result<Voting, RepositoryError> {
+    ) -> Result<Voting<VotedProblem>, RepositoryError> {
         self.check()?;
         let problem = match self.votable(number, member_id) {
             Ok(problem) => problem,
@@ -811,7 +815,11 @@ impl VoteRepository for InMemoryProblems {
         Ok(Voting::Done(problem))
     }
 
-    async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError> {
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<VotedProblem>, RepositoryError> {
         self.check()?;
         let problem = match self.votable(number, member_id) {
             Ok(problem) => problem,

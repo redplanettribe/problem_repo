@@ -12,6 +12,7 @@ mod removal_records;
 mod storage;
 mod tag_repository;
 mod tags_of_a_post;
+mod vote_found;
 mod vote_repository;
 
 pub use problem_repository::PgProblemRepository;
@@ -21,6 +22,7 @@ pub use removal_records::{
 pub use storage::{classify, delete_unused_tags};
 pub use tag_repository::PgTagRepository;
 pub use tags_of_a_post::claim_tags;
+pub use vote_found::{VoteFound, cast_failed};
 pub use vote_repository::PgVoteRepository;
 
 pub use queries::{

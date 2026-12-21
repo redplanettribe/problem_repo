@@ -12,13 +12,14 @@ use super::ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, SolutionVoteRepository,
+    Withdrawal,
 };
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::CountedPosts;
 use crate::problems::application::fakes::{CATEGORIES, TagRows};
+use crate::problems::application::{CountedPosts, Voting};
 use crate::problems::{
     CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, RemovalRecord,
     Remover, StoredPosts, Tag, Tags,
@@ -298,6 +299,13 @@ impl KeptSolution {
         let hiding = self.hiding.clone();
         hiding.map_or(SolutionState::Shown, SolutionState::Hidden)
     }
+
+    fn named(&self) -> NamedSolution {
+        NamedSolution {
+            number: self.number,
+            name: self.solution.content.text.name().to_owned(),
+        }
+    }
 }
 
 /// The **Solutions** on the site, kept in memory, each with the statements of the **Problems** it
@@ -316,6 +324,7 @@ pub struct InMemorySolutions {
     reports: Cell<u64>,
     /// The keys of the **Images** the first **Solution** holds.
     images: RefCell<Vec<ImageKey>>,
+    votes: RefCell<Vec<(i64, MemberId)>>,
     tag_rows: TagRows,
     /// When each **Solution** marked edited last was, by its number.
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
@@ -493,6 +502,12 @@ impl InMemorySolutions {
             .unwrap_or_default()
     }
 
+    /// Every **Vote**, as the number of the **Solution** and the **Member** who holds it, in the
+    /// order they were cast.
+    pub fn votes(&self) -> Vec<(i64, MemberId)> {
+        self.votes.borrow().clone()
+    }
+
     /// Who made each statement in the log, and when, in the order they were stored.
     pub fn logged(&self) -> Vec<(MemberId, OffsetDateTime)> {
         self.logged.borrow().clone()
@@ -535,10 +550,7 @@ impl InMemorySolutions {
                     == (repository.host, repository.host_repository_id)
             })
             .map(|kept| ExistingSolution {
-                solution: NamedSolution {
-                    number: kept.number,
-                    name: kept.solution.content.text.name().to_owned(),
-                },
+                solution: kept.named(),
                 hidden: kept.hiding.is_some(),
                 statement: problem.and_then(|problem| statement_of(&kept.statements, problem)),
             })
@@ -570,6 +582,24 @@ impl InMemorySolutions {
         let mut solutions = self.solutions.borrow_mut();
         let kept = solutions.iter_mut().find(|kept| kept.number == number)?;
         kept.hiding.is_none().then(|| write(&mut kept.statements))
+    }
+
+    /// The **Solution** numbered `number` if anyone can see it, or why a **Vote** on it by
+    /// `member_id` changes nothing.
+    fn votable(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<NamedSolution, Voting<NamedSolution>> {
+        if self.departed.contains(&member_id) {
+            return Err(Voting::NoMember);
+        }
+        self.solutions
+            .borrow()
+            .iter()
+            .find(|kept| kept.number == number && kept.hiding.is_none())
+            .map(KeptSolution::named)
+            .ok_or(Voting::NoPost)
     }
 
     fn check(&self) -> Result<(), RepositoryError> {
@@ -950,5 +980,41 @@ impl SolutionRepository for InMemorySolutions {
             .borrow_mut()
             .retain(|(_, said_at)| *said_at > said_at_or_before);
         Ok(())
+    }
+}
+
+impl SolutionVoteRepository for InMemorySolutions {
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        _cast_at: OffsetDateTime,
+    ) -> Result<Voting<NamedSolution>, RepositoryError> {
+        self.check()?;
+        let solution = match self.votable(number, member_id) {
+            Ok(solution) => solution,
+            Err(nothing_changed) => return Ok(nothing_changed),
+        };
+        let vote = (number, member_id);
+        if !self.votes.borrow().contains(&vote) {
+            self.votes.borrow_mut().push(vote);
+        }
+        Ok(Voting::Done(solution))
+    }
+
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<NamedSolution>, RepositoryError> {
+        self.check()?;
+        let solution = match self.votable(number, member_id) {
+            Ok(solution) => solution,
+            Err(nothing_changed) => return Ok(nothing_changed),
+        };
+        self.votes
+            .borrow_mut()
+            .retain(|vote| *vote != (number, member_id));
+        Ok(Voting::Done(solution))
     }
 }

@@ -121,8 +121,8 @@ mod tests {
         let by_another = withdraw(&site(), &problems, request(&ana, 1));
         let by_its_poster = withdraw(&site(), &problems, request(&beto, 1));
 
-        assert_eq!(by_another, Err(VoteError::NoProblem));
-        assert_eq!(by_its_poster, Err(VoteError::NoProblem));
+        assert_eq!(by_another, Err(VoteError::NoPost));
+        assert_eq!(by_its_poster, Err(VoteError::NoPost));
         assert_eq!(problems.votes().len(), 2);
     }
 

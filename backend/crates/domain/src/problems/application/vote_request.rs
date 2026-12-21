@@ -1,20 +1,22 @@
-//! What casting and withdrawing a **Vote** share: the request, why one is refused, the checks
-//! both run before storage is asked anything, and what storage's answer means.
+//! What casting and withdrawing a **Vote** share, on a post of either kind (ADR 0027): the
+//! request, why one is refused, the checks run before storage is asked anything, and what
+//! storage's answer means.
 
 use time::OffsetDateTime;
 
-use super::ports::{VotedProblem, Voting};
+use super::ports::Voting;
 use crate::members::Member;
 use crate::members::application::{MemberRepository, RepositoryError, may_write};
 
-/// A **Member** pressing the pill of a **Problem**, to cast a **Vote** or withdraw one.
+/// A **Member** pressing the pill of a **Problem** or a **Solution**, to cast a **Vote** or
+/// withdraw one.
 #[derive(Debug, Clone, Copy)]
 pub struct VoteRequest<'a> {
     /// The **Member** who votes, logged in.
     pub member: &'a Member,
     /// The version of the **Privacy notice** in force.
     pub consent_version: u32,
-    /// The public number of the **Problem** (ADR 0018).
+    /// The public number of the post among those of its kind (ADR 0018).
     pub number: i64,
 }
 
@@ -28,9 +30,9 @@ pub enum VoteError {
     /// The **Member** is **Blocked** (ADR 0020).
     #[error("the Member is Blocked")]
     Blocked,
-    /// No **Problem** anyone can see has the number, as when it is **Hidden**.
-    #[error("no Problem anyone can see has the number")]
-    NoProblem,
+    /// No post of the kind anyone can see has the number, as when it is **Hidden**.
+    #[error("no post of the kind anyone can see has the number")]
+    NoPost,
     /// The **Member** left the site while voting.
     #[error("the Member left the site")]
     NoMember,
@@ -40,8 +42,8 @@ pub enum VoteError {
 }
 
 /// Whether the **Member** of `request` may cast or withdraw a **Vote** at `now`: the checks
-/// both use cases run before storage is asked anything about the **Problem**.
-pub(super) async fn may_vote<M: MemberRepository>(
+/// every use case runs before storage is asked anything about the post.
+pub(crate) async fn may_vote<M: MemberRepository>(
     members: &M,
     request: VoteRequest<'_>,
     now: OffsetDateTime,
@@ -57,10 +59,10 @@ pub(super) async fn may_vote<M: MemberRepository>(
 }
 
 /// What storage's answer means to the **Member**.
-pub(super) fn answer(voting: Voting) -> Result<VotedProblem, VoteError> {
+pub(crate) fn answer<P>(voting: Voting<P>) -> Result<P, VoteError> {
     match voting {
-        Voting::Done(problem) => Ok(problem),
-        Voting::NoProblem => Err(VoteError::NoProblem),
+        Voting::Done(post) => Ok(post),
+        Voting::NoPost => Err(VoteError::NoPost),
         Voting::NoMember => Err(VoteError::NoMember),
     }
 }

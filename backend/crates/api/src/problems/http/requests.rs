@@ -50,12 +50,13 @@ impl ProblemForm {
     }
 }
 
-/// What the pill of a **Problem** posts, to cast a **Vote** or withdraw one.
+/// What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw
+/// one.
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct VoteForm {
-    /// Where the pill was pressed, which the browser is sent back to: `lista` (the list,
-    /// newest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the
-    /// **Problem's** own page.
+    /// Where the pill was pressed, which the browser is sent back to: `lista` (the list of the
+    /// post's kind, newest first) or `mas-votados` (that list by **Votes**). Any other value, or
+    /// none, is the post's own page.
     #[serde(default, rename = "desde")]
     pub from: String,
 }

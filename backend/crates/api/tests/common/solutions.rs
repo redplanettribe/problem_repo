@@ -129,6 +129,30 @@ pub async fn remove_solution_as(
     press(on, &uri, "", Some(&member.cookie)).await
 }
 
+/// `member` presses the **Vote** pill of the **Solution** numbered `number`, with `body` as the
+/// form writes it, such as `desde=lista` from the list or nothing from its page.
+pub async fn vote_on_solution_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/solutions/{number}/vote");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
+/// `member` presses the pill again to withdraw their **Vote** on the **Solution** numbered
+/// `number`, with `body` as [`vote_on_solution_as`] takes it.
+pub async fn withdraw_vote_on_solution_as(
+    on: &impl OnTheSite,
+    member: &LoggedIn,
+    number: i64,
+    body: &str,
+) -> TestResponse {
+    let uri = format!("/api/v1/solutions/{number}/vote/withdraw");
+    press(on, &uri, body, Some(&member.cookie)).await
+}
+
 /// `member` says through the site that the **Solution** numbered `solution` addresses the
 /// **Problem** numbered `problem`.
 pub async fn say_addresses_as(

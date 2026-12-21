@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::CountedPosts;
+use crate::problems::application::{CountedPosts, Voting};
 use crate::problems::{
     CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Remover,
     TagCapReached, Tags,
@@ -497,4 +497,32 @@ pub trait SolutionRepository {
         &self,
         said_at_or_before: OffsetDateTime,
     ) -> Result<(), RepositoryError>;
+}
+
+/// Where the **Votes** on **Solutions** are kept, apart from those on **Problems**. A
+/// **Solution** is named by its public number (ADR 0018).
+///
+/// Each method is one step that acts only on a **Solution** anyone can see, so a **Hidden** one
+/// answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
+#[expect(
+    async_fn_in_trait,
+    reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
+)]
+pub trait SolutionVoteRepository {
+    /// Stores a **Vote** by the **Member** `member_id` on the **Solution** numbered `number`,
+    /// cast at `cast_at`, unless they already hold one, which is left as it was.
+    async fn cast(
+        &self,
+        number: i64,
+        member_id: MemberId,
+        cast_at: OffsetDateTime,
+    ) -> Result<Voting<NamedSolution>, RepositoryError>;
+
+    /// Deletes the **Vote** of the **Member** `member_id` on the **Solution** numbered
+    /// `number`, if they hold one.
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<NamedSolution>, RepositoryError>;
 }

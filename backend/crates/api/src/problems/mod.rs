@@ -21,7 +21,8 @@
 //! of the Tags a post of either kind carries, created and deleted, and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
 //! search takes, its time limit, what it compares when nothing matches and how similar that
-//! must be, and its list the **Category** one is narrowed by; and `PgVoteRepository`, for the
+//! must be, its list the **Category** one is narrowed by, and its **Votes** what reads the pill,
+//! answers it and says what a statement about a **Vote** found; and `PgVoteRepository`, for the
 //! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code
 //! outside the crate's routes to call: its part of the hourly cleanup; the commands of `operator`
 //! and `tag_operator`, which the binary's `backend problem` and `backend tag` subcommands call
@@ -37,17 +38,17 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    CategoryResponse, Narrowed, PostingStateResponse, SearchParams, category_refusal_code,
-    post_number, posting_cap_code, problem_number_path, problem_path, public_page_routes, routes,
-    tag_cap_code, tag_refusal,
+    CategoryResponse, Narrowed, PillPressed, PostingStateResponse, SearchParams, VoteAction,
+    VoteForm, category_refusal_code, log_in_to_vote_first, post_number, posting_cap_code,
+    problem_number_path, problem_path, public_page_routes, routes, tag_cap_code, tag_refusal,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,
     PgProblemRepository, PgTagRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX,
-    SIMILAR_PROBLEMS_THRESHOLD, addressed_by, addressed_by_each, begin_search, by_number,
-    categories, claim_tags, classify, count_posted_by_member, delete_unused_tags,
-    forget_posters_before, image_seen_by, lock_visible_problem, removals_since, removed,
-    removed_by, store_removal, stored_hiding, words_to_compare,
+    SIMILAR_PROBLEMS_THRESHOLD, VoteFound, addressed_by, addressed_by_each, begin_search,
+    by_number, cast_failed, categories, claim_tags, classify, count_posted_by_member,
+    delete_unused_tags, forget_posters_before, image_seen_by, lock_visible_problem, removals_since,
+    removed, removed_by, store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

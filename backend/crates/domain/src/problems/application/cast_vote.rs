@@ -127,7 +127,7 @@ mod tests {
 
         let cast = cast(&site(), &problems, request(&ana, 2));
 
-        assert_eq!(cast, Err(VoteError::NoProblem));
+        assert_eq!(cast, Err(VoteError::NoPost));
         assert_eq!(problems.votes(), []);
     }
 
@@ -140,8 +140,8 @@ mod tests {
         let by_another = cast(&site(), &problems, request(&ana, 1));
         let by_its_poster = cast(&site(), &problems, request(&beto, 1));
 
-        assert_eq!(by_another, Err(VoteError::NoProblem));
-        assert_eq!(by_its_poster, Err(VoteError::NoProblem));
+        assert_eq!(by_another, Err(VoteError::NoPost));
+        assert_eq!(by_its_poster, Err(VoteError::NoPost));
         assert_eq!(problems.votes(), []);
     }
 

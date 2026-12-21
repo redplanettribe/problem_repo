@@ -65,6 +65,15 @@ pub struct SolutionFilingReadModel {
     pub tags: Vec<String>,
 }
 
+/// The **Votes** on a **Solution**; none for one nobody voted for.
+#[derive(Debug, Default)]
+pub struct SolutionVotesReadModel {
+    /// How many it holds, a **Blocked** **Member's** included, counted from their rows.
+    pub votes: i64,
+    /// Whether the **Member** reading holds one of them; false for nobody.
+    pub voted_by_me: bool,
+}
+
 /// What the cards of several **Solutions** show that their rows do not hold, each by the
 /// Solution's id.
 #[derive(Debug)]
@@ -73,6 +82,8 @@ pub struct SolutionCardsReadModel {
     pub addressed: HashMap<Uuid, AddressedOnCardReadModel>,
     /// How each is filed. One under nothing is not a key.
     pub filed: HashMap<Uuid, SolutionFilingReadModel>,
+    /// The **Votes** on each. One that holds none is not a key.
+    pub voted: HashMap<Uuid, SolutionVotesReadModel>,
 }
 
 /// A **Solution** as the sitemap needs it: what its address is built from and when it last

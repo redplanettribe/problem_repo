@@ -7,9 +7,9 @@ use axum::{Form, Json};
 use domain::members::{Member, MemberId};
 use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
-    ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
+    ProblemPosted, ProblemRemoved, RemoveProblemError,
 };
-use domain::problems::{PostId, PostKind, Remover};
+use domain::problems::{PostId, PostKind, PostNumber, Remover};
 use domain::text;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -29,7 +29,8 @@ use super::responses::{
     ProblemResponse, ProblemSearchResultsResponse, ProblemSitemapEntryResponse,
     ProblemSitemapResponse, PublicPageProblemResponse, PublicPageResponse,
 };
-use super::vote_outcome::{self, VotedFrom, VotedOn};
+use super::vote_outcome;
+use super::voting::{PillPressed, VoteAction};
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
@@ -1023,20 +1024,7 @@ async fn withdraw_vote(
     vote(&state, VoteAction::Withdraw, member, number, form).await
 }
 
-/// Which of the pill's two forms was posted. Two actions, not a toggle, so a request sent
-/// twice never flips a **Vote** the **Member** did not mean to flip.
-#[derive(Debug, Clone, Copy)]
-enum VoteAction {
-    Cast,
-    Withdraw,
-}
-
 /// Hands a **Vote** to its use case and answers where the browser goes next.
-///
-/// Neither the **Vote** nor its withdrawal is logged with the **Member's** id: only the count
-/// is public, and a log line naming who voted for which **Problem** would be a list of voters
-/// kept where leaving the site cannot erase it (spec #237). A **Blocked** Member's refusal is
-/// logged with their id, as for posting.
 async fn vote(
     state: &AppState,
     action: VoteAction,
@@ -1048,17 +1036,14 @@ async fn vote(
         .ok()
         .and_then(|Path(number)| post_number(&number))
         .ok_or(AppError::NoProblem)?;
+    let post = PostNumber::problem(number);
     // Nobody logged in answers before the body is read.
     let Some(CurrentMember(member)) = member else {
-        return Ok(vote_outcome::log_in_first(number));
+        return Ok(vote_outcome::log_in_first(post));
     };
     let Form(form) = form?;
-    let from = VotedFrom::from_code(&form.from);
-    let request = VoteRequest {
-        member: &member,
-        consent_version: CONSENT_VERSION,
-        number,
-    };
+    let pressed = PillPressed::new(member, post, &form);
+    let request = pressed.request();
     let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
     let votes = PgVoteRepository::new(&state.pool);
     let now = OffsetDateTime::now_utc();
@@ -1066,46 +1051,13 @@ async fn vote(
         VoteAction::Cast => application::cast_vote(&members, &votes, request, now).await,
         VoteAction::Withdraw => application::withdraw_vote(&members, &votes, request, now).await,
     };
-    match voted {
-        Ok(VotedProblem { number, title }) => {
-            let problem = VotedOn {
-                number,
-                title: Some(&title),
-            };
-            Ok(vote_outcome::voted(from, &problem))
-        }
-        Err(VoteError::ConsentNotCurrent) => Ok(vote_outcome::accept_privacy_notice_first()),
-        Err(VoteError::Blocked) => {
-            // Their id alone, as for posting: with the number it would say which Problem they
-            // tried to vote for.
-            tracing::info!(member_id = %member.id(), "a Blocked Member's Vote was refused");
-            blocked(state, from, number).await
-        }
-        Err(VoteError::NoProblem) => Ok(vote_outcome::no_problem(number)),
-        Err(VoteError::NoMember) => Ok(vote_outcome::log_in_first(number)),
-        Err(VoteError::Repository(error)) => Err(error.into()),
-    }
-}
-
-/// Back where a **Blocked** **Member** pressed the pill. The refusal came before the
-/// **Problem** was looked for, so its page's address is read here, as anyone sees it; with no
-/// such **Problem**, it is the bare number, which renders the `404` page.
-async fn blocked(state: &AppState, from: VotedFrom, number: i64) -> Result<Response, AppError> {
-    if from != VotedFrom::ProblemPage {
-        let problem = VotedOn {
-            number,
-            title: None,
-        };
-        return Ok(vote_outcome::blocked(from, &problem));
-    }
-    let Some(problem) = infrastructure::by_number(&state.pool, number, None).await? else {
-        return Ok(vote_outcome::no_problem(number));
+    let visible_title = async {
+        let problem = infrastructure::by_number(&state.pool, number, None).await?;
+        Ok(problem.map(|problem| problem.title))
     };
-    let problem = VotedOn {
-        number,
-        title: Some(&problem.title),
-    };
-    Ok(vote_outcome::blocked(from, &problem))
+    pressed
+        .answer(voted.map(|problem| problem.title), visible_title)
+        .await
 }
 
 /// The logged-in Member removes a Problem they posted, which is erased at once, then the

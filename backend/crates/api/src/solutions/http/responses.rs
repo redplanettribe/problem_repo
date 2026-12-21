@@ -18,7 +18,7 @@ use crate::problems::{
 use crate::solutions::infrastructure::{
     CheckedRepositoryReadModel, ProposedSolutionReadModel, SIMILAR_SOLUTIONS_MAX,
     SolutionCardsReadModel, SolutionFilingReadModel, SolutionReadModel, SolutionSearchReadModel,
-    SolutionSitemapEntryReadModel,
+    SolutionSitemapEntryReadModel, SolutionVotesReadModel,
 };
 
 /// What the second step of proposing a **Solution** shows: the **Repository** the **Member**
@@ -215,12 +215,13 @@ pub struct SolutionResponse {
 }
 
 impl SolutionResponse {
-    /// The Solution `solution`, filed as `filing`, which addresses `problems`, in their order, and holds `images`
-    /// in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
+    /// The Solution `solution`, filed as `filing` and holding `votes`, which addresses `problems`,
+    /// in their order, and holds `images` in upload order, as read by a Member the upload `cap` refuses one more **Image** from, if
     /// one does, and who may say that it addresses another as `addressing` tells.
     pub fn new(
         solution: SolutionReadModel,
         filing: SolutionFilingReadModel,
+        votes: SolutionVotesReadModel,
         problems: Vec<AddressedProblemReadModel>,
         images: Vec<ImageReadModel>,
         cap: Option<CapReached>,
@@ -245,7 +246,13 @@ impl SolutionResponse {
                 .into_iter()
                 .map(AddressedProblemResponse::from)
                 .collect(),
-            summary: SolutionSummaryResponse::new(solution, filing, problem_count, first_problem),
+            summary: SolutionSummaryResponse::new(
+                solution,
+                filing,
+                votes,
+                problem_count,
+                first_problem,
+            ),
         }
     }
 }
@@ -558,6 +565,13 @@ pub struct SolutionSummaryResponse {
     /// The **Member** it was posted by; null once they left the site (ADR 0017).
     #[schema(required = true)]
     pub posted_by: Option<PostedByResponse>,
+    /// How many **Votes** it holds, from 0, a **Blocked** **Member's** included. They are on the
+    /// Solution, whatever Problem it is listed for, and count on no Problem.
+    #[schema(minimum = 0)]
+    pub votes: i64,
+    /// Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+    /// logged in.
+    pub voted_by_me: bool,
     /// How many **Problems** it addresses that anyone can see, from 0.
     #[schema(minimum = 0)]
     pub problem_count: i64,
@@ -589,21 +603,23 @@ impl SolutionSummaryResponse {
     }
 
     /// The Solution `solution`, with what `cards` holds for it by its id, which it takes out: no
-    /// Problem, or no Category and no Tag, when it is not a key.
+    /// Problem, no Category and no Tag, or no Vote, when it is not a key.
     fn from_cards(solution: SolutionReadModel, cards: &mut SolutionCardsReadModel) -> Self {
         let filing = cards.filed.remove(&solution.id).unwrap_or_default();
+        let votes = cards.voted.remove(&solution.id).unwrap_or_default();
         let Some(problems) = cards.addressed.remove(&solution.id) else {
-            return Self::new(solution, filing, 0, None);
+            return Self::new(solution, filing, votes, 0, None);
         };
         let first = FirstProblemResponse::new(problems.first_number, problems.first_title);
-        Self::new(solution, filing, problems.count, Some(first))
+        Self::new(solution, filing, votes, problems.count, Some(first))
     }
 
-    /// The Solution `solution`, filed as `filing`, which addresses `problem_count` Problems anyone can see, the first
-    /// of them `first_problem`.
+    /// The Solution `solution`, filed as `filing` and holding `votes`, which addresses
+    /// `problem_count` Problems anyone can see, the first of them `first_problem`.
     fn new(
         solution: SolutionReadModel,
         filing: SolutionFilingReadModel,
+        votes: SolutionVotesReadModel,
         problem_count: i64,
         first_problem: Option<FirstProblemResponse>,
     ) -> Self {
@@ -620,6 +636,8 @@ impl SolutionSummaryResponse {
             },
             where_to_use: solution.where_to_use,
             posted_by: solution.posted_by.map(PostedByResponse::from),
+            votes: votes.votes,
+            voted_by_me: votes.voted_by_me,
             problem_count,
             first_problem,
             categories: filing

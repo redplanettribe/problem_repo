@@ -325,22 +325,24 @@ pub struct VotedProblem {
     pub title: String,
 }
 
-/// What became of a **Vote** handed to [`VoteRepository`].
+/// What became of a **Vote** handed to the port that keeps those of a kind of post, whose
+/// answer names the post as `P`: [`VoteRepository`] for a **Problem's**.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Voting {
-    /// The **Member** now holds a **Vote** on the **Problem**, or now holds none, whether or
-    /// not they already did.
-    Done(VotedProblem),
-    /// Nothing changed: no **Problem** anyone can see has the number, as when it is **Hidden**.
-    NoProblem,
+pub enum Voting<P> {
+    /// The **Member** now holds a **Vote** on the post, or now holds none, whether or not they
+    /// already did.
+    Done(P),
+    /// Nothing changed: no post of the kind anyone can see has the number, as when it is
+    /// **Hidden**.
+    NoPost,
     /// Nothing changed: no **Member** has the id, as when they left the site a moment ago.
     NoMember,
 }
 
-/// Where **Votes** are kept. A **Problem** is named by its public number (ADR 0018).
+/// Where the **Votes** on **Problems** are kept. A **Problem** is named by its public number (ADR 0018).
 ///
 /// Each method is one step that acts only on a **Problem** anyone can see, so a **Hidden** one
-/// answers [`Voting::NoProblem`], even to the **Member** it is **posted by**.
+/// answers [`Voting::NoPost`], even to the **Member** it is **posted by**.
 #[expect(
     async_fn_in_trait,
     reason = "use cases are generic over the port, so the future's Send bound is resolved at each call site"
@@ -353,11 +355,15 @@ pub trait VoteRepository {
         number: i64,
         member_id: MemberId,
         cast_at: OffsetDateTime,
-    ) -> Result<Voting, RepositoryError>;
+    ) -> Result<Voting<VotedProblem>, RepositoryError>;
 
     /// Deletes the **Vote** of the **Member** `member_id` on the **Problem** numbered
     /// `number`, if they hold one.
-    async fn withdraw(&self, number: i64, member_id: MemberId) -> Result<Voting, RepositoryError>;
+    async fn withdraw(
+        &self,
+        number: i64,
+        member_id: MemberId,
+    ) -> Result<Voting<VotedProblem>, RepositoryError>;
 
     /// Deletes every **Vote** the **Member** `member_id` holds, on every **Problem**,
     /// **Hidden** ones included, in one step, and answers how many it deleted.

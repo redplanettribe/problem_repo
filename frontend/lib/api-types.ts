@@ -1160,8 +1160,8 @@ export interface paths {
         /**
          * One page of the list of every Solution anyone can see, newest first, each as a **Public
          *     page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
-         *     see it addresses, the one of them it was said to address first, and its own **Categories** and
-         *     **Tags**.
+         *     see it addresses, the one of them it was said to address first, its own **Categories** and
+         *     **Tags**, its count of **Votes** and whether the logged-in Member asking holds one.
          * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
          *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
          *     by its display form. Both are the Solutions' own, whatever the Problems they address are filed
@@ -1172,8 +1172,8 @@ export interface paths {
          *     Solutions carry it, to their poster too. There is no other order.
          *
          *     A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
-         *     for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
-         *     offset, so a Solution may move between pages while someone pages.
+         *     for nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of
+         *     Problems', by offset, so a Solution may move between pages while someone pages.
          */
         get: operations["listSolutions"];
         put?: never;
@@ -1321,8 +1321,8 @@ export interface paths {
          *     singular. The owner, the **Repository's** name alone, one word of that name and any stretch
          *     of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
          *     posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found
-         *     by nobody, its poster included: the answer is the same for everyone. Missing, empty or only
-         *     filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
+         *     by nobody, its poster included: the answer is the same for everyone but `votedByMe`. Missing,
+         *     empty or only filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
          *     never an error.
          *
          *     `total` counts the exact matches across every page. When nothing matches exactly, the answer
@@ -1375,7 +1375,8 @@ export interface paths {
         /**
          * One Solution in full, with its own **Categories**, in the list's order, and **Tags**, and with
          *     the Problems it addresses that anyone can see, each with its count of Votes, in the order it was
-         *     said of each, and how many they are. Who said it is never sent.
+         *     said of each, and how many they are. Who said it is never sent. With them, its own count of
+         *     Votes and whether the logged-in Member asking holds one.
          *     Its Images come in upload order, and, for the Member it was posted by, whether they may add
          *     one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
          *     three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
@@ -1601,6 +1602,65 @@ export interface paths {
          *     to `/soluciones/<number>`, which renders the `404` page.
          */
         post: operations["sendSolutionReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/vote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member casts a Vote on a Solution, that it deserves to be used, then the browser is
+         *     sent back where the pill was pressed.
+         * @description It answers as casting one on a Problem does, by the same rules and checks, in the same order.
+         *     The Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of
+         *     a Problem's. Every answer but a malformed or cross-site request, or a number that is not one,
+         *     is a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is
+         *     answered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,
+         *     `/soluciones?orden=votos#solucion-<number>`; anything else, or nothing, the Solution's page,
+         *     `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
+         *     same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they
+         *     posted, and the Solution's last change does not move. The first check that fails answers, and
+         *     nothing changes on any refusal. Nobody is logged in: `Location` is
+         *     `/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's
+         *     consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back
+         *     where the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone
+         *     can see has the number, as when it is Hidden, even to the Member who posted it: it is
+         *     `/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.
+         */
+        post: operations["castVoteOnSolution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/solutions/{number}/vote/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A logged-in Member withdraws their Vote on a Solution, then the browser is sent back where the
+         *     pill was pressed.
+         * @description It answers as casting a Vote on a Solution does, from the same checks in the same order, with
+         *     the same `desde` and the same addresses. A Member who holds no Vote on the Solution is answered
+         *     the same as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's
+         *     Vote stays. A Vote on a Hidden Solution stays, and counts again once it is shown.
+         */
+        post: operations["withdrawVoteOnSolution"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1950,6 +2010,17 @@ export interface components {
                  * @description RFC 3339.
                  */
                 updatedAt: string;
+                /**
+                 * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+                 *     logged in.
+                 */
+                votedByMe: boolean;
+                /**
+                 * Format: int64
+                 * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included. They are on the
+                 *     Solution, whatever Problem it is listed for, and count on no Problem.
+                 */
+                votes: number;
                 /**
                  * @description **Where to use it**: an `https` address the site never fetched; null when its poster gave
                  *     nowhere.
@@ -2658,6 +2729,17 @@ export interface components {
              */
             updatedAt: string;
             /**
+             * @description Whether the logged-in **Member** asking holds one of its **Votes**; false when nobody is
+             *     logged in.
+             */
+            votedByMe: boolean;
+            /**
+             * Format: int64
+             * @description How many **Votes** it holds, from 0, a **Blocked** **Member's** included. They are on the
+             *     Solution, whatever Problem it is listed for, and count on no Problem.
+             */
+            votes: number;
+            /**
              * @description **Where to use it**: an `https` address the site never fetched; null when its poster gave
              *     nowhere.
              */
@@ -2708,12 +2790,15 @@ export interface components {
              */
             code?: string;
         };
-        /** @description What the pill of a **Problem** posts, to cast a **Vote** or withdraw one. */
+        /**
+         * @description What the pill of a **Problem** or of a **Solution** posts, to cast a **Vote** or withdraw
+         *     one.
+         */
         VoteForm: {
             /**
-             * @description Where the pill was pressed, which the browser is sent back to: `lista` (the list,
-             *     newest first) or `mas-votados` (the list by **Votes**). Any other value, or none, is the
-             *     **Problem's** own page.
+             * @description Where the pill was pressed, which the browser is sent back to: `lista` (the list of the
+             *     post's kind, newest first) or `mas-votados` (that list by **Votes**). Any other value, or
+             *     none, is the post's own page.
              */
             desde?: string;
         };
@@ -5392,6 +5477,132 @@ export interface operations {
         };
         responses: {
             /** @description The Report was received and `Location` is the Solution's page with `aviso=reporte`; or it was refused and `Location` is the Report form with an `error`; or no visible Solution has the number and `Location` is `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    castVoteOnSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["VoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was cast, or already was, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/soluciones/<number>`. */
+            303: {
+                headers: {
+                    /** @description The page of the site to show next */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not a form */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The request did not come from the site itself */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The number is not one a Solution could have */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The server could not complete the request */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    withdrawVoteOnSolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Solution's public number, from 1 */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["VoteForm"];
+            };
+        };
+        responses: {
+            /** @description The Vote was withdrawn, or there was none, and `Location` is where the pill was pressed; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, where the pill was pressed with an `error`, or `/soluciones/<number>`. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

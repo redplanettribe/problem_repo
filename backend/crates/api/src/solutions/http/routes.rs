@@ -3,7 +3,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId};
-use domain::problems::{CapReached, PostId, PostKind, PostingCap, Remover};
+use domain::problems::{CapReached, PostId, PostKind, PostNumber, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
     EditSolutionRequest, PostSolutionError, PostSolutionRequest, ProposalProblem,
@@ -38,10 +38,12 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::{
-    self, CategoryResponse, Narrowed, PgTagRepository, SearchParams, post_number,
+    self, CategoryResponse, Narrowed, PgTagRepository, PillPressed, SearchParams, VoteAction,
+    VoteForm, log_in_to_vote_first, post_number,
 };
 use crate::solutions::infrastructure::{
-    self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
+    self, PgRepositoryCheckRepository, PgSolutionRepository, PgSolutionVoteRepository,
+    SolutionSearchReadModel,
 };
 
 /// The feature's routes, relative to where `app` nests the Problems' routes, with their
@@ -65,6 +67,8 @@ pub fn solution_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(edit_solution))
         .routes(routes!(remove_solution))
         .routes(routes!(say_it_addresses_another))
+        .routes(routes!(cast_vote))
+        .routes(routes!(withdraw_vote))
         .merge(standalone_routes::routes())
 }
 
@@ -787,6 +791,168 @@ async fn at_visible_name(
     ))
 }
 
+/// A logged-in Member casts a Vote on a Solution, that it deserves to be used, then the browser is
+/// sent back where the pill was pressed.
+///
+/// It answers as casting one on a Problem does, by the same rules and checks, in the same order.
+/// The Vote is on the Solution, whichever Problem's page it was listed on, and changes no count of
+/// a Problem's. Every answer but a malformed or cross-site request, or a number that is not one,
+/// is a `303`. The form's `desde` names where the pill was: `lista`, the list newest first, is
+/// answered `/soluciones#solucion-<number>`; `mas-votados`, the list by Votes,
+/// `/soluciones?orden=votos#solucion-<number>`; anything else, or nothing, the Solution's page,
+/// `/soluciones/<number>-<slug>`. A Member who already holds a Vote on the Solution is answered the
+/// same, and keeps the one they hold. A Vote has no cap, a Member may vote for a Solution they
+/// posted, and the Solution's last change does not move. The first check that fails answers, and
+/// nothing changes on any refusal. Nobody is logged in: `Location` is
+/// `/entrar?destino=solucion-<number>`, and logging in lands on the Solution's page. The Member's
+/// consent is to an older Privacy notice: it is `/privacidad/aceptar`. The Member is Blocked: back
+/// where the pill was pressed with `error=voto-bloqueado`, before the fragment. No Solution anyone
+/// can see has the number, as when it is Hidden, even to the Member who posted it: it is
+/// `/soluciones/<number>`, which renders the `404` page, or the Hidden Solution to its poster.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote",
+    tag = "solutions",
+    operation_id = "castVoteOnSolution",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    request_body(content = VoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was cast, or already was, and `Location` is where the pill \
+                           was pressed; or it was refused and `Location` is the login page, the \
+                           page that asks to accept the Privacy notice, where the pill was \
+                           pressed with an `error`, or `/soluciones/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn cast_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<VoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, VoteAction::Cast, member, number, form).await
+}
+
+/// A logged-in Member withdraws their Vote on a Solution, then the browser is sent back where the
+/// pill was pressed.
+///
+/// It answers as casting a Vote on a Solution does, from the same checks in the same order, with
+/// the same `desde` and the same addresses. A Member who holds no Vote on the Solution is answered
+/// the same as one who did, and only the Member's own Vote is ever withdrawn. A Blocked Member's
+/// Vote stays. A Vote on a Hidden Solution stays, and counts again once it is shown.
+#[utoipa::path(
+    post,
+    path = "/{number}/vote/withdraw",
+    tag = "solutions",
+    operation_id = "withdrawVoteOnSolution",
+    security((), ("sessionCookie" = [])),
+    params(("number" = i64, Path, description = "The Solution's public number, from 1")),
+    request_body(content = VoteForm, content_type = "application/x-www-form-urlencoded"),
+    responses(
+        (
+            status = SEE_OTHER,
+            description = "The Vote was withdrawn, or there was none, and `Location` is where \
+                           the pill was pressed; or it was refused and `Location` is the login \
+                           page, the page that asks to accept the Privacy notice, where the \
+                           pill was pressed with an `error`, or `/soluciones/<number>`.",
+            headers(("Location" = String, description = "The page of the site to show next")),
+        ),
+        (
+            status = BAD_REQUEST,
+            description = "The body is not a form",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = FORBIDDEN,
+            description = "The request did not come from the site itself",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = NOT_FOUND,
+            description = "The number is not one a Solution could have",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+        (
+            status = INTERNAL_SERVER_ERROR,
+            description = "The server could not complete the request",
+            body = ProblemDetails,
+            content_type = "application/problem+json",
+        ),
+    ),
+)]
+async fn withdraw_vote(
+    State(state): State<AppState>,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<VoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    vote(&state, VoteAction::Withdraw, member, number, form).await
+}
+
+/// Hands a **Vote** to its use case and answers where the browser goes next.
+async fn vote(
+    state: &AppState,
+    action: VoteAction,
+    member: Option<CurrentMember>,
+    number: Result<Path<String>, PathRejection>,
+    form: Result<Form<VoteForm>, FormRejection>,
+) -> Result<Response, AppError> {
+    let number = number_in_path(number).ok_or(AppError::NoSolution)?;
+    let post = PostNumber::solution(number);
+    // Nobody logged in answers before the body is read.
+    let Some(CurrentMember(member)) = member else {
+        return Ok(log_in_to_vote_first(post));
+    };
+    let Form(form) = form?;
+    let pressed = PillPressed::new(member, post, &form);
+    let request = pressed.request();
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let votes = PgSolutionVoteRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let voted = match action {
+        VoteAction::Cast => application::cast_vote(&members, &votes, request, now).await,
+        VoteAction::Withdraw => application::withdraw_vote(&members, &votes, request, now).await,
+    };
+    let visible_name = async {
+        let solution = infrastructure::by_number(&state.pool, number, None).await?;
+        Ok(solution.map(|solution| solution.name))
+    };
+    pressed
+        .answer(voted.map(|solution| solution.name), visible_name)
+        .await
+}
+
 /// Logs that the cap on statements refused one, at either step.
 fn log_statement_cap(member_id: MemberId, reached: CapReached) {
     tracing::info!(
@@ -953,7 +1119,7 @@ async fn of_problem(
     // Nothing is withdrawn on a Hidden Problem, so nobody is told they may.
     let withdrawer = reader.filter(|_| !problem.hidden);
     let listed = infrastructure::of_problem(&state.pool, problem.id, withdrawer).await?;
-    let cards = infrastructure::on_cards(&state.pool, &listed).await?;
+    let cards = infrastructure::on_cards(&state.pool, &listed, reader).await?;
     let proposing = match member {
         Some(member) if !problem.hidden => {
             let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
@@ -1038,7 +1204,7 @@ async fn public_page_solutions(
     .await?;
     let count = infrastructure::count_posted_by_member(&state.pool, owner.id, reader).await?;
     let problems = problems::count_posted_by_member(&state.pool, owner.id, reader).await?;
-    let cards = infrastructure::on_cards(&state.pool, &listed).await?;
+    let cards = infrastructure::on_cards(&state.pool, &listed, reader).await?;
     let items = PublicPageSolutionResponse::each(listed, cards);
     let is_me = reader == Some(owner.id);
     Ok(Json(PublicPageSolutionsResponse::new(
@@ -1054,8 +1220,8 @@ async fn public_page_solutions(
 
 /// One page of the list of every Solution anyone can see, newest first, each as a **Public
 /// page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
-/// see it addresses, the one of them it was said to address first, and its own **Categories** and
-/// **Tags**.
+/// see it addresses, the one of them it was said to address first, its own **Categories** and
+/// **Tags**, its count of **Votes** and whether the logged-in Member asking holds one.
 ///
 /// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
 /// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
@@ -1067,13 +1233,14 @@ async fn public_page_solutions(
 /// Solutions carry it, to their poster too. There is no other order.
 ///
 /// A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
-/// for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
-/// offset, so a Solution may move between pages while someone pages.
+/// for nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of
+/// Problems', by offset, so a Solution may move between pages while someone pages.
 #[utoipa::path(
     get,
     path = "",
     tag = "solutions",
     operation_id = "listSolutions",
+    security((), ("sessionCookie" = [])),
     params(PageParams, SolutionListParams),
     responses(
         (status = OK, description = "A page of Solutions, and what narrowed it", body = SolutionListResponse),
@@ -1100,6 +1267,7 @@ async fn public_page_solutions(
 )]
 async fn list(
     State(state): State<AppState>,
+    member: Option<CurrentMember>,
     params: Result<Query<PageParams>, QueryRejection>,
     narrowing: Result<Query<SolutionListParams>, QueryRejection>,
 ) -> Result<Json<SolutionListResponse>, AppError> {
@@ -1121,7 +1289,8 @@ async fn list(
     )
     .await?;
     let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
-    let cards = infrastructure::on_cards(&state.pool, &solutions).await?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let cards = infrastructure::on_cards(&state.pool, &solutions, reader).await?;
     let items = SolutionSummaryResponse::each(solutions, cards);
     Ok(Json(SolutionListResponse {
         page: Page::new(page, items, total),
@@ -1139,8 +1308,8 @@ async fn list(
 /// singular. The owner, the **Repository's** name alone, one word of that name and any stretch
 /// of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
 /// posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found
-/// by nobody, its poster included: the answer is the same for everyone. Missing, empty or only
-/// filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
+/// by nobody, its poster included: the answer is the same for everyone but `votedByMe`. Missing,
+/// empty or only filler words, and words nothing holds nor resembles, answer no items and a `total` of 0,
 /// never an error.
 ///
 /// `total` counts the exact matches across every page. When nothing matches exactly, the answer
@@ -1157,6 +1326,7 @@ async fn list(
     path = "/search",
     tag = "solutions",
     operation_id = "searchSolutions",
+    security((), ("sessionCookie" = [])),
     params(SearchParams, PageParams),
     responses(
         (status = OK, description = "A page of the Solutions found", body = SolutionSearchResultsResponse),
@@ -1177,6 +1347,7 @@ async fn list(
 )]
 async fn search(
     State(state): State<AppState>,
+    member: Option<CurrentMember>,
     words: Result<Query<SearchParams>, QueryRejection>,
     params: Result<Query<PageParams>, QueryRejection>,
 ) -> Result<Json<SolutionSearchResultsResponse>, AppError> {
@@ -1198,7 +1369,8 @@ async fn search(
         fell_back = found.fell_back(),
         "a search for Solutions ran"
     );
-    let cards = infrastructure::on_cards(&state.pool, found.solutions()).await?;
+    let reader = member.map(|CurrentMember(member)| member.id());
+    let cards = infrastructure::on_cards(&state.pool, found.solutions(), reader).await?;
     Ok(Json(SolutionSearchResultsResponse::new(
         found, page, query, cards,
     )))
@@ -1206,7 +1378,8 @@ async fn search(
 
 /// One Solution in full, with its own **Categories**, in the list's order, and **Tags**, and with
 /// the Problems it addresses that anyone can see, each with its count of Votes, in the order it was
-/// said of each, and how many they are. Who said it is never sent.
+/// said of each, and how many they are. Who said it is never sent. With them, its own count of
+/// Votes and whether the logged-in Member asking holds one.
 /// Its Images come in upload order, and, for the Member it was posted by, whether they may add
 /// one more and if not why, as the read of a Problem says it: it is Hidden, it already holds
 /// three, or an upload cap is reached, the whole site's or theirs, which counts the Images they
@@ -1257,6 +1430,10 @@ async fn read(
         .await?
         .remove(&solution.id)
         .unwrap_or_default();
+    let votes = infrastructure::votes_on(&state.pool, &[solution.id], reader)
+        .await?
+        .remove(&solution.id)
+        .unwrap_or_default();
     let images = images_of(&state.pool, PostId::solution(solution.id)).await?;
     let addressing = match &member {
         Some(member) if !solution.hidden => {
@@ -1275,7 +1452,7 @@ async fn read(
         None => None,
     };
     Ok(Json(SolutionResponse::new(
-        solution, filing, problems, images, cap, addressing,
+        solution, filing, votes, problems, images, cap, addressing,
     )))
 }
 

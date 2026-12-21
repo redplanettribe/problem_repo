@@ -101,6 +101,8 @@ fn the_document_describes_every_endpoint() {
             "/api/v1/solutions/{number}/images/{key}/delete",
             "/api/v1/solutions/{number}/remove",
             "/api/v1/solutions/{number}/reports",
+            "/api/v1/solutions/{number}/vote",
+            "/api/v1/solutions/{number}/vote/withdraw",
         ]
     );
 }
@@ -232,6 +234,8 @@ fn casting_and_withdrawing_a_vote_take_a_form_and_the_session_cookie_and_answer_
     for path in [
         "/api/v1/problems/{number}/vote",
         "/api/v1/problems/{number}/vote/withdraw",
+        "/api/v1/solutions/{number}/vote",
+        "/api/v1/solutions/{number}/vote/withdraw",
     ] {
         let vote = &document["paths"][path]["post"];
 
@@ -900,10 +904,10 @@ fn the_search_answers_the_lists_page_with_the_words_searched_and_whether_they_ar
 }
 
 #[test]
-fn every_read_of_a_problem_carries_its_votes_and_whether_the_reader_holds_one() {
+fn every_read_of_a_post_carries_its_votes_and_whether_the_reader_holds_one() {
     let document = document();
     let schemas = &document["components"]["schemas"];
-    for schema in ["Problem", "ProblemSummary"] {
+    for schema in ["Problem", "ProblemSummary", "SolutionSummary"] {
         let required = schemas[schema]["required"].as_array().unwrap();
 
         assert_eq!(
@@ -1444,8 +1448,8 @@ fn the_list_of_solutions_takes_a_page_a_category_and_a_tag_and_answers_the_same_
         ]
     );
     assert_eq!(list["operationId"], "listSolutions");
-    // No Hidden Solution is listed for its poster, so the session changes nothing.
-    assert!(list["security"].is_null());
+    // The session changes `votedByMe` alone: no Hidden Solution is listed for its poster.
+    assert_eq!(list["security"], json!([{}, { "sessionCookie": [] }]));
     assert!(list["responses"]["400"].is_object());
     assert!(list["responses"]["404"].is_object());
     assert_eq!(
@@ -1501,8 +1505,8 @@ fn the_search_for_solutions_takes_its_words_and_a_page_and_answers_the_same_to_e
         ]
     );
     assert_eq!(search["operationId"], "searchSolutions");
-    // No Hidden Solution is found by its poster, so the session changes nothing.
-    assert!(search["security"].is_null());
+    // The session changes `votedByMe` alone: no Hidden Solution is found by its poster.
+    assert_eq!(search["security"], json!([{}, { "sessionCookie": [] }]));
     assert!(search["responses"]["400"].is_object());
     assert_eq!(
         search["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
@@ -1540,6 +1544,8 @@ fn the_search_for_solutions_answers_a_page_of_cards_with_the_count_the_words_and
             "repository",
             "whereToUse",
             "postedBy",
+            "votes",
+            "votedByMe",
             "problemCount",
             "firstProblem",
             "categories",

@@ -6,6 +6,7 @@
 mod addressing_state;
 mod ask_its_host;
 mod caps;
+mod cast_vote;
 mod check_repository;
 mod check_standalone_repository;
 mod edit_solution;
@@ -26,8 +27,10 @@ mod solution_posting_state;
 mod stop_addressing;
 mod unhide_solution;
 mod withdraw_statement;
+mod withdraw_vote;
 
 pub use addressing_state::addressing_state;
+pub use cast_vote::cast_vote;
 pub use check_repository::{
     CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, check_repository,
 };
@@ -45,7 +48,8 @@ pub use ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
     NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
-    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, Withdrawal,
+    SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, SolutionVoteRepository,
+    Withdrawal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
@@ -63,3 +67,4 @@ pub use unhide_solution::{UnhideSolutionError, unhide_solution};
 pub use withdraw_statement::{
     WithdrawStatementError, WithdrawStatementRequest, withdraw_statement,
 };
+pub use withdraw_vote::withdraw_vote;

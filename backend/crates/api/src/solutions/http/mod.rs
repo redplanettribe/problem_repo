@@ -1,9 +1,9 @@
 //! The HTTP adapter: the routes of proposing a **Solution** for a **Problem**, of posting one that
-//! starts from its **Repository**, of saying that one addresses another **Problem**, and of reading,
-//! editing and removing **Solutions**, their request and response DTOs, a **Solution's** address on
+//! starts from its **Repository**, of saying that one addresses another **Problem**, of casting and withdrawing a **Vote** on one,
+//! and of reading, editing and removing **Solutions**, their request and response DTOs, a **Solution's** address on
 //! the site, and where the browser is sent after each form.
 //!
-//! This layer hands a check, a post, an edit and a removal to their use cases with
+//! This layer hands a check, a post, an edit, a **Vote** and a removal to their use cases with
 //! `infrastructure`'s adapters and calls its read queries; nothing flows the other way.
 
 mod address;
