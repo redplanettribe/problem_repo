@@ -1,7 +1,6 @@
-//! The list of every **Solution** through `GET /api/v1/solutions`, whole and narrowed by a
-//! **Category** of the **Problems** a Solution addresses, and the Categories the sitemap lists
-//! for it (spec #333, "The list of every Solution, in the second pull request"), on a freshly
-//! migrated Postgres per test.
+//! The list of every **Solution** through `GET /api/v1/solutions`, whole and narrowed by the
+//! Solutions' own **Categories** and **Tags**, and the Categories the sitemap lists for it (spec
+//! #402, "Lists, cards and search"; ADR 0027), on a freshly migrated Postgres per test.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
@@ -19,49 +18,50 @@ use time::{Duration, OffsetDateTime};
 use uuid::uuid;
 
 use common::{
-    NewProblem, NewSolution, SolutionRow, TestResponse, hide_problem, hide_solution,
-    insert_solution_row, logged_in_member, read, reassign_problem_to, reassign_solution_to,
-    remove_problem, said_by_nobody, unhide_problem, with_problem_by_nobody,
-    with_problem_under_no_category, with_solution_by_nobody,
+    LoggedIn, NewProblem, NewSolution, SolutionRow, TestResponse, edit_problem_as, hide_problem,
+    hide_solution, insert_solution_row, logged_in_member, read, reassign_problem_to,
+    reassign_solution_to, remove_problem, said_by_nobody, with_problem, with_problem_by_nobody,
+    with_solution, with_solution_by_nobody,
 };
 
-/// Stores a Problem titled `title`, posted by nobody and filed under `categories`, or under
-/// none as from before Categories existed when there are none. Problems are numbered in the
-/// order stored, from 1.
+/// Stores a Problem titled `title`, posted by nobody and filed under `categories`. Problems are
+/// numbered in the order stored, from 1.
 async fn store_problem(pool: &PgPool, title: &str, categories: &[&str]) {
-    let problem = NewProblem::titled(title).under(categories);
-    if categories.is_empty() {
-        with_problem_under_no_category(pool, None, problem).await;
-    } else {
-        with_problem_by_nobody(pool, problem).await;
-    }
+    with_problem_by_nobody(pool, NewProblem::titled(title).under(categories)).await;
 }
 
-/// Stores a Solution named `name`, posted `day` days into 2026 by nobody, in a **Repository** of
-/// its own, that addresses the Problems numbered `problems`. Solutions are numbered in the order
-/// stored, from 1.
-async fn store_solution(pool: &PgPool, name: &str, day: i64, problems: &[i64]) {
-    let solution =
-        NewSolution::named(name).posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(day));
-    let number = with_solution_by_nobody(pool, solution).await;
-    for &problem in problems {
-        said_by_nobody(pool, number, problem, OffsetDateTime::now_utc()).await;
-    }
+/// A Solution named `name`, posted `day` days into 2026 and filed under `categories`.
+fn solution_of_day(name: &str, day: i64, categories: &[&str]) -> NewSolution {
+    NewSolution::named(name)
+        .posted_at(datetime!(2026-01-01 00:00 UTC) + Duration::days(day))
+        .under(categories)
 }
 
-/// Four Problems, numbered 1 to 4: one under `movilidad`, one under `movilidad` and `salud`, one
-/// under `salud` and one under no **Category**. Five Solutions, oldest first: one for each of the
-/// first two Problems, one for the first three, one for the fourth and one for none.
-async fn store_a_catalogue(pool: &PgPool) {
-    store_problem(pool, "Buses llenos", &["movilidad"]).await;
-    store_problem(pool, "Ciclovía rota", &["movilidad", "salud"]).await;
-    store_problem(pool, "Centro de salud cerrado", &["salud"]).await;
-    store_problem(pool, "Bache de antes", &[]).await;
-    store_solution(pool, "Buses en vivo", 1, &[1]).await;
-    store_solution(pool, "Mapa de ciclovías", 2, &[2]).await;
-    store_solution(pool, "Quito a pie", 3, &[1, 2, 3]).await;
-    store_solution(pool, "Baches", 4, &[4]).await;
-    store_solution(pool, "Sin Problema", 5, &[]).await;
+/// Three Problems, numbered 1 to 3, all under `educacion`, which no Solution is filed under. Five
+/// Solutions, oldest first and numbered 1 to 5, in Categories and with **Tags** of their own: the
+/// first three, posted by Vecina, address one Problem, one and all three; the fourth is under no
+/// **Category**, as from before Solutions had any, and the fifth addresses no Problem. Vecina is
+/// answered.
+async fn store_a_catalogue(pool: &PgPool) -> LoggedIn {
+    let vecina = logged_in_member(pool, "Vecina").await;
+    for title in ["Buses llenos", "Ciclovía rota", "Centro de salud cerrado"] {
+        store_problem(pool, title, &["educacion"]).await;
+    }
+    let buses = solution_of_day("Buses en vivo", 1, &["movilidad"]).tagged(&["Buses", "Mapas"]);
+    with_solution(pool, &vecina, buses, 1).await;
+    let map = solution_of_day("Mapa de ciclovías", 2, &["movilidad", "salud"])
+        .tagged(&["ciclovía", "mapas"]);
+    with_solution(pool, &vecina, map, 2).await;
+    let on_foot =
+        solution_of_day("Quito a pie", 3, &["salud", "movilidad"]).tagged(&["La Floresta"]);
+    let on_foot = with_solution(pool, &vecina, on_foot, 1).await;
+    for problem in [2, 3] {
+        said_by_nobody(pool, on_foot, problem, OffsetDateTime::now_utc()).await;
+    }
+    let potholes = with_solution_by_nobody(pool, solution_of_day("Baches", 4, &[])).await;
+    said_by_nobody(pool, potholes, 3, OffsetDateTime::now_utc()).await;
+    with_solution_by_nobody(pool, solution_of_day("Sin Problema", 5, &["salud"])).await;
+    vecina
 }
 
 /// The list with `query`, read by whoever `cookie` logs in, or by nobody.
@@ -97,7 +97,7 @@ async fn with_no_solutions_the_list_is_an_empty_first_page(pool: PgPool) {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(
         response.body,
-        json!({ "items": [], "page": 1, "perPage": 20, "total": 0, "category": null })
+        json!({ "items": [], "page": 1, "perPage": 20, "total": 0, "category": null, "tag": null })
     );
 }
 
@@ -121,6 +121,7 @@ async fn the_list_holds_every_solution_newest_first_whether_or_not_it_addresses_
     );
     assert_eq!(response.body["total"], 5);
     assert_eq!(response.body["category"], Value::Null);
+    assert_eq!(response.body["tag"], Value::Null);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -216,7 +217,7 @@ async fn two_solutions_posted_at_the_same_instant_are_ordered_by_id_on_every_pag
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_list_narrowed_by_a_category_holds_the_solutions_of_its_problems_and_names_it(
+async fn the_list_narrowed_by_a_category_holds_the_solutions_filed_under_it_and_names_it(
     pool: PgPool,
 ) {
     store_a_catalogue(&pool).await;
@@ -233,49 +234,93 @@ async fn the_list_narrowed_by_a_category_holds_the_solutions_of_its_problems_and
         movilidad.body["category"],
         json!({ "slug": "movilidad", "name": "Movilidad y transporte" })
     );
-    assert_eq!(names(&salud), ["Quito a pie", "Mapa de ciclovías"]);
-    assert_eq!(salud.body["total"], 2);
+    assert_eq!(movilidad.body["tag"], Value::Null);
+    // The newest addresses no Problem, which keeps it in no fewer lists.
+    assert_eq!(
+        names(&salud),
+        ["Sin Problema", "Quito a pie", "Mapa de ciclovías"]
+    );
+    assert_eq!(salud.body["total"], 3);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solution_whose_problems_are_in_two_categories_is_listed_once_in_each(pool: PgPool) {
-    // "Quito a pie" addresses two Problems under `movilidad`, one of them under `salud` too, and
-    // a third under `salud`: two of its Problems in each Category.
-    store_a_catalogue(&pool).await;
-
-    for category in ["movilidad", "salud"] {
-        let response = list(&pool, &format!("category={category}")).await;
-
-        let times = names(&response)
-            .into_iter()
-            .filter(|name| *name == "Quito a pie")
-            .count();
-        assert_eq!(times, 1, "{category}");
-    }
-    assert_eq!(list(&pool, "category=movilidad").await.body["total"], 3);
-    assert_eq!(list(&pool, "category=salud").await.body["total"], 2);
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solution_that_addresses_no_problem_under_a_category_is_in_the_full_list_only(
+async fn the_list_narrowed_by_a_tag_in_any_spelling_holds_its_solutions_and_names_its_display_form(
     pool: PgPool,
 ) {
     store_a_catalogue(&pool).await;
 
-    let whole = list(&pool, "").await;
-    assert!(names(&whole).contains(&"Sin Problema"));
-    assert!(names(&whole).contains(&"Baches"));
-    let categories: Vec<String> =
-        sqlx::query_scalar("SELECT slug FROM categories ORDER BY position")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-    for category in categories {
-        let narrowed = list(&pool, &format!("category={category}")).await;
+    for spelling in ["ciclov%C3%ADa", "CICLOVIA", "%20ciclovia%20"] {
+        let response = list(&pool, &format!("tag={spelling}")).await;
 
-        // "Baches" addresses only a Problem filed under no Category.
-        assert!(!names(&narrowed).contains(&"Sin Problema"), "{category}");
-        assert!(!names(&narrowed).contains(&"Baches"), "{category}");
+        assert_eq!(names(&response), ["Mapa de ciclovías"], "{spelling}");
+        assert_eq!(response.body["total"], 1, "{spelling}");
+        assert_eq!(response.body["tag"], "ciclovía", "{spelling}");
+        assert_eq!(response.body["category"], Value::Null, "{spelling}");
+    }
+    let maps = list(&pool, "tag=mapas").await;
+    assert_eq!(names(&maps), ["Mapa de ciclovías", "Buses en vivo"]);
+    assert_eq!(maps.body["total"], 2);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_category_and_a_tag_narrow_the_list_together_and_both_are_named(pool: PgPool) {
+    store_a_catalogue(&pool).await;
+
+    let both = list(&pool, "category=salud&tag=MAPAS").await;
+    let second = list(&pool, "category=movilidad&tag=mapas&page=2&perPage=1").await;
+    let neither_together = list(&pool, "category=salud&tag=buses").await;
+
+    assert_eq!(names(&both), ["Mapa de ciclovías"]);
+    assert_eq!(both.body["total"], 1);
+    assert_eq!(both.body["category"]["slug"], "salud");
+    assert_eq!(both.body["tag"], "mapas");
+    assert_eq!(names(&second), ["Buses en vivo"]);
+    assert_eq!(second.body["total"], 2);
+    // Each holds a Solution, and no Solution is in both: an empty page, not a `404`.
+    assert_eq!(names(&neither_together), [] as [&str; 0]);
+    assert_eq!(neither_together.body["total"], 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_solution_filed_under_no_category_is_in_no_list_narrowed_by_one(pool: PgPool) {
+    store_a_catalogue(&pool).await;
+
+    assert!(names(&list(&pool, "").await).contains(&"Baches"));
+    let categories = read(&pool, "/api/v1/problems/categories", None).await;
+    let categories = categories.body.as_array().unwrap();
+    assert_eq!(categories.len(), 12);
+    for category in categories {
+        let slug = category["slug"].as_str().unwrap();
+        let narrowed = list(&pool, &format!("category={slug}")).await;
+
+        assert!(!names(&narrowed).contains(&"Baches"), "{slug}");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn editing_the_categories_of_a_problem_changes_no_narrowed_list_of_solutions(pool: PgPool) {
+    let vecina = store_a_catalogue(&pool).await;
+    reassign_problem_to(&pool, 1, &vecina).await;
+    let mut before = Vec::new();
+    for category in ["educacion", "salud", "movilidad", "basura"] {
+        let query = format!("category={category}");
+        before.push((query.clone(), list(&pool, &query).await.body));
+    }
+
+    // The Problem of "Buses en vivo" and of "Quito a pie".
+    let edited = edit_problem_as(
+        &pool,
+        &vecina,
+        1,
+        "title=Buses+llenos&description=Van+llenos.&category=basura&category=salud",
+    )
+    .await;
+    assert_eq!(edited.status, StatusCode::SEE_OTHER);
+    let problem = read(&pool, "/api/v1/problems/1", None).await;
+    assert_eq!(problem.body["categories"].as_array().unwrap().len(), 2);
+
+    for (query, body) in before {
+        assert_eq!(list(&pool, &query).await.body, body, "{query}");
     }
 }
 
@@ -293,6 +338,7 @@ async fn a_category_that_holds_no_solution_is_an_empty_page_that_names_it(pool: 
             "perPage": 20,
             "total": 0,
             "category": { "slug": "educacion", "name": "Educación" },
+            "tag": null,
         })
     );
 }
@@ -313,14 +359,69 @@ async fn a_slug_no_category_has_answers_404_in_any_other_spelling_too(pool: PgPo
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_list_is_not_narrowed_by_a_tag_nor_put_in_another_order(pool: PgPool) {
+async fn a_tag_no_solution_carries_or_that_could_not_be_one_is_a_404(pool: PgPool) {
+    let vecina = store_a_catalogue(&pool).await;
+    // A Tag of the one pool, carried by a Problem alone.
+    let problem = NewProblem::titled("Veredas rotas").tagged(&["veredas"]);
+    with_problem(&pool, &vecina, problem).await;
+
+    for typed in [
+        "veredas",
+        "nunca-usada",
+        "la-floresta",
+        "%23buses",
+        "b",
+        "",
+        "buses,mapas",
+    ] {
+        let response = list(&pool, &format!("tag={typed}")).await;
+
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{typed:?}");
+        assert_eq!(
+            response.body["detail"], "no Solution carries this Tag",
+            "{typed:?}"
+        );
+    }
+    // With a Category that holds Solutions too.
+    let response = list(&pool, "category=movilidad&tag=veredas").await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_tag_only_a_hidden_solution_carries_is_a_404_to_its_poster_too_until_it_is_shown_again(
+    pool: PgPool,
+) {
+    let vecina = store_a_catalogue(&pool).await;
+
+    hide_solution(&pool, 2, "spam", None).await;
+
+    for cookie in [None, Some(vecina.cookie.as_str())] {
+        let only_its = list_as(&pool, "tag=ciclovia", cookie).await;
+        assert_eq!(only_its.status, StatusCode::NOT_FOUND, "{cookie:?}");
+        // Another Solution carries this one, so the list is there without the Hidden one.
+        let shared = list_as(&pool, "tag=mapas", cookie).await;
+        assert_eq!(names(&shared), ["Buses en vivo"], "{cookie:?}");
+        assert_eq!(shared.body["total"], 1, "{cookie:?}");
+    }
+
+    unhide_solution_by_number(&pool, solution_number_given("2").unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(
+        names(&list(&pool, "tag=ciclovia").await),
+        ["Mapa de ciclovías"]
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_list_is_put_in_no_other_order(pool: PgPool) {
     store_a_catalogue(&pool).await;
 
-    let response = list(&pool, "tag=buses&order=votes").await;
+    let response = list(&pool, "order=votes").await;
 
     assert_eq!(names(&response).len(), 5);
     assert_eq!(names(&response)[0], "Sin Problema");
-    assert!(response.body.get("tag").is_none());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -338,8 +439,12 @@ async fn a_hidden_solution_is_in_no_list_for_its_poster_either_until_it_is_shown
         let narrowed = list_as(&pool, "category=salud", cookie).await;
         assert!(!names(&whole).contains(&"Quito a pie"), "{cookie:?}");
         assert_eq!(whole.body["total"], 4, "{cookie:?}");
-        assert_eq!(names(&narrowed), ["Mapa de ciclovías"], "{cookie:?}");
-        assert_eq!(narrowed.body["total"], 1, "{cookie:?}");
+        assert_eq!(
+            names(&narrowed),
+            ["Sin Problema", "Mapa de ciclovías"],
+            "{cookie:?}"
+        );
+        assert_eq!(narrowed.body["total"], 2, "{cookie:?}");
     }
 
     unhide_solution_by_number(&pool, solution_number_given("3").unwrap())
@@ -349,7 +454,7 @@ async fn a_hidden_solution_is_in_no_list_for_its_poster_either_until_it_is_shown
     assert_eq!(list(&pool, "").await.body["total"], 5);
     assert_eq!(
         names(&list(&pool, "category=salud").await),
-        ["Quito a pie", "Mapa de ciclovías"]
+        ["Sin Problema", "Quito a pie", "Mapa de ciclovías"]
     );
 }
 
@@ -372,53 +477,38 @@ async fn a_removed_solution_is_in_no_list(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solution_whose_only_problem_under_a_category_is_hidden_leaves_that_list_and_stays_in_the_full_one(
+async fn a_solution_whose_problems_are_all_hidden_or_removed_keeps_its_place_in_every_list(
     pool: PgPool,
 ) {
-    let ana = logged_in_member(&pool, "Ana").await;
     store_a_catalogue(&pool).await;
-    // Ana posted both the Problem and its Solution: she sees her Hidden Problem elsewhere, and
-    // the list is narrowed for her as for anyone.
-    reassign_problem_to(&pool, 1, &ana).await;
-    reassign_solution_to(&pool, 1, &ana).await;
 
+    // "Quito a pie" addresses all three, and "Buses en vivo" and "Mapa de ciclovías" one each.
     hide_problem(&pool, 1, "spam", None).await;
+    remove_problem(&pool, 2, "spam").await.unwrap();
+    hide_problem(&pool, 3, "spam", None).await;
 
-    for cookie in [None, Some(ana.cookie.as_str())] {
-        let narrowed = list_as(&pool, "category=movilidad", cookie).await;
-        // "Quito a pie" addresses another Problem under `movilidad`, which anyone still sees.
-        assert_eq!(
-            names(&narrowed),
-            ["Quito a pie", "Mapa de ciclovías"],
-            "{cookie:?}"
-        );
-        assert_eq!(narrowed.body["total"], 2, "{cookie:?}");
-        let whole = list_as(&pool, "", cookie).await;
-        assert!(names(&whole).contains(&"Buses en vivo"), "{cookie:?}");
-        assert_eq!(whole.body["total"], 5, "{cookie:?}");
-    }
-
-    unhide_problem(&pool, 1).await.unwrap();
-
+    let movilidad = list(&pool, "category=movilidad").await;
     assert_eq!(
-        names(&list(&pool, "category=movilidad").await),
+        names(&movilidad),
         ["Quito a pie", "Mapa de ciclovías", "Buses en vivo"]
     );
-}
-
-#[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_solution_whose_only_problem_under_a_category_is_removed_leaves_that_list(pool: PgPool) {
-    store_a_catalogue(&pool).await;
-
-    remove_problem(&pool, 3, "spam").await.unwrap();
-
+    assert_eq!(movilidad.body["total"], 3);
+    for item in movilidad.body["items"].as_array().unwrap() {
+        assert_eq!(item["problemCount"], 0, "{item}");
+    }
     assert_eq!(
-        names(&list(&pool, "category=salud").await),
-        ["Quito a pie", "Mapa de ciclovías"]
+        names(&list(&pool, "tag=la+floresta").await),
+        ["Quito a pie"]
     );
-    remove_problem(&pool, 2, "spam").await.unwrap();
-    assert_eq!(names(&list(&pool, "category=salud").await), [] as [&str; 0]);
+    assert_eq!(
+        names(&list(&pool, "category=salud&tag=ciclovia").await),
+        ["Mapa de ciclovías"]
+    );
     assert_eq!(list(&pool, "").await.body["total"], 5);
+    assert_eq!(
+        categories_in_the_sitemap(&pool).await,
+        json!(["movilidad", "salud"])
+    );
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -426,7 +516,7 @@ async fn the_list_is_the_same_for_a_member_and_for_nobody(pool: PgPool) {
     let ana = logged_in_member(&pool, "Ana").await;
     store_a_catalogue(&pool).await;
 
-    for query in ["", "category=movilidad"] {
+    for query in ["", "category=movilidad", "tag=mapas"] {
         let logged_out = list(&pool, query).await;
         let logged_in = list_as(&pool, query, Some(&ana.cookie)).await;
 
@@ -442,9 +532,8 @@ async fn the_sitemap_lists_the_slugs_of_the_categories_holding_a_solution_in_the
     assert_eq!(categories_in_the_sitemap(&pool).await, json!([]));
 
     store_a_catalogue(&pool).await;
-    // A Problem with no Solution gives its Category none.
-    store_problem(&pool, "Sin escuela", &["educacion"]).await;
 
+    // The Problems they address are all under `educacion`, which gives that Category none.
     // `movilidad` is before `salud` in the list of Categories, whichever was filed first.
     assert_eq!(
         categories_in_the_sitemap(&pool).await,
@@ -453,29 +542,20 @@ async fn the_sitemap_lists_the_slugs_of_the_categories_holding_a_solution_in_the
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_category_whose_only_solutions_or_problems_are_hidden_is_not_in_the_sitemap(
-    pool: PgPool,
-) {
-    store_problem(&pool, "Buses llenos", &["movilidad"]).await;
-    store_problem(&pool, "Centro de salud cerrado", &["salud"]).await;
-    store_solution(&pool, "Buses en vivo", 1, &[1]).await;
-    store_solution(&pool, "Turnos", 2, &[2]).await;
+async fn a_category_whose_only_solutions_are_hidden_is_not_in_the_sitemap(pool: PgPool) {
+    with_solution_by_nobody(&pool, solution_of_day("Buses en vivo", 1, &["movilidad"])).await;
+    with_solution_by_nobody(&pool, solution_of_day("Turnos", 2, &["salud"])).await;
 
     hide_solution(&pool, 1, "spam", None).await;
-    assert_eq!(categories_in_the_sitemap(&pool).await, json!(["salud"]));
 
-    hide_problem(&pool, 2, "spam", None).await;
-    assert_eq!(categories_in_the_sitemap(&pool).await, json!([]));
+    assert_eq!(categories_in_the_sitemap(&pool).await, json!(["salud"]));
     // What the sitemap leaves out is the list that is empty.
-    for category in ["movilidad", "salud"] {
-        let narrowed = list(&pool, &format!("category={category}")).await;
-        assert_eq!(narrowed.body["total"], 0, "{category}");
-    }
+    let narrowed = list(&pool, "category=movilidad").await;
+    assert_eq!(narrowed.body["total"], 0);
 
     unhide_solution_by_number(&pool, solution_number_given("1").unwrap())
         .await
         .unwrap();
-    unhide_problem(&pool, 2).await.unwrap();
     assert_eq!(
         categories_in_the_sitemap(&pool).await,
         json!(["movilidad", "salud"])

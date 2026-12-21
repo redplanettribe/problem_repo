@@ -3,7 +3,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::members::{Member, MemberId};
-use domain::problems::{CapReached, PostId, PostingCap, Remover};
+use domain::problems::{CapReached, PostId, PostKind, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
     EditSolutionRequest, PostSolutionError, PostSolutionRequest, ProposalProblem,
@@ -37,7 +37,9 @@ use crate::http::error::{AppError, ProblemDetails};
 use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
-use crate::problems::{self, CategoryResponse, PgTagRepository, SearchParams, post_number};
+use crate::problems::{
+    self, CategoryResponse, Narrowed, PgTagRepository, SearchParams, post_number,
+};
 use crate::solutions::infrastructure::{
     self, PgRepositoryCheckRepository, PgSolutionRepository, SolutionSearchReadModel,
 };
@@ -1055,13 +1057,14 @@ async fn public_page_solutions(
 /// see it addresses, the one of them it was said to address first, and its own **Categories** and
 /// **Tags**.
 ///
-/// The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
-/// least one Problem anyone can see that is filed under it, and the answer names the Category by
-/// its slug and name. A Solution whose Problems are filed under two Categories is in the list of
-/// each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
-/// in the full list only. A Category the list of them does not hold is a `404`; one that holds
-/// no Solutions is an empty page. The Solutions' own Categories and Tags narrow nothing yet:
-/// there is no narrowing by a Tag and no other order.
+/// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
+/// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
+/// by its display form. Both are the Solutions' own, whatever the Problems they address are filed
+/// under or carry, so a Solution whose Problems are all Hidden or Removed keeps its place in every
+/// list. A Solution filed under no Category is in no list narrowed by one. A Category the list of
+/// them does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution
+/// anyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden
+/// Solutions carry it, to their poster too. There is no other order.
 ///
 /// A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
 /// for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
@@ -1082,7 +1085,8 @@ async fn public_page_solutions(
         ),
         (
             status = NOT_FOUND,
-            description = "No Category has the slug asked for",
+            description = "No Category has the slug asked for, or no Solution anyone can see \
+                           carries the Tag asked for",
             body = ProblemDetails,
             content_type = "application/problem+json",
         ),
@@ -1102,22 +1106,27 @@ async fn list(
     let Query(params) = params?;
     let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
-    let category = match narrowing.category {
-        Some(slug) => Some(
-            problems::category_by_slug(&state.pool, &slug)
-                .await?
-                .ok_or(AppError::NoCategory)?,
-        ),
-        None => None,
-    };
-    let slug = category.as_ref().map(|category| category.slug.as_str());
-    let solutions = infrastructure::list(&state.pool, slug, page.limit(), page.offset()).await?;
-    let total = infrastructure::count(&state.pool, slug).await?;
+    let narrowed = Narrowed::look_up(
+        &state.pool,
+        PostKind::Solution,
+        narrowing.category,
+        narrowing.tag,
+    )
+    .await?;
+    let solutions = infrastructure::list(
+        &state.pool,
+        narrowed.narrowing(),
+        page.limit(),
+        page.offset(),
+    )
+    .await?;
+    let total = infrastructure::count(&state.pool, narrowed.narrowing()).await?;
     let cards = infrastructure::on_cards(&state.pool, &solutions).await?;
     let items = SolutionSummaryResponse::each(solutions, cards);
     Ok(Json(SolutionListResponse {
         page: Page::new(page, items, total),
-        category: category.map(CategoryResponse::from),
+        tag: narrowed.tag_display(),
+        category: narrowed.category.map(CategoryResponse::from),
     }))
 }
 

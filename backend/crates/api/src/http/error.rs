@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::rejection::{FormRejection, QueryRejection};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use domain::problems::PostKind;
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -50,11 +51,14 @@ pub enum AppError {
     /// No **Category** has the slug a list was narrowed by.
     #[error("no Category has this slug")]
     NoCategory,
-    /// No visible **Problem** carries the **Tag** a list was narrowed by, or what was asked
-    /// for could not be one. Said the same way for a Tag never used, refused, merged away or
-    /// carried only by **Hidden** Problems, so a Tag taken down looks as if it never existed.
-    #[error("no Problem carries this Tag")]
-    NoTag,
+    /// No visible post of a list's kind carries the **Tag** the list was narrowed by, or what was
+    /// asked for could not be one. Said the same way for a Tag never used, refused, merged away
+    /// or carried only by **Hidden** posts, so a Tag taken down looks as if it never existed.
+    #[error("no {} carries this Tag", match .0 {
+        PostKind::Problem => "Problem",
+        PostKind::Solution => "Solution",
+    })]
+    NoTag(PostKind),
     #[error("the method is not allowed on this route")]
     MethodNotAllowed,
     /// Logged in detail, answered generically.
@@ -134,7 +138,7 @@ impl IntoResponse for AppError {
             | Self::NoSolution
             | Self::NoMember
             | Self::NoCategory
-            | Self::NoTag) => (StatusCode::NOT_FOUND, other.to_string()),
+            | Self::NoTag(_)) => (StatusCode::NOT_FOUND, other.to_string()),
             other @ Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, other.to_string()),
         };
         let body = ProblemDetails {

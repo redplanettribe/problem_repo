@@ -61,12 +61,13 @@ pub enum ListOrder {
     Votes,
 }
 
-/// What narrows the list: at most one **Category** and one **Tag**, both when both are given.
+/// What narrows the list of either kind of post: at most one **Category** and one **Tag**, both
+/// when both are given.
 #[derive(Debug, Clone, Copy)]
 pub struct ListNarrowing<'a> {
-    /// The slug of the Category its Problems are filed under.
+    /// The slug of the Category its posts are filed under.
     pub category: Option<&'a str>,
-    /// The Tag its Problems carry, compared by the folded form the `domain` crate gave it:
+    /// The Tag its posts carry, compared by the folded form the `domain` crate gave it:
     /// SQL compares stored folded forms and never folds a Tag.
     pub tag: Option<&'a Tag>,
 }
@@ -455,8 +456,8 @@ pub async fn category_by_slug(
 }
 
 /// The display form `tag` is stored under, found by its folded form, if a visible Problem
-/// carries it. A **Tag** that only **Hidden** Problems carry has a row and is not found, for
-/// anyone.
+/// carries it. A **Tag** that only **Hidden** Problems or only **Solutions** carry has a row and is
+/// not found, for anyone.
 pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sqlx::Error> {
     // visible_problems! splices the Problems anyone sees into the subquery the first literal
     // opens.

@@ -1162,13 +1162,14 @@ export interface paths {
          *     page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
          *     see it addresses, the one of them it was said to address first, and its own **Categories** and
          *     **Tags**.
-         * @description The list is narrowed by a **Category**, given by its slug, to the Solutions that address at
-         *     least one Problem anyone can see that is filed under it, and the answer names the Category by
-         *     its slug and name. A Solution whose Problems are filed under two Categories is in the list of
-         *     each, once. One that addresses no such Problem, as when its only Problem there is Hidden, is
-         *     in the full list only. A Category the list of them does not hold is a `404`; one that holds
-         *     no Solutions is an empty page. The Solutions' own Categories and Tags narrow nothing yet:
-         *     there is no narrowing by a Tag and no other order.
+         * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
+         *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
+         *     by its display form. Both are the Solutions' own, whatever the Problems they address are filed
+         *     under or carry, so a Solution whose Problems are all Hidden or Removed keeps its place in every
+         *     list. A Solution filed under no Category is in no list narrowed by one. A Category the list of
+         *     them does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution
+         *     anyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden
+         *     Solutions carry it, to their poster too. There is no other order.
          *
          *     A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
          *     for nobody, so the answer is the same for everyone. Paging is the list of Problems', by
@@ -2533,6 +2534,11 @@ export interface components {
         /** @description One page of the list of every **Solution**, and what narrowed it. */
         SolutionList: components["schemas"]["Page_SolutionSummary"] & {
             category: components["schemas"]["Category"] | null;
+            /**
+             * @description The display form of the **Tag** the list was narrowed by, whatever spelling was asked
+             *     for; null when it was not.
+             */
+            tag: string | null;
         };
         /**
          * @description Whether the **Member** asking may post a **Solution** that starts from its **Repository**, and
@@ -2567,8 +2573,8 @@ export interface components {
         SolutionSitemap: {
             /**
              * @description The slug of each **Category** whose list of Solutions holds at least one: a Solution
-             *     anyone can see addresses a Problem anyone can see that is filed under it. In the order
-             *     of the list of Categories. A Category not among them has an empty list.
+             *     anyone can see is filed under it. In the order of the list of Categories. A Category not
+             *     among them has an empty list.
              */
             categories: string[];
             /** @description Every Solution anyone can see, in order of number. */
@@ -4705,10 +4711,15 @@ export interface operations {
                 /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
                 perPage?: number;
                 /**
-                 * @description The slug of a **Category**: only the Solutions that address at least one Problem anyone
-                 *     can see that is filed under it. A slug the list of Categories does not hold is a `404`.
+                 * @description The slug of a **Category**: only the Solutions filed under it, and none filed under no
+                 *     Category. A slug the list of Categories does not hold is a `404`.
                  */
                 category?: string;
+                /**
+                 * @description A **Tag**, in any capitals and accents: only the Solutions that carry it. A Tag no
+                 *     Solution anyone can see carries, or a text that could not be a Tag, is a `404`.
+                 */
+                tag?: string;
             };
             header?: never;
             path?: never;
@@ -4734,7 +4745,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description No Category has the slug asked for */
+            /** @description No Category has the slug asked for, or no Solution anyone can see carries the Tag asked for */
             404: {
                 headers: {
                     [name: string]: unknown;

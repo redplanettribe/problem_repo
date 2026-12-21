@@ -37,17 +37,17 @@ mod tag_operator;
 
 pub use cleanup::clean_up;
 pub use http::{
-    CategoryResponse, PostingStateResponse, SearchParams, category_refusal_code, post_number,
-    posting_cap_code, problem_number_path, problem_path, public_page_routes, routes, tag_cap_code,
-    tag_refusal,
+    CategoryResponse, Narrowed, PostingStateResponse, SearchParams, category_refusal_code,
+    post_number, posting_cap_code, problem_number_path, problem_path, public_page_routes, routes,
+    tag_cap_code, tag_refusal,
 };
 pub use infrastructure::{
-    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, PgProblemRepository,
-    PgTagRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
-    addressed_by, addressed_by_each, begin_search, by_number, categories, category_by_slug,
-    claim_tags, classify, count_posted_by_member, delete_unused_tags, forget_posters_before,
-    image_seen_by, lock_visible_problem, removals_since, removed, removed_by, store_removal,
-    stored_hiding, words_to_compare,
+    AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,
+    PgProblemRepository, PgTagRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX,
+    SIMILAR_PROBLEMS_THRESHOLD, addressed_by, addressed_by_each, begin_search, by_number,
+    categories, claim_tags, classify, count_posted_by_member, delete_unused_tags,
+    forget_posters_before, image_seen_by, lock_visible_problem, removals_since, removed,
+    removed_by, store_removal, stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

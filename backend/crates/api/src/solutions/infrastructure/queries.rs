@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use domain::images::ImageKey;
 use domain::members::MemberId;
+use domain::problems::Tag;
 use domain::solutions::RepositoryAddress;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -13,8 +14,8 @@ use super::read_models::{
     SolutionSearchReadModel, SolutionSitemapEntryReadModel,
 };
 use crate::problems::{
-    self, CategoryReadModel, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, begin_search,
-    words_to_compare,
+    self, CategoryReadModel, ListNarrowing, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
+    begin_search, words_to_compare,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -251,75 +252,81 @@ pub async fn count_posted_by_member(
     .await
 }
 
-/// At most `limit` of the Solutions anyone sees, after skipping `offset`, newest first, the id
-/// breaking ties between equal timestamps: the list of every Solution. A **Hidden** one is
-/// listed for nobody, its poster included, so the answer is the same for every reader.
+/// At most `limit` of the Solutions anyone sees that `narrowing` keeps, after skipping `offset`,
+/// newest first, the id breaking ties between equal timestamps: the list of every Solution. A
+/// **Hidden** one is listed for nobody, its poster included, so the answer is the same for every
+/// reader.
 ///
-/// With `category` the slug of a **Category**, only those that address at least one **Problem**
-/// anyone sees that is filed under it, each once however many of its Problems are (ADR 0026).
-/// One whose only Problem there is **Hidden** is left out, for that Problem's poster too.
+/// It is narrowed by the Solutions' own **Categories** and **Tags** (ADR 0027), never by those of
+/// the **Problems** they address, so one that addresses no Problem anyone sees keeps its place. A
+/// Solution filed under no Category is in no list narrowed by one.
 pub async fn list(
     pool: &PgPool,
-    category: Option<&str>,
+    narrowing: ListNarrowing<'_>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
-    // A null `category` keeps every row, as a narrowing left out does in the Problems' list.
-    // The Problems are those anyone sees, by the rule of the Problems' `visible_problems!`
-    // written out, since it cannot be spliced into a query that `visible_solutions!` already
-    // builds: a change to that rule changes this query, `count` and
-    // `categories_holding_a_solution` with it (ARCHITECTURE.md).
+    // A narrowing left out is a null parameter, which keeps every row, as in the Problems' list.
     visible_solutions!(query_as!(
         SolutionReadModel,
         r#"SELECT id, number, name, description, host, path, licence, where_to_use,
             (SELECT username FROM members WHERE members.id = posted_by) AS "posted_by?",
             false AS "posted_by_me!", false AS "hidden!", false AS "may_withdraw!", created_at,
             updated_at, edited_at"#,
-        "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
-                JOIN problems ON problems.id = statement.problem_id
-                JOIN problem_categories ON problem_categories.problem_id = problems.id
-                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
-                  AND problem_categories.category_slug = $3))
+        "AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM solution_categories
+                WHERE solution_id = solutions.id AND category_slug = $3))
+         AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM solution_tags JOIN tags ON tags.id = tag_id
+                WHERE solution_id = solutions.id AND folded = $4))
          ORDER BY created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
         offset,
-        category,
+        narrowing.category,
+        narrowing.tag.map(Tag::folded),
     ))
     .fetch_all(pool)
     .await
 }
 
-/// How many Solutions [`list`] answers for `category`, across every page.
-pub async fn count(pool: &PgPool, category: Option<&str>) -> Result<i64, sqlx::Error> {
+/// How many Solutions [`list`] answers for `narrowing`, across every page.
+pub async fn count(pool: &PgPool, narrowing: ListNarrowing<'_>) -> Result<i64, sqlx::Error> {
     // The narrowing repeats `list`'s, since sqlx checks only literals and cannot share one.
     visible_solutions!(query_scalar!(
         r#"SELECT count(*) AS "count!""#,
-        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM solution_addresses_problem AS statement
-                JOIN problems ON problems.id = statement.problem_id
-                JOIN problem_categories ON problem_categories.problem_id = problems.id
-                WHERE statement.solution_id = solutions.id AND problems.hidden_at IS NULL
-                  AND problem_categories.category_slug = $1))",
-        category,
+        "AND ($1::text IS NULL OR EXISTS (SELECT 1 FROM solution_categories
+                WHERE solution_id = solutions.id AND category_slug = $1))
+         AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM solution_tags JOIN tags ON tags.id = tag_id
+                WHERE solution_id = solutions.id AND folded = $2))",
+        narrowing.category,
+        narrowing.tag.map(Tag::folded),
     ))
     .fetch_one(pool)
     .await
 }
 
-/// The slugs of the **Categories** whose narrowed [`list`] holds at least one Solution, in the
-/// list of Categories' order: those under which a **Problem** anyone sees is filed that a
-/// Solution anyone sees addresses.
-pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
-    // visible_solutions! closes the subquery the first literal opens, as the Problems'
-    // `categories_holding_a_problem` has its macro do. The Problems are narrowed as in `list`.
+/// The display form `tag` is stored under, found by its folded form, if a Solution anyone sees
+/// carries it, as the Problems' read of the same name finds one for theirs. A **Tag** that only
+/// **Hidden** Solutions or only **Problems** carry is not found, for anyone.
+pub async fn visible_tag(pool: &PgPool, tag: &Tag) -> Result<Option<String>, sqlx::Error> {
+    // visible_solutions! closes the subquery the first literal opens.
     visible_solutions!(query_scalar!(
-        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM problem_categories
-            JOIN problems ON problems.id = problem_categories.problem_id
-            JOIN solution_addresses_problem AS statement ON statement.problem_id = problems.id
-            WHERE problem_categories.category_slug = categories.slug
-              AND problems.hidden_at IS NULL
-              AND statement.solution_id IN (SELECT id",
-        ")) ORDER BY categories.position",
+        "SELECT display FROM tags WHERE folded = $1 AND EXISTS (SELECT 1 FROM solution_tags
+            WHERE tag_id = tags.id AND solution_id IN (SELECT id",
+        "))",
+        tag.folded(),
+    ))
+    .fetch_optional(pool)
+    .await
+}
+
+/// The slugs of the **Categories** at least one Solution anyone sees is filed under, in the list
+/// of Categories' order: those whose narrowed [`list`] is not empty.
+pub async fn categories_holding_a_solution(pool: &PgPool) -> Result<Vec<String>, sqlx::Error> {
+    // As in `visible_tag`, visible_solutions! closes the subquery the first literal opens.
+    visible_solutions!(query_scalar!(
+        "SELECT slug FROM categories WHERE EXISTS (SELECT 1 FROM solution_categories
+            WHERE category_slug = slug AND solution_id IN (SELECT id",
+        ")) ORDER BY position",
     ))
     .fetch_all(pool)
     .await

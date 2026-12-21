@@ -414,9 +414,9 @@ export async function readSolutionSitemap(): Promise<SolutionSitemap> {
 
 /**
  * Page `page` of the list of every Solution anyone can see, newest first, 20 to a page, narrowed
- * to those that address a visible Problem filed under the Category whose slug is `category`, if
- * one is given. The answer is the same for everyone, so no session is read. Null when the API
- * answers 404, for a Category it does not hold.
+ * to those filed under the Category whose slug is `category`, if one is given. The answer is the
+ * same for everyone, so no session is read. Null when the API answers 404, for a Category it does
+ * not hold.
  *
  * Any other failure throws, so the error page renders rather than a page claiming there is no
  * Solution.

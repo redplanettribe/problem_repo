@@ -5,11 +5,12 @@
 //! This layer calls `infrastructure`'s read queries and maps their read models with `From`, and
 //! hands a post, an edit, a **Vote** or a removal to its use case with `infrastructure`'s
 //! adapters; nothing flows the other way. `responses` stays private to this module, so `infrastructure`
-//! cannot name a DTO: the compiler keeps that direction. The one DTO re-exported is
-//! `CategoryResponse`, which the list of **Solutions** names what narrowed it with.
+//! cannot name a DTO: the compiler keeps that direction. The list of **Solutions** looks up what
+//! narrows it with `Narrowed`, and names the **Category** with `CategoryResponse`.
 
 mod address;
 mod edit_outcome;
+mod narrowed;
 mod posting_outcome;
 mod removal_outcome;
 mod requests;
@@ -18,6 +19,7 @@ mod routes;
 mod vote_outcome;
 
 pub use address::{post_number, problem_number_path, problem_path};
+pub use narrowed::Narrowed;
 pub use posting_outcome::{category_refusal_code, posting_cap_code, tag_cap_code, tag_refusal};
 pub use requests::SearchParams;
 pub use responses::{CategoryResponse, PostingStateResponse};

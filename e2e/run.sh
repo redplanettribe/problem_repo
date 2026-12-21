@@ -1299,7 +1299,7 @@ for page in "/problemas?categoria=economia" "/problemas?categoria=seguridad&etiq
     [[ -n "$(category_row)" ]] || fail "${page} shows no row of Categories"
 done
 request GET /sitemap.xml
-[[ "${E2E_BODY}" != *'categoria=economia'* ]] || fail "/sitemap.xml lists the empty list of economia"
+[[ "${E2E_BODY}" != *'/problemas?categoria=economia<'* ]] || fail "/sitemap.xml lists the empty list of economia"
 pass
 
 check "/problemas with neither a Category nor a Tag redirects to the home list in its order"
@@ -1427,7 +1427,7 @@ look_within_solution_card /soluciones/2-buses-en-vivo "Buses en vivo"
 # look_within_solution_card narrowed the page to one card, so the list is read again whole.
 open_page "${movilidad}"
 [[ "$(solution_cards | wc -l)" -lt 20 ]] || fail "${E2E_PAGE} shows 20 Solutions or more, not those of one Category"
-! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, whose only Problem is Hidden"
+! grep -qx 1 <(solution_cards) || fail "${E2E_PAGE} lists Solution 1, which is under another Category"
 [[ "${E2E_BODY}" != *'class="page-links"'* ]] || fail "${E2E_PAGE} shows page links for one page"
 pass
 
@@ -1443,26 +1443,32 @@ request GET /sitemap.xml
 expect_page "<loc>${site_origin}/soluciones?categoria=movilidad</loc>" "address of the list of Solutions of Movilidad y transporte"
 pass
 
-# No Solution addresses a visible Problem under "Economía y empleo", whose one Problem is the
-# Hidden 3, nor under "Otro", whose Problem 12 has none.
-check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
-for slug in economia otro; do
-    open_page "/soluciones?categoria=${slug}"
-    expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Publica una, o proponla desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Publica una, o proponla desde la página de un Problema." with a link to the Problems'
-    expect_page "${NOINDEX}" 'noindex, follow'
-    [[ "$(canonical)" == "${site_origin}/soluciones?categoria=${slug}" ]] ||
-        fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
-    expect_solution_category_row "${slug}"
-done
+# "Economía y empleo" holds the Solution 1 alone, whose only Problem is the Hidden 3.
+check "a Solution whose only Problem is Hidden is in the list of its own Category, which is in the sitemap"
+open_page "/soluciones?categoria=economia"
+[[ "$(solution_cards)" == 1 ]] || fail "${E2E_PAGE} does not list Solution 1 alone"
+[[ "${E2E_BODY}" != *'<meta name="robots"'* ]] || fail "${E2E_PAGE} is not indexable"
 request GET /sitemap.xml
-[[ "${E2E_BODY}" != *'/soluciones?categoria=economia<'* && "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
+expect_page "<loc>${site_origin}/soluciones?categoria=economia</loc>" "address of the list of Solutions of Economía y empleo"
+pass
+
+# No sample Solution is filed under "Otro", though a Problem is, the 12.
+check "a Category with no Solution shows the empty sentence and a link to the Problems, noindex and out of the sitemap"
+open_page "/soluciones?categoria=otro"
+expect_page '<h2 id="empty-state-title">Todavía no hay Soluciones en esta categoría.</h2><p>Publica una, o proponla desde la página de un Problema.</p><p class="empty-state-action"><a class="button" href="/">Ver los Problemas</a></p>' 'sentences "Todavía no hay Soluciones en esta categoría." and "Publica una, o proponla desde la página de un Problema." with a link to the Problems'
+expect_page "${NOINDEX}" 'noindex, follow'
+[[ "$(canonical)" == "${site_origin}/soluciones?categoria=otro" ]] ||
+    fail "${E2E_PAGE}'s canonical link is \"$(canonical)\""
+expect_solution_category_row "otro"
+request GET /sitemap.xml
+[[ "${E2E_BODY}" != *'/soluciones?categoria=otro<'* ]] ||
     fail "/sitemap.xml lists an empty list of Solutions"
 pass
 
 check "an unknown Category, a categoria twice or empty, and a pagina that names no page of the list of Solutions show the 404 page"
 for page in "/soluciones?categoria=nada" "/soluciones?categoria=" "/soluciones?categoria=movilidad&categoria=salud" \
     "/soluciones?pagina=0" "/soluciones?pagina=abc" "/soluciones?pagina=3" "/soluciones?categoria=movilidad&pagina=2" \
-    "/soluciones?categoria=economia&pagina=2"; do
+    "/soluciones?categoria=otro&pagina=2"; do
     request GET "${page}"
     [[ "${E2E_STATUS}" == 404 ]] || fail "${page} answered ${E2E_STATUS}, not 404"
     [[ "${E2E_BODY}" == *'<title>No encontramos esta página | Problem Repository</title>'* ]] ||
@@ -2543,8 +2549,9 @@ look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 pass
 
-# The seed files the Problem 5, which the run's Solution addresses, under "Comunidad".
-check "the posted Solution leads /soluciones and is found under its Problem's Category, with the header's link for a Member logged in"
+# The form from the Problem 5's page files the Solution as the seed files that Problem, under
+# "Comunidad".
+check "the posted Solution leads /soluciones and is found under its own Category, with the header's link for a Member logged in"
 open_page /soluciones
 [[ "$(solution_cards | head -n 1)" == "${solution_number}" ]] || fail "${E2E_PAGE} does not list the run's Solution first"
 expect_member_header /soluciones "${avatar}"
@@ -2554,7 +2561,7 @@ look_within_solution_card "${solution_page}" "${solution_name}"
 expect_outside_link "https://${NEW_REPOSITORY}" "${NEW_REPOSITORY}"
 expect_outside_link https://farmacias.example.org "Úsala en farmacias.example.org"
 open_page "/soluciones?categoria=movilidad"
-[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${E2E_PAGE} lists the run's Solution, whose Problem is under another Category"
+[[ "${E2E_BODY}" != *"${solution_page}"* ]] || fail "${E2E_PAGE} lists the run's Solution, which is under another Category"
 open_page "${solution_page}"
 expect_page '<a href="/soluciones">← Soluciones</a>' 'link back to the list of Solutions'
 pass

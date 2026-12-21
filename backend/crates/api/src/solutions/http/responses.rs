@@ -286,8 +286,8 @@ pub struct SolutionSitemapResponse {
     /// Every Solution anyone can see, in order of number.
     pub solutions: Vec<SolutionSitemapEntryResponse>,
     /// The slug of each **Category** whose list of Solutions holds at least one: a Solution
-    /// anyone can see addresses a Problem anyone can see that is filed under it. In the order
-    /// of the list of Categories. A Category not among them has an empty list.
+    /// anyone can see is filed under it. In the order of the list of Categories. A Category not
+    /// among them has an empty list.
     pub categories: Vec<String>,
 }
 
@@ -666,9 +666,13 @@ pub struct SolutionListResponse {
     #[serde(flatten)]
     pub page: Page<SolutionSummaryResponse>,
     /// The **Category** the list was narrowed by; null when it was not.
-    // Sent as null rather than left out, so the contract marks it required.
+    // Sent as null rather than left out, so the contract marks both required.
     #[schema(required = true)]
     pub category: Option<CategoryResponse>,
+    /// The display form of the **Tag** the list was narrowed by, whatever spelling was asked
+    /// for; null when it was not.
+    #[schema(required = true)]
+    pub tag: Option<String>,
 }
 
 /// What a search found: one page of **Solutions** as a **Public page** shows them, best match

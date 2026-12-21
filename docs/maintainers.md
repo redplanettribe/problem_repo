@@ -204,7 +204,7 @@ Choose by where the harm is:
 - **The word itself is the harm**, wherever it appears: a slur, a person's name, someone's phone number.
   Refuse it, which takes it off every **Problem** and every **Solution** at once and keeps it off.
 - **The post is the harm**, and the **Tag** with it: hide [the Problem](#hiding-a-problem) or [the Solution](#hiding-a-solution), as for any other **Report**.
-  A **Hidden** post's **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, which count **Problems** and **Solutions** alike, and a list of **Problems** narrowed by a **Tag** that only **Hidden** **Problems** carry answers `404`, to their poster too.
+  A **Hidden** post's **Tags** are out of sight with it: from the next request they leave the most used **Tags** the forms show, which count **Problems** and **Solutions** alike, and a list of **Problems** or of **Solutions** narrowed by a **Tag** that only **Hidden** posts of its kind carry answers `404`, to their poster too.
 
 Refusing meets [the legal clock](#moderation) on its own, since it takes effect at once.
 Run this in the production container:

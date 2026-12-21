@@ -9,7 +9,7 @@ use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError, VoteError, VoteRequest, VotedProblem,
 };
-use domain::problems::{PostId, Remover, Tag};
+use domain::problems::{PostId, PostKind, Remover};
 use domain::text;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use super::address::post_number;
 use super::edit_outcome;
+use super::narrowed::Narrowed;
 use super::posting_outcome;
 use super::removal_outcome;
 use super::requests::{ListNarrowingParams, ListOrderParams, ProblemForm, SearchParams, VoteForm};
@@ -35,8 +36,8 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::infrastructure::{
-    self, CategoryReadModel, ListNarrowing, ListOrder, PgProblemRepository, PgTagRepository,
-    PgVoteRepository, ProblemReadModel, ProblemSearchReadModel,
+    self, ListOrder, PgProblemRepository, PgTagRepository, PgVoteRepository, ProblemReadModel,
+    ProblemSearchReadModel,
 };
 use crate::solutions;
 
@@ -207,7 +208,13 @@ async fn list(
     let Query(order) = order?;
     let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
-    let narrowed = Narrowed::look_up(&state.pool, narrowing).await?;
+    let narrowed = Narrowed::look_up(
+        &state.pool,
+        PostKind::Problem,
+        narrowing.category,
+        narrowing.tag,
+    )
+    .await?;
     let reader = member.map(|CurrentMember(member)| member.id());
     let problems = infrastructure::list(
         &state.pool,
@@ -224,8 +231,8 @@ async fn list(
     let items = ProblemListItemResponse::each(problems, categories, &solution_counts);
     Ok(Json(ProblemListResponse {
         page: Page::new(page, items, total),
+        tag: narrowed.tag_display(),
         category: narrowed.category.map(CategoryResponse::from),
-        tag: narrowed.tag.map(|(_, display)| display),
     }))
 }
 
@@ -237,51 +244,6 @@ async fn solution_counts(
 ) -> Result<HashMap<Uuid, i64>, sqlx::Error> {
     let ids: Vec<Uuid> = problems.iter().map(|problem| problem.id).collect();
     solutions::count_of_each_problem(pool, &ids).await
-}
-
-/// What a list was asked to be narrowed by, found: the **Category** as stored, and the **Tag**
-/// with the display form a visible Problem carries it under.
-struct Narrowed {
-    category: Option<CategoryReadModel>,
-    tag: Option<(Tag, String)>,
-}
-
-impl Narrowed {
-    /// Looks up the Category and the Tag `params` name, answering `404` for one a person cannot
-    /// see.
-    async fn look_up(pool: &PgPool, params: ListNarrowingParams) -> Result<Self, AppError> {
-        let category = match params.category {
-            Some(slug) => Some(
-                infrastructure::category_by_slug(pool, &slug)
-                    .await?
-                    .ok_or(AppError::NoCategory)?,
-            ),
-            None => None,
-        };
-        let tag = match params.tag {
-            Some(typed) => {
-                // Folded by the `domain` crate, through a Tag's own cleaning: a text that could
-                // not be a Tag is carried by no Problem.
-                let tag = Tag::new(&typed).map_err(|_| AppError::NoTag)?;
-                let display = infrastructure::visible_tag(pool, &tag)
-                    .await?
-                    .ok_or(AppError::NoTag)?;
-                Some((tag, display))
-            }
-            None => None,
-        };
-        Ok(Self { category, tag })
-    }
-
-    fn narrowing(&self) -> ListNarrowing<'_> {
-        ListNarrowing {
-            category: self
-                .category
-                .as_ref()
-                .map(|category| category.slug.as_str()),
-            tag: self.tag.as_ref().map(|(tag, _)| tag),
-        }
-    }
 }
 
 /// One page of the Problems that hold every word searched, in their title, their **Place** or

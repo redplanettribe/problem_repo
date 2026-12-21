@@ -423,31 +423,21 @@ async fn the_list_of_the_sample_solutions_has_a_second_page(pool: PgPool) {
     migrator = "api::MIGRATOR",
     fixtures(path = "../../../seeds", scripts("dev"))
 )]
-async fn a_category_lists_several_sample_solutions_one_none_and_one_solution_is_in_two(
-    pool: PgPool,
-) {
-    let under = async |category: &str| {
-        let uri = format!("/api/v1/solutions?category={category}");
+async fn a_category_or_a_tag_lists_the_sample_solutions_that_carry_it(pool: PgPool) {
+    let listed = async |narrowing: &str| {
+        let uri = format!("/api/v1/solutions?{narrowing}");
         numbers(&found_at(&pool, &uri, None).await["items"])
     };
 
-    assert_eq!(under("movilidad").await, [22, 14, 11, 4, 3, 2]);
-
-    // "Otro" holds a Problem anyone sees and no Solution; "Economía" only the Hidden Problem.
-    let other = found_at(&pool, "/api/v1/problems?category=otro", None).await;
-    assert_eq!(numbers(&other["items"]), [12]);
-    assert_eq!(under("otro").await, Vec::<i64>::new());
-    assert_eq!(under("economia").await, Vec::<i64>::new());
-
-    // 7 addresses two Problems, each under one Category and not the same.
-    assert_eq!(problems_of(&solution(&pool, 7, None).await), [23, 14]);
-    for (category, holds) in [("comunidad", 23), ("educacion", 14)] {
-        let uri = format!("/api/v1/problems/{holds}");
-        let filed = found_at(&pool, &uri, None).await["categories"].clone();
-        assert_eq!(filed.as_array().unwrap().len(), 1, "{filed}");
-        assert_eq!(filed[0]["slug"], category);
-        assert!(under(category).await.contains(&7), "{category}");
-    }
+    assert_eq!(listed("category=movilidad").await, [22, 14, 11, 4, 3, 2]);
+    // The only Problem 1 addresses is Hidden.
+    assert_eq!(listed("category=economia").await, [1]);
+    assert_eq!(listed("category=otro").await, Vec::<i64>::new());
+    assert_eq!(listed("tag=mapas").await, [14, 4, 2]);
+    assert_eq!(listed("category=salud&tag=mapas").await, [14, 4]);
+    // The Hidden 6 alone carries it.
+    let photos = read(&pool, "/api/v1/solutions?tag=fotos", None).await;
+    assert_eq!(photos.status, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(

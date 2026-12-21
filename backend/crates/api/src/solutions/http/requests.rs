@@ -174,11 +174,15 @@ pub struct ProposalParams {
     pub repository: String,
 }
 
-/// What narrows the list of every **Solution**, beside its page: at most one **Category**.
+/// What narrows the list of every **Solution**, beside its page: at most one **Category** and one
+/// **Tag**, both when both are given.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SolutionListParams {
-    /// The slug of a **Category**: only the Solutions that address at least one Problem anyone
-    /// can see that is filed under it. A slug the list of Categories does not hold is a `404`.
+    /// The slug of a **Category**: only the Solutions filed under it, and none filed under no
+    /// Category. A slug the list of Categories does not hold is a `404`.
     pub category: Option<String>,
+    /// A **Tag**, in any capitals and accents: only the Solutions that carry it. A Tag no
+    /// Solution anyone can see carries, or a text that could not be a Tag, is a `404`.
+    pub tag: Option<String>,
 }

@@ -4,8 +4,9 @@ import { type SolutionListPage, listSolutions } from "@/lib/api/solutions";
 import { oneValue } from "@/lib/list-address";
 import { lastPageOf, pageNumber } from "@/lib/page-number";
 
-// The list of every Solution (ADR 0026), narrowed by a Category at ?categoria=<slug>. It has no
-// order but the newest first and no Tag, so the slug and the page are all its address holds.
+// The list of every Solution (ADR 0027), narrowed by a Category at ?categoria=<slug>. It has no
+// order but the newest first and does not take a Tag yet, so the slug and the page are all
+// its address holds.
 const SOLUTION_LIST_PATH = "/soluciones";
 
 /**

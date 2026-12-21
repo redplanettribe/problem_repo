@@ -1415,7 +1415,7 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
 }
 
 #[test]
-fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_everyone() {
+fn the_list_of_solutions_takes_a_page_a_category_and_a_tag_and_answers_the_same_to_everyone() {
     let document = document();
     let list = &document["paths"]["/api/v1/solutions"]["get"];
     let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
@@ -1432,13 +1432,14 @@ fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_eve
         })
         .collect();
 
-    // No `tag` and no `order`: the list narrows by a Category alone, newest first.
+    // No `order`: the list is newest first.
     assert_eq!(
         parameters,
         [
             ("page", "query", false, "integer"),
             ("perPage", "query", false, "integer"),
             ("category", "query", false, "string"),
+            ("tag", "query", false, "string"),
         ]
     );
     assert_eq!(list["operationId"], "listSolutions");
@@ -1453,7 +1454,7 @@ fn the_list_of_solutions_takes_a_page_and_a_category_and_answers_the_same_to_eve
 }
 
 #[test]
-fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_that_narrowed_it() {
+fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_and_the_tag_that_narrowed_it() {
     let document = document();
     let answer = &document["components"]["schemas"]["SolutionList"]["allOf"];
 
@@ -1465,7 +1466,11 @@ fn the_list_of_solutions_answers_a_page_of_cards_and_the_category_that_narrowed_
         answer[1]["properties"]["category"]["oneOf"][0]["$ref"],
         "#/components/schemas/Category"
     );
-    assert_eq!(answer[1]["required"], json!(["category"]));
+    assert_eq!(
+        answer[1]["properties"]["tag"]["type"],
+        json!(["string", "null"])
+    );
+    assert_eq!(answer[1]["required"], json!(["category", "tag"]));
 }
 
 #[test]

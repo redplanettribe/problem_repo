@@ -53,10 +53,10 @@ export async function generateMetadata({
 }
 
 // The list of every Solution anyone can see, at /soluciones, newest first, 20 to a page, on the
-// Public page's cards; narrowed at ?categoria=<slug> to those that address a visible Problem
-// filed under that Category (ADR 0026). It has no order to choose and no Tag. The API answers
-// the same list to everyone, and a Solution's card holds no pill, so the session is read only to
-// send a Member on an older consent to the re-consent page, as every list does.
+// Public page's cards; narrowed at ?categoria=<slug> to those filed under that Category
+// themselves (ADR 0027). It has no order to choose and does not take a Tag yet. The API answers the
+// same list to everyone, and a Solution's card holds no pill, so the session is read only to send a
+// Member on an older consent to the re-consent page, as every list does.
 export default async function SolutionListPage({
   searchParams,
 }: {

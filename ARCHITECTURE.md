@@ -827,6 +827,9 @@ crates/api/src/
                            list's `category` and `tag`; SearchParams, a search's `q`,
                            which the search of Solutions takes too); the rest private to
                            http
+      narrowed.rs          Narrowed, the Category and the Tag a list of either kind was asked to
+                           be narrowed by, looked up, or the 404 of one no visible post of that
+                           kind carries; the list of Solutions takes it too
       posting_outcome.rs   where the browser is sent after posting a Problem: the 303s and the
                            outcome codes their query strings carry; and posting_cap_code(),
                            which a Solution's refusal by a cap carries too
@@ -884,7 +887,7 @@ crates/api/src/
                            image_seen_by, whether a reader sees the Problem an Image hangs
                            from, which the Image's addresses answer by;
                            categories, the list in order; category_by_slug, the one a list
-                           is narrowed by, the list of Solutions too;
+                           of either kind is narrowed by;
                            categories_of, the Categories of a page of Problems in one query;
                            categories_holding_a_problem, the sitemap's; tags_of, one Problem's
                            Tags by folded form; visible_tag, a Tag a visible Problem carries;
@@ -1000,8 +1003,8 @@ crates/api/src/
                            of a Public page's second list, public_page_solutions;
                            and, from solution_routes(), served under /api/v1/solutions, list,
                            GET /api/v1/solutions, every visible one newest first, narrowed by
-                           the `category` its Problems are filed under, which it finds through
-                           the Problems feature's category_by_slug, read,
+                           a `category` and a `tag` of its own, which it finds through
+                           the Problems feature's Narrowed, read,
                            one Solution by its number, with its Images and whether its poster
                            may add one more, and whether the Member asking may say that it
                            addresses another Problem, search, GET /api/v1/solutions/search,
@@ -1046,7 +1049,8 @@ crates/api/src/
                            bodies to the contract, and the routes read each as a TypedSolution,
                            since `category` repeats; AddressForm, the number
                            of the Problem a Solution is said to address, ProposalParams,
-                           SolutionListParams, the list's `category`); private to http
+                           SolutionListParams, the list's `category` and `tag`); private
+                           to http
       responses.rs         the response DTOs (ProposalResponse, with the checked Repository and
                            the ProposedSolutionResponse it already is, or the code that sends
                            the Member back to the first step;
@@ -1067,7 +1071,8 @@ crates/api/src/
                            whose total counts the exact matches, with the words searched and
                            whether its items are similar ones instead;
                            SolutionListResponse for the list of every one, a page of summaries
-                           and the Problems feature's CategoryResponse of what narrowed it;
+                           and the Category, the Problems feature's CategoryResponse, and Tag
+                           that narrowed it;
                            SolutionSitemapResponse, its SolutionSitemapEntryResponses and the
                            slugs of the Categories whose list holds a Solution);
                            private to http
@@ -1117,9 +1122,10 @@ crates/api/src/
                            public, by either path of a renamed one, which the second step shows
                            and posts with; by_number, one Solution; image_seen_by, whether a
                            reader sees the Solution an Image hangs from; list, every visible one
-                           newest first, or those that address a visible Problem filed under a
-                           Category, each once, and count, how many; categories_holding_a_solution,
-                           the Categories whose list holds one, the sitemap's; sitemap, the
+                           newest first, in the Problems feature's ListNarrowing by its own
+                           Categories and Tags, and count, how many; visible_tag, a Tag a visible
+                           Solution carries; categories_holding_a_solution,
+                           the Categories a visible one is filed under, the sitemap's; sitemap, the
                            address and last change of every visible one; of_problem, a Problem's, oldest
                            statement first, with whether the reader may withdraw each,
                            and count_of_each_problem, how many they are for each Problem of a
@@ -1751,7 +1757,7 @@ A sqlx adapter is not unit-tested behind mocks: a query is only right against th
 The Problems list is the reference, in `crates/api/src/problems/`:
 
 1. `http/routes.rs`: the `list` handler parses the query string into a `PageRequest`, a `ListOrderParams`, `newest` (the default) or `votes`, and a `ListNarrowingParams`, a **Category's** slug and a **Tag** in any spelling, and calls the read queries with `page.limit()`, `page.offset()`, the order, the `ListNarrowing` and the `CurrentMember` if there is one.
-   A narrowing is looked up first, and one that names nothing a person can see answers `404`; the **Tag** is cleaned and folded by `domain::problems::Tag`, since SQL never folds one.
+   A narrowing is looked up first, by `Narrowed::look_up` of `http/narrowed.rs`, which the list of **Solutions** calls too, and one that names nothing a person can see answers `404`; the **Tag** is cleaned and folded by `domain::problems::Tag`, since SQL never folds one.
 2. `infrastructure/queries.rs`: `list` and `count` run compile-checked SQL; `list` fills `ProblemReadModel`, a plain struct with no `serde` or `utoipa` derive, and `count` answers a number.
    Each **Problem's** `votes` is a count of the rows of `votes`, a **Blocked** **Member's** included, with no counter column, and `votedByMe` says whether the reader holds one; ordered by **Votes**, equal counts go newest first.
 3. `http/responses.rs`: `ProblemSummaryResponse` is built from a `ProblemReadModel` and the **Problem's** count of **Solutions**, read by the Solutions feature's `count_of_each_problem` in one query for the page, and `ProblemListItemResponse::each` adds each **Problem's** **Categories**, read by `categories_of` the same way; the read of one **Problem** builds `ProblemResponse` with `ProblemResponse::new`, from its read model and its **Images**.
@@ -1768,7 +1774,6 @@ A **Report** about a **Solution** calls the Solutions feature's `by_number` the 
 A **Solution** is read the same way, through `visible_solutions!` of the Solutions feature, and each kind leaves the other's read while it is **Hidden**, for its poster too: the **Problems** a **Solution** addresses are read as nobody, and so are a **Problem's** **Solutions**, on a page and on a card alike: `addressed_by_each` and `count_of_each_problem` read what the cards of a whole page say of the other kind, each through its own feature's macro.
 Three places read `solutions` directly: the Operator's list of **Reports**, as it reads `problems`; and two since a **Hidden** one still holds its **Repository**, the adapter **Solutions** are posted, edited, hidden, shown again and removed through, which also tells a poster that theirs is **Hidden** and removes it all the same, and `proposed_solution`, which tells the second step of proposing that it is not available.
 Three exceptions read `problems` directly: the Operator's list of **Reports** (`reports/infrastructure/queries.rs`), since a **Problem** nobody may see any more still has **Reports** the Operator must read, and the adapter the hide and unhide commands and posting write through (`problems/infrastructure/problem_repository.rs`), since it must find a **Hidden** one, which still counts when its **Member** posts it again; and the adapter **Solutions** are posted through (`solutions/infrastructure/solution_repository.rs`), which asks only whether an existing one addresses the **Problem**, to post one, to withdraw that it does or to delete that statement for a maintainer, and locks the **Problem** of a post or of a new statement through `lock_visible_problem`.
-One read of the Solutions feature writes the rule of `visible_problems!` out by hand, `problems.hidden_at IS NULL`, since a query that `visible_solutions!` builds cannot splice a second macro in: the list narrowed by a **Category**, with its count and `categories_holding_a_solution` (`solutions/infrastructure/queries.rs`), which keep a **Solution** only for a **Problem** anyone sees; a change to which **Problems** are visible changes those three with it.
 Two writes of the Members feature also touch `problems`, without reading it, inside their own transaction: erasing a **Member** clears the poster of what they posted, of both kinds (`members/infrastructure/member_erasure.rs`), and blocking one with `--hide-posts` hides it, and their **Solutions** in `solutions` with it (`members/infrastructure/member_repository.rs`).
 The read of one **Problem**, `read` and `by_number`, answers `404` (`AppError::NoProblem`) for a number no visible **Problem** has and for anything that cannot be one, never `400`.
 
