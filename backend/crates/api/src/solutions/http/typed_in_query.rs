@@ -29,6 +29,9 @@ pub fn with_what_was_typed(form: String, typed: &TypedSolution) -> String {
         ("description", &typed.description),
         ("where_to_use", &typed.where_to_use),
         ("tags", &typed.tags),
+        ("problem_title", &typed.problem_title),
+        ("problem_description", &typed.problem_description),
+        ("problem_place", &typed.problem_place),
         ("q", &typed.searched),
     ];
     let whole = with_fields(form.clone(), text.into_iter().chain(choices.clone()));

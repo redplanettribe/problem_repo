@@ -45,6 +45,19 @@ pub struct PostSolutionRequest<'a> {
     pub tags: &'a str,
 }
 
+impl<'a> PostSolutionRequest<'a> {
+    /// What the **Member** typed and ticked of the **Solution** itself.
+    pub(super) const fn typed_form(&self) -> TypedForm<'a> {
+        TypedForm {
+            name: self.name,
+            description: self.description,
+            where_to_use: self.where_to_use,
+            categories: self.categories,
+            tags: self.tags,
+        }
+    }
+}
+
 /// What became of a post that was not refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SolutionPosted {
@@ -207,41 +220,20 @@ where
         None => None,
     };
     let check = check_of(checks, &request, now).await?;
-    let has_lapsed = |check: &PublicCheck| now - check.checked_at >= CHECK_USABLE_FOR;
     let Some(problem) = problem else {
-        let checked = check
-            .filter(|check| !has_lapsed(check))
-            .map(|check| check.repository);
+        let checked = still_usable(check, now);
         return Err(match request.number {
             Some(_) => PostSolutionError::NoProblem { checked },
             None => PostSolutionError::NoProblemChosen { checked },
         });
     };
-    let Some(check) = check else {
-        return refused(problem, SolutionRefusal::NoUsableCheck);
+    let number = Some(problem.number);
+    let repository = match new_repository(solutions, check, number, member.id(), now).await? {
+        Ok(repository) => repository,
+        Err(NotNew::Repeat(solution)) => return Ok(SolutionPosted::Repeat { problem, solution }),
+        Err(NotNew::Refused(refusal)) => return refused(problem, refusal),
     };
-    let lapsed = has_lapsed(&check);
-    let repository = check.repository;
-    let existing = solutions
-        .with_repository(&repository, Some(problem.number))
-        .await?;
-    match existing {
-        Some(existing) if is_repeat(&existing, member.id(), now) => {
-            let solution = existing.solution;
-            return Ok(SolutionPosted::Repeat { problem, solution });
-        }
-        _ if lapsed => return refused(problem, SolutionRefusal::NoUsableCheck),
-        Some(existing) => return refused(problem, already(existing, repository)),
-        None => {}
-    }
-    let typed = TypedForm {
-        name: request.name,
-        description: request.description,
-        where_to_use: request.where_to_use,
-        categories: request.categories,
-        tags: request.tags,
-    };
-    let content = match judged_form(solutions, tag_pool, typed).await? {
+    let content = match judged_form(solutions, tag_pool, request.typed_form()).await? {
         Ok(content) => content,
         Err(error) => {
             let error = Box::new(error);
@@ -279,15 +271,7 @@ async fn store<S: SolutionRepository, O: OperatorEmailSender>(
             number,
             fills_site_cap,
         } => {
-            if let Some(cap) = fills_site_cap {
-                let email = OperatorEmail::PostingCapFilled {
-                    kind: PostKind::Solution,
-                    number,
-                    cap,
-                };
-                // A failed email fails nothing: the sender logged why, and the Solution stands.
-                let _ = operator.tell_operator(&email).await;
-            }
+            tell_of_a_filled_cap(operator, PostKind::Solution, number, fills_site_cap).await;
             Ok(SolutionPosted::Stored {
                 problem,
                 solution: NamedSolution {
@@ -327,9 +311,24 @@ async fn store<S: SolutionRepository, O: OperatorEmailSender>(
     }
 }
 
+/// Emails the **Operator** that the post of `kind` numbered `number` filled `cap`, if it filled
+/// one.
+pub(super) async fn tell_of_a_filled_cap<O: OperatorEmailSender>(
+    operator: &O,
+    kind: PostKind,
+    number: i64,
+    cap: Option<PostingCap>,
+) {
+    if let Some(cap) = cap {
+        let email = OperatorEmail::PostingCapFilled { kind, number, cap };
+        // A failed email fails nothing: the sender logged why, and the post stands.
+        let _ = operator.tell_operator(&email).await;
+    }
+}
+
 /// The **Member's** latest check that found the **Repository** of `request` public, as far back
 /// as a post repeated now may have used one.
-async fn check_of<C: RepositoryCheckRepository>(
+pub(super) async fn check_of<C: RepositoryCheckRepository>(
     checks: &C,
     request: &PostSolutionRequest<'_>,
     now: OffsetDateTime,
@@ -343,10 +342,65 @@ async fn check_of<C: RepositoryCheckRepository>(
         .await
 }
 
+/// Whether `check` no longer serves a post at `now`.
+fn has_lapsed(check: &PublicCheck, now: OffsetDateTime) -> bool {
+    now - check.checked_at >= CHECK_USABLE_FOR
+}
+
+/// The **Repository** of `check`, if the form may be shown again for it at `now`.
+pub(super) fn still_usable(
+    check: Option<PublicCheck>,
+    now: OffsetDateTime,
+) -> Option<PublicRepository> {
+    check
+        .filter(|check| !has_lapsed(check, now))
+        .map(|check| check.repository)
+}
+
+/// Why the **Repository** a **Member** posts is not one to store a **Solution** for.
+pub(super) enum NotNew {
+    /// They posted this **Solution** moments before, for the same **Problem**.
+    Repeat(NamedSolution),
+    /// It may not be posted.
+    Refused(SolutionRefusal),
+}
+
+/// The **Repository** of `check`, when it still serves at `now` and is no **Solution** yet: what
+/// `member_id` posts a **Solution** of, for the **Problem** numbered `problem` or for one not on
+/// the site.
+///
+/// A repeat is looked for first, since the check it was posted with may have lapsed since.
+pub(super) async fn new_repository<S: SolutionRepository>(
+    solutions: &S,
+    check: Option<PublicCheck>,
+    problem: Option<i64>,
+    member_id: MemberId,
+    now: OffsetDateTime,
+) -> Result<Result<PublicRepository, NotNew>, RepositoryError> {
+    let Some(check) = check else {
+        return Ok(Err(NotNew::Refused(SolutionRefusal::NoUsableCheck)));
+    };
+    let lapsed = has_lapsed(&check, now);
+    let repository = check.repository;
+    let existing = solutions.with_repository(&repository, problem).await?;
+    Ok(match existing {
+        Some(existing) if is_repeat(&existing, member_id, now) => {
+            Err(NotNew::Repeat(existing.solution))
+        }
+        _ if lapsed => Err(NotNew::Refused(SolutionRefusal::NoUsableCheck)),
+        Some(existing) => Err(NotNew::Refused(already(existing, repository))),
+        None => Ok(repository),
+    })
+}
+
 /// Whether posting what is already `existing` is `member_id` sending the same form twice: they
 /// just said themselves that it addresses the **Problem**. A **Hidden** one is never a repeat,
 /// since its poster would be told it is on the site.
-fn is_repeat(existing: &ExistingSolution, member_id: MemberId, now: OffsetDateTime) -> bool {
+pub(super) fn is_repeat(
+    existing: &ExistingSolution,
+    member_id: MemberId,
+    now: OffsetDateTime,
+) -> bool {
     !existing.hidden
         && existing
             .statement
@@ -354,7 +408,7 @@ fn is_repeat(existing: &ExistingSolution, member_id: MemberId, now: OffsetDateTi
 }
 
 /// Why `repository`, which is already `existing`, is not posted again.
-fn already(existing: ExistingSolution, repository: PublicRepository) -> SolutionRefusal {
+pub(super) fn already(existing: ExistingSolution, repository: PublicRepository) -> SolutionRefusal {
     if existing.hidden {
         SolutionRefusal::Hidden
     } else if existing.statement.is_some() {

@@ -6,8 +6,8 @@ use domain::problems::application::{
     RemovedProblem, Removing, Revision,
 };
 use domain::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
-    RemovalRecord, Remover, StoredPosts, Tag, Tags,
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind,
+    PostingCap, Problem, RemovalRecord, Remover, Tag, Tags,
 };
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -103,29 +103,16 @@ impl ProblemRepository for PgProblemRepository<'_> {
             if !lock_member(&mut transaction, posted_by).await? {
                 return Ok(Posting::NoMember);
             }
-            let earlier = earlier_post(
-                &mut transaction,
-                posted_by,
-                problem.title(),
-                problem.description(),
-                None,
-            )
-            .await?;
-            if let Some(earlier) = earlier {
-                return Ok(Posting::AlreadyPosted(earlier));
-            }
-            let counted_after = caps.counted_after();
-            let across_the_site = posted_after(&mut transaction, counted_after).await?;
-            let by_the_member =
-                posted_by_member_after(&mut transaction, posted_by, counted_after).await?;
-            let stored = StoredPosts {
-                across_the_site: &across_the_site,
-                by_the_member: &by_the_member,
-            };
-            let fills_site_cap = match caps.judge(stored) {
-                Ok(fills_site_cap) => fills_site_cap,
-                Err(reached) => return Ok(Posting::CapReached(reached)),
-            };
+            let fills_site_cap =
+                match judge_new_problem(&mut transaction, problem, posted_by, caps).await? {
+                    Ok(fills_site_cap) => fills_site_cap,
+                    Err(NotPostable::AlreadyPosted(earlier)) => {
+                        return Ok(Posting::AlreadyPosted(earlier));
+                    }
+                    Err(NotPostable::CapReached(reached)) => {
+                        return Ok(Posting::CapReached(reached));
+                    }
+                };
             let posted_at = problem.created_at();
             let claimed =
                 claim_tags(&mut transaction, posted_by, posted_at, &[], tags, new_tags).await?;
@@ -133,10 +120,8 @@ impl ProblemRepository for PgProblemRepository<'_> {
                 Ok(tag_ids) => tag_ids,
                 Err(reached) => return Ok(Posting::TagCapReached(reached)),
             };
-            let number = insert_problem(&mut transaction, problem, posted_by).await?;
-            file_under(&mut transaction, problem.id(), categories).await?;
-            tag_with(&mut transaction, problem.id(), &tag_ids).await?;
-            classify(&mut transaction, problem.id()).await?;
+            let number =
+                store_problem(&mut transaction, problem, categories, &tag_ids, posted_by).await?;
             transaction.commit().await?;
             Ok(Posting::Posted {
                 number,
@@ -153,10 +138,7 @@ impl ProblemRepository for PgProblemRepository<'_> {
     ) -> Result<CountedPosts, RepositoryError> {
         let read = async {
             let mut connection = self.pool.acquire().await?;
-            Ok(CountedPosts {
-                across_the_site: posted_after(&mut connection, after).await?,
-                by_the_member: posted_by_member_after(&mut connection, member_id, after).await?,
-            })
+            counted_posts(&mut connection, member_id, after).await
         };
         read.await
             .map_err(failed("read when the Problems the caps count were posted"))
@@ -463,10 +445,54 @@ async fn lock_member(
     Ok(locked.is_some())
 }
 
+/// Why a **Member** may not post a new **Problem**, whether alone or with a **Solution**.
+pub enum NotPostable {
+    /// They already posted it, and it is still on the site.
+    AlreadyPosted(EarlierProblem),
+    /// A posting cap is reached.
+    CapReached(CapReached),
+}
+
+/// Whether `posted_by` may post `problem`, and if so the site-wide cap it fills: the duplicate
+/// check, then `caps`. The caller holds the **Member's** row locked, so that two posts of theirs cannot both be let in; a
+/// post of a **Solution** with a new **Problem** asks this too.
+pub async fn judge_new_problem(
+    connection: &mut PgConnection,
+    problem: &Problem,
+    posted_by: MemberId,
+    caps: &CapsInForce,
+) -> Result<Result<Option<PostingCap>, NotPostable>, sqlx::Error> {
+    let (title, description) = (problem.title(), problem.description());
+    let earlier = earlier_post(connection, posted_by, title, description, None).await?;
+    if let Some(earlier) = earlier {
+        return Ok(Err(NotPostable::AlreadyPosted(earlier)));
+    }
+    let counted = counted_posts(connection, posted_by, caps.counted_after()).await?;
+    Ok(caps
+        .judge(counted.stored())
+        .map_err(NotPostable::CapReached))
+}
+
+/// Stores `problem` as posted by `posted_by`, filed under `categories` and carrying the **Tags**
+/// `tag_ids`, with the searched words both add to it, and answers its number.
+pub async fn store_problem(
+    connection: &mut PgConnection,
+    problem: &Problem,
+    categories: &CategoryChoice,
+    tag_ids: &[Uuid],
+    posted_by: MemberId,
+) -> Result<i64, sqlx::Error> {
+    let number = insert_problem(connection, problem, posted_by).await?;
+    file_under(connection, problem.id(), categories).await?;
+    tag_with(connection, problem.id(), tag_ids).await?;
+    classify(connection, problem.id()).await?;
+    Ok(number)
+}
+
 /// The latest **Problem** `posted_by` posted with `title` and `description`, as stored, a
 /// **Hidden** one included, other than the one numbered `except`: every stored Problem is still
 /// on the site, and a **Removed** one has no row (ADR 0022).
-async fn earlier_post(
+pub async fn earlier_post(
     connection: &mut PgConnection,
     posted_by: MemberId,
     title: &str,
@@ -490,6 +516,18 @@ async fn earlier_post(
         number: row.number,
         posted_at: row.created_at,
     }))
+}
+
+/// When each **Problem** the caps on `member_id` count, those posted after `after`, was posted.
+async fn counted_posts(
+    connection: &mut PgConnection,
+    member_id: MemberId,
+    after: OffsetDateTime,
+) -> Result<CountedPosts, sqlx::Error> {
+    Ok(CountedPosts {
+        across_the_site: posted_after(connection, after).await?,
+        by_the_member: posted_by_member_after(connection, member_id, after).await?,
+    })
 }
 
 /// When each **Problem** posted after `after` was posted, a **Hidden** one and a **Removed**

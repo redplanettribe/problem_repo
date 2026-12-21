@@ -3,14 +3,14 @@
 //! that asks for the address, then the form that asks for the rest and the **Problem**.
 //!
 //! The form is a plain HTML one, so every answer is a `303` to a page of the site. The codes are
-//! those of proposing one on a **Problem's** page, so that both ways in say the same, and the two
-//! about the **Problem**.
+//! those of proposing one on a **Problem's** page, so that both ways in say the same, and those
+//! about the **Problem**, chosen or new.
 //!
 //! What was typed travels back to the form in the query string (`typed_in_query.rs`).
 
 use axum::response::Response;
 use domain::solutions::application::{
-    CheckRefusal, NamedSolution, PublicRepository, SolutionRefusal,
+    CheckRefusal, NamedSolution, NewProblemRefusal, PublicRepository, SolutionRefusal,
 };
 
 use super::address::solution_path;
@@ -21,7 +21,7 @@ use super::proposing_outcome::{
 use super::requests::TypedSolution;
 use super::typed_in_query::with_what_was_typed;
 use crate::http::redirect::see_other;
-use crate::problems::{posting_cap_code, tag_cap_code};
+use crate::problems::{posting_cap_code, problem_refusal_code, tag_cap_code};
 
 // The codes about the Problem are those of saying it on a Solution's page.
 pub use super::addressing_outcome::{NO_PROBLEM_CHOSEN, PROBLEM_UNAVAILABLE};
@@ -69,6 +69,31 @@ pub fn refused(refusal: CheckRefusal) -> Response {
 pub fn posted(solution: &NamedSolution) -> Response {
     let page = solution_path(solution.number, &solution.name);
     see_other(format!("{page}?aviso=solucion-publicada"))
+}
+
+/// To the page of the **Solution** posted, which says that it and its **Problem** were.
+pub fn posted_with_its_problem(solution: &NamedSolution) -> Response {
+    let page = solution_path(solution.number, &solution.name);
+    see_other(format!("{page}?aviso=solucion-y-problema-publicados"))
+}
+
+/// Back to the form for `repository` with what was `typed`, at its **Problem**, naming why the new
+/// one may not be posted. Each code is that of the form at `/publicar` after `problema-`, since the
+/// form has a description and a cap of the **Solution's** too.
+pub fn new_problem_refused(
+    repository: &PublicRepository,
+    refusal: NewProblemRefusal,
+    typed: &TypedSolution,
+) -> Response {
+    let error = match refusal {
+        NewProblemRefusal::AnotherChosen => "problema-doble".to_owned(),
+        NewProblemRefusal::Text(error) => format!("problema-{}", problem_refusal_code(error)),
+        NewProblemRefusal::Duplicate(number) => format!("problema-duplicado&numero={number}"),
+        NewProblemRefusal::CapReached(reached) => {
+            format!("problema-{}", posting_cap_code(reached))
+        }
+    };
+    without_a_problem(Some(repository), &error, typed)
 }
 
 /// Back to the form for the **Repository** `checked` with what was `typed`, at its **Problem**,

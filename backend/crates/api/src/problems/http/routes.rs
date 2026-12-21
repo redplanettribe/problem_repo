@@ -9,7 +9,7 @@ use domain::problems::application::{
     self, EditProblemError, EditRequest, PostProblemError, PostingRequest, ProblemEdited,
     ProblemPosted, ProblemRemoved, RemoveProblemError,
 };
-use domain::problems::{PostId, PostKind, PostNumber, Remover};
+use domain::problems::{CapReached, PostId, PostKind, PostNumber, PostingCap, Remover};
 use domain::text;
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -660,21 +660,36 @@ fn answer(
 fn answer_posted(posted: ProblemPosted, member_id: MemberId) -> Response {
     match posted {
         ProblemPosted::Stored(problem) => {
-            tracing::info!(%member_id, number = problem.number, "a Member posted a Problem");
+            log_problem_posted(member_id, problem.number, None);
             posting_outcome::posted(&problem)
         }
         ProblemPosted::StoredFillingSiteCap(problem, cap) => {
-            tracing::warn!(
-                %member_id,
-                number = problem.number,
-                limit = cap.limit(),
-                window_hours = cap.window().whole_hours(),
-                "a Problem filled the site-wide posting cap; posting is closed until the window rolls over"
-            );
+            log_problem_posted(member_id, problem.number, Some(cap));
             posting_outcome::posted(&problem)
         }
         ProblemPosted::Repeat(problem) => posting_outcome::posted(&problem),
     }
+}
+
+/// Logs that a **Member** posted the **Problem** numbered `number`, alone or with a **Solution**,
+/// warning when it filled `cap` of the whole site.
+pub fn log_problem_posted(member_id: MemberId, number: i64, cap: Option<PostingCap>) {
+    if let Some(cap) = cap {
+        tracing::warn!(
+            %member_id,
+            number,
+            limit = cap.limit(),
+            window_hours = cap.window().whole_hours(),
+            "a Problem filled the site-wide posting cap; posting is closed until the window rolls over"
+        );
+    } else {
+        tracing::info!(%member_id, number, "a Member posted a Problem");
+    }
+}
+
+/// Logs that a posting cap refused a **Problem**, alone or with a **Solution**.
+pub fn log_posting_cap(member_id: MemberId, reached: CapReached) {
+    tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
 }
 
 /// Logs why a post was refused, where it helps, and sends the browser back.
@@ -691,7 +706,7 @@ fn answer_refused(refused: PostProblemError, member_id: MemberId) -> Result<Resp
         PostProblemError::Tags(error) => Ok(posting_outcome::tags_refused(&error)),
         PostProblemError::Duplicate(number) => Ok(posting_outcome::duplicate(number)),
         PostProblemError::CapReached(reached) => {
-            tracing::info!(%member_id, ?reached, "a Problem was refused by a posting cap");
+            log_posting_cap(member_id, reached);
             Ok(posting_outcome::cap_reached(reached))
         }
         PostProblemError::TagCapReached(reached) => {

@@ -18,7 +18,8 @@
 //! addresses and what its card says of them, how many a **Member** posted, for the rest of their **Public page**, whether an
 //! **Image** hangs from one the reader sees, and its address on the site; the
 //! code of a refusal by a posting cap, or by a rule of the **Categories** or the **Tags**, the rows
-//! of the Tags a post of either kind carries, created and deleted, and the record of a **Removed** post, with the list the
+//! of the Tags a post of either kind carries, created and deleted, how a new **Problem** is judged,
+//! stored and logged, which one posted with a **Solution** is too, and the record of a **Removed** post, with the list the
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
 //! search takes, its time limit, what it compares when nothing matches and how similar that
 //! must be, its list the **Category** one is narrowed by, and its **Votes** what reads the pill,
@@ -39,17 +40,18 @@ mod tag_operator;
 pub use cleanup::clean_up;
 pub use http::{
     CategoryResponse, ListOrderParams, Narrowed, PillPressed, PostingStateResponse, SearchParams,
-    VoteAction, VoteForm, category_refusal_code, log_in_to_vote_first, post_number,
-    posting_cap_code, problem_number_path, problem_path, public_page_routes, routes, tag_cap_code,
-    tag_refusal,
+    VoteAction, VoteForm, category_refusal_code, log_in_to_vote_first, log_posting_cap,
+    log_problem_posted, post_number, posting_cap_code, problem_number_path, problem_path,
+    problem_refusal_code, public_page_routes, routes, tag_cap_code, tag_refusal,
 };
 pub use infrastructure::{
     AddressedOnCardReadModel, AddressedProblemReadModel, CategoryReadModel, ListNarrowing,
-    ListOrder, PgProblemRepository, PgTagRepository, PgVoteRepository, SIMILAR_PROBLEMS_MAX,
-    SIMILAR_PROBLEMS_THRESHOLD, VoteFound, addressed_by, addressed_by_each, begin_search,
-    by_number, cast_failed, categories, claim_tags, classify, count_posted_by_member,
-    delete_unused_tags, forget_posters_before, image_seen_by, lock_visible_problem, removals_since,
-    removed, removed_by, store_removal, stored_hiding, words_to_compare,
+    ListOrder, NotPostable, PgProblemRepository, PgTagRepository, PgVoteRepository,
+    SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD, VoteFound, addressed_by, addressed_by_each,
+    begin_search, by_number, cast_failed, categories, claim_tags, classify, count_posted_by_member,
+    delete_unused_tags, earlier_post, forget_posters_before, image_seen_by, judge_new_problem,
+    lock_visible_problem, removals_since, removed, removed_by, store_problem, store_removal,
+    stored_hiding, words_to_compare,
 };
 pub use operator::{
     ListRemovalsError, ProblemCommandError, ProblemToHide, ProblemToRemove, ReapplyRemovalsError,

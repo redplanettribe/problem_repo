@@ -375,6 +375,8 @@ fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_red
             assert!(post["responses"][status].is_object(), "{path}: {status}");
         }
     }
+    // Either a number or a new Problem's fields, so the contract requires none of them.
+    assert_eq!(schemas["StandaloneSolutionForm"]["required"], Value::Null);
     let fields = schemas["StandaloneSolutionForm"]["properties"]
         .as_object()
         .unwrap();
@@ -388,6 +390,9 @@ fn posting_a_solution_from_its_repository_takes_two_forms_and_answers_with_a_red
             "filled_from",
             "name",
             "problem",
+            "problem_description",
+            "problem_place",
+            "problem_title",
             "q",
             "repository",
             "tags",

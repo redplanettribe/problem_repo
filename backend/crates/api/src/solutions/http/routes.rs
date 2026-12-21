@@ -6,10 +6,11 @@ use domain::members::{Member, MemberId};
 use domain::problems::{CapReached, PostId, PostKind, PostNumber, PostingCap, Remover};
 use domain::solutions::application::{
     self, CheckRefusal, CheckRepositoryError, CheckRequest, CheckedRepository, EditSolutionError,
-    EditSolutionRequest, PostSolutionError, PostSolutionRequest, ProposalProblem,
-    RemoveSolutionError, SayItAddressesError, SayItAddressesRequest, SolutionEdited,
-    SolutionPosted, SolutionRefusal, SolutionRemoved, StatementMade, StatementRefusal,
-    WithdrawStatementError, WithdrawStatementRequest,
+    EditSolutionRequest, NewProblemRefusal, PairPosted, PostPairError, PostPairRequest,
+    PostSolutionError, PostSolutionRequest, ProposalProblem, RemoveSolutionError,
+    SayItAddressesError, SayItAddressesRequest, SolutionEdited, SolutionPosted, SolutionRefusal,
+    SolutionRemoved, StatementMade, StatementRefusal, WithdrawStatementError,
+    WithdrawStatementRequest,
 };
 use domain::solutions::{CHECK_USABLE_FOR, RepositoryAddress};
 use domain::text;
@@ -501,31 +502,87 @@ pub(super) async fn posted_and_logged(
             problem,
             solution,
             fills_site_cap,
-        }) => {
-            tracing::info!(
-                %member_id,
-                number = solution.number,
-                problem_number = problem.number,
-                "a Member posted a Solution"
-            );
-            if let Some(cap) = fills_site_cap {
-                log_site_cap_filled(member_id, solution.number, *cap);
-            }
-        }
-        Err(PostSolutionError::Blocked) => {
-            tracing::info!(%member_id, "a Blocked Member's Solution was refused");
-        }
-        Err(PostSolutionError::Refused {
-            refusal: SolutionRefusal::CapReached(reached),
-            ..
-        }) => log_posting_cap(member_id, *reached),
-        Err(PostSolutionError::Refused {
-            refusal: SolutionRefusal::TagCapReached { .. },
-            ..
-        }) => tracing::info!(%member_id, "a Solution was refused by the cap on new Tags"),
+        }) => log_solution_posted(member_id, solution.number, problem.number, *fills_site_cap),
+        Err(PostSolutionError::Blocked) => log_blocked_post(member_id),
+        Err(PostSolutionError::Refused { refusal, .. }) => log_post_refusal(member_id, refusal),
         _ => {}
     }
     posted
+}
+
+/// Posts what `request` holds, a **Solution** and the new **Problem** it addresses, and logs what
+/// became of it, where it helps, with the lines a post of each has alone. No line holds what a
+/// post of either leaves out, the **Problem's** title, description and **Place** included.
+pub(super) async fn pair_posted_and_logged(
+    state: &AppState,
+    request: PostPairRequest<'_>,
+) -> Result<PairPosted, PostPairError> {
+    let members = PgMemberRepository::new(&state.pool, &state.block_list_key);
+    let checks = PgRepositoryCheckRepository::new(&state.pool);
+    let solutions = PgSolutionRepository::new(&state.pool);
+    let tag_pool = PgTagRepository::new(&state.pool);
+    let now = OffsetDateTime::now_utc();
+    let operator = &state.email_sender;
+    let member_id = request.solution.member.id();
+    let posted = application::post_solution_with_new_problem(
+        &members, &checks, &solutions, &tag_pool, operator, request, now,
+    )
+    .await;
+    match &posted {
+        Ok(PairPosted::Stored {
+            solution,
+            fills_solution_cap,
+            problem,
+            fills_problem_cap,
+        }) => {
+            problems::log_problem_posted(member_id, problem.number, *fills_problem_cap);
+            log_solution_posted(
+                member_id,
+                solution.number,
+                problem.number,
+                *fills_solution_cap,
+            );
+        }
+        Err(PostPairError::Blocked) => log_blocked_post(member_id),
+        Err(PostPairError::Solution(refusal)) => log_post_refusal(member_id, refusal),
+        Err(PostPairError::Problem {
+            refusal: NewProblemRefusal::CapReached(reached),
+            ..
+        }) => problems::log_posting_cap(member_id, *reached),
+        _ => {}
+    }
+    posted
+}
+
+/// Logs that a **Member** posted the **Solution** numbered `number` for the **Problem** numbered
+/// `problem_number`, warning when it filled `cap` of the whole site.
+fn log_solution_posted(
+    member_id: MemberId,
+    number: i64,
+    problem_number: i64,
+    cap: Option<PostingCap>,
+) {
+    tracing::info!(%member_id, number, problem_number, "a Member posted a Solution");
+    if let Some(cap) = cap {
+        log_site_cap_filled(member_id, number, cap);
+    }
+}
+
+/// Logs that a **Blocked** **Member** tried to post a **Solution**.
+fn log_blocked_post(member_id: MemberId) {
+    tracing::info!(%member_id, "a Blocked Member's Solution was refused");
+}
+
+/// Logs that a cap refused a **Solution**, of posts or of new **Tags**; any other `refusal` is the
+/// **Member's** to put right and is not logged.
+fn log_post_refusal(member_id: MemberId, refusal: &SolutionRefusal) {
+    match refusal {
+        SolutionRefusal::CapReached(reached) => log_posting_cap(member_id, *reached),
+        SolutionRefusal::TagCapReached { .. } => {
+            tracing::info!(%member_id, "a Solution was refused by the cap on new Tags");
+        }
+        _ => {}
+    }
 }
 
 /// Logs that the **Solution** numbered `number` filled a cap of the whole site, as for a

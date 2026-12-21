@@ -1180,9 +1180,9 @@ export interface paths {
         get: operations["listSolutions"];
         put?: never;
         /**
-         * A logged-in Member posts a Solution for the Problem they chose, the second step of posting one
-         *     that starts from its Repository: the Solution and the statement that it addresses the Problem
-         *     are stored together.
+         * A logged-in Member posts a Solution for the Problem they chose, or with a new Problem they write
+         *     in the same form, the second step of posting one that starts from its Repository: the Solution,
+         *     the new Problem and the statement that the one addresses the other are stored together.
          * @description The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
          *     answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
          *     page: the same rules, caps and codes, checked in the same order but for what a missing check
@@ -1203,9 +1203,24 @@ export interface paths {
          *     carries the fields sent, by their names here, after its code, but the text of one too long for an
          *     address, over 10 KiB in all.
          *
+         *     In place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new
+         *     Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like
+         *     any other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag
+         *     included. The rules of posting a Problem hold beside those above, and each of these leads to the
+         *     form at `#problema` with everything typed. `problem` names one too: `problema-doble`. Once the
+         *     Solution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,
+         *     `problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or
+         *     `problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem
+         *     with the same title and description, however long ago, a Hidden one included:
+         *     `problema-duplicado&numero=<n>`, the one the Solution may address in its place. A cap on posting
+         *     Problems is reached: `problema-limite-sitio`, `problema-limite-minuto`,
+         *     `problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward
+         *     the caps of its own kind, and a new Tag counts once.
+         *
          *     A Solution posted is answered with its own page,
-         *     `/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
-         *     Repository for the same Problem again within 10 minutes, which stores nothing more.
+         *     `/soluciones/<number>-<slug>?aviso=solucion-publicada`, or, posted with a new Problem, with
+         *     `aviso=solucion-y-problema-publicados`. So is the same Member posting the same
+         *     Repository for the same Problem again, new or not, within 10 minutes, which stores nothing more.
          */
         post: operations["postStandaloneSolution"];
         delete?: never;
@@ -2773,7 +2788,8 @@ export interface components {
         };
         /**
          * @description What the second step of posting a Solution that starts from its Repository posts: the form of
-         *     the second step on a Problem's page, and the Problem.
+         *     the second step on a Problem's page, and the Problem: the number of one on the site, or the
+         *     title, the description and the Place of a new one, and never both.
          */
         StandaloneSolutionForm: {
             /**
@@ -2796,6 +2812,19 @@ export interface components {
              *     site gives, it is no Problem chosen.
              */
             problem?: string;
+            /**
+             * @description The description of the new Problem, required with its title: at most 5,000 characters, once
+             *     cleaned.
+             */
+            problem_description?: string;
+            /** @description The Place of the new Problem: at most 80 characters, once cleaned; blank or missing for none. */
+            problem_place?: string;
+            /**
+             * @description The title of a new Problem, posted with the Solution and addressed by it, filed under the
+             *     same Categories and carrying the same Tags: at most 120 characters, once cleaned. Required
+             *     when any field of a new Problem is filled in; the three blank or missing are no new Problem.
+             */
+            problem_title?: string;
             /** @description The words last searched for that Problem, which only travel back to the form. */
             q?: string;
             /** @description The address of the Repository, as in `SolutionForm`. */
@@ -4897,7 +4926,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Solution was posted, or the same one was moments before, and `Location` is its page with `aviso=solucion-publicada`; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is. */
+            /** @description The Solution was posted, or the same one was moments before, and `Location` is its page with `aviso=solucion-publicada`, or `aviso=solucion-y-problema-publicados` with a new Problem; or it was refused and `Location` is the login page, the page that asks to accept the Privacy notice, the first step or the form with an `error`, or the page of the Solution the Repository already is. */
             303: {
                 headers: {
                     /** @description The page of the site to show next */

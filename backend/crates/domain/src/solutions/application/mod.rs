@@ -18,6 +18,7 @@ mod forget_old_statements;
 mod hide_solution;
 mod ports;
 mod post_solution;
+mod post_solution_with_new_problem;
 mod proposing_state;
 mod reapply_removals;
 mod remove_solution;
@@ -46,13 +47,17 @@ pub use forget_old_statements::forget_old_statements;
 pub use hide_solution::{HideSolutionError, hide_solution};
 pub use ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
-    NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
+    NewRepositoryCheck, NewSolution, PairPosting, ProposalProblem, PublicCheck, PublicRepository,
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
     SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, SolutionVoteRepository,
     Withdrawal,
 };
 pub use post_solution::{
     PostSolutionError, PostSolutionRequest, SolutionPosted, SolutionRefusal, post_solution,
+};
+pub use post_solution_with_new_problem::{
+    NewProblemRefusal, PairPosted, PostPairError, PostPairRequest, TypedProblem,
+    post_solution_with_new_problem,
 };
 pub use proposing_state::{ProposingCap, ProposingState, proposing_state};
 pub use reapply_removals::reapply_removals;

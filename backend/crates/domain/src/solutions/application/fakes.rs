@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::ports::{
     Addressing, CheckBeginning, ExistingSolution, HostAnswer, NamedSolution, NewAddressStatement,
-    NewRepositoryCheck, NewSolution, ProposalProblem, PublicCheck, PublicRepository,
+    NewRepositoryCheck, NewSolution, PairPosting, ProposalProblem, PublicCheck, PublicRepository,
     RemovedSolution, RepositoryCheckRepository, RepositoryHosts, SolutionContent, SolutionEditing,
     SolutionPosting, SolutionRemoving, SolutionRepository, SolutionState, SolutionVoteRepository,
     Withdrawal,
@@ -18,11 +18,11 @@ use super::ports::{
 use crate::images::ImageKey;
 use crate::members::MemberId;
 use crate::members::application::RepositoryError;
-use crate::problems::application::fakes::{CATEGORIES, TagRows};
-use crate::problems::application::{CountedPosts, Voting};
+use crate::problems::application::fakes::{CATEGORIES, InMemoryProblems, TagRows};
+use crate::problems::application::{CountedPosts, Posting, ProblemRepository, Voting};
 use crate::problems::{
-    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, RemovalRecord,
-    Remover, StoredPosts, Tag, Tags,
+    CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostKind, Problem,
+    RemovalRecord, Remover, StoredPosts, Tag, Tags,
 };
 use crate::reports::ReportReason;
 use crate::solutions::{AddressStatement, RepositoryAddress, RepositoryHost, SolutionText};
@@ -326,11 +326,15 @@ pub struct InMemorySolutions {
     images: RefCell<Vec<ImageKey>>,
     votes: RefCell<Vec<(i64, MemberId)>>,
     tag_rows: TagRows,
+    /// The **Problems** posted with a **Solution**, or before one, whose **Tags** are the pool
+    /// such a post creates its own in.
+    problems: InMemoryProblems,
     /// When each **Solution** marked edited last was, by its number.
     edited_at: RefCell<HashMap<i64, OffsetDateTime>>,
     /// The **Members** who left the site.
     departed: Vec<MemberId>,
     meanwhile: RefCell<Option<SolutionPosting>>,
+    meanwhile_with_a_problem: RefCell<Option<PairPosting>>,
     meanwhile_addressing: Cell<Option<Addressing>>,
     failing: Cell<bool>,
 }
@@ -453,6 +457,23 @@ impl InMemorySolutions {
     pub fn meanwhile(self, outcome: SolutionPosting) -> Self {
         *self.meanwhile.borrow_mut() = Some(outcome);
         self
+    }
+
+    /// Makes the next post with a new **Problem** store nothing and answer `outcome`.
+    pub fn meanwhile_with_a_problem(self, outcome: PairPosting) -> Self {
+        *self.meanwhile_with_a_problem.borrow_mut() = Some(outcome);
+        self
+    }
+
+    /// Keeps `problems` as the ones on the site when a **Solution** is posted with a new one.
+    pub fn beside(mut self, problems: InMemoryProblems) -> Self {
+        self.problems = problems;
+        self
+    }
+
+    /// The **Problems** on the site, those posted with a **Solution** included.
+    pub const fn problems(&self) -> &InMemoryProblems {
+        &self.problems
     }
 
     /// Makes the next statement store nothing and answer `outcome`.
@@ -703,6 +724,66 @@ impl SolutionRepository for InMemorySolutions {
         Ok(SolutionPosting::Posted {
             number: self.store(solution.clone(), problem),
             fills_site_cap,
+        })
+    }
+
+    async fn problem_already_posted(
+        &self,
+        posted_by: MemberId,
+        problem: &Problem,
+    ) -> Result<Option<i64>, RepositoryError> {
+        self.check()?;
+        let posts = self.problems.posts();
+        let same = posts.iter().rev().find(|post| {
+            post.posted_by == posted_by
+                && post.problem.title() == problem.title()
+                && post.problem.description() == problem.description()
+        });
+        Ok(same.map(|post| post.number))
+    }
+
+    async fn post_with_new_problem(
+        &self,
+        solution: &NewSolution,
+        problem: &Problem,
+        caps: &CapsInForce,
+        new_tags: &NewTagCap,
+    ) -> Result<PairPosting, RepositoryError> {
+        self.check()?;
+        if let Some(outcome) = self.meanwhile_with_a_problem.borrow_mut().take() {
+            return Ok(outcome);
+        }
+        let posted_by = solution.posted_by;
+        let earlier = self.problem_already_posted(posted_by, problem).await?;
+        if let Some(existing) = self.existing(&solution.repository, earlier) {
+            return Ok(PairPosting::AlreadyASolution(existing));
+        }
+        let counted = self.counted_posts(posted_by, caps.counted_after()).await?;
+        let fills_solution_cap = match caps.judge(counted.stored()) {
+            Ok(fills_site_cap) => fills_site_cap,
+            Err(reached) => return Ok(PairPosting::SolutionCapReached(reached)),
+        };
+        let SolutionContent {
+            categories, tags, ..
+        } = &solution.content;
+        let posting = self
+            .problems
+            .post(problem, categories, tags, posted_by, caps, new_tags)
+            .await?;
+        Ok(match posting {
+            Posting::Posted {
+                number,
+                fills_site_cap,
+            } => PairPosting::Posted {
+                solution: self.store(solution.clone(), number),
+                fills_solution_cap,
+                problem: number,
+                fills_problem_cap: fills_site_cap,
+            },
+            Posting::AlreadyPosted(earlier) => PairPosting::ProblemAlreadyPosted(earlier.number),
+            Posting::CapReached(reached) => PairPosting::ProblemCapReached(reached),
+            Posting::TagCapReached(reached) => PairPosting::TagCapReached(reached),
+            Posting::NoMember => PairPosting::NoMember,
         })
     }
 

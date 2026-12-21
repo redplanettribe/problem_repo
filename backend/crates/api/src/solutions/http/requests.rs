@@ -18,6 +18,9 @@ pub struct RepositoryCheckForm {
 #[derive(Debug, Default)]
 pub struct TypedSolution {
     pub problem: String,
+    pub problem_title: String,
+    pub problem_description: String,
+    pub problem_place: String,
     pub filled_from: String,
     pub searched: String,
     pub repository: String,
@@ -36,6 +39,9 @@ impl TypedSolution {
         for (name, value) in fields {
             match name.as_str() {
                 "problem" => typed.problem = value,
+                "problem_title" => typed.problem_title = value,
+                "problem_description" => typed.problem_description = value,
+                "problem_place" => typed.problem_place = value,
                 "filled_from" => typed.filled_from = value,
                 "q" => typed.searched = value,
                 "repository" => typed.repository = value,
@@ -53,6 +59,18 @@ impl TypedSolution {
     /// The slugs of the **Categories** ticked, as a use case takes them.
     pub fn categories(&self) -> Vec<&str> {
         self.categories.iter().map(String::as_str).collect()
+    }
+
+    /// Whether anything of a new **Problem** was typed. Fields sent blank are as good as left out,
+    /// so a form may hold them beside the **Problem** chosen.
+    pub fn has_a_new_problem(&self) -> bool {
+        [
+            &self.problem_title,
+            &self.problem_description,
+            &self.problem_place,
+        ]
+        .iter()
+        .any(|typed| !typed.trim().is_empty())
     }
 }
 
@@ -90,7 +108,8 @@ pub struct SolutionForm {
 }
 
 /// What the second step of posting a Solution that starts from its Repository posts: the form of
-/// the second step on a Problem's page, and the Problem.
+/// the second step on a Problem's page, and the Problem: the number of one on the site, or the
+/// title, the description and the Place of a new one, and never both.
 #[derive(ToSchema)]
 #[expect(
     dead_code,
@@ -101,6 +120,18 @@ pub struct StandaloneSolutionForm {
     /// site gives, it is no Problem chosen.
     #[schema(required = false)]
     pub problem: String,
+    /// The title of a new Problem, posted with the Solution and addressed by it, filed under the
+    /// same Categories and carrying the same Tags: at most 120 characters, once cleaned. Required
+    /// when any field of a new Problem is filled in; the three blank or missing are no new Problem.
+    #[schema(required = false)]
+    pub problem_title: String,
+    /// The description of the new Problem, required with its title: at most 5,000 characters, once
+    /// cleaned.
+    #[schema(required = false)]
+    pub problem_description: String,
+    /// The Place of the new Problem: at most 80 characters, once cleaned; blank or missing for none.
+    #[schema(required = false)]
+    pub problem_place: String,
     /// The public number of the Problem whose Categories and Tags the form was last filled in with,
     /// which only travels back to the form, so that it does not fill them in twice.
     #[schema(required = false)]

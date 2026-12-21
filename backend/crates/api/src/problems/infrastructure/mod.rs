@@ -15,7 +15,9 @@ mod tags_of_a_post;
 mod vote_found;
 mod vote_repository;
 
-pub use problem_repository::PgProblemRepository;
+pub use problem_repository::{
+    NotPostable, PgProblemRepository, earlier_post, judge_new_problem, store_problem,
+};
 pub use removal_records::{
     forget_posters_before, removals_since, removed, removed_by, store_removal, stored_hiding,
 };

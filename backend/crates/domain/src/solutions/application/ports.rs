@@ -6,8 +6,8 @@ use crate::members::MemberId;
 use crate::members::application::RepositoryError;
 use crate::problems::application::{CountedPosts, Voting};
 use crate::problems::{
-    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Remover,
-    TagCapReached, Tags,
+    CapReached, CapsInForce, CategoryChoice, Hiding, ListedRemoval, NewTagCap, PostingCap, Problem,
+    Remover, TagCapReached, Tags,
 };
 use crate::solutions::{
     AddressStatement, RepositoryAddress, RepositoryHost, SolutionText, WithdrawalRefusal,
@@ -273,6 +273,34 @@ pub enum SolutionPosting {
     NoMember,
 }
 
+/// What became of posting a **Solution** with a new **Problem**.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PairPosting {
+    /// Both are stored, with the statement that the one addresses the other.
+    Posted {
+        /// The public number the **Solution** took.
+        solution: i64,
+        /// The site-wide cap on **Solutions** it filled, if it filled one.
+        fills_solution_cap: Option<PostingCap>,
+        /// The public number the **Problem** took.
+        problem: i64,
+        /// The site-wide cap on **Problems** it filled, if it filled one.
+        fills_problem_cap: Option<PostingCap>,
+    },
+    /// The **Repository** is a **Solution** already. Nothing is stored.
+    AlreadyASolution(ExistingSolution),
+    /// A cap on **Solutions** refused both. Nothing is stored.
+    SolutionCapReached(CapReached),
+    /// The **Member** already posted the **Problem**, which has this number. Nothing is stored.
+    ProblemAlreadyPosted(i64),
+    /// A cap on **Problems** refused both. Nothing is stored.
+    ProblemCapReached(CapReached),
+    /// The **Tags** they would create pass the **Member's** cap on new Tags. Nothing is stored.
+    TagCapReached(TagCapReached),
+    /// The **Member** left the site. Nothing is stored.
+    NoMember,
+}
+
 /// What became of an edit handed to [`SolutionRepository::edit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SolutionEditing {
@@ -375,6 +403,34 @@ pub trait SolutionRepository {
         caps: &CapsInForce,
         new_tags: &NewTagCap,
     ) -> Result<SolutionPosting, RepositoryError>;
+
+    /// The number of the latest **Problem** `posted_by` posted with the title and the description
+    /// of `problem` that is still on the site, a **Hidden** one included: the one
+    /// [`ProblemRepository::post`](crate::problems::application::ProblemRepository::post) would
+    /// answer as already posted.
+    async fn problem_already_posted(
+        &self,
+        posted_by: MemberId,
+        problem: &Problem,
+    ) -> Result<Option<i64>, RepositoryError>;
+
+    /// Stores `solution`, `problem` as posted by the same **Member**, and the statement that the
+    /// one addresses the other: all or nothing, Tags and their log included. The **Problem** is
+    /// filed under the **Categories** of `solution` and carries its **Tags**.
+    ///
+    /// The checks run in this order, in one step serialised per **Member**, and the first that
+    /// fails answers: the **Repository** is no **Solution** already, looked for as
+    /// [`SolutionRepository::post`] does, beside the **Problem** the Member already posted with
+    /// the same title and description, if there is one; `caps` let one more **Solution** in; the
+    /// Member posted no such **Problem**; `caps` let one more **Problem** in, each kind counted
+    /// apart; and the Tags that do not exist, created once for both posts, fit `new_tags`.
+    async fn post_with_new_problem(
+        &self,
+        solution: &NewSolution,
+        problem: &Problem,
+        caps: &CapsInForce,
+        new_tags: &NewTagCap,
+    ) -> Result<PairPosting, RepositoryError>;
 
     /// Writes `content` over the name, the description, **Where to use it**, the **Categories** and
     /// the **Tags** of the **Solution** numbered `number`, and marks it edited at `edited_at`, moving its last change too (ADR

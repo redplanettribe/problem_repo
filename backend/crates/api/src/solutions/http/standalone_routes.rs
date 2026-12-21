@@ -7,8 +7,8 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::{Form, Json};
 use domain::solutions::application::{
-    self, PostSolutionError, PostSolutionRequest, SolutionPosted, StandaloneCheck,
-    StandaloneCheckError, StandaloneCheckRequest,
+    self, PairPosted, PostPairError, PostPairRequest, PostSolutionError, PostSolutionRequest,
+    SolutionPosted, StandaloneCheck, StandaloneCheckError, StandaloneCheckRequest, TypedProblem,
 };
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -17,7 +17,9 @@ use uuid::Uuid;
 
 use super::requests::{ProposalParams, RepositoryCheckForm, StandaloneSolutionForm, TypedSolution};
 use super::responses::{ProposalResponse, SolutionPostingStateResponse};
-use super::routes::{log_blocked_check, log_check_refusal, posted_and_logged, proposal_of};
+use super::routes::{
+    log_blocked_check, log_check_refusal, pair_posted_and_logged, posted_and_logged, proposal_of,
+};
 use super::standalone_outcome;
 use crate::app::AppState;
 use crate::http::error::{AppError, ProblemDetails};
@@ -241,9 +243,9 @@ async fn posting_state(
     Ok(Json(SolutionPostingStateResponse::new(posting, categories)))
 }
 
-/// A logged-in Member posts a Solution for the Problem they chose, the second step of posting one
-/// that starts from its Repository: the Solution and the statement that it addresses the Problem
-/// are stored together.
+/// A logged-in Member posts a Solution for the Problem they chose, or with a new Problem they write
+/// in the same form, the second step of posting one that starts from its Repository: the Solution,
+/// the new Problem and the statement that the one addresses the other are stored together.
 ///
 /// The form at `/publicar/solucion/formulario` is a plain HTML form that posts here, so every
 /// answer but a malformed or cross-site request is a `303`. It is the post made on a Problem's
@@ -265,9 +267,24 @@ async fn posting_state(
 /// carries the fields sent, by their names here, after its code, but the text of one too long for an
 /// address, over 10 KiB in all.
 ///
+/// In place of `problem`, `problem_title`, `problem_description` and `problem_place` write a new
+/// Problem, filed under the Categories and carrying the Tags of the Solution, and afterwards like
+/// any other. Both are posted or neither, and nothing of either is stored on a refusal, no Tag
+/// included. The rules of posting a Problem hold beside those above, and each of these leads to the
+/// form at `#problema` with everything typed. `problem` names one too: `problema-doble`. Once the
+/// Solution's own fields keep their rules, the Problem's text breaks one: `problema-titulo`,
+/// `problema-titulo-largo`, `problema-descripcion`, `problema-descripcion-larga` or
+/// `problema-lugar-largo`. Once no cap on Solutions is reached, the Member already posted a Problem
+/// with the same title and description, however long ago, a Hidden one included:
+/// `problema-duplicado&numero=<n>`, the one the Solution may address in its place. A cap on posting
+/// Problems is reached: `problema-limite-sitio`, `problema-limite-minuto`,
+/// `problema-limite-primer-dia` or `problema-limite-diario`, with its wait. Each post counts toward
+/// the caps of its own kind, and a new Tag counts once.
+///
 /// A Solution posted is answered with its own page,
-/// `/soluciones/<number>-<slug>?aviso=solucion-publicada`. So is the same Member posting the same
-/// Repository for the same Problem again within 10 minutes, which stores nothing more.
+/// `/soluciones/<number>-<slug>?aviso=solucion-publicada`, or, posted with a new Problem, with
+/// `aviso=solucion-y-problema-publicados`. So is the same Member posting the same
+/// Repository for the same Problem again, new or not, within 10 minutes, which stores nothing more.
 #[utoipa::path(
     post,
     path = "",
@@ -282,7 +299,8 @@ async fn posting_state(
         (
             status = SEE_OTHER,
             description = "The Solution was posted, or the same one was moments before, and \
-                           `Location` is its page with `aviso=solucion-publicada`; or it was \
+                           `Location` is its page with `aviso=solucion-publicada`, or \
+                           `aviso=solucion-y-problema-publicados` with a new Problem; or it was \
                            refused and `Location` is the login page, the page that asks to accept \
                            the Privacy notice, the first step or the form with an `error`, or the \
                            page of the Solution the Repository already is.",
@@ -333,6 +351,9 @@ async fn post_solution(
         categories: &categories,
         tags: &form.tags,
     };
+    if form.has_a_new_problem() {
+        return post_with_new_problem(&state, request, &form).await;
+    }
     match posted_and_logged(&state, request).await {
         Ok(SolutionPosted::Stored { solution, .. } | SolutionPosted::Repeat { solution, .. }) => {
             Ok(standalone_outcome::posted(&solution))
@@ -358,5 +379,40 @@ async fn post_solution(
         }
         Err(PostSolutionError::NoMember) => Ok(standalone_outcome::log_in_first()),
         Err(PostSolutionError::Repository(error)) => Err(error.into()),
+    }
+}
+
+/// Posts `solution` with the new **Problem** typed in `form`, whose number, if it names one too, is
+/// refused.
+async fn post_with_new_problem(
+    state: &AppState,
+    solution: PostSolutionRequest<'_>,
+    form: &TypedSolution,
+) -> Result<Response, AppError> {
+    let problem = TypedProblem {
+        id: Uuid::now_v7(),
+        title: &form.problem_title,
+        description: &form.problem_description,
+        place: Some(&form.problem_place),
+    };
+    match pair_posted_and_logged(state, PostPairRequest { solution, problem }).await {
+        Ok(PairPosted::Stored { solution, .. } | PairPosted::Repeat(solution)) => {
+            Ok(standalone_outcome::posted_with_its_problem(&solution))
+        }
+        Err(PostPairError::ConsentNotCurrent) => {
+            Ok(standalone_outcome::accept_privacy_notice_first())
+        }
+        Err(PostPairError::Blocked) => Ok(standalone_outcome::blocked()),
+        Err(PostPairError::Solution(refusal)) => Ok(standalone_outcome::not_posted(&refusal, form)),
+        Err(PostPairError::Problem {
+            repository,
+            refusal,
+        }) => Ok(standalone_outcome::new_problem_refused(
+            &repository,
+            refusal,
+            form,
+        )),
+        Err(PostPairError::NoMember) => Ok(standalone_outcome::log_in_first()),
+        Err(PostPairError::Repository(error)) => Err(error.into()),
     }
 }
