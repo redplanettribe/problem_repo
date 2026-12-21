@@ -2793,19 +2793,34 @@ async fn the_release_before_a_solutions_votes_reads_a_login_on_the_way_to_one(po
 /// The dev seed, run twice below to show that it is idempotent.
 const DEV_SEED: &str = include_str!("../../../seeds/dev.sql");
 
+/// A post, as its kind and its number.
+type Post = (String, i64);
+
+/// A post's searched words as stored, and what they are a copy of.
+#[derive(sqlx::FromRow)]
+struct WordsRow {
+    kind: String,
+    number: i64,
+    stored: String,
+    /// The names of its **Categories**, in the list's order.
+    names: Vec<String>,
+    /// The display forms of its **Tags**, by folded form.
+    displays: Vec<String>,
+}
+
 /// Every post, as its kind and its number, its searched words as stored, and those words rebuilt
 /// here from the tables they mirror: its **Categories'** names in the list's order, then its
 /// **Tags'** display forms by folded form, joined by spaces. The order is the tables' own, as
 /// `classify` reads it; what this compares is the stored copy against the rows it mirrors.
-async fn searched_words(pool: &PgPool) -> Vec<((String, i64), String, String)> {
-    let rows: Vec<(String, i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
-        "SELECT 'problem' AS kind, p.number, p.classification,
+async fn searched_words(pool: &PgPool) -> Vec<(Post, String, String)> {
+    let rows: Vec<WordsRow> = sqlx::query_as(
+        "SELECT 'problem' AS kind, p.number, p.classification AS stored,
                 ARRAY(SELECT c.name
                       FROM problem_categories AS pc JOIN categories AS c ON c.slug = pc.category_slug
-                      WHERE pc.problem_id = p.id ORDER BY c.position),
+                      WHERE pc.problem_id = p.id ORDER BY c.position) AS names,
                 ARRAY(SELECT t.display
                       FROM problem_tags AS pt JOIN tags AS t ON t.id = pt.tag_id
-                      WHERE pt.problem_id = p.id ORDER BY t.folded)
+                      WHERE pt.problem_id = p.id ORDER BY t.folded) AS displays
          FROM problems AS p
          UNION ALL
          SELECT 'solution', s.number, s.classification,
@@ -2822,19 +2837,20 @@ async fn searched_words(pool: &PgPool) -> Vec<((String, i64), String, String)> {
     .await
     .unwrap();
     rows.into_iter()
-        .map(|(kind, number, stored, names, displays)| {
-            let rebuilt = names
+        .map(|row| {
+            let rebuilt = row
+                .names
                 .into_iter()
-                .chain(displays)
+                .chain(row.displays)
                 .collect::<Vec<_>>()
                 .join(" ");
-            ((kind, number), stored, rebuilt)
+            ((row.kind, row.number), row.stored, rebuilt)
         })
         .collect()
 }
 
 /// The posts whose searched words are not what the tables say.
-async fn stale_searched_words(pool: &PgPool) -> Vec<(String, i64)> {
+async fn stale_searched_words(pool: &PgPool) -> Vec<Post> {
     searched_words(pool)
         .await
         .into_iter()
