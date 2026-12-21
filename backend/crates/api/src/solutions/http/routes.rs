@@ -1122,11 +1122,11 @@ async fn list(
 }
 
 /// One page of the Solutions that hold every word searched, in their name, their
-/// **Repository's** path or their description, best match first, each as a **Public page** shows
-/// it, with the words as they were searched.
+/// **Repository's** path, the names of their **Categories**, their **Tags** or their description,
+/// best match first, each as a **Public page** shows it, with the words as they were searched.
 ///
-/// A name match ranks above a path match, and a path match above a description match; equal
-/// matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
+/// A name match ranks above a match on the path, a **Category** or a **Tag**, which rank the same,
+/// and those above a description match; equal matches go newest first. Capitals, accents and ñ do not matter, and a plural finds its
 /// singular. The owner, the **Repository's** name alone, one word of that name and any stretch
 /// of whole parts of the path each find the Solution. **Where to use it**, the **Member** it was
 /// posted by and the **Problems** it addresses are not searched. A **Hidden** Solution is found

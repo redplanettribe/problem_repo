@@ -389,9 +389,10 @@ pub async fn with_solutions_by_nobody(pool: &PgPool, count: usize, solution: &Ne
 }
 
 /// A **Solution's** row as a test writes it, its text held to the rules posting holds it to,
-/// filed under its **Categories** with their names in its searched words, carrying no **Tag** and addressing no **Problem**: for a test
-/// whose read shows one row posting would not store, such as a chosen number or a last change apart
-/// from the posting, or that holds a post under way in a transaction of its own.
+/// filed under its **Categories** with their names in its searched words, carrying no **Tag**
+/// and addressing no **Problem**: for a test whose read shows one row posting would not store, such
+/// as a chosen number or a last change apart from the posting, or that holds a post under way in a
+/// transaction of its own.
 pub struct SolutionRow<'a> {
     pub solution: NewSolution,
     /// The next one when `None`.

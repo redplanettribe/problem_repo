@@ -339,13 +339,13 @@ const SIMILAR_SOLUTIONS_THRESHOLD: f32 = SIMILAR_PROBLEMS_THRESHOLD;
 pub const SIMILAR_SOLUTIONS_MAX: u32 = SIMILAR_PROBLEMS_MAX;
 
 /// At most `limit` of the Solutions anyone sees that hold every one of `words` in their name,
-/// their **Repository's** path or their description, after skipping `offset`, best match first,
-/// and how many there are across every page. A **Hidden** one is found by nobody, its poster
+/// their **Repository's** path, the names of their **Categories**, their **Tags** or their
+/// description, after skipping `offset`, best match first, and how many there are across every page. A **Hidden** one is found by nobody, its poster
 /// included, so the answer is the same for every reader.
 ///
 /// `words` are read as the search of **Problems** reads them, twice, lowercased and folded,
-/// against the `search` column, which holds the name above the path above the description
-/// (ADR 0023). The path is held whole, with its parts apart and with every separator a space,
+/// against the `search` column, which holds the name above the path and the words of the
+/// **Categories** and **Tags**, and those above the description (ADR 0023). The path is held whole, with its parts apart and with every separator a space,
 /// since Postgres reads `owner/name` as one token: so the owner, the **Repository's** name and
 /// one word of it each find the Solution. It reads what a person types the same way, and
 /// `owner/name` typed after another word as a phrase that ends in `/name`, which nothing holds:

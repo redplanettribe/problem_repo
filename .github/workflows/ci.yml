@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   # Which jobs a pull request's paths need. Changes to the workflows, the justfile, compose or the
-  # toolchain pins run everything; a docs-only pull request runs only this job, `docs` and `ci-ok`.
+  # toolchain pins run everything; a docs-only pull request runs only this job, `docs` and `ci-ok`,
+  # and `backend` too when it changes docs/maintainers.md.
   changes:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
