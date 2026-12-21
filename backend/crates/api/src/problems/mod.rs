@@ -21,9 +21,12 @@
 //! **Operator** saves of them, which a **Solution** shares, as its search shares the words a
 //! search takes, its time limit, what it compares when nothing matches and how similar that
 //! must be, and its list the **Category** one is narrowed by; and where **Votes** are kept, for the
-//! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code outside the crate's routes to call: its
-//! part of the hourly cleanup, and the commands of `operator` and `tag_operator`, which the
-//! binary's `backend problem` and `backend tag` subcommands call through the crate's root.
+//! Members feature's command that removes a **Blocked** **Member's** Votes. The rest is for code
+//! outside the crate's routes to call: its part of the hourly cleanup; the commands of `operator`
+//! and `tag_operator`, which the binary's `backend problem` and `backend tag` subcommands call
+//! through the crate's root; and `PgProblemRepository` and `PgVoteRepository`, for the tests that
+//! arrange a **Problem** and a **Vote**, the latter being where the Members command above finds
+//! the Votes.
 
 mod cleanup;
 mod http;

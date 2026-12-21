@@ -756,8 +756,10 @@ crates/api/src/
                            which Solutions share, as their search shares SearchParams,
                            begin_search, words_to_compare, SIMILAR_PROBLEMS_THRESHOLD and
                            SIMILAR_PROBLEMS_MAX, and as their list shares category_by_slug
-                           and CategoryResponse; and PgVoteRepository, for the
-                           Members feature's command that removes a Blocked Member's Votes
+                           and CategoryResponse; and PgProblemRepository and
+                           PgVoteRepository, for the tests that arrange a Problem and a Vote,
+                           the latter also for the Members feature's command that removes a
+                           Blocked Member's Votes
     cleanup.rs             clean_up(), the feature's part of the hourly cleanup, which runs
                            forget_old_posters and clean_up_tags
     operator.rs            what the `backend problem` commands run for the Operator:
