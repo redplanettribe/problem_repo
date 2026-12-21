@@ -35,6 +35,10 @@ const NEW_NAME: &str = "https://github.com/minka-ec/alertas-de-lluvia";
 const FIRST_PAGE: &str = "/problemas/1-falta-alumbrado-en-el-parque";
 const SECOND_PAGE: &str = "/problemas/2-no-pasa-el-bus";
 
+/// How long ago the posts and statements that fill a day's cap were made: 20 and a half hours
+/// before they leave it.
+const EARLIER_TODAY: Duration = Duration::minutes(3 * 60 + 30);
+
 /// Ana, who posted two **Problems** and the **Solution** numbered 1, [`NEW_NAME`], for the second
 /// of them long ago; and José.
 struct People {
@@ -426,7 +430,7 @@ async fn the_fifth_of_a_first_day_is_said_and_the_sixth_refused(pool: PgPool) {
     assert_one_more_is_the_last(
         &pool,
         &jose,
-        (4, Duration::minutes(210)),
+        (4, EARLIER_TODAY),
         Duration::minutes(2),
         error,
     )
@@ -442,7 +446,7 @@ async fn the_tenth_of_a_day_is_said_and_the_eleventh_refused(pool: PgPool) {
     assert_one_more_is_the_last(
         &pool,
         &jose,
-        (9, Duration::minutes(210)),
+        (9, EARLIER_TODAY),
         Duration::minutes(2),
         error,
     )
@@ -689,14 +693,14 @@ async fn the_block_closes_only_once_both_caps_are_reached_and_says_the_first_to_
     let People { jose, .. } = a_solution_of_the_second_problem(&pool).await;
     let open = json!({ "refusal": null, "wait": null });
 
-    let otra = NewSolution::named("Otra").posted_ago(Duration::minutes(210));
+    let otra = NewSolution::named("Otra").posted_ago(EARLIER_TODAY);
     let joses = with_solutions(&pool, &jose, 2, &otra, 2).await;
     assert_eq!(
         solutions_of(&pool, 1, Some(&jose)).await["proposing"],
         open,
         "only posting is closed"
     );
-    with_logged_statements(&pool, &jose, 5, Duration::minutes(330)).await;
+    with_logged_statements(&pool, &jose, 5, Duration::minutes(5 * 60 + 30)).await;
     assert_eq!(
         solutions_of(&pool, 1, Some(&jose)).await["proposing"],
         json!({ "refusal": "statementsFirstDay", "wait": { "hours": 19 } })

@@ -914,6 +914,7 @@ crates/api/src/
   solutions/               the Solutions feature
     mod.rs                 re-exports routes(), public_page_routes() and solution_routes();
                            HostsAdapter, for AppState, `server` and the tests;
+                           PgSolutionRepository and PgRepositoryCheckRepository, for the tests;
                            proposing_block_path, where a login on the way to proposing a Solution
                            lands, and solution_number_path, where one on the way to a Solution's
                            page does; solution_path and by_number, for a Report about

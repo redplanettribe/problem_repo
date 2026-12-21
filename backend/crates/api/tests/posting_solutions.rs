@@ -41,6 +41,10 @@ const RENAMED: &str = "https://github.com/minka-ec/lluvia-quito";
 /// Where the second step of proposing [`PUBLIC`] for the **Problem** numbered 1 is.
 const SECOND_STEP: &str = "/problemas/1-falta-alumbrado-en-el-parque/proponer?repositorio=https%3A%2F%2Fgithub.com%2Fminka-ec%2Fmapa-basura";
 
+/// How long ago the posts and statements that fill a day's cap were made: 20 and a half hours
+/// before they leave it.
+const EARLIER_TODAY: Duration = Duration::minutes(3 * 60 + 30);
+
 /// José, logged in, and two **Problems**, numbered 1 and 2, posted by Ana.
 async fn jose_and_anas_problems(pool: &PgPool) -> LoggedIn {
     let ana = logged_in_member(pool, "Ana").await;
@@ -694,7 +698,7 @@ async fn a_member_posts_a_solution_a_minute(pool: PgPool) {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, &jose, 1, &otra(Duration::minutes(210)), 1).await;
+    with_solutions(&pool, &jose, 1, &otra(EARLIER_TODAY), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
     let_solutions_age(&pool, Duration::minutes(2)).await;
@@ -706,7 +710,7 @@ async fn the_second_solution_of_a_first_day_is_posted_and_the_third_refused(pool
 async fn the_fifth_solution_of_a_day_is_posted_and_the_sixth_refused(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     end_first_day_of(&pool, &jose).await;
-    with_solutions(&pool, &jose, 4, &otra(Duration::minutes(210)), 1).await;
+    with_solutions(&pool, &jose, 4, &otra(EARLIER_TODAY), 1).await;
 
     assert_both_steps_allow(&pool, &jose).await;
     let_solutions_age(&pool, Duration::minutes(2)).await;
@@ -730,7 +734,7 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
         ),
         (
             199,
-            Duration::minutes(210),
+            EARLIER_TODAY,
             "200 soluciones en 24 horas",
             "limite-sitio&horas=21",
         ),
@@ -754,7 +758,7 @@ async fn the_solution_that_fills_a_site_wide_cap_is_posted_tells_the_operator_an
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_hidden_solution_and_the_record_of_a_removed_one_still_count(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
-    with_solutions(&pool, &jose, 2, &otra(Duration::minutes(210)), 1).await;
+    with_solutions(&pool, &jose, 2, &otra(EARLIER_TODAY), 1).await;
 
     run(
         &pool,
@@ -851,11 +855,10 @@ async fn the_block_is_open_closed_with_the_wait_or_blocked_for_the_member_asking
 
     // A posting cap closes nothing: the Repository may be a Solution already.
     with_solutions(&pool, &jose, 5, &otra(Duration::seconds(30)), 1).await;
-    let ago = Duration::minutes(210);
-    with_checks(&pool, &jose, 19, ago).await;
+    with_checks(&pool, &jose, 19, EARLIER_TODAY).await;
     assert_eq!(proposing(&pool, Some(&jose)).await, open);
 
-    with_checks(&pool, &jose, 1, ago).await;
+    with_checks(&pool, &jose, 1, EARLIER_TODAY).await;
     assert_eq!(
         proposing(&pool, Some(&jose)).await,
         json!({ "refusal": "checksUsedUp", "wait": { "hours": 21 } })

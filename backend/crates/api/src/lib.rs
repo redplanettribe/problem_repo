@@ -55,8 +55,8 @@ pub use platform::telemetry::{
     InvalidLogFormat, LogFormat, REQUEST_ID_HEADER, init_logging, subscriber,
 };
 // The threshold of similar Problems is for the test that holds it within the spec's bounds, and
-// the repositories, here and of the Solutions, for the tests that arrange a Problem, a Vote, a
-// Solution, what it addresses and a check of a Repository as production stores them.
+// the repositories for the tests that arrange a Problem and a Vote as posting and voting store
+// them.
 pub use problems::{
     ListRemovalsError, PgProblemRepository, PgVoteRepository, ProblemCommandError, ProblemToHide,
     ProblemToRemove, ReapplyRemovalsError, RemovalsReapplied, SIMILAR_PROBLEMS_THRESHOLD,
@@ -68,6 +68,8 @@ pub use problems::{
     tag_given,
 };
 pub use reports::{ListReportsError, list_reports, report_list_since};
+// The repositories are for the tests that arrange a Solution, what it addresses and a check of a
+// Repository as posting, saying and checking store them.
 pub use solutions::{
     AddressingToStop, HostsAdapter, PgRepositoryCheckRepository, PgSolutionRepository,
     ReapplySolutionRemovalsError, SolutionCommandError, SolutionToHide, SolutionToRemove,

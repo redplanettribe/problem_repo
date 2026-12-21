@@ -27,7 +27,7 @@ struct Stored<'a> {
 }
 
 impl<'a> Stored<'a> {
-    /// In a **Repository** whose path holds no word a test searches, nor does its description.
+    /// Neither its description nor the path of its **Repository** holds a word a test searches.
     fn named(name: &str) -> Self {
         Self {
             solution: NewSolution::named(name)

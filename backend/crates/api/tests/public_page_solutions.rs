@@ -33,8 +33,8 @@ async fn posts_a_problem(pool: &PgPool, poster: &LoggedIn) {
     with_problem(pool, poster, sin_luz()).await;
 }
 
-/// `poster` posts the next **Solution**, named `name`, with no licence, which addresses no
-/// **Problem** a test would count.
+/// `poster` posts the next **Solution**, named `name`, with no licence. It addresses no
+/// **Problem**, so the counts of Problems are the test's own.
 async fn posts(pool: &PgPool, poster: &LoggedIn, name: &str) {
     let solution = NewSolution::named(name).described("Así.");
     with_solution_addressing_no_problem(pool, poster, solution).await;

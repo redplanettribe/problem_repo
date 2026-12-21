@@ -233,7 +233,8 @@ pub async fn with_solution(
 
 /// Posts `count` copies of `solution`, each in a **Repository** of its own, as posted by
 /// `poster` for the **Problem** numbered `problem`, as [`with_solution`] does, the newest last,
-/// and answers their numbers.
+/// and answers their numbers. One put [`NewSolution::in_repository`] has no copies, since no two
+/// **Solutions** share a Repository.
 pub async fn with_solutions(
     pool: &PgPool,
     poster: &LoggedIn,
@@ -279,7 +280,8 @@ pub async fn with_solutions_by_nobody(pool: &PgPool, count: usize, solution: &Ne
     }
 }
 
-/// A **Solution's** row exactly as a test writes it, addressing no **Problem**: for a test whose
+/// A **Solution's** row as a test writes it, its text held to the rules posting holds it to,
+/// addressing no **Problem**: for a test whose
 /// read shows one row posting would not store, such as a chosen number or a last change apart
 /// from the posting, or that holds a post under way in a transaction of its own.
 pub struct SolutionRow<'a> {
@@ -304,7 +306,7 @@ impl SolutionRow<'_> {
     }
 }
 
-/// Inserts exactly `row` on `executor`, a pool or a transaction, and answers its number.
+/// Inserts `row` on `executor`, a pool or a transaction, and answers its number.
 pub async fn insert_solution_row(executor: impl PgExecutor<'_>, row: &SolutionRow<'_>) -> i64 {
     let solution = &row.solution;
     let repository = solution.repository();
@@ -344,9 +346,9 @@ pub async fn set_solution_path(pool: &PgPool, number: i64, path: &str) {
         .unwrap();
 }
 
-/// Writes on `executor` what an edit of the **Solution** numbered `number` writes, a new `name`
-/// and **Where to use it**, for a test that holds an edit under way in a transaction of its own:
-/// the adapter commits the one it makes.
+/// Writes on `executor` a new `name` and **Where to use it** of the **Solution** numbered `number`
+/// and its edit mark, and nothing else of an edit, for a test that holds one under way in a
+/// transaction of its own: the adapter commits the one it makes.
 pub async fn write_solution_edit(
     executor: impl PgExecutor<'_>,
     number: i64,

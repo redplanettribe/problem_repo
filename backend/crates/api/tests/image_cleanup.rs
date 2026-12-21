@@ -18,7 +18,7 @@ use time::Duration;
 
 use common::{
     LoggedIn, NewProblem, NewSolution, let_sessions_age, logged_in_member, read, with_problem,
-    with_solution_addressing_no_problem,
+    with_problem_by_nobody, with_solution,
 };
 
 /// The key of the **Image** a row points at.
@@ -131,7 +131,8 @@ async fn the_objects_of_a_solutions_image_are_kept_at_any_age(pool: PgPool) {
     // that knows no Image of a Solution spares them too after a rollback (ADR 0024).
     let ana = logged_in_member(&pool, "Ana").await;
     let solution = NewSolution::named("Mapa de la basura").described("Dice cuándo pasa el camión");
-    with_solution_addressing_no_problem(&pool, &ana, solution).await;
+    let problem = with_problem_by_nobody(&pool, NewProblem::titled("Sin recolección")).await;
+    with_solution(&pool, &ana, solution, problem).await;
     sqlx::query(
         "INSERT INTO problem_images (key, solution_id, width, height, added_at)
          SELECT $1, id, 1600, 1200, now() FROM solutions",
