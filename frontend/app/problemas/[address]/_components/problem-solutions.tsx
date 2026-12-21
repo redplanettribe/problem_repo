@@ -11,8 +11,8 @@ import {
 } from "@/lib/api/solutions";
 
 // The Solutions that address a Problem, as dense rows in one block, in the order the API answers
-// them: the one it was said of first leading. The page puts the block that proposes another
-// under them, as `children`.
+// them: most voted first, then the one it was said of first. The page
+// puts the block that proposes another under them, as `children`.
 export async function ProblemSolutions({
   problemNumber,
   solutions,

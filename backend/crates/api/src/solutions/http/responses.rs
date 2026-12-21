@@ -332,8 +332,8 @@ impl From<AddressedProblemReadModel> for AddressedProblemResponse {
 #[serde(rename_all = "camelCase")]
 #[schema(as = ProblemSolutions)]
 pub struct ProblemSolutionsResponse {
-    /// Every Solution anyone can see that addresses the Problem, the one it was said of first
-    /// leading.
+    /// Every Solution anyone can see that addresses the Problem, most **Votes** first and,
+    /// among equal counts, the one it was said of first leading.
     pub solutions: Vec<ProblemSolutionResponse>,
     /// Whether the **Member** asking may propose another; null when nobody is logged in, and on a
     /// **Hidden** Problem, which nobody may propose one for.

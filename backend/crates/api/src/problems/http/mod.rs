@@ -23,7 +23,7 @@ mod voting;
 pub use address::{post_number, problem_number_path, problem_path};
 pub use narrowed::Narrowed;
 pub use posting_outcome::{category_refusal_code, posting_cap_code, tag_cap_code, tag_refusal};
-pub use requests::{SearchParams, VoteForm};
+pub use requests::{ListOrderParams, SearchParams, VoteForm};
 pub use responses::{CategoryResponse, PostingStateResponse};
 pub use routes::{public_page_routes, routes};
 pub use vote_outcome::log_in_first as log_in_to_vote_first;

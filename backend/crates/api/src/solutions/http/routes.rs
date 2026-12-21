@@ -38,8 +38,8 @@ use crate::http::pagination::{Page, PageParams, PageRequest};
 use crate::images::{image_upload_cap_reached, images_of};
 use crate::members::{CONSENT_VERSION, CurrentMember, PgMemberRepository, public_page_member};
 use crate::problems::{
-    self, CategoryResponse, Narrowed, PgTagRepository, PillPressed, SearchParams, VoteAction,
-    VoteForm, log_in_to_vote_first, post_number,
+    self, CategoryResponse, ListOrder, ListOrderParams, Narrowed, PgTagRepository, PillPressed,
+    SearchParams, VoteAction, VoteForm, log_in_to_vote_first, post_number,
 };
 use crate::solutions::infrastructure::{
     self, PgRepositoryCheckRepository, PgSolutionRepository, PgSolutionVoteRepository,
@@ -1066,8 +1066,9 @@ async fn withdraw_statement(
     }
 }
 
-/// The Solutions that address a Problem, all of them, the one it was said of first leading, each
-/// with whether the Member asking may undo that it does; and whether they may propose another.
+/// The Solutions that address a Problem, all of them, most **Votes** first and, among equal
+/// counts, the one it was said of first leading, each with whether the Member asking may undo that
+/// it does; and whether they may propose another.
 ///
 /// `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution
 /// is said to address, Hidden ones counted. On a Hidden Problem it is always false.
@@ -1219,10 +1220,11 @@ async fn public_page_solutions(
     )))
 }
 
-/// One page of the list of every Solution anyone can see, newest first, each as a **Public
-/// page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
-/// see it addresses, the one of them it was said to address first, its own **Categories** and
-/// **Tags**, its count of **Votes** and whether the logged-in Member asking holds one.
+/// One page of the list of every Solution anyone can see, newest first or by **Votes**, each
+/// as a **Public page** shows it, whether or not it still addresses a Problem: with how many
+/// Problems anyone can see it addresses, the one of them it was said to address first, its own
+/// **Categories** and **Tags**, its count of **Votes** and whether the logged-in Member asking
+/// holds one.
 ///
 /// The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
 /// accents, or by both, and the answer names them: the Category by its slug and name, the Tag
@@ -1231,18 +1233,18 @@ async fn public_page_solutions(
 /// list. A Solution filed under no Category is in no list narrowed by one. A Category the list of
 /// them does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution
 /// anyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden
-/// Solutions carry it, to their poster too. There is no other order.
+/// Solutions carry it, to their poster too.
 ///
 /// A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
 /// for nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of
-/// Problems', by offset, so a Solution may move between pages while someone pages.
+/// Problems', by offset in either order, so a Solution may move between pages while someone pages.
 #[utoipa::path(
     get,
     path = "",
     tag = "solutions",
     operation_id = "listSolutions",
     security((), ("sessionCookie" = [])),
-    params(PageParams, SolutionListParams),
+    params(PageParams, ListOrderParams, SolutionListParams),
     responses(
         (status = OK, description = "A page of Solutions, and what narrowed it", body = SolutionListResponse),
         (
@@ -1270,9 +1272,11 @@ async fn list(
     State(state): State<AppState>,
     member: Option<CurrentMember>,
     params: Result<Query<PageParams>, QueryRejection>,
+    order: Result<Query<ListOrderParams>, QueryRejection>,
     narrowing: Result<Query<SolutionListParams>, QueryRejection>,
 ) -> Result<Json<SolutionListResponse>, AppError> {
     let Query(params) = params?;
+    let Query(order) = order?;
     let Query(narrowing) = narrowing?;
     let page = PageRequest::try_from(params)?;
     let narrowed = Narrowed::look_up(
@@ -1284,6 +1288,7 @@ async fn list(
     .await?;
     let solutions = infrastructure::list(
         &state.pool,
+        ListOrder::from(order),
         narrowed.narrowing(),
         page.limit(),
         page.offset(),

@@ -796,8 +796,8 @@ crates/api/src/
                            the read of their Solutions; the records and the list of removals,
                            which Solutions share, as their search shares SearchParams,
                            begin_search, words_to_compare, SIMILAR_PROBLEMS_THRESHOLD and
-                           SIMILAR_PROBLEMS_MAX, and as their list shares category_by_slug
-                           and CategoryResponse, and as their posts and edits share
+                           SIMILAR_PROBLEMS_MAX, and as their list shares ListOrderParams,
+                           ListOrder, category_by_slug and CategoryResponse, and as their posts and edits share
                            PgTagRepository, claim_tags, classify, delete_unused_tags and
                            the codes of a refused Category or Tag (category_refusal_code,
                            tag_refusal, tag_cap_code); and PgProblemRepository and
@@ -833,7 +833,8 @@ crates/api/src/
       requests.rs          the request DTOs (ProblemForm, what the form at /publicar and the
                            edit form post, built from its fields as pairs since `category`
                            repeats; VoteForm, what the pill of either kind posts, with `desde`;
-                           ListOrderParams, the list's `order`; ListNarrowingParams, the
+                           ListOrderParams, the list's `order`, which the list of
+                           Solutions takes too; ListNarrowingParams, the
                            list's `category` and `tag`; SearchParams, a search's `q`,
                            which the search of Solutions takes too); the rest private to
                            http
@@ -1019,7 +1020,8 @@ crates/api/src/
                            from public_page_routes(), served under /api/v1/members, the read
                            of a Public page's second list, public_page_solutions;
                            and, from solution_routes(), served under /api/v1/solutions, list,
-                           GET /api/v1/solutions, every visible one newest first, narrowed by
+                           GET /api/v1/solutions, every visible one newest first or by Votes,
+                           in the `order` the list of Problems takes, narrowed by
                            a `category` and a `tag` of its own, which it finds through
                            the Problems feature's Narrowed, read,
                            one Solution by its number, with its Images and whether its poster
@@ -1148,13 +1150,13 @@ crates/api/src/
                            public, by either path of a renamed one, which the second step shows
                            and posts with; by_number, one Solution; image_seen_by, whether a
                            reader sees the Solution an Image hangs from; list, every visible one
-                           newest first, in the Problems feature's ListNarrowing by its own
+                           in the Problems feature's ListOrder and ListNarrowing, by its own
                            Categories and Tags, and count, how many; visible_tag, a Tag a visible
                            Solution carries; categories_holding_a_solution,
                            the Categories a visible one is filed under, the sitemap's and the
                            row's above the list; sitemap, the
-                           address and last change of every visible one; of_problem, a Problem's, oldest
-                           statement first, with whether the reader may withdraw each,
+                           address and last change of every visible one; of_problem, a Problem's, most
+                           voted first and then oldest statement first, with whether the reader may withdraw each,
                            and count_of_each_problem, how many they are for each Problem of a
                            page, in one query; on_cards, what the cards of a page of Solutions
                            show beside their rows, the Problems, the Categories and Tags of

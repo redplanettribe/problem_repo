@@ -61,7 +61,7 @@ pub struct VoteForm {
     pub from: String,
 }
 
-/// The list's query parameter beside the page's.
+/// The order of a list of either kind of post, beside its page.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ListOrderParams {

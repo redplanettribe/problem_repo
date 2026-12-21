@@ -21,8 +21,8 @@ use uuid::uuid;
 use common::{
     LoggedIn, NewProblem, NewSolution, SolutionRow, TestResponse, edit_problem_as, hide_problem,
     hide_solution, insert_solution_row, logged_in_member, read, reassign_problem_to,
-    reassign_solution_to, remove_problem, said_by_nobody, with_problem, with_problem_by_nobody,
-    with_solution, with_solution_by_nobody,
+    reassign_solution_to, remove_problem, said_by_nobody, vote_on_solution_as, with_problem,
+    with_problem_by_nobody, with_solution, with_solution_by_nobody,
 };
 
 /// Stores a Problem titled `title`, posted by nobody and filed under `categories`. Problems are
@@ -63,6 +63,25 @@ async fn store_a_catalogue(pool: &PgPool) -> LoggedIn {
     said_by_nobody(pool, potholes, 3, OffsetDateTime::now_utc()).await;
     with_solution_by_nobody(pool, solution_of_day("Sin Problema", 5, &["salud"])).await;
     vecina
+}
+
+/// The Solutions of [`store_a_catalogue`] with 2, 1, 1, 2 and 0 **Votes**, from the oldest on, so
+/// that two pairs tie and no list by Votes is in the order of the one newest first.
+async fn store_a_catalogue_with_votes(pool: &PgPool) {
+    store_a_catalogue(pool).await;
+    let ana = logged_in_member(pool, "Ana").await;
+    let jose = logged_in_member(pool, "José").await;
+    for (member, solution) in [
+        (&ana, 1),
+        (&jose, 1),
+        (&ana, 2),
+        (&jose, 3),
+        (&ana, 4),
+        (&jose, 4),
+    ] {
+        let cast = vote_on_solution_as(pool, member, solution, "").await;
+        assert_eq!(cast.status, StatusCode::SEE_OTHER);
+    }
 }
 
 /// The list with `query`, read by whoever `cookie` logs in, or by nobody.
@@ -425,13 +444,88 @@ async fn a_tag_only_a_hidden_solution_carries_is_a_404_to_its_poster_too_until_i
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn the_list_is_put_in_no_other_order(pool: PgPool) {
+async fn ordered_by_votes_the_list_puts_more_votes_first_and_ties_newest_first(pool: PgPool) {
+    store_a_catalogue_with_votes(&pool).await;
+
+    let by_votes = list(&pool, "order=votes").await;
+
+    assert_eq!(
+        names(&by_votes),
+        [
+            "Baches",
+            "Buses en vivo",
+            "Quito a pie",
+            "Mapa de ciclovías",
+            "Sin Problema"
+        ]
+    );
+    assert_eq!(by_votes.body["total"], 5);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn votes_change_nothing_in_the_list_newest_first_by_default_and_when_asked(pool: PgPool) {
+    store_a_catalogue_with_votes(&pool).await;
+
+    for query in ["", "order=newest"] {
+        assert_eq!(
+            names(&list(&pool, query).await),
+            [
+                "Sin Problema",
+                "Baches",
+                "Quito a pie",
+                "Mapa de ciclovías",
+                "Buses en vivo"
+            ],
+            "{query:?}"
+        );
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_narrowed_list_ordered_by_votes_keeps_that_order_across_its_pages(pool: PgPool) {
+    store_a_catalogue_with_votes(&pool).await;
+
+    for (narrowing, in_order) in [
+        (
+            "category=movilidad",
+            &["Buses en vivo", "Quito a pie", "Mapa de ciclovías"][..],
+        ),
+        ("tag=mapas", &["Buses en vivo", "Mapa de ciclovías"]),
+        (
+            "category=movilidad&tag=mapas",
+            &["Buses en vivo", "Mapa de ciclovías"],
+        ),
+    ] {
+        let whole = list(&pool, &format!("{narrowing}&order=votes")).await;
+        assert_eq!(names(&whole), in_order, "{narrowing}");
+
+        for (name, page) in in_order.iter().zip(1..) {
+            let query = format!("{narrowing}&order=votes&perPage=1&page={page}");
+            let one = list(&pool, &query).await;
+
+            assert_eq!(names(&one), [*name], "{query}");
+            assert_eq!(one.body["total"], in_order.len(), "{query}");
+        }
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_unknown_order_is_a_bad_request_as_in_the_list_of_problems(pool: PgPool) {
     store_a_catalogue(&pool).await;
 
-    let response = list(&pool, "order=votes").await;
+    for order in ["", "Votes", "oldest", "votos"] {
+        let of_solutions = list(&pool, &format!("order={order}")).await;
+        let of_problems = read(&pool, &format!("/api/v1/problems?order={order}"), None).await;
 
-    assert_eq!(names(&response).len(), 5);
-    assert_eq!(names(&response)[0], "Sin Problema");
+        assert_eq!(of_solutions.status, StatusCode::BAD_REQUEST, "{order:?}");
+        assert_eq!(
+            of_solutions.header(axum::http::header::CONTENT_TYPE),
+            "application/problem+json",
+            "{order:?}"
+        );
+        assert_eq!(of_solutions.status, of_problems.status, "{order:?}");
+        assert_eq!(of_solutions.body, of_problems.body, "{order:?}");
+    }
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

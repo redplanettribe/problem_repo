@@ -2145,7 +2145,7 @@
         "tags": [
           "solutions"
         ],
-        "summary": "The Solutions that address a Problem, all of them, the one it was said of first leading, each\nwith whether the Member asking may undo that it does; and whether they may propose another.",
+        "summary": "The Solutions that address a Problem, all of them, most **Votes** first and, among equal\ncounts, the one it was said of first leading, each with whether the Member asking may undo that\nit does; and whether they may propose another.",
         "description": "`mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution\nis said to address, Hidden ones counted. On a Hidden Problem it is always false.\n\nA Hidden Solution is left out, for the Member who posted it too. A Hidden Problem is a `404`\nto anyone but the logged-in Member it was posted by, as the read of the Problem is.\n\n`proposing` is what the block \"Proponer una Solución\" shows them, from the checks the first step\nmakes before it has an address: a Blocked Member is refused first, then one who checked 20\nRepositories in the last 24 hours, with the wait until one more fits. Last, one who can neither\npost a Solution nor say that one addresses a Problem, with the limit of the two that opens first\nand its wait; either alone leaves it open, since the site cannot know which the Repository needs\nbefore it has the address. It is null when nobody is logged\nin, and on a Hidden Problem, which nobody may propose a Solution for.",
         "operationId": "listProblemSolutions",
         "parameters": [
@@ -2872,8 +2872,8 @@
         "tags": [
           "solutions"
         ],
-        "summary": "One page of the list of every Solution anyone can see, newest first, each as a **Public\npage** shows it, whether or not it still addresses a Problem: with how many Problems anyone can\nsee it addresses, the one of them it was said to address first, its own **Categories** and\n**Tags**, its count of **Votes** and whether the logged-in Member asking holds one.",
-        "description": "The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and\naccents, or by both, and the answer names them: the Category by its slug and name, the Tag\nby its display form. Both are the Solutions' own, whatever the Problems they address are filed\nunder or carry, so a Solution whose Problems are all Hidden or Removed keeps its place in every\nlist. A Solution filed under no Category is in no list narrowed by one. A Category the list of\nthem does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution\nanyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden\nSolutions carry it, to their poster too. There is no other order.\n\nA **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts\nfor nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of\nProblems', by offset, so a Solution may move between pages while someone pages.",
+        "summary": "One page of the list of every Solution anyone can see, newest first or by **Votes**, each\nas a **Public page** shows it, whether or not it still addresses a Problem: with how many\nProblems anyone can see it addresses, the one of them it was said to address first, its own\n**Categories** and **Tags**, its count of **Votes** and whether the logged-in Member asking\nholds one.",
+        "description": "The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and\naccents, or by both, and the answer names them: the Category by its slug and name, the Tag\nby its display form. Both are the Solutions' own, whatever the Problems they address are filed\nunder or carry, so a Solution whose Problems are all Hidden or Removed keeps its place in every\nlist. A Solution filed under no Category is in no list narrowed by one. A Category the list of\nthem does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution\nanyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden\nSolutions carry it, to their poster too.\n\nA **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts\nfor nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of\nProblems', by offset in either order, so a Solution may move between pages while someone pages.",
         "operationId": "listSolutions",
         "parameters": [
           {
@@ -2896,6 +2896,20 @@
               "type": "integer",
               "format": "int32",
               "minimum": 1
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "The order of the list; `newest` when left out. Any other value is a `400`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How the list is ordered.",
+              "enum": [
+                "newest",
+                "votes"
+              ]
             }
           },
           {
@@ -5253,7 +5267,7 @@
             "items": {
               "$ref": "#/components/schemas/ProblemSolution"
             },
-            "description": "Every Solution anyone can see that addresses the Problem, the one it was said of first\nleading."
+            "description": "Every Solution anyone can see that addresses the Problem, most **Votes** first and,\namong equal counts, the one it was said of first leading."
           }
         }
       },

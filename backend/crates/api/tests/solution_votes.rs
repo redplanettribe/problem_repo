@@ -18,8 +18,9 @@ use uuid::Uuid;
 use common::{
     LoggedIn, NewProblem, NewSolution, assert_sent_to, block, consent_to_the_older_notice, count,
     found_problem, hide_problem, hide_solution, leave_by_command, leave_the_site_as,
-    logged_in_member, press, press_from_another_site, read_as, vote_as, vote_on_solution_as,
-    with_problem, with_solution, withdraw_vote_on_solution_as,
+    logged_in_member, numbers, press, press_from_another_site, read_as, said_by_nobody, vote_as,
+    vote_on_solution_as, with_problem, with_solution, with_solution_by_nobody,
+    withdraw_vote_on_solution_as,
 };
 
 /// The page of the **Solution** each test votes on, numbered 1.
@@ -159,6 +160,34 @@ async fn a_vote_on_a_solution_changes_no_count_of_a_problem_nor_when_the_solutio
 
     let problem = found_problem(&pool, 1, Some(&ana.cookie)).await;
     assert_eq!(votes_of(&problem), (1, true));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_problem_lists_its_solutions_most_voted_first_and_ties_by_the_oldest_statement(
+    pool: PgPool,
+) {
+    let ana = logged_in_member(&pool, "Ana").await;
+    let jose = logged_in_member(&pool, "José").await;
+    with_problem(&pool, &ana, NewProblem::titled("Calles sucias")).await;
+    // Among equals, the one said to address it first has the greater number.
+    for (days_since_said, voters) in [
+        (1, &[][..]),
+        (2, &[&jose]),
+        (3, &[&ana]),
+        (0, &[&ana, &jose]),
+        (4, &[]),
+    ] {
+        let solution = with_solution_by_nobody(&pool, NewSolution::named("Mapa")).await;
+        let said_at = OffsetDateTime::now_utc() - Duration::days(days_since_said);
+        said_by_nobody(&pool, solution, 1, said_at).await;
+        for voter in voters {
+            vote_on_solution_as(&pool, voter, solution, "").await;
+        }
+    }
+
+    let its_solutions = read_as(&pool, "/api/v1/problems/1/solutions", None).await;
+
+    assert_eq!(numbers(&its_solutions.body["solutions"]), [4, 3, 2, 5, 1]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

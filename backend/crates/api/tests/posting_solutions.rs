@@ -551,7 +551,7 @@ async fn a_solution_lists_the_problems_it_addresses_in_the_order_said_with_their
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn a_problem_lists_its_solutions_oldest_statement_first(pool: PgPool) {
+async fn a_problem_lists_its_solutions_with_no_votes_oldest_statement_first(pool: PgPool) {
     let jose = jose_and_anas_problems(&pool).await;
     assert_eq!(listed(&pool, None).await, [0; 0]);
     for repository in [PUBLIC, UNLICENSED, RENAMED] {

@@ -14,8 +14,8 @@ use super::read_models::{
     SolutionSearchReadModel, SolutionSitemapEntryReadModel, SolutionVotesReadModel,
 };
 use crate::problems::{
-    self, CategoryReadModel, ListNarrowing, SIMILAR_PROBLEMS_MAX, SIMILAR_PROBLEMS_THRESHOLD,
-    begin_search, words_to_compare,
+    self, CategoryReadModel, ListNarrowing, ListOrder, SIMILAR_PROBLEMS_MAX,
+    SIMILAR_PROBLEMS_THRESHOLD, begin_search, words_to_compare,
 };
 
 /// Runs a sqlx macro over the **Solutions** a read shows: the one place that decides which those
@@ -185,10 +185,10 @@ pub async fn sitemap(pool: &PgPool) -> Result<Vec<SolutionSitemapEntryReadModel>
     .await
 }
 
-/// Every Solution anyone can see that addresses the **Problem** `problem_id`, the one it was
-/// said of first leading, each with whether `reader` may withdraw that it does: they said it, and
-/// it is not the Solution's only statement, as the withdrawal judges again. A **Hidden** one is
-/// left out for its poster too.
+/// Every Solution anyone can see that addresses the **Problem** `problem_id`, most **Votes**
+/// first and, among equal counts, the one it was said of first leading, each with whether `reader`
+/// may withdraw that it does: they said it, and it is not the Solution's only statement, as the
+/// withdrawal judges again. A **Hidden** one is left out for its poster too.
 pub async fn of_problem(
     pool: &PgPool,
     problem_id: Uuid,
@@ -206,7 +206,8 @@ pub async fn of_problem(
             created_at, updated_at, edited_at"#,
         "AND EXISTS (SELECT 1 FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1)
-         ORDER BY (SELECT said_at FROM solution_addresses_problem
+         ORDER BY (SELECT count(*) FROM solution_votes WHERE solution_id = solutions.id) DESC,
+            (SELECT said_at FROM solution_addresses_problem
                 WHERE solution_id = solutions.id AND problem_id = $1), number",
         problem_id,
         reader.map(|member| member.as_uuid()),
@@ -285,20 +286,22 @@ pub async fn count_posted_by_member(
 }
 
 /// At most `limit` of the Solutions anyone sees that `narrowing` keeps, after skipping `offset`,
-/// newest first, the id breaking ties between equal timestamps: the list of every Solution. A
-/// **Hidden** one is listed for nobody, its poster included, so the rows are the same for every
-/// reader.
+/// in `order`: the list of every Solution. Either order ends newest first, and the id breaks ties
+/// between equal timestamps, as in the Problems' list. A **Hidden** one is listed for nobody, its
+/// poster included, so the rows are the same for every reader.
 ///
 /// It is narrowed by the Solutions' own **Categories** and **Tags** (ADR 0027), never by those of
 /// the **Problems** they address, so one that addresses no Problem anyone sees keeps its place. A
 /// Solution filed under no Category is in no list narrowed by one.
 pub async fn list(
     pool: &PgPool,
+    order: ListOrder,
     narrowing: ListNarrowing<'_>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<SolutionReadModel>, sqlx::Error> {
-    // A narrowing left out is a null parameter, which keeps every row, as in the Problems' list.
+    // One query for both orders and every narrowing, as the Problems' list: ordered newest first,
+    // the first key is null for every row, and a narrowing left out is a null parameter.
     visible_solutions!(query_as!(
         SolutionReadModel,
         r#"SELECT id, number, name, description, host, path, licence, where_to_use,
@@ -309,12 +312,14 @@ pub async fn list(
                 WHERE solution_id = solutions.id AND category_slug = $3))
          AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM solution_tags JOIN tags ON tags.id = tag_id
                 WHERE solution_id = solutions.id AND folded = $4))
-         ORDER BY created_at DESC, id DESC
+         ORDER BY CASE WHEN $5 THEN (SELECT count(*) FROM solution_votes
+                WHERE solution_id = solutions.id) END DESC NULLS LAST, created_at DESC, id DESC
          LIMIT $1 OFFSET $2",
         limit,
         offset,
         narrowing.category,
         narrowing.tag.map(Tag::folded),
+        order == ListOrder::Votes,
     ))
     .fetch_all(pool)
     .await

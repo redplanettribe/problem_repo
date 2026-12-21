@@ -180,8 +180,8 @@ pub struct ProposalParams {
     pub repository: String,
 }
 
-/// What narrows the list of every **Solution**, beside its page: at most one **Category** and one
-/// **Tag**, both when both are given.
+/// What narrows the list of every **Solution**, beside its order and its page: at most one
+/// **Category** and one **Tag**, both when both are given.
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SolutionListParams {

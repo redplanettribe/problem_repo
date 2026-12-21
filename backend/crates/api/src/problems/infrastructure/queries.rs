@@ -52,7 +52,7 @@ macro_rules! visible_problems {
     };
 }
 
-/// The order of the list.
+/// The order of the list of either kind of post.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListOrder {
     /// Newest first.

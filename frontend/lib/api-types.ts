@@ -849,8 +849,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The Solutions that address a Problem, all of them, the one it was said of first leading, each
-         *     with whether the Member asking may undo that it does; and whether they may propose another.
+         * The Solutions that address a Problem, all of them, most **Votes** first and, among equal
+         *     counts, the one it was said of first leading, each with whether the Member asking may undo that
+         *     it does; and whether they may propose another.
          * @description `mayWithdraw` is true only for the Member who said it, and never for the last Problem a Solution
          *     is said to address, Hidden ones counted. On a Hidden Problem it is always false.
          *
@@ -1158,10 +1159,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * One page of the list of every Solution anyone can see, newest first, each as a **Public
-         *     page** shows it, whether or not it still addresses a Problem: with how many Problems anyone can
-         *     see it addresses, the one of them it was said to address first, its own **Categories** and
-         *     **Tags**, its count of **Votes** and whether the logged-in Member asking holds one.
+         * One page of the list of every Solution anyone can see, newest first or by **Votes**, each
+         *     as a **Public page** shows it, whether or not it still addresses a Problem: with how many
+         *     Problems anyone can see it addresses, the one of them it was said to address first, its own
+         *     **Categories** and **Tags**, its count of **Votes** and whether the logged-in Member asking
+         *     holds one.
          * @description The list may be narrowed by one **Category**, by one **Tag** typed in any capitals and
          *     accents, or by both, and the answer names them: the Category by its slug and name, the Tag
          *     by its display form. Both are the Solutions' own, whatever the Problems they address are filed
@@ -1169,11 +1171,11 @@ export interface paths {
          *     list. A Solution filed under no Category is in no list narrowed by one. A Category the list of
          *     them does not hold is a `404`; one that holds no Solutions is an empty page. A Tag no Solution
          *     anyone can see carries is a `404`, whether nobody ever used it or only Problems or Hidden
-         *     Solutions carry it, to their poster too. There is no other order.
+         *     Solutions carry it, to their poster too.
          *
          *     A **Hidden** Solution is listed for nobody, its poster included, and a Hidden Problem counts
          *     for nobody, so the answer is the same for everyone but `votedByMe`. Paging is the list of
-         *     Problems', by offset, so a Solution may move between pages while someone pages.
+         *     Problems', by offset in either order, so a Solution may move between pages while someone pages.
          */
         get: operations["listSolutions"];
         put?: never;
@@ -2303,8 +2305,8 @@ export interface components {
         ProblemSolutions: {
             proposing: components["schemas"]["ProposingState"] | null;
             /**
-             * @description Every Solution anyone can see that addresses the Problem, the one it was said of first
-             *     leading.
+             * @description Every Solution anyone can see that addresses the Problem, most **Votes** first and,
+             *     among equal counts, the one it was said of first leading.
              */
             solutions: components["schemas"]["ProblemSolution"][];
         };
@@ -4825,6 +4827,8 @@ export interface operations {
                 page?: number;
                 /** @description Items per page; defaults to 20, and values above 100 are capped to 100. */
                 perPage?: number;
+                /** @description The order of the list; `newest` when left out. Any other value is a `400`. */
+                order?: "newest" | "votes";
                 /**
                  * @description The slug of a **Category**: only the Solutions filed under it, and none filed under no
                  *     Category. A slug the list of Categories does not hold is a `404`.

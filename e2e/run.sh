@@ -678,7 +678,8 @@ expect_page "<meta property=\"og:image\" content=\"${E2E_URL}/og-image.png\"/>" 
 pass
 
 # The seed's Problem 1 is addressed by the sample Solutions 2, 3 and 4, said in that order: 2 has a
-# licence and Where to use it, 3 a licence alone, and 4 no licence, posted by nobody. 5 has none.
+# licence and Where to use it, 3 a licence alone, and 4 no licence, posted by nobody. They have 2, 0
+# and 3 Votes. 5 has none.
 SOLUTIONS_PROBLEM="/problemas/1-horarios-de-buses-en-tiempo-real"
 
 # Narrows the page fetched last to the row of the sample Solution whose address is $1.
@@ -686,13 +687,13 @@ look_within_solution() {
     look_within "<li><div class=\"solution-line\"><a class=\"solution-name\" href=\"$1\">" '</li>' "row of the Solution at $1"
 }
 
-check "a Problem's page lists its Solutions between the line under the description and the links at its foot, the one it was said of first leading"
+check "a Problem's page lists its Solutions between the line under the description and the links at its foot, most voted first"
 open_page "${SOLUTIONS_PROBLEM}"
 page="${E2E_BODY}"
 [[ "${page}" == *'class="vote-line"'*'<h2 id="soluciones">Soluciones</h2>'*'id="proponer"'*'class="post-actions"'* ]] ||
     fail "${E2E_PAGE} does not show the line of the pill, \"Soluciones\", the block and the links at its foot in that order"
 names="$(grep -oE '<a class="solution-name"[^>]*>[^<]*' <<<"${page}" | sed -E 's/.*>//' | paste -sd '|' -)"
-[[ "${names}" == "Buses en vivo|Paradas de Quito|Rutas a pie" ]] || fail "${E2E_PAGE} lists \"${names}\""
+[[ "${names}" == "Rutas a pie|Buses en vivo|Paradas de Quito" ]] || fail "${E2E_PAGE} lists \"${names}\""
 pass
 
 check "a Solution's row shows its name, licence, Repository, excerpt, where to use it and who posted it, with rel=\"nofollow ugc noopener\" on its outside links"

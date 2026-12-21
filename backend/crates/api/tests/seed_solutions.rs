@@ -208,10 +208,10 @@ async fn the_dev_seed_shows_every_state_of_a_solution(pool: PgPool) {
 
     assert_eq!(solutions_of(&pool, 3, Some(&vecina)).await, [(1, false)]);
 
-    // A Problem with three, and one with none.
+    // A Problem with three, with 3, 2 and 0 Votes, and one with none.
     assert_eq!(
         solutions_of(&pool, 1, None).await,
-        [(2, false), (3, false), (4, false)]
+        [(4, false), (2, false), (3, false)]
     );
     assert_eq!(solutions_of(&pool, 5, None).await, []);
 }
@@ -235,7 +235,7 @@ async fn a_sample_member_may_undo_a_statement_about_a_solution_another_posted(po
     assert_eq!(solutions_of(&pool, 18, Some(&vecina)).await, [(2, false)]);
     assert_eq!(
         solutions_of(&pool, 1, Some(&vecina)).await,
-        [(2, true), (3, false), (4, false)]
+        [(4, false), (2, true), (3, false)]
     );
 }
 
@@ -726,7 +726,7 @@ async fn seeding_again_does_not_bring_back_a_removed_solution(pool: PgPool) {
 
     let read = read(&pool, "/api/v1/solutions/2", None).await;
     assert_eq!(read.status, StatusCode::NOT_FOUND);
-    assert_eq!(solutions_of(&pool, 1, None).await, [(3, false), (4, false)]);
+    assert_eq!(solutions_of(&pool, 1, None).await, [(4, false), (3, false)]);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

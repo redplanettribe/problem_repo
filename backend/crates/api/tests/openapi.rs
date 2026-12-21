@@ -1421,7 +1421,7 @@ fn the_sitemap_read_carries_the_problems_and_the_slugs_of_the_categories_holding
 }
 
 #[test]
-fn the_list_of_solutions_takes_a_page_a_category_and_a_tag_and_reads_who_asks() {
+fn the_list_of_solutions_takes_a_page_an_order_a_category_and_a_tag_and_reads_who_asks() {
     let document = document();
     let list = &document["paths"]["/api/v1/solutions"]["get"];
     let parameters: Vec<(&str, &str, bool, &str)> = list["parameters"]
@@ -1438,15 +1438,24 @@ fn the_list_of_solutions_takes_a_page_a_category_and_a_tag_and_reads_who_asks() 
         })
         .collect();
 
-    // No `order`: the list is newest first.
     assert_eq!(
         parameters,
         [
             ("page", "query", false, "integer"),
             ("perPage", "query", false, "integer"),
+            ("order", "query", false, "string"),
             ("category", "query", false, "string"),
             ("tag", "query", false, "string"),
         ]
+    );
+    // The same two as the list of Problems takes, by the same names.
+    assert_eq!(
+        list["parameters"][2],
+        document["paths"]["/api/v1/problems"]["get"]["parameters"][2]
+    );
+    assert_eq!(
+        list["parameters"][2]["schema"]["enum"],
+        json!(["newest", "votes"])
     );
     assert_eq!(list["operationId"], "listSolutions");
     // The session changes `votedByMe` alone: no Hidden Solution is listed for its poster.
